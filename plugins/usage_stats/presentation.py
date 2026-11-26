@@ -81,7 +81,7 @@ def _ranking(report: UsageReport):
                         b.span(row.label, font_size=17, font_weight=700, color=p.HEADING),
                         b.span(f"  {plugin_label(row.plugin)} · 均 {row.avg_ms / 1000:.1f}s", font_size=12, color=p.MUTED),
                     ],
-                    style={"lineHeight": round(22 / 17, 4)},
+                    style={"lineHeight": p.line_height(22, 17)},
                 ),
                 p.track(row.count / top, color=p.ACCENT if lead else p.ACCENT_SOFT, height=6),
                 gap=4,
@@ -154,11 +154,11 @@ def _days(report: UsageReport, today: str):
     bar_width = (RIGHT_WIDTH - 8 - gap * (count - 1)) / count
     columns = []
     for day, value in report.days:
-        height = max(2.0, value / peak * DAY_CHART_HEIGHT * (1 if many else 0.78))
+        height = max(2, round(value / peak * DAY_CHART_HEIGHT * (1 if many else 0.78)))
         color = p.ACCENT if day == today else p.ACCENT_SOFT
         columns.append(p.column(
             None if many else p.text(f"{value:,}", 12, weight=700, color=p.ACCENT if day == today else p.MUTED, textAlign="center"),
-            b.image(svg_uri(_bar_svg(bar_width, height, color)), alt="", style={"width": bar_width, "height": height}),
+            b.image(svg_uri(_bar_svg(bar_width, height, color)), alt="", fit="fill", style={"width": bar_width, "height": height}),
             width=bar_width,
             shrink=0,
             justify="end",

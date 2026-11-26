@@ -138,7 +138,7 @@ def _hours(snapshot: StatusSnapshot):
             *(
                 b.text(
                     spans=[b.span(label, color=p.HEADING), b.span(f" {count:,}", color=p.ACCENT)],
-                    style={"fontSize": 17, "fontWeight": 500, "lineHeight": round(25 / 17, 4)},
+                    style={"fontSize": 17, "fontWeight": 500, "lineHeight": p.line_height(25, 17)},
                 )
                 for label, count in today.top
             ),

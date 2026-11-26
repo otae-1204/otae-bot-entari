@@ -7,6 +7,7 @@ the sizes here are the ones the HTML cards used, so a migrated card keeps its lo
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from typing import Any, Literal
 
@@ -30,13 +31,23 @@ TONES: dict[str, tuple[str, str]] = {
 }
 
 
+def line_height(pixels: float, size: float) -> float:
+    """A unitless line height that lands on ``pixels``: the renderer rounds each line box up, so
+    ``round(25 / 18, 4)`` (25.0002 px) would draw 26 px lines. Truncate instead."""
+    return _ratio(pixels, size)
+
+
+def _ratio(pixels: float, size: float) -> float:
+    return math.floor(pixels / size * 10000) / 10000
+
+
 def text(content: str, size: float, *, weight: int = 500, color: str = BODY, line_height: float | None = None,
          max_lines: int | None = None, **style: Any):
     """A plain text run with the panel's metrics (``line_height`` in px, like the CSS)."""
     values: dict[str, Any] = {"fontSize": size, "fontWeight": weight, "color": color}
     values.update({key: value for key, value in style.items() if value is not None})
     if line_height is not None:
-        values["lineHeight"] = round(line_height / size, 4)
+        values["lineHeight"] = _ratio(line_height, size)
     return b.text(content, max_lines=max_lines, style=values)
 
 
@@ -74,7 +85,7 @@ def heading(title: str, note: str = "", *, size: float = 22, note_size: float = 
             b.span(title, font_size=size, font_weight=700, color=HEADING),
             note and b.span("  " + note, font_size=note_size, font_weight=500, color=ACCENT),
         ],
-        style={"lineHeight": round(30 / size, 4), "margin": [0, 0, bottom, 0]},
+        style={"lineHeight": line_height(30, size), "margin": [0, 0, bottom, 0]},
     ) if note else text(title, size, weight=700, color=HEADING, line_height=30, margin=[0, 0, bottom, 0])
 
 
@@ -175,7 +186,7 @@ def note(content: str, *, error: bool = False, prefix: str = ""):
             "fontSize": 16,
             "fontWeight": 500,
             "color": "#6b6b6b",
-            "lineHeight": round(23 / 16, 4),
+            "lineHeight": line_height(23, 16),
             "padding": [0, 0, 0, 10],
             "margin": [6, 0, 0, 0],
             "border": {"left": {"width": 3, "color": TONES["bad"][0] if error else ACCENT_SOFT}},
@@ -204,6 +215,7 @@ __all__ = [
     "empty",
     "foot",
     "heading",
+    "line_height",
     "note",
     "row",
     "spacer",
