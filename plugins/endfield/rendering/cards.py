@@ -779,10 +779,10 @@ async def _draw_neutral_card(selector: str, body: str, *, extra_css: str = "") -
         schedule_temp_file_cleanup(html_path, delay_seconds=30)
 
 
-# ===== 蚀刻章/奖章（F1 版本对比）渲染 =====
+# ===== 蚀刻章/奖章渲染（F1 统计见 medal_stats.py；这里是 F2 缺章） =====
 
 MEDAL_PAGE_BUDGETS: tuple[int, ...] = (56, 40, 28, 18, 10, 5, 1)
-MEDAL_DOUBLE_COLUMN_MIN = 6  # 单个列表条目 ≥ 此值时启用双列，压缩卡片高度（F1 新增列表 / F2 各缺章分组）
+MEDAL_DOUBLE_COLUMN_MIN = 6  # 单个列表条目 ≥ 此值时启用双列，压缩卡片高度（F2 各缺章分组）
 # 参照游戏截图：列步距约为章面宽的 1.11 倍，行间距约为章面高的 .81 倍。
 # 保留奇上偶下槽位顺序与复杂装饰边角，不能裁切奖章来制造紧凑效果。
 # 原图是方形画布，六边形只占宽约 83%；用居中的方形 img 保持原图比例。
@@ -795,18 +795,15 @@ MEDAL_WALL_ROW_INDENT = MEDAL_WALL_STRIDE // 2
 MEDAL_WALL_ICON_SIZE = 97           # 400px 画布的章面约 330×380，缩至 80×92
 MEDAL_WALL_INSET_PADDING = 9        # 收窄背板边沿，保留局部内嵌轮廓
 # 展示位上限 MEDAL_WALL_MAX_SLOTS 来自 catalog.models，解析与渲染共用；没配满的按空槽位渲染。
-# 页头样式分三层：.medal-header 是 F1/F2 有意共享的骨架；--stats 只属于 F1；
-# --missing / --wall 只属于 F2。单卡专属规则必须挂在修饰类下，避免改一张卡连带另一张。
+# 页头样式：.medal-header 是缺章卡（F2）的骨架，--missing / --wall 是它的修饰类
+# （F1 蚀刻章统计已改用 Afterglow，见 medal_stats.py）。
 MEDAL_CARD_CSS = """
-:is(.medal-stats-card,.medal-missing-card){padding:28px;color:#283440}
+.medal-missing-card{padding:28px;color:#283440}
 .medal-header{position:relative;margin:0 0 18px;padding:26px 26px 23px;gap:24px;background:linear-gradient(180deg,#333335,#232325 62%,#1c1c1e);background-clip:padding-box;color:#fff;border:0;border-bottom:var(--card-header-rule);border-radius:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(0,0,0,.5),0 8px 20px rgba(20,24,30,.24)}
 .medal-heading{flex:1;min-width:0}
 .medal-header small{display:block;color:#c7c7c7;font-size:12px;letter-spacing:.24em}
 .medal-header h1{margin:6px 0 0;font-size:36px;line-height:1.2;letter-spacing:.04em;font-weight:800}
 .medal-header p{margin:6px 0 0;color:#c8c8c8;font-size:15px;overflow-wrap:anywhere}
-.medal-header--stats .medal-head-version{flex:none;align-self:stretch;display:flex;flex-direction:column;justify-content:center;min-width:180px;max-width:360px;padding-left:24px;border-left:1px solid rgba(255,255,255,.14)}
-.medal-header--stats .medal-head-version span{color:#c7c7c7;font-size:12px;letter-spacing:.24em}
-.medal-header--stats .medal-head-version strong{margin-top:6px;font-size:36px;line-height:1.2;font-weight:800;overflow-wrap:anywhere}
 /* 有墙时页头上下/右侧不留白：墙贴顶、贴右、贴黄线，高度由墙决定；标题块在左侧垂直居中。 */
 .medal-header--wall{padding:0 0 0 26px;align-items:stretch}
 .medal-header--wall .medal-heading{align-self:center;padding:14px 0}
@@ -888,68 +885,10 @@ MEDAL_CARD_CSS = """
 
 
 async def draw_medal_stats_card(view: MedalDiffView) -> tuple[bytes, ...]:
-    """F1：蚀刻章总数 + 相较上版本新增奖章详情；过高自动分页。"""
-    new_medals = view.new_medals
-    if not new_medals:
-        return (await _draw_medal_stats_page(view, [], 1, 1),)
+    """F1 蚀刻章统计卡，Afterglow 版本在 ``medal_stats.py``。"""
+    from .medal_stats import draw_medal_stats_card as draw
 
-    try:
-        return (await _draw_medal_stats_page(view, new_medals, 1, 1),)
-    except RuntimeError as exc:
-        if not is_height_limit_error(exc):
-            raise
-
-    last_error: RuntimeError | None = None
-    for budget in MEDAL_PAGE_BUDGETS:
-        chunks = [new_medals[i:i + budget] for i in range(0, len(new_medals), budget)]
-        try:
-            pages = await render_pages([
-                partial(_draw_medal_stats_page, view, chunk, index + 1, len(chunks))
-                for index, chunk in enumerate(chunks)
-            ])
-        except RuntimeError as exc:
-            if not is_height_limit_error(exc):
-                raise
-            last_error = exc
-            continue
-        logger.info(f"[endfield] medal stats paginated pages={len(pages)} budget={budget}")
-        return tuple(pages)
-    raise last_error or RuntimeError("蚀刻章统计分页失败")
-
-
-async def _draw_medal_stats_page(
-    view: MedalDiffView,
-    medals: list[MedalItemView],
-    page_number: int,
-    page_count: int,
-) -> bytes:
-    current = view.current
-    medal_icons = [medal.icon_url for medal in medals if medal.icon_url]
-    await note_remote_assets(medal_icons, namespace=REMOTE_ASSET_NAMESPACE)
-    icon_map = await _image_data_urls(medal_icons)
-    new_total = len(view.new_medals)
-    stats = _medal_stats_block(
-        "蚀刻章总数", current.total_count, current.level_counts,
-        [("可镀层", current.platable_count), ("可升级", current.upgradable_count), ("本版本新增", new_total)],
-    )
-    page_tag = f" · 第 {page_number}/{page_count} 页" if page_count > 1 else ""
-    medal_html = (
-        "".join(_medal_item_html(medal, icon_map) for medal in medals)
-        if medals
-        else '<div class="empty">暂无新增蚀刻章（暂无更早版本可对比或本版本无新增）</div>'
-    )
-    body = f"""
-    <header class="medal-header medal-header--stats"><div class="medal-heading"><small>ENDFIELD / MEDAL ARCHIVE</small><h1>蚀刻章统计</h1><p>游戏版本 {esc(current.version)}{page_tag}</p></div><div class="medal-head-version"><span>VERSION</span><strong>{esc(current.version or "--")}</strong></div></header>
-    <main class="medal-main">
-      {stats}
-      <section class="medal-section">
-        <h2>新增蚀刻章<span class="medal-section-count">本页 {len(medals)} 枚</span></h2>
-        <div class="medal-list{' medal-list--double' if len(medals) >= MEDAL_DOUBLE_COLUMN_MIN else ''}">{medal_html}</div>
-      </section>
-      <footer class="medal-source"><span>数据来源 AKEData</span><span>版本 {esc(current.version)} · 共 {current.total_count} 枚</span></footer>
-    </main>
-    """
-    return await _draw_neutral_card("medal-stats-card", body, extra_css=MEDAL_CARD_CSS)
+    return await draw(view)
 
 
 def _medal_copy_html(description: str, condition: str) -> str:

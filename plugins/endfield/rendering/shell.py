@@ -107,6 +107,8 @@ GLYPH_DROP = {
     (21, 1.5): 2,  # sign-in card status line, measured in context against A_attendance_r4
     # gacha history rows, measured in context against A_gacha_history_r3 (20 rows each)
     (17, None, 400): 1, (18, None, 700): 0, (19, None, 700): 0.5,
+    # medal statistics card, measured in context against A_medal_stats_real_r3 (20 medal tiles)
+    (28, None): 0.5, (20, 1.4): 0.5, (17, 1.55): 1, (15, 1.55): 1.5,
 }
 
 
@@ -323,7 +325,8 @@ def section_title(title: str, count: str | None = None):
     """§6 section title: 28/800, a hairline fading out after it, optional count on the right."""
     fade = b.stack(style={"grow": 1, "height": 1, "background": "transparent", "gap": 0},
                    background=[b.gradient_layer(["#e1e6ea", "rgba(225,230,234,0)"], angle=90)])
-    return row(text(title, 28, weight=700, line=1.2), fade, count and text(count, 17, color="text3"), gap=16)
+    # ``.x-sect`` leaves the line height at normal: a 33px line, not 1.2.
+    return row(text(title, 28, weight=700), fade, count and text(count, 17, color="text3"), gap=16)
 
 
 def stat_block(items: Iterable[tuple[str, str, str | None]]):

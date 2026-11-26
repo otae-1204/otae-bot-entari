@@ -7,10 +7,8 @@ from unittest.mock import AsyncMock, patch
 from lxml import html
 
 from plugins.endfield.catalog.models import (
-    MedalDiffView,
     MedalItemView,
     MedalMissingView,
-    MedalSnapshotView,
     MedalWallItemView,
 )
 from plugins.endfield.rendering import cards
@@ -98,25 +96,13 @@ class MedalMissingPaginationTest(unittest.IsolatedAsyncioTestCase):
         render.assert_awaited_once()
 
 
-class MedalHeaderScopeTest(unittest.IsolatedAsyncioTestCase):
-    """F1/F2 共享 .medal-header 骨架；单卡专属样式必须挂在各自修饰类下。"""
-
-    async def test_stats_header_uses_its_own_modifier(self):
-        view = MedalDiffView(current=MedalSnapshotView(version="1.5", total_count=3))
-        with (
-            patch.object(cards, "_image_data_urls", AsyncMock(return_value={})),
-            patch.object(cards, "_draw_neutral_card", AsyncMock(return_value=b"page")) as render,
-        ):
-            await cards.draw_medal_stats_card(view)
-        header = html.fromstring(render.await_args.args[1]).xpath("//header")[0]
-        self.assertEqual(header.get("class"), "medal-header medal-header--stats")
-        self.assertEqual(header.xpath('.//*[@class="medal-head-version"]/strong/text()'), ["1.5"])
+class MedalHeaderScopeTest(unittest.TestCase):
+    """缺章卡（F2）的 .medal-header 骨架；专属样式挂在修饰类下（F1 统计卡已改用 Afterglow）。"""
 
     def test_card_specific_rules_are_scoped(self):
         rules = [rule.split("{", 1)[0] for rule in cards.MEDAL_CARD_CSS.splitlines() if "{" in rule]
         for selector in rules:
-            if "medal-head-version" in selector:
-                self.assertIn(".medal-header--stats", selector)
+            self.assertNotIn("medal-header--stats", selector)
             if "medal-chip" in selector or "medal-gaps" in selector:
                 self.assertIn(".medal-header--missing", selector)
         base = next(r for r in cards.MEDAL_CARD_CSS.splitlines() if r.startswith(".medal-header{"))

@@ -11,7 +11,9 @@
 | **F1 蚀刻章统计** | `/zmd 奖章` | 蚀刻章总数 + 三级（金/银/灰）分布 + 相较上一游戏版本的新增奖章详情（双列） |
 | **F2 个人缺章** | `/zmd 奖章 缺章` | 玩家未获得 / 未升满 / 未镀层；未升满显示「当前档 → 升级后」左右双卡（各带图标 + 描述 + 条件）；页头右侧挂本人**奖章墙**（名片展示位的 10 枚） |
 
-F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），分别取自 AKEData 的 `completeDesc` 与 `conditions`，不再显示 Lv 标签。页头为直角墨色头带 `#20252a` + 与档案卡共用的半透明亮黄绿色底线（`--card-header-rule`，5px、`rgba(223,236,50,.5)`，`background-clip: padding-box`），不加圆角、外阴影和文字阴影。`.medal-header` 只放 F1/F2 有意共享的骨架；F1 专属样式挂在 `.medal-header--stats`（右侧 VERSION 版本块），F2 挂在 `.medal-header--missing` / `.medal-header--wall`（奖章墙与展示位计数），改一张卡不会连带另一张。正文露出中性卡的网格底，统计区与条目都是直角硬边面板：墨色左脊、1px 边、label 在上数值在下；分组标题为墨色竖条 + 3px 底线 + 炭底计数徽标。唯一语义强调色是镀层琥珀 `#a86500`，只用于可镀层/未镀层计数、「可镀层」标签、未镀层分组竖条和「镀层后」右卡。升级/镀层箭头为 CSS 三角，不用 Unicode 字符。保留原有奖章图和金/银/铁 PNG，页头不重复放置等级图标，不给章图叠加光晕；描述和条件完整换行，不添加「获取条件」「镀层条件」前缀，超出截图高度时自动分页。
+**F1 已改用 Afterglow 出图**（`rendering/medal_stats.py`，定稿 `style_audit/out/restyle_A/A_medal_stats_real_r3.png`，设计规范 v0.4）：标准表头（小标 `ENDFIELD / AKEDATA`，副标题「版本 X」，水印 `MEDALS`，底线 7px 蚀刻章古铜 `#b39a5e`）；统计面板两行（总数 + 金/银/铁三档 / 可镀层·可升级·本版本新增）；「新增蚀刻章」面板，≥6 枚两列等宽、同行等高，每格 88px 章图 + 名称、分类与标签（「可镀层」古铜浅底）、描述、条件；页脚「数据来源 AKEData」，分页时右侧写「1 / 3」。游戏文案里的 `<image=…>` 等行内标记在建快照与读快照时清掉（线上「洗尽浊蓝」条件曾露出原始标记）。以下 HTML 样式描述只适用于 F2。
+
+F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），分别取自 AKEData 的 `completeDesc` 与 `conditions`，不再显示 Lv 标签。F2 页头为直角墨色头带 `#20252a` + 与档案卡共用的半透明亮黄绿色底线（`--card-header-rule`，5px、`rgba(223,236,50,.5)`，`background-clip: padding-box`），不加圆角、外阴影和文字阴影。`.medal-header` 是 F2 的骨架，专属样式挂在 `.medal-header--missing` / `.medal-header--wall`（奖章墙与展示位计数）。正文露出中性卡的网格底，统计区与条目都是直角硬边面板：墨色左脊、1px 边、label 在上数值在下；分组标题为墨色竖条 + 3px 底线 + 炭底计数徽标。唯一语义强调色是镀层琥珀 `#a86500`，只用于可镀层/未镀层计数、「可镀层」标签、未镀层分组竖条和「镀层后」右卡。升级/镀层箭头为 CSS 三角，不用 Unicode 字符。保留原有奖章图和金/银/铁 PNG，页头不重复放置等级图标，不给章图叠加光晕；描述和条件完整换行，不添加「获取条件」「镀层条件」前缀，超出截图高度时自动分页。
 
 ---
 
@@ -43,7 +45,8 @@ F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），
 | `plugins/endfield/catalog/models.py` | `MedalItemView` / `MedalSnapshotView` / `MedalDiffView` / `MedalMissingView` / `MedalWallItemView` / `MedalProgressView` / `MedalBaselineView` |
 | `plugins/endfield/catalog/views/medals.py` | `parse_player_medal_wall`（奖章墙） / `_parse_player_medal_progress` / `_medal_icon_url` / `_clean_plated_flag` |
 | `plugins/endfield/medals/store.py` | 快照持久化（`current` + `baseline` 两个槽，SQLite/JSON） |
-| `plugins/endfield/rendering/cards.py` | `draw_medal_stats_card` / `draw_medal_missing_card` + `_medal_*` 渲染辅助（HTML→Playwright 截图） |
+| `plugins/endfield/rendering/medal_stats.py` | F1 `draw_medal_stats_card`（Afterglow；`cards.draw_medal_stats_card` 转调） |
+| `plugins/endfield/rendering/cards.py` | F2 `draw_medal_missing_card` + `_medal_*` 渲染辅助（HTML→Playwright 截图） |
 | `plugins/endfield/catalog/commands.py` | 奖章命令解析（`MEDAL_ALIASES` / `MEDAL_REFRESH_ALIASES` / `MEDAL_MISSING_ALIASES`） |
 | `plugins/endfield/handlers.py` | `_handle_medal` / `_handle_medal_missing` |
 | `plugins/endfield/catalog/refresh.py` | 公共快照按需/手动刷新、全局冷却、修订检测、失败重试 |
@@ -62,7 +65,7 @@ F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），
 ### 4.2 图标档位规则
 - 图标 URL：`{AKEDATA_ICON_BASE}/{achvId}_lv{NN}.png`（每档一张；单档章只有 `_lv01`）。
 - 未获得 → 显示 **init 档**（`_lv{initLevel}`）；未升满左卡 → **当前档**（`_lv{real_level}`），右卡 → **下一档**（`_lv{real_level+1}`）；F1 新增列表 → max 档。
-- 统计区档位徽记用三档 PNG（`assets/image/endfield/medal_{gold,silver,iron}.png`，3=金 / 2=银 / 1=铁），缺图降级到 FZ 剪影 + CSS mask 改色（`medal_grade.png`）。
+- 统计区档位徽记用三档 PNG（`assets/image/endfield/medal_{gold,silver,iron}.png`，3=金 / 2=银 / 1=铁），缺图时 F2 降级到 FZ 剪影 + CSS mask 改色（`medal_grade.png`），F1 只显示数值。
 
 ### 4.3 描述 ≠ 条件（两个不同字段）
 | 卡片显示 | AKEData 字段 | 渲染样式 |
@@ -118,7 +121,8 @@ python scripts/render/render_endfield_medal_wall_preview.py --snapshot /path/to/
 
 ### 4.8 长文案与分页
 - 文案不限制行数；未升满标注「当前档位 / 升级后」，未镀层标注「镀层前 / 镀层后」，两侧都保留各自图标、描述与条件。
-- F1/F2 优先输出一张图；超过 6144px 高度时缩小每页条目数，直到每页可完整截图。分页不拆开单枚章的前后对照，也不改动业务层已有的缺章条目上限。
+- F1 每页最多 40 枚（超出时均分成偶数枚一页），每页都带统计面板，页脚右侧写页码。
+- F2 优先输出一张图；超过 6144px 高度时缩小每页条目数，直到每页可完整截图。分页不拆开单枚章的前后对照，也不改动业务层已有的缺章条目上限。
 - F2 各页统计始终显示完整计数，分组标题注明本页条数与该组总数；图片只加载一次，分页复用。其他渲染错误正常抛出。
 
 ---
@@ -128,7 +132,7 @@ python scripts/render/render_endfield_medal_wall_preview.py --snapshot /path/to/
 前置：私聊 `/zmd 绑定` 绑定一个森空岛账号（手机号验证码）。
 
 1. **建快照**：首次查询自动抓 AKEData 全量 + 上一版本基线；可用 `/zmd 奖章 刷新` 立即强制刷新并返回统计卡，无需首次手动初始化。
-2. **F1**：`/zmd 奖章` — 冷却期内读快照出统计卡；到期后等待版本检查或更新。检查：标题「游戏版本 X」、两行统计（总数+三级 / 可镀层·可升级·新增）、新增列表双列、每条描述+条件。
+2. **F1**：`/zmd 奖章` — 冷却期内读快照出统计卡；到期后等待版本检查或更新。检查：副标题「版本 X」、两行统计（总数+三级 / 可镀层·可升级·新增）、新增列表双列、每条描述+条件。
 3. **F2**：`/zmd 奖章 缺章` — 用绑定账号查森空岛进度。检查：两行统计（已拥有+三级已有 / 版本总数·未获得·未升满，且 已拥有+未获得=版本总数）、未获得双列、未升满左右双卡（当前档→升级后，两图标不同）、页头右侧奖章墙 10 枚蜂窝排布（金/银档与镀层图标各自正确）。
 
 > 网络：AKEData / `zonai.skland.com` 直连即可；森空岛发码 `as.hypergryph.com` 若开**美国代理**会不通（push github 才需代理，两者互斥）。
