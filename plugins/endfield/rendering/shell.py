@@ -1,0 +1,340 @@
+"""Endfield card shell for Afterglow (docs/features/endfield_card_design.md, v0.4).
+
+The page, header, panels and components every Endfield card shares, as ``afterglow_frame`` builders.
+Colours, radii and shadows are tokens of ``endfield_theme.json`` (§3); a card only picks its accent,
+what sits on the header's right, its watermark word and its content layout (§1).
+
+Pixel work the renderer cannot do (filters, blend modes, rotation, watermark lettering) is baked in
+Pillow once and cached: :func:`watermark_src`, :func:`baked_icon_src`.
+"""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Iterable
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+from afterglow_frame import PortableDocument, load_theme
+from afterglow_frame import builders as b
+
+from otae_bot.infrastructure.rendering.afterglow import data_uri, render_png, svg_uri
+from otae_bot.infrastructure.rendering.art_panel import line_height
+
+from ..paths import PLUGIN_ROOT
+
+THEME_PATH = Path(__file__).with_name("endfield_theme.json")
+BOLD_FONT = PLUGIN_ROOT / "assets" / "fonts" / "HarmonyOS_Sans_SC_Bold.ttf"
+WIDTH = 1280
+PIXEL_RATIO = 2
+Source = Literal["SKLAND", "AKEDATA", "OFFICIAL"]
+#: CSS ``line-height: normal`` of HarmonyOS Sans SC (the design HTML leaves most text at normal).
+NORMAL = 1.17
+
+GRID_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">'
+    '<path d="M0.5 0V40M0 0.5H40" stroke="rgb(29,34,39)" stroke-opacity="0.045" stroke-width="1"/></svg>'
+)
+CHECK_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+    '<path d="M2 6.2l2.6 2.6L10 3.4" fill="none" stroke="#9aa1a7" stroke-width="1.5" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+_theme: Any = None
+
+
+def theme():
+    """The Endfield ``BrandTheme``, loaded once."""
+    global _theme
+    if _theme is None:
+        _theme = load_theme(THEME_PATH)
+    return _theme
+
+
+def profile(width: int = WIDTH) -> dict[str, Any]:
+    return {
+        "id": "endfield",
+        "logicalWidth": width,
+        "maxWidth": width,
+        "contentPadding": 30,
+        "typographyScale": 1,
+        "spacingScale": 1,
+        "pixelRatio": PIXEL_RATIO,
+    }
+
+
+async def render(document: PortableDocument, *, width: int = WIDTH, label: str) -> bytes:
+    return await render_png(document, theme=theme(), profile=profile(width), label=f"endfield {label}")
+
+
+# --- primitives ---------------------------------------------------------------------------------------------------
+
+
+def _style(values: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if value is not None and value is not False}
+
+
+def text(content: str, size: float, *, weight: int = 400, color: str = "text", line: float = NORMAL,
+         max_lines: int | None = None, **style: Any):
+    """A text run; ``line`` is the unitless CSS line height. The renderer rounds each line box up, so the
+    ratio is snapped to the nearest whole pixel first (31.2 px lines would otherwise draw at 32)."""
+    ratio = line_height(round(size * line), size)
+    return b.text(content, max_lines=max_lines,
+                  style=_style({"fontSize": size, "fontWeight": weight, "color": color, "lineHeight": ratio, **style}))
+
+
+def row(*children: Any, gap: float = 0, align: str = "center", **style: Any):
+    return b.stack(*children, direction="row", style=_style({"gap": gap, "align": align, **style}))
+
+
+def column(*children: Any, gap: float = 0, **style: Any):
+    return b.stack(*children, style=_style({"gap": gap, **style}))
+
+
+def spacer():
+    return b.stack(style={"grow": 1, "gap": 0})
+
+
+def hline(color: str = "lineSoft"):
+    return b.divider(line={"color": color})
+
+
+def vline(color: str = "line"):
+    return b.divider(orientation="vertical", line={"color": color})
+
+
+# --- page ---------------------------------------------------------------------------------------------------------
+
+
+def page(*children: Any, header: Any, footer_left: str = "", footer_right: str = "", title: str = "") -> PortableDocument:
+    """§2: gradient page with a 40px faint grid, 30 around (the profile's contentPadding)."""
+    footer = (footer_left or footer_right) and row(
+        text(footer_left, 14, color="text3"), spacer(), text(footer_right, 14, color="text3"),
+        padding=[0, 6], margin=[-4, 0, 0, 0],
+    )
+    return b.document(
+        column(header, *children, footer, gap=16),
+        title=title,
+        locale="zh-CN",
+        background=[
+            b.gradient_layer(["#f8f9f6", "#e6eaeb"], angle=135),
+            b.image_layer(svg_uri(GRID_SVG), repeat=True, size=40),
+        ],
+    )
+
+
+# --- header -------------------------------------------------------------------------------------------------------
+
+
+def head_tag(content: str):
+    """Outlined header tag (counts, states): white 82 %, never yellow."""
+    return b.stack(
+        text(content, 16, weight=500, color="headTag", line=1.3, letterSpacing=1.9),
+        style={"padding": [5, 12], "radius": 6, "border": {"color": "headLine", "width": 1}, "gap": 0},
+    )
+
+
+@lru_cache(maxsize=32)
+def _watermark_png(word: str) -> tuple[bytes, int]:
+    """The word in HarmonyOS Sans Bold, white, 192px (96 logical at 2x), cropped to its ink."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.truetype(str(BOLD_FONT), 192)
+    left, top, right, bottom = font.getbbox(word)
+    image = Image.new("RGBA", (right - left, bottom - top), (255, 255, 255, 0))
+    ImageDraw.Draw(image).text((-left, -top), word, font=font, fill=(255, 255, 255, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue(), image.width
+
+
+def watermark_layer(word: str, size: int = 96, *, bottom: int = 4):
+    """§5 watermark, a background layer of the header: bottom-right, letters ~4px above the accent line."""
+    png, pixel_width = _watermark_png(word)
+    width = pixel_width / 2 * size / 96
+    return b.image_layer(data_uri(png, "image/png"), size=round(width, 1), opacity=0.048,
+                         position={"x": "end", "y": "end", "offsetX": 24, "offsetY": bottom})
+
+
+def header(title: str, *, source: Source, watermark: str, subtitle: str | None = None, side: Any = None,
+           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None):
+    """§5 header: dark rounded block, kicker / title / subtitle on the left, one thing on the right,
+    a 7px accent line along the bottom (a real ``border-bottom``, so it bends up the rounded corners),
+    the watermark in the bottom-right corner under the right-side content."""
+    pad = [24, 32, 22, 32] if slim else [30, 36, 28, 36]
+    if bottom_padding is not None:
+        pad[2] = bottom_padding
+    kicker = 14 if slim else 15
+    left = column(
+        text(f"ENDFIELD / {source}", kicker, weight=500, color="headText3", letterSpacing=kicker * 0.24),
+        text(title, 36 if slim else 44, weight=700, color="headText", line=1.1, margin=[6 if slim else 8, 0, 0, 0]),
+        subtitle and text(subtitle, 19, weight=500, color="headText2", margin=[8, 0, 0, 0]),
+        grow=1, minWidth=0,
+    )
+    right = side is not None and column(side, align="end", shrink=0)
+    return b.stack(
+        row(left, right, gap=24, align="start"),
+        background=[watermark_layer(watermark, 72 if slim else 96, bottom=2 if slim else 4)],
+        style={
+            "background": "head", "radius": 18, "padding": pad, "shadow": "head", "gap": 0,
+            "border": {"bottom": {"width": 7, "color": accent}},
+        },
+    )
+
+
+# --- panels -------------------------------------------------------------------------------------------------------
+
+
+def panel(*children: Any, padding=(26, 28), gap: float = 16):
+    """§6 panel: white, radius 18, panel shadow."""
+    return b.stack(*children, style={"background": "panel", "radius": 18, "shadow": "panel",
+                                     "padding": list(padding), "gap": gap})
+
+
+def list_panel(*children: Any, highlight: bool = False):
+    """§6 list panel: one account / entry per panel, 8px left bar bending along the rounded corners;
+    --fill for every panel, --accent only for a state the user should act on."""
+    return b.stack(*children, style={
+        "background": "panel", "radius": 18, "shadow": "panel", "gap": 0,
+        "border": {"left": {"width": 8, "color": "accent" if highlight else "fill"}},
+    })
+
+
+def section_title(title: str, count: str | None = None):
+    """§6 section title: 28/800, a hairline fading out after it, optional count on the right."""
+    fade = b.stack(style={"grow": 1, "height": 1, "background": "transparent", "gap": 0},
+                   background=[b.gradient_layer(["#e1e6ea", "rgba(225,230,234,0)"], angle=90)])
+    return row(text(title, 28, weight=700, line=1.2), fade, count and text(count, 17, color="text3"), gap=16)
+
+
+def stat_block(items: Iterable[tuple[str, str, str | None]]):
+    """§6 stat block: cells on --block, 1px lines between; label 16, value 42, note 14."""
+    cells: list[Any] = []
+    for index, (label, value, note) in enumerate(items):
+        if index:
+            cells.append(vline())
+        cells.append(column(
+            text(label, 16, weight=500, color="text2"),
+            text(value, 42, weight=700, line=1.15),
+            note and text(note, 14, color="text3"),
+            gap=4, grow=1, padding=[18, 22],
+        ))
+    return row(*cells, align="stretch", background="block", radius=14)
+
+
+def bar(fraction: float | None, *, height: int = 10, highlight: bool = False, track: str = "track"):
+    """§6 progress bar: track + fill (--fill; --accent only for the current / key item)."""
+    share = 0.0 if fraction is None else max(0.0, min(1.0, fraction))
+    fill = share > 0 and b.stack(style={
+        "width": f"{share * 100:.2f}%", "height": height, "radius": height / 2,
+        "background": "accent" if highlight else "fill", "gap": 0,
+    })
+    return b.stack(fill, style={"height": height, "radius": height / 2, "background": track, "gap": 0})
+
+
+TagKind = Literal["solid", "soft", "line", "bad", "dark"]
+
+
+def tag(content: str, kind: TagKind = "soft", size: int = 15):
+    """§6 tags, radius 6: solid yellow (CURRENT-like only), soft, line, bad, dark (--fill, e.g. Lv)."""
+    looks: dict[str, Any] = {
+        "solid": {"background": "accent", "color": "accentInk"},
+        "soft": {"background": "block2", "color": "text2"},
+        "line": {"background": "panel", "color": "text2", "border": {"color": "line", "width": 1}},
+        "bad": {"background": "rgba(214,69,58,0.1)", "color": "bad"},
+        "dark": {"background": "fill", "color": "#ffffff"},
+    }[kind]
+    color = looks.pop("color")
+    return b.stack(text(content, size, weight=700, color=color, line=1.4),
+                   style={"padding": [4, 14 if kind == "solid" else 12], "radius": 6, "gap": 0, **looks})
+
+
+def error_block(message: str):
+    """§6 error: --bad-soft, radius 14, red text after a circled exclamation mark."""
+    mark = b.stack(text("!", 16, weight=700, color="bad", line=1),
+                   style={"width": 28, "height": 28, "radius": 14, "border": {"color": "bad", "width": 1.5},
+                          "align": "center", "justify": "center", "gap": 0, "shrink": 0})
+    return row(mark, text(message, 17, color="bad", line=1.5, shrink=1, minWidth=0),
+               gap=14, background="badSoft", radius=14, padding=[18, 22])
+
+
+def empty_block(message: str):
+    return row(text(message, 17, color="text3"), justify="center", background="block", radius=14, padding=[44, 24])
+
+
+def frame(content: Any, size: int = 56, *, outline: bool = True):
+    """§6 avatar / icon frame: 72 / 56 / 40 (48 for list identities), --block ground, 1px frame line."""
+    radius = {72: 14, 56: 12, 48: 10, 40: 10}.get(size, 10)
+    return b.stack(content, style=_style({"width": size, "height": size, "radius": radius, "background": "block2",
+                                          "border": outline and {"width": 1, "color": "frameLine"},
+                                          "align": "center", "justify": "center", "gap": 0, "shrink": 0}))
+
+
+def check_icon(size: int = 12):
+    """HarmonyOS Sans has no ✓."""
+    return b.image(svg_uri(CHECK_SVG), alt="", style={"width": size, "height": size, "shrink": 0})
+
+
+# --- baked pixel effects ------------------------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=64)
+def baked_icon_src(path: str, effect: Literal["gray-multiply", "silhouette"], rotate: float = 0) -> str:
+    """A local icon with a CSS-only effect baked in, as a data URI.
+
+    ``gray-multiply``: ``filter: grayscale(1) contrast(1.1); mix-blend-mode: multiply`` on a light
+    ground: grey levels become black ink with alpha, so the near-white screenshot ground disappears.
+    ``silhouette``: ``filter: brightness(0)``, black keeping the alpha. ``rotate`` in degrees (CSS sense).
+    """
+    from PIL import Image, ImageEnhance, ImageOps
+
+    with Image.open(path) as source:
+        image = source.convert("RGBA")
+    if effect == "gray-multiply":
+        gray = ImageEnhance.Contrast(ImageOps.grayscale(image.convert("RGB"))).enhance(1.1)
+        alpha = ImageOps.invert(gray)
+        ink = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        ink.putalpha(Image.composite(alpha, Image.new("L", image.size, 0), image.getchannel("A")))
+        image = ink
+    else:
+        black = Image.new("RGBA", image.size, (0, 0, 0, 255))
+        black.putalpha(image.getchannel("A"))
+        image = black
+    if rotate:
+        image = image.rotate(-rotate, resample=Image.BICUBIC, expand=True)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return data_uri(buffer.getvalue(), "image/png")
+
+
+__all__ = [
+    "PIXEL_RATIO",
+    "WIDTH",
+    "baked_icon_src",
+    "bar",
+    "check_icon",
+    "column",
+    "empty_block",
+    "error_block",
+    "frame",
+    "head_tag",
+    "header",
+    "hline",
+    "line_height",
+    "list_panel",
+    "page",
+    "panel",
+    "profile",
+    "render",
+    "row",
+    "section_title",
+    "spacer",
+    "stat_block",
+    "tag",
+    "text",
+    "theme",
+    "vline",
+    "watermark_layer",
+]

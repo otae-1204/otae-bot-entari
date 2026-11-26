@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "id": "endfield",
+  "tokens": {
+    "colors": {
+      "head": "#292929",
+      "panel": "#fefefe",
+      "block": "#f4f6f8",
+      "block2": "#eef1f3",
+      "rowAlt": "#f9fafb",
+      "line": "#e1e6ea",
+      "lineSoft": "#eceff1",
+      "text": "#22262a",
+      "text2": "#6f777d",
+      "text3": "#9aa1a7",
+      "accent": "#f8d52e",
+      "accentInk": "#22262a",
+      "fill": "#3f454b",
+      "track": "#e3e8eb",
+      "bad": "#d6453a",
+      "neutral": "#b6bdc2",
+      "hlRow": "#fffbe6",
+      "badSoft": "rgba(214,69,58,0.07)",
+      "wm": "rgba(255,255,255,0.048)",
+      "headLine": "rgba(255,255,255,0.28)",
+      "headText": "#ffffff",
+      "headText2": "rgba(255,255,255,0.6)",
+      "headText3": "rgba(255,255,255,0.46)",
+      "headTag": "rgba(255,255,255,0.82)",
+      "avatarBg": "#3a3d40",
+      "frameLine": "rgba(23,27,31,0.08)",
+      "barTrack": "#d5dce1",
+      "background": "#eef1f2",
+      "surface": "#fefefe",
+      "surfaceMuted": "#f4f6f8",
+      "textMuted": "#6f777d",
+      "border": "#e1e6ea",
+      "primary": "#f8d52e",
+      "label": "#3f454b",
+      "onLabel": "#ffffff",
+      "info": "#2c63a8",
+      "success": "#22262a",
+      "warning": "#e49332",
+      "danger": "#d6453a",
+      "chart1": "#3f454b",
+      "chart2": "#f8d52e",
+      "chart3": "#2c63a8",
+      "chart4": "#b39a5e",
+      "chart5": "#9aa1a7",
+      "chart6": "#d6453a"
+    },
+    "spaces": {
+      "none": 0,
+      "xs": 4,
+      "sm": 8,
+      "md": 16,
+      "lg": 24,
+      "xl": 30,
+      "s1": 4,
+      "s2": 8,
+      "s3": 12,
+      "s4": 16,
+      "s5": 24,
+      "s6": 30,
+      "s7": 44
+    },
+    "radii": {
+      "none": 0,
+      "xs": 6,
+      "sm": 10,
+      "md": 14,
+      "lg": 18,
+      "xl": 18,
+      "full": 9999
+    },
+    "shadows": {
+      "none": "none",
+      "panel": "0 8px 24px rgba(23,27,31,0.08), 0 0 0 1px rgba(23,27,31,0.05)",
+      "head": "0 12px 30px rgba(23,27,31,0.13)",
+      "sm": "0 0 0 1px rgba(23,27,31,0.05)",
+      "md": "0 8px 24px rgba(23,27,31,0.08), 0 0 0 1px rgba(23,27,31,0.05)",
+      "lg": "0 12px 30px rgba(23,27,31,0.13)"
+    },
+    "fonts": {
+      "families": {
+        "body": "HarmonyOS Sans SC",
+        "heading": "HarmonyOS Sans SC",
+        "number": "HarmonyOS Sans SC"
+      },
+      "sizes": {
+        "xs": 14,
+        "sm": 16,
+        "md": 19,
+        "lg": 28,
+        "xl": 44,
+        "note": 14,
+        "label": 16,
+        "body": 19,
+        "section": 28,
+        "title": 44,
+        "titleSlim": 36
+      },
+      "weights": {
+        "normal": 400,
+        "medium": 500,
+        "bold": 700,
+        "heavy": 800
+      },
+      "lineHeights": {
+        "tight": 1.2,
+        "normal": 1.5,
+        "loose": 1.8
+      }
+    }
+  },
+  "components": {
+    "table": {
+      "default": {
+        "lines": "none",
+        "verticalAlign": "center",
+        "parts": {
+          "header": {
+            "color": "text3",
+            "fontSize": 14,
+            "fontWeight": 500,
+            "padding": [
+              8,
+              12
+            ]
+          },
+          "cell": {
+            "padding": [
+              10,
+              12
+            ]
+          },
+          "stripe": {
+            "background": "rowAlt"
+          }
+        }
+      },
+      "variants": {
+        "metric": {
+          "lines": "rows",
+          "border": {
+            "color": "#eef1f4",
+            "width": 1
+          },
+          "verticalAlign": "center",
+          "parts": {
+            "header": {
+              "background": "#f3f5f8",
+              "color": "#8d969e",
+              "fontSize": 14,
+              "fontWeight": 700,
+              "padding": [
+                7,
+                8
+              ]
+            },
+            "cell": {
+              "fontSize": 14,
+              "fontWeight": 500,
+              "color": "#22262a",
+              "padding": [
+                7,
+                6
+              ]
+            },
+            "stripe": {
+              "background": "#ffffff"
+            }
+          }
+        }
+      }
+    },
+    "keyValue": {
+      "default": {
+        "parts": {
+          "label": {
+            "color": "text2",
+            "fontSize": 16,
+            "fontWeight": 600
+          }
+        }
+      }
+    }
+  }
+}
