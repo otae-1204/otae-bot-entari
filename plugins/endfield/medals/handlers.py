@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from ..account.client import EndfieldAPIError
@@ -28,6 +30,8 @@ async def _handle_medal(session, command: ParsedEndfieldCommand) -> None:
             logger.exception(f"[endfield] medal snapshot persistence failed: {exc}")
             await session.send("蚀刻章本地快照保存失败，请稍后再试。")
             return
+        except ExitState:
+            raise
         except Exception as exc:
             logger.warning(f"[endfield] medal refresh failed: {exc}")
             await session.send("AKEData 奖章数据源响应异常，请稍后再试。")
@@ -51,6 +55,8 @@ async def _handle_medal(session, command: ParsedEndfieldCommand) -> None:
         logger.warning(f"[endfield] medal card data failed: {exc}")
         await session.send("数据源暂时响应异常，请稍后再试。")
         return
+    except ExitState:
+        raise
     except Exception as exc:
         logger.exception(f"[endfield] medal card failed: {exc}")
         await session.send("蚀刻章统计卡生成失败，请稍后再试。")
@@ -82,6 +88,8 @@ async def _handle_medal_missing(
     except CredentialKeyError as exc:
         await session.send(str(exc))
         return
+    except ExitState:
+        raise
     except Exception as exc:
         logger.exception(f"[endfield-medal] progress query failed: {exc}")
         await session.send("奖章进度查询异常，请稍后再试。")
@@ -92,6 +100,8 @@ async def _handle_medal_missing(
     )
     try:
         pngs = await draw_medal_missing_card(view)
+    except ExitState:
+        raise
     except Exception as exc:
         logger.exception(f"[endfield-medal] missing card failed: {exc}")
         await session.send("缺章统计图生成失败，请稍后再试。")
