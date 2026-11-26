@@ -4237,27 +4237,7 @@ class EndfieldNeutralCardTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assert_grayscale_png(await draw_module.draw_gacha_analysis_card(analysis, uid="****1234"), minimum_height=700)
 
-    async def test_history_card_is_grayscale_and_handles_twenty_rows(self):
-        view = models_module.GachaHistoryView(
-            nickname="很长的终末地角色昵称用于布局测试",
-            uid="****1234",
-            server_name="测试服务器",
-            page=1,
-            total_pages=1,
-            total=20,
-            items=[
-                models_module.GachaHistoryItemView(
-                    time="2026-07-22 10:00",
-                    pool_name="联合寻访卡池名称",
-                    item_name=f"测试角色或武器名称 {index}",
-                    rarity=6 if index % 7 == 0 else 5,
-                    item_type="角色" if index % 2 else "武器",
-                )
-                for index in range(20)
-            ],
-        )
-        content = await draw_module.draw_gacha_history_card(view)
-        self.assert_grayscale_png(content, minimum_height=1000)
+    # 抽卡记录卡（Afterglow）的内容、星级色条与图标内联见 tests/test_endfield_gacha_history_card.py。
 
 
 if __name__ == "__main__":

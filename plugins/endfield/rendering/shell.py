@@ -97,11 +97,15 @@ def normal_px(size: float) -> int:
 #: Measured pairs win; any other pair falls back to ``model_drop`` (the font metrics), measure it when it matters. takumi places the baseline with the font's OS/2 metrics (1.056 / 0.271 em),
 #: Chrome with hhea (0.928 / 0.244 em) rounded to pixels. Texts are lifted by it, their box kept in place,
 #: so baseline-aligned rows of different sizes line up as in the design and stay as tall.
+#: A (size, line, weight) key overrides its pair for that weight: Chrome sets Regular ink up to half a pixel
+#: lower than Bold at some sizes, takumi does not.
 GLYPH_DROP = {
     (14, None): 0, (14, 1.0): 0, (14, 1.15): 0, (14, 1.2): 0.5, (14, 1.35): 0.5, (14, 1.5): 1,
     (15, None): 1, (15, 1.1): 1, (15, 1.56): 1.5, (15, 1.58): 1.5,
     (16, None): 0.5, (16, 1.0): 0, (17, None): 0, (17, 1.4): 1.5, (20, None): 0, (20, 1.15): 1, (62, 1.04): 3,
     (21, 1.5): 2,  # sign-in card status line, measured in context against A_attendance_r4
+    # gacha history rows, measured in context against A_gacha_history_r3 (20 rows each)
+    (17, None, 400): 1, (18, None, 700): 0, (19, None, 700): 0.5,
 }
 
 
@@ -121,7 +125,9 @@ def model_drop(size: float, line: float | None) -> float:
 
 
 def lifted(size: float, line: float | None, style: dict[str, Any]) -> dict[str, Any]:
-    drop = GLYPH_DROP.get((size, line))
+    drop = GLYPH_DROP.get((size, line, style.get("fontWeight")))
+    if drop is None:
+        drop = GLYPH_DROP.get((size, line))
     if drop is None:
         drop = model_drop(size, line)
     if not drop:

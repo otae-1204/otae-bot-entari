@@ -749,35 +749,10 @@ def _draw_gacha_icon(item: SixStarEvent) -> str:
 
 
 async def draw_gacha_history_card(view: GachaHistoryView) -> bytes:
-    server_name = server_label(view.server_name) or "默认服务器"
-    rows = []
-    for item in view.items:
-        icon_url = _local_image_data_url(Path(item.icon_path)) if item.icon_path else ""
-        icon = (
-            f'<img src="{esc_attr(icon_url)}" alt="{esc_attr(item.item_name)}">'
-            if icon_url
-            else f'<span>{esc(item.rarity)}★</span>'
-        )
-        rows.append(
-            f"""
-            <div class="history-row rarity-{item.rarity}">
-              <div class="history-icon">{icon}</div><time>{esc(item.time)}</time><div class="pool">{esc(item.pool_name)}</div><div class="item"><strong>{esc(item.item_name)}</strong><span>{esc(item.detail or item.item_type)}</span></div><b>{item.rarity}★</b><em>{esc(item.item_type)}</em>
-            </div>
-            """
-        )
-    rows_html = "".join(rows) or '<div class="empty">这一页没有抽卡记录</div>'
-    filter_text = f" · 池：{esc(view.pool_filter)}" if view.pool_filter else ""
-    return await _draw_neutral_card(
-        "gacha-history-card",
-        f"""
-        <header><div><small>ENDFIELD / GACHA LOG</small><h1>{esc(view.nickname)} · 抽卡记录</h1><p>{esc(server_name)} · {esc(view.uid)}{filter_text}</p></div><div class="page"><b>{view.page} / {view.total_pages}</b><span>共 {view.total} 条</span></div></header>
-        <main><div class="history-head"><span>图</span><span>时间</span><span>卡池</span><span>名称</span><span>星级</span><span>类型</span></div><div class="history-list">{rows_html}</div><footer class="gacha-source"><span>公开资料 AKEData 优先（含备用源）</span><span>图片已存入本地缓存</span></footer></main>
-        """,
-        extra_css="""
-        header p{margin:8px 0 0;color:#d0d0d0}.page{text-align:right}.page b{display:block;font-size:24px}.page span{display:block;margin-top:6px;color:#ccc}
-        .history-head,.history-row{display:grid;grid-template-columns:68px 160px 205px minmax(280px,1fr) 70px 80px;align-items:center}.history-head{padding:10px 15px;background:#d2d2d2;border:1px solid #999;font-size:13px;font-weight:900}.history-row{min-height:72px;padding:6px 15px;border:1px solid #b8b8b8;border-top:0;background:#fff}.history-row.rarity-6{border-left:8px solid #111;font-weight:900}.history-row.rarity-5{border-left:5px solid #666}.history-icon{width:56px;height:56px;display:grid;place-items:center;overflow:hidden;border:1px solid #888;background:#eee}.history-icon img{width:100%;height:100%;object-fit:contain}.history-icon span{font-size:12px;font-weight:950}.history-row time{color:#666;font-size:13px}.history-row .pool{padding-right:15px}.history-row .item{display:flex;flex-direction:column}.history-row .item span{margin-top:3px;color:#777;font-size:12px}.history-row b{font-size:19px}.history-row em{font-style:normal;color:#555}.gacha-source{display:flex;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:2px solid #222;color:#777;font-size:12px;font-weight:800}
-        """,
-    )
+    """抽卡记录卡，Afterglow 版本在 ``gacha_history.py``。"""
+    from .gacha_history import draw_gacha_history_card as draw
+
+    return await draw(view)
 
 
 async def _draw_neutral_card(selector: str, body: str, *, extra_css: str = "") -> bytes:
