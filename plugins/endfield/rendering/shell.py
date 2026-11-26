@@ -32,9 +32,11 @@ Source = Literal["SKLAND", "AKEDATA", "OFFICIAL"]
 #: CSS ``line-height: normal`` of HarmonyOS Sans SC (the design HTML leaves most text at normal).
 NORMAL = 1.17
 
+#: The designs' ``linear-gradient(90deg, line 1px, transparent 1px)`` draws at a tile's left edge, the ``0deg``
+#: one at its bottom edge: horizontal lines at y = 39, 79, ...
 GRID_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">'
-    '<path d="M0.5 0V40M0 0.5H40" stroke="rgb(29,34,39)" stroke-opacity="0.045" stroke-width="1"/></svg>'
+    '<path d="M0.5 0V40M0 39.5H40" stroke="rgb(29,34,39)" stroke-opacity="0.045" stroke-width="1"/></svg>'
 )
 CHECK_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
@@ -211,6 +213,9 @@ def header_scale(width: int) -> float:
 
 #: §5 watermark letter-spacing: -4px at 96px, -3px at 72px (the slim header), i.e. -1/24 em.
 WATERMARK_TRACKING = -1 / 24
+#: The designs place the watermark's box 24px from the right; its last letter's negative letter-spacing still
+#: counts in the box, so the ink overhangs it: measured 3.5px at 96px (HEADHUNT, DAILY) and 2.5 at 72 (SIGN-IN).
+WATERMARK_OVERHANG = 3.5 / 96
 
 
 @lru_cache(maxsize=32)
@@ -238,11 +243,13 @@ def _watermark_png(word: str) -> tuple[bytes, int]:
 
 
 def watermark_layer(word: str, size: float = 96, *, bottom: float = 4, right: float = 24):
-    """§5 watermark, a background layer of the header: bottom-right, letters ~4px above the accent line."""
+    """§5 watermark, a background layer of the header: bottom-right, letters ~4px above the accent line.
+    ``right`` is the design's box offset; the ink overhangs it by ``WATERMARK_OVERHANG``."""
     png, pixel_width = _watermark_png(word)
     width = pixel_width / 2 * size / 96
+    offset = round((right - WATERMARK_OVERHANG * size) * 2) / 2
     return b.image_layer(data_uri(png, "image/png"), size=round(width, 1), opacity=0.048,
-                         position={"x": "end", "y": "end", "offsetX": right, "offsetY": bottom})
+                         position={"x": "end", "y": "end", "offsetX": offset, "offsetY": bottom})
 
 
 def _half(value: float) -> float:
