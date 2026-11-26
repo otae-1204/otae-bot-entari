@@ -239,9 +239,9 @@ def watermark_layer(word: str, size: int = 96, *, bottom: int = 4):
 
 
 def header(title: str, *, source: Source, watermark: str, subtitle: str | None = None, side: Any = None,
-           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None, rule: int = 7):
+           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None):
     """§5 header: dark rounded block, kicker / title / subtitle on the left, one thing on the right,
-    a 7px accent line along the bottom (``rule``; a real ``border-bottom``, so it bends up the rounded corners),
+    a 7px accent line along the bottom (§5; a real ``border-bottom``, so it bends up the rounded corners),
     the watermark in the bottom-right corner under the right-side content."""
     pad = [24, 32, 22, 32] if slim else [30, 36, 28, 36]
     if bottom_padding is not None:
@@ -260,7 +260,7 @@ def header(title: str, *, source: Source, watermark: str, subtitle: str | None =
         background=[watermark_layer(watermark, 72 if slim else 96, bottom=2 if slim else 4)],
         style={
             "background": "head", "radius": 18, "padding": pad, "shadow": "head", "gap": 0,
-            "border": {"bottom": {"width": rule, "color": accent}},
+            "border": {"bottom": {"width": 7, "color": accent}},
         },
     )
 

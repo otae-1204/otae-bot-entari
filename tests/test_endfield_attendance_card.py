@@ -115,7 +115,7 @@ class AttendanceCardTests(unittest.TestCase):
 
     def test_header_is_the_slim_variant(self):
         head = document(SUCCESS)["root"]["children"][0]
-        self.assertEqual(head["style"]["border"], {"bottom": {"width": 8, "color": "accent"}})
+        self.assertEqual(head["style"]["border"], {"bottom": {"width": 7, "color": "accent"}})
         self.assertEqual(head["style"]["padding"], [24, 32, 22, 32])
         self.assertTrue(head["background"][0]["src"].startswith("data:image/png;base64,"))
 

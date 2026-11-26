@@ -176,7 +176,7 @@ def _role(role: AttendanceRoleView, icons: dict[str, str]):
 def attendance_document(view: AttendanceCardView, icons: dict[str, str] | None = None):
     icons = icons or {}
     header = ef.header(
-        "签到结果", source="SKLAND", watermark="SIGN-IN", slim=True, rule=8,
+        "签到结果", source="SKLAND", watermark="SIGN-IN", slim=True,
         side=view.generated_at and ef.text(view.generated_at, 15, color="headText2"),
     )
     panels = [_role(role, icons) for role in view.roles]
