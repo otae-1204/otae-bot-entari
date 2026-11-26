@@ -29,8 +29,11 @@ from afterglow_frame import PortableDocument
 from afterglow_frame import builders as b
 from loguru import logger
 
-from otae_bot.infrastructure.rendering.afterglow import data_uri, sniff_image_type, svg_uri
-from otae_bot.infrastructure.rendering.art_panel import line_height
+from otae_bot.infrastructure.rendering.afterglow import (
+    data_uri,
+    sniff_image_type,
+    svg_uri,
+)
 
 from ..catalog.models import (
     OperatorDetailView,
@@ -42,7 +45,6 @@ from ..catalog.models import (
 )
 from ..catalog.operator_detail import best_value_index, skill_specs
 from ..paths import IMAGE_DIR
-from ..richtext import rich_tag_at, stray_rich_tag_len
 from ..providers.assets import (
     element_icon_urls,
     operator_portrait_urls,
@@ -50,6 +52,7 @@ from ..providers.assets import (
     skill_icon_urls,
     term_icon_urls,
 )
+from ..richtext import rich_tag_at, stray_rich_tag_len
 from . import shell as ef
 
 WIDTH = 1600
@@ -240,57 +243,17 @@ def _style(**values: Any) -> dict[str, Any]:
     return {key: value for key, value in values.items() if value is not None}
 
 
-def lh(size: float, line: float | None = None) -> float:
-    """A line-height ratio the renderer draws exactly. ``None`` is CSS ``normal`` (Chrome rounds it to whole
-    pixels); an explicit ratio lands on the nearest half pixel, one device pixel at 2x: takumi rounds each
-    line box up to device pixels, so 23.4px lines would otherwise draw at 24."""
-    pixels = round(size * ef.NORMAL) if line is None else round(size * line * 2) / 2
-    return line_height(pixels, size)
-
-
-#: How much lower takumi sets the glyphs in a line box than Chrome did in the design (px, measured per
-#: font size and line height). takumi places the baseline with the font's OS/2 metrics (1.056 / 0.271 em),
-#: Chrome with hhea (0.928 / 0.244 em) rounded to pixels. Texts are lifted by it, their box kept in place,
-#: so baseline-aligned rows of different sizes line up as in the design and stay as tall.
-GLYPH_DROP = {
-    (14, None): 0, (14, 1.0): 0, (14, 1.15): 0, (14, 1.2): 0.5, (14, 1.35): 0.5, (14, 1.5): 1,
-    (15, None): 1, (15, 1.1): 1, (15, 1.56): 1.5, (15, 1.58): 1.5,
-    (16, None): 0.5, (16, 1.0): 0, (17, None): 0, (20, None): 0, (20, 1.15): 1, (62, 1.04): 3,
-}
-
-
-def _lifted(size: float, line: float | None, style: dict[str, Any]) -> dict[str, Any]:
-    drop = GLYPH_DROP.get((size, line), 0)
-    if not drop:
-        return style
-    top, right, bottom, left = _sides(style.get("margin"))
-    return {**style, "margin": [top - drop, right, bottom + drop, left]}
-
-
-def _sides(value: Any) -> list[float]:
-    if value is None:
-        return [0, 0, 0, 0]
-    if isinstance(value, (int, float)):
-        return [value] * 4
-    values = list(value)
-    if len(values) == 2:
-        return [values[0], values[1], values[0], values[1]]
-    if len(values) == 3:
-        return [values[0], values[1], values[2], values[1]]
-    return values
-
-
 def t(content: str, size: float, *, weight: int = 400, color: str = TEXT, line: float | None = None,
       max_lines: int | None = None, **style: Any):
-    return b.text(content, max_lines=max_lines, style=_lifted(size, line, _style(
-        fontSize=size, fontWeight=weight, color=color, lineHeight=lh(size, line), **style)))
+    return b.text(content, max_lines=max_lines, style=ef.lifted(size, line, _style(
+        fontSize=size, fontWeight=weight, color=color, lineHeight=ef.lh(size, line), **style)))
 
 
 def para(text: str, context: RichContext, *, size: float = 15, color: str = BODY, line: float = 1.58,
          plain_terms: bool = True, **style: Any):
     """A paragraph of rich text (``.rt-p``)."""
     return b.text(spans=rich_spans(text, context, plain_terms=plain_terms) or [""],
-                  style=_lifted(size, line, _style(fontSize=size, color=color, lineHeight=lh(size, line), **style)))
+                  style=ef.lifted(size, line, _style(fontSize=size, color=color, lineHeight=ef.lh(size, line), **style)))
 
 
 def row(*children: Any, gap: float = 0, align: str = "center", **style: Any):
@@ -1061,10 +1024,10 @@ async def draw_operator_card(view: OperatorView) -> bytes:
 __all__ = [
     "OperatorArt",
     "clear_hero_cache",
-    "load_art",
     "detail_from_view",
     "draw_operator_card",
     "image_groups",
+    "load_art",
     "operator_document",
     "portrait_urls",
     "prepare_art",

@@ -77,13 +77,53 @@ def _style(values: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in values.items() if value is not None and value is not False}
 
 
-def text(content: str, size: float, *, weight: int = 400, color: str = "text", line: float = NORMAL,
+def lh(size: float, line: float | None = None) -> float:
+    """A line-height ratio the renderer draws exactly. ``None`` is CSS ``normal`` (Chrome rounds it to whole
+    pixels); an explicit ratio lands on the nearest half pixel, one device pixel at 2x: takumi rounds each
+    line box up to device pixels, so 23.4px lines would otherwise draw at 24."""
+    pixels = round(size * NORMAL) if line is None else round(size * line * 2) / 2
+    return line_height(pixels, size)
+
+
+#: How much lower takumi sets the glyphs in a line box than Chrome did in the designs (px, measured per
+#: font size and line height with scripts/render/measure_endfield_glyph_drop.py; ``None`` is ``normal``).
+#: Add the pair when a card uses a new one. takumi places the baseline with the font's OS/2 metrics (1.056 / 0.271 em),
+#: Chrome with hhea (0.928 / 0.244 em) rounded to pixels. Texts are lifted by it, their box kept in place,
+#: so baseline-aligned rows of different sizes line up as in the design and stay as tall.
+GLYPH_DROP = {
+    (14, None): 0, (14, 1.0): 0, (14, 1.15): 0, (14, 1.2): 0.5, (14, 1.35): 0.5, (14, 1.5): 1,
+    (15, None): 1, (15, 1.1): 1, (15, 1.56): 1.5, (15, 1.58): 1.5,
+    (16, None): 0.5, (16, 1.0): 0, (17, None): 0, (20, None): 0, (20, 1.15): 1, (62, 1.04): 3,
+}
+
+
+def lifted(size: float, line: float | None, style: dict[str, Any]) -> dict[str, Any]:
+    drop = GLYPH_DROP.get((size, line), 0)
+    if not drop:
+        return style
+    top, right, bottom, left = _sides(style.get("margin"))
+    return {**style, "margin": [top - drop, right, bottom + drop, left]}
+
+
+def _sides(value: Any) -> list[float]:
+    if value is None:
+        return [0, 0, 0, 0]
+    if isinstance(value, (int, float)):
+        return [value] * 4
+    values = list(value)
+    if len(values) == 2:
+        return [values[0], values[1], values[0], values[1]]
+    if len(values) == 3:
+        return [values[0], values[1], values[2], values[1]]
+    return values
+
+
+def text(content: str, size: float, *, weight: int = 400, color: str = "text", line: float | None = None,
          max_lines: int | None = None, **style: Any):
-    """A text run; ``line`` is the unitless CSS line height. The renderer rounds each line box up, so the
-    ratio is snapped to the nearest whole pixel first (31.2 px lines would otherwise draw at 32)."""
-    ratio = line_height(round(size * line), size)
-    return b.text(content, max_lines=max_lines,
-                  style=_style({"fontSize": size, "fontWeight": weight, "color": color, "lineHeight": ratio, **style}))
+    """A text run; ``line`` is the unitless CSS line height, ``None`` for ``normal`` (see ``lh``). Glyphs are
+    lifted by ``GLYPH_DROP`` so they sit where the browser-rendered designs put them."""
+    return b.text(content, max_lines=max_lines, style=lifted(size, line, _style(
+        {"fontSize": size, "fontWeight": weight, "color": color, "lineHeight": lh(size, line), **style})))
 
 
 def row(*children: Any, gap: float = 0, align: str = "center", **style: Any):
@@ -311,6 +351,7 @@ def baked_icon_src(path: str, effect: Literal["gray-multiply", "silhouette"], ro
 
 
 __all__ = [
+    "GLYPH_DROP",
     "PIXEL_RATIO",
     "WIDTH",
     "baked_icon_src",
@@ -323,6 +364,8 @@ __all__ = [
     "head_tag",
     "header",
     "hline",
+    "lh",
+    "lifted",
     "line_height",
     "list_panel",
     "page",
