@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 import numpy as np
-from PIL import Image, ImageChops
+from PIL import Image
 
 from otae_bot.config import settings
 
@@ -4220,142 +4220,8 @@ class EndfieldNeutralCardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(extrema[0], extrema[1])
         self.assertEqual(extrema[1], extrema[2])
 
-    async def test_attendance_card_shows_monthly_count_when_available(self):
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    nickname="测试角色",
-                    uid="****1234",
-                    server_name="测试服务器",
-                    status="success",
-                    message="签到成功",
-                    monthly_count=12,
-                ),
-                models_module.AttendanceRoleView(
-                    nickname="失败角色",
-                    uid="****5678",
-                    server_name="测试服务器",
-                    status="failed",
-                    message="签到失败",
-                ),
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-
-        with mock.patch.object(draw_module, "_draw_neutral_card", renderer):
-            await draw_module.draw_attendance_card(view)
-
-        body = renderer.await_args.args[1]
-        self.assertEqual(body.count("当月累签"), 1)
-        self.assertIn("12 天", body)
-        self.assertNotIn("None 天", body)
-
-    async def test_attendance_card_labels_status_and_state_copy(self):
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView("成功", "****0001", "官服", "success", "签到成功"),
-                models_module.AttendanceRoleView("已签", "****0002", "官服", "already", "今日已签到"),
-                models_module.AttendanceRoleView("失败", "****0003", "官服", "failed", "森空岛凭据已失效"),
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-
-        with mock.patch.object(draw_module, "_draw_neutral_card", renderer):
-            await draw_module.draw_attendance_card(view)
-
-        body = renderer.await_args.args[1]
-        self.assertIn("<b>签到成功</b>", body)
-        self.assertIn("<b>今日已签到</b>", body)
-        self.assertIn("<b>签到失败</b>", body)
-        self.assertIn("今日已签到，无需重复签到", body)
-        self.assertIn("森空岛凭据已失效", body)
-        # 只有成功且无奖励的那一行写“无奖励明细”，失败行显示原因。
-        self.assertEqual(body.count("无奖励明细"), 1)
-
-    async def test_attendance_card_shows_diamond_milestone_progress(self):
-        icon_url = "data:image/png;base64,AA=="
-        milestones = [
-            models_module.AttendanceMilestoneView(day, count, icon_url)
-            for day, count in ((4, 80), (12, 80), (20, 100))
-        ]
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    "进行中", "****1234", "测试服务器", "success", "签到成功",
-                    monthly_count=12, calendar_days=30, milestones=milestones,
-                ),
-                models_module.AttendanceRoleView(
-                    "已领完", "****5678", "测试服务器", "already", "今日已签到",
-                    monthly_count=21, calendar_days=30, milestones=milestones,
-                ),
-                models_module.AttendanceRoleView(
-                    "失败", "****9012", "测试服务器", "failed", "签到失败",
-                    calendar_days=30, milestones=milestones,
-                ),
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-        image_urls = mock.AsyncMock(return_value={icon_url: icon_url})
-
-        with (
-            mock.patch.object(draw_module, "_image_data_urls", image_urls),
-            mock.patch.object(draw_module, "_draw_neutral_card", renderer),
-        ):
-            await draw_module.draw_attendance_card(view)
-
-        image_urls.assert_awaited_once_with((icon_url,))
-        body = renderer.await_args.args[1]
-        self.assertEqual(body.count('class="attendance-milestones"'), 2)
-        self.assertIn("160<small>/ 260</small>", body)
-        self.assertIn("下一档 第 20 天 × 100", body)
-        self.assertIn("还需签到 8 天", body)
-        self.assertIn("260<small>/ 260</small>", body)
-        self.assertIn("已全部领取", body)
-        self.assertEqual(body.count('class="milestone-cell done'), 12 + 21)
-
-    async def test_attendance_card_embeds_reward_icon(self):
-        icon_url = "data:image/png;base64,AA=="
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    nickname="测试角色",
-                    uid="****1234",
-                    server_name="测试服务器",
-                    status="success",
-                    message="签到成功",
-                    rewards=[models_module.AttendanceRewardView("嵌晶玉", 2, icon_url)],
-                )
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-        image_urls = mock.AsyncMock(return_value={icon_url: icon_url})
-
-        with (
-            mock.patch.object(draw_module, "_image_data_urls", image_urls),
-            mock.patch.object(draw_module, "_draw_neutral_card", renderer),
-        ):
-            await draw_module.draw_attendance_card(view)
-
-        image_urls.assert_awaited_once_with((icon_url,))
-        body = renderer.await_args.args[1]
-        self.assertIn('class="attendance-reward-icon"', body)
-        self.assertIn(f'src="{icon_url}"', body)
-        self.assertIn("嵌晶玉", body)
-
-    async def test_attendance_card_has_archive_accent_and_analysis_card_stays_grayscale(self):
-        attendance = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    nickname="测试角色",
-                    uid="****1234",
-                    server_name="测试服务器",
-                    status="success",
-                    message="签到成功",
-                    rewards=[models_module.AttendanceRewardView("奖励", 2)],
-                )
-            ],
-            generated_at="2026-07-22 10:00",
-        )
+    # 签到卡（Afterglow）的内容与状态见 tests/test_endfield_attendance_card.py。
+    async def test_analysis_card_stays_grayscale(self):
         role = store_module.EndfieldRole(1, 1, "qq", "binding", "role", "server", "测试角色", "测试服务器", True)
         analysis = gacha_module.GachaAnalysis(
             role=role,
@@ -4369,9 +4235,6 @@ class EndfieldNeutralCardTests(unittest.IsolatedAsyncioTestCase):
             complete=True,
             errors=(),
         )
-        image = Image.open(BytesIO(await draw_module.draw_attendance_card(attendance))).convert("RGB")
-        self.assertGreater(image.width, 1000)
-        self.assertIsNotNone(ImageChops.difference(image.getchannel("R"), image.getchannel("B")).getbbox())
         self.assert_grayscale_png(await draw_module.draw_gacha_analysis_card(analysis, uid="****1234"), minimum_height=700)
 
     async def test_history_card_is_grayscale_and_handles_twenty_rows(self):

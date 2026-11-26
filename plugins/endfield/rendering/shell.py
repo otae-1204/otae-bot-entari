@@ -99,6 +99,7 @@ GLYPH_DROP = {
     (14, None): 0, (14, 1.0): 0, (14, 1.15): 0, (14, 1.2): 0.5, (14, 1.35): 0.5, (14, 1.5): 1,
     (15, None): 1, (15, 1.1): 1, (15, 1.56): 1.5, (15, 1.58): 1.5,
     (16, None): 0.5, (16, 1.0): 0, (17, None): 0, (17, 1.4): 1.5, (20, None): 0, (20, 1.15): 1, (62, 1.04): 3,
+    (21, 1.5): 2,  # sign-in card status line, measured in context against A_attendance_r4
 }
 
 
@@ -171,14 +172,16 @@ def vline(color: str = "line"):
 # --- page ---------------------------------------------------------------------------------------------------------
 
 
-def page(*children: Any, header: Any, footer_left: str = "", footer_right: str = "", title: str = "") -> PortableDocument:
-    """§2: gradient page with a 40px faint grid, 30 around (the profile's contentPadding)."""
-    footer = (footer_left or footer_right) and row(
+def page(*children: Any, header: Any, footer_left: str = "", footer_right: str = "", title: str = "",
+         min_height: float | None = None) -> PortableDocument:
+    """§2: gradient page with a 40px faint grid, 30 around (the profile's contentPadding).
+    ``min_height`` is the content's (page padding excluded), for cards that must not get too flat."""
+    footer = row(
         text(footer_left, 14, color="text3"), spacer(), text(footer_right, 14, color="text3"),
         padding=[0, 6], margin=[-4, 0, 0, 0],
-    )
+    ) if footer_left or footer_right else None
     return b.document(
-        column(header, *children, footer, gap=16),
+        column(header, *children, footer, gap=16, minHeight=min_height),
         title=title,
         locale="zh-CN",
         background=[
@@ -236,9 +239,9 @@ def watermark_layer(word: str, size: int = 96, *, bottom: int = 4):
 
 
 def header(title: str, *, source: Source, watermark: str, subtitle: str | None = None, side: Any = None,
-           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None):
+           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None, rule: int = 7):
     """§5 header: dark rounded block, kicker / title / subtitle on the left, one thing on the right,
-    a 7px accent line along the bottom (a real ``border-bottom``, so it bends up the rounded corners),
+    a 7px accent line along the bottom (``rule``; a real ``border-bottom``, so it bends up the rounded corners),
     the watermark in the bottom-right corner under the right-side content."""
     pad = [24, 32, 22, 32] if slim else [30, 36, 28, 36]
     if bottom_padding is not None:
@@ -257,7 +260,7 @@ def header(title: str, *, source: Source, watermark: str, subtitle: str | None =
         background=[watermark_layer(watermark, 72 if slim else 96, bottom=2 if slim else 4)],
         style={
             "background": "head", "radius": 18, "padding": pad, "shadow": "head", "gap": 0,
-            "border": {"bottom": {"width": 7, "color": accent}},
+            "border": {"bottom": {"width": rule, "color": accent}},
         },
     )
 

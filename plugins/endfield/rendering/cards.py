@@ -16,13 +16,11 @@ import struct
 import zlib
 from dataclasses import dataclass, field, replace
 from functools import lru_cache, partial
-from io import BytesIO
 from pathlib import Path
 from time import perf_counter
 from typing import Any, Iterable, Sequence
 
 from loguru import logger
-from PIL import Image
 
 from otae_bot.infrastructure.http.asset_policy import asset_render_budget, asset_settings
 from otae_bot.infrastructure.http.client import fetch_many_resilient
@@ -50,7 +48,6 @@ from ..catalog.models import (
     EquipmentCatalogView,
     EquipmentView,
     AttendanceCardView,
-    AttendanceRoleView,
     GachaHistoryView,
     LEVEL_COLUMNS,
     LoadoutView,
@@ -233,156 +230,10 @@ async def draw_equipment_card(view: EquipmentView) -> bytes:
 
 
 async def draw_attendance_card(view: AttendanceCardView) -> bytes:
-    reward_urls = tuple(dict.fromkeys(
-        item.icon_url
-        for role in view.roles
-        for item in (*role.rewards, *role.milestones)
-        if item.icon_url
-    ))
-    reward_icons = await _centered_reward_icons(reward_urls) if reward_urls else {}
-    rows = []
-    for role in view.roles:
-        server_name = server_label(role.server_name) or "默认服务器"
-        reward_parts = []
-        for item in role.rewards:
-            icon_url = reward_icons.get(item.icon_url, "")
-            icon = (
-                f'<img class="attendance-reward-icon" src="{esc_attr(icon_url)}" '
-                f'alt="{esc_attr(item.name)}">'
-                if icon_url else ""
-            )
-            reward_parts.append(
-                f'<span class="attendance-reward">{icon}'
-                f'<span>{esc(item.name)} <b>× {item.count}</b></span></span>'
-            )
-        # Same three-way copy as the Arknights card: the headline is a fixed status
-        # label and the second line carries the detail, so an expired credential no
-        # longer renders as "<raw API error> / 无奖励明细".
-        if role.status == "success":
-            detail = (
-                f'<span class="attendance-rewards">{"".join(reward_parts)}</span>'
-                if reward_parts else "无奖励明细"
-            )
-        elif role.status == "already":
-            detail = "今日已签到，无需重复签到"
-        else:
-            detail = esc(role.message or "签到失败，请稍后重试")
-        monthly_count = (
-            f'<div class="attendance-meta"><span>当月累签</span><b>{role.monthly_count} 天</b></div>'
-            if role.monthly_count is not None else ""
-        )
-        rows.append(
-            f"""
-            <section class="attendance-row status-{esc(role.status)}">
-              <div class="role-main"><strong>{esc(role.nickname)}</strong><span>{esc(server_name)} · {esc(role.uid)}</span></div>
-              <div class="status"><div class="status-copy"><b>{esc(role.status_label)}</b><span>{detail}</span></div>{monthly_count}</div>
-              {_attendance_milestone_strip(role, reward_icons)}
-            </section>
-            """
-        )
-    return await _draw_neutral_card(
-        "attendance-card",
-        f"""
-        <header><div><small>ENDFIELD / SKLAND</small><h1>签到结果</h1></div><time>{esc(view.generated_at)}</time></header>
-        <main class="attendance-list">{''.join(rows) or '<div class="empty">没有可签到的角色</div>'}</main>
-        """,
-        extra_css="""
-        /* 移动端 QQ 预览缩略图在宽高比超过约 3:1 时会被裁切（旧版 min-height:420px
-           压线可用，重构后单账号内容高度塌到约 310px 才必须点开看全）。
-           min-height 提高到 430px（成品约 2560×860，2.98:1），多余空间和旧版一样
-           留在卡片下方，行式布局不变。 */
-        /* 背景沿用 _draw_neutral_card 的 32px 网格，不要在这里写纯色覆盖。 */
-        .attendance-card{min-height:430px;padding:24px;color:#222222}
-        .attendance-card header{margin-bottom:16px;padding:22px 24px;border:0;border-bottom:5px solid #dfec32;border-radius:4px;background:#292929;gap:24px}
-        .attendance-card header small{color:#c8c8c8;font-size:12px;letter-spacing:.16em}
-        .attendance-card header h1{font-size:34px;margin-top:7px;line-height:1.2}
-        .attendance-card header time{color:#d0d0d0;font-size:17px;max-width:38%;text-align:right;overflow-wrap:anywhere}
-        .attendance-card .attendance-list{display:grid;gap:12px;padding:0;border:0;background:none}
-        .attendance-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);min-height:112px;border:1px solid #cecece;border-left:5px solid #787878;border-radius:8px;background:#fff}
-        .attendance-row.status-already{border-left-color:#787878}
-        .attendance-row.status-failed{border-left-color:#787878;background:#fafafa}
-        .attendance-card .role-main,.attendance-card .status{min-width:0;padding:18px 20px}
-        .attendance-card .role-main{display:flex;flex-direction:column;justify-content:center;border-right:1px solid #e0e0e0;gap:5px}
-        .attendance-card .role-main strong{font-size:27px;line-height:1.4;color:#252525;overflow-wrap:anywhere}
-        .attendance-card .role-main span{color:#777777;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
-        .attendance-card .status{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
-        .attendance-card .status-copy{display:flex;flex:1 1 260px;min-width:0;flex-direction:column;justify-content:center}
-        .attendance-card .status-copy>b{font-size:21px;line-height:1.5;color:#333333;overflow-wrap:anywhere}
-        .attendance-card .status-already .status-copy>b{color:#666666}
-        .attendance-card .status-failed .status-copy>b{color:#333333}
-        .attendance-card .status-copy>span{margin-top:7px;color:#888888;font-size:16px;line-height:1.5;min-width:0;overflow-wrap:anywhere}
-        .attendance-rewards{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-        .attendance-reward{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-width:0;padding:5px 9px;border:1px solid #dddddd;border-radius:6px;background:#f5f5f5;color:#444444;line-height:1.4}
-        .attendance-reward>span{min-width:0;overflow-wrap:anywhere}
-        .attendance-reward-icon{width:40px;height:40px;flex:none;object-fit:contain}
-        .attendance-reward b{margin-left:3px;font-weight:700;color:#252525}
-        .attendance-meta{flex:0 1 118px;min-width:0;max-width:100%;padding:10px 13px;border:1px solid #d5d5d5;border-radius:6px;background:#eeeeee}
-        .attendance-meta span,.attendance-meta b{display:block;margin:0;overflow-wrap:anywhere}
-        .attendance-meta span{color:#777777;font-size:13px;font-weight:400;line-height:1.5}
-        .attendance-meta b{margin-top:3px;color:#333333;font-size:24px;line-height:1.3}
-        .attendance-card .empty{padding:26px;color:#777777;background:#f8f8f8;border:1px dashed #cccccc;border-radius:8px}
-        .attendance-milestones{grid-column:1/-1;display:flex;align-items:center;gap:22px;min-width:0;padding:12px 20px 14px;border-top:1px solid #e6e6e6}
-        .milestone-summary,.milestone-next{flex:none;min-width:0}
-        .milestone-summary{width:128px}
-        .milestone-next{width:176px;text-align:right}
-        .milestone-summary span,.milestone-next span{display:block;color:#777777;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
-        .milestone-summary b,.milestone-next b{display:block;margin-top:2px;color:#333333;font-size:20px;line-height:1.3;overflow-wrap:anywhere}
-        .milestone-summary small{margin-left:3px;color:#999999;font-size:14px;font-weight:400}
-        .milestone-track{flex:1 1 auto;min-width:0;display:grid;grid-template-columns:repeat(var(--days),minmax(0,1fr));grid-template-rows:auto 10px auto;column-gap:3px;row-gap:5px;align-items:end}
-        .milestone-node{grid-row:1;display:flex;flex-direction:column;align-items:center;min-width:0;color:#9a9a9a}
-        .milestone-node img{width:100%;max-width:26px;aspect-ratio:1;object-fit:contain}
-        .milestone-node b{font-size:13px;line-height:1.2;white-space:nowrap}
-        .milestone-node.reached{color:#252525}
-        .milestone-cell{grid-row:2;height:10px;border-radius:2px;background:#e3e3e3}
-        .milestone-cell.done{background:#3a3a3a}
-        .milestone-cell.milestone{box-shadow:inset 0 0 0 2px #8f8f8f}
-        .milestone-cell.milestone.done{box-shadow:none;background:#1f1f1f}
-        .milestone-day{grid-row:3;justify-self:center;color:#8a8a8a;font-size:12px;line-height:1.2;white-space:nowrap}
-        """,
-    )
+    """签到结果卡，Afterglow 版本在 ``attendance.py``。"""
+    from .attendance import draw_attendance_card as draw
 
-
-def _attendance_milestone_strip(role: AttendanceRoleView, icons: dict[str, str]) -> str:
-    days = role.calendar_days or 0
-    if role.monthly_count is None or days <= 0 or not role.milestones:
-        return ""
-    signed = max(0, min(role.monthly_count, days))
-    milestones = [item for item in role.milestones if 1 <= item.day <= days]
-    if not milestones:
-        return ""
-    milestone_days = {item.day for item in milestones}
-    nodes = []
-    labels = []
-    for item in milestones:
-        icon_url = icons.get(item.icon_url, "")
-        icon = f'<img src="{esc_attr(icon_url)}" alt="嵌晶玉">' if icon_url else ""
-        reached = " reached" if item.day <= signed else ""
-        nodes.append(
-            f'<div class="milestone-node{reached}" style="grid-column:{item.day}">{icon}<b>{item.count}</b></div>'
-        )
-        labels.append(f'<span class="milestone-day" style="grid-column:{item.day}">{item.day}</span>')
-    cells = "".join(
-        f'<i class="milestone-cell{" done" if day <= signed else ""}{" milestone" if day in milestone_days else ""}"'
-        f' style="grid-column:{day}"></i>'
-        for day in range(1, days + 1)
-    )
-    claimed = sum(item.count for item in milestones if item.day <= signed)
-    total = sum(item.count for item in milestones)
-    upcoming = next((item for item in milestones if item.day > signed), None)
-    if upcoming is None:
-        next_copy = "<span>本月嵌晶玉</span><b>已全部领取</b>"
-    else:
-        next_copy = (
-            f"<span>下一档 第 {upcoming.day} 天 × {upcoming.count}</span>"
-            f"<b>还需签到 {upcoming.day - signed} 天</b>"
-        )
-    return f"""
-    <div class="attendance-milestones">
-      <div class="milestone-summary"><span>嵌晶玉里程碑</span><b>{claimed}<small>/ {total}</small></b></div>
-      <div class="milestone-track" style="--days:{days}">{''.join(nodes)}{cells}{''.join(labels)}</div>
-      <div class="milestone-next">{next_copy}</div>
-    </div>
-    """
+    return await draw(view)
 
 
 async def draw_daily_dashboard_card(view: DailyDashboardView) -> bytes:
@@ -2970,44 +2821,6 @@ async def _image_data_url(url: str) -> str:
 
 async def _image_data_urls(urls: Iterable[str]) -> dict[str, str]:
     return (await _prepare_assets(urls, inline=True)).urls
-
-
-async def _centered_reward_icons(urls: Iterable[str]) -> dict[str, str]:
-    """森空岛奖励图标的可见图形普遍偏在画布上方，CSS 居中的是画布而非图形，
-    会显得图标比文字高出一截（issue #16）。下载后按 alpha 通道裁掉透明边，
-    再把图形放回正方形画布中心，让对齐作用于可见图形本身。"""
-    downloaded = await _image_data_urls(urls)
-    return {
-        url: _centered_png_data_url(data_url) or data_url
-        for url, data_url in downloaded.items()
-    }
-
-
-def _centered_png_data_url(data_url: str) -> str:
-    """Trim transparent padding and re-center the artwork; empty string on failure."""
-    header, sep, payload = data_url.partition(",")
-    if not sep or not header.strip().endswith(";base64"):
-        return ""
-    try:
-        content = base64.b64decode(payload)
-        with Image.open(BytesIO(content)) as image:
-            image.load()
-            if image.mode != "RGBA":
-                image = image.convert("RGBA")
-            alpha = image.getchannel("A").point(lambda v: 255 if v > 16 else 0)
-            bbox = alpha.getbbox()
-            if bbox is None:
-                return ""
-            art = image.crop(bbox)
-        side = max(art.size)
-        canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-        canvas.paste(art, ((side - art.width) // 2, (side - art.height) // 2), art)
-        buffer = BytesIO()
-        canvas.save(buffer, "PNG", optimize=True)
-        return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
-    except Exception:
-        logger.debug("[endfield] reward icon recenter skipped", exc_info=True)
-        return ""
 
 
 ASSET_RETRY_BASE_DELAY_SECONDS = 0.25
