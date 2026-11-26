@@ -93,7 +93,8 @@ def normal_px(size: float) -> int:
 
 
 #: How much lower takumi sets the glyphs in a line box than Chrome did in the designs (px, measured per
-#: font size and line height with scripts/render/measure_endfield_glyph_drop.py; ``None`` is ``normal``).
+#: font size, line height and optionally weight in context: the approved design HTML in Chromium against the
+#: card rendered with the same data, per text element; ``None`` is ``normal``).
 #: Measured pairs win; any other pair falls back to ``model_drop`` (the font metrics), measure it when it matters. takumi places the baseline with the font's OS/2 metrics (1.056 / 0.271 em),
 #: Chrome with hhea (0.928 / 0.244 em) rounded to pixels. Texts are lifted by it, their box kept in place,
 #: so baseline-aligned rows of different sizes line up as in the design and stay as tall.
