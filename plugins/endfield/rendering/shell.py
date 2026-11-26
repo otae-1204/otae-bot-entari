@@ -81,8 +81,13 @@ def lh(size: float, line: float | None = None) -> float:
     """A line-height ratio the renderer draws exactly. ``None`` is CSS ``normal`` (Chrome rounds it to whole
     pixels); an explicit ratio lands on the nearest half pixel, one device pixel at 2x: takumi rounds each
     line box up to device pixels, so 23.4px lines would otherwise draw at 24."""
-    pixels = round(size * NORMAL) if line is None else round(size * line * 2) / 2
+    pixels = normal_px(size) if line is None else round(size * line * 2) / 2
     return line_height(pixels, size)
+
+
+def normal_px(size: float) -> int:
+    """Chrome's ``line-height: normal`` box: hhea ascent and descent, each rounded to whole pixels."""
+    return round(_HHEA[0] * size) + round(_HHEA[1] * size)
 
 
 #: How much lower takumi sets the glyphs in a line box than Chrome did in the designs (px, measured per
@@ -93,7 +98,7 @@ def lh(size: float, line: float | None = None) -> float:
 GLYPH_DROP = {
     (14, None): 0, (14, 1.0): 0, (14, 1.15): 0, (14, 1.2): 0.5, (14, 1.35): 0.5, (14, 1.5): 1,
     (15, None): 1, (15, 1.1): 1, (15, 1.56): 1.5, (15, 1.58): 1.5,
-    (16, None): 0.5, (16, 1.0): 0, (17, None): 0, (20, None): 0, (20, 1.15): 1, (62, 1.04): 3,
+    (16, None): 0.5, (16, 1.0): 0, (17, None): 0, (17, 1.4): 1.5, (20, None): 0, (20, 1.15): 1, (62, 1.04): 3,
 }
 
 
@@ -105,7 +110,7 @@ _OS2 = (1.056, 0.271)
 def model_drop(size: float, line: float | None) -> float:
     """``GLYPH_DROP`` for a pair nobody measured yet, from the font metrics: Chrome puts the baseline at
     half-leading + rounded hhea ascent, takumi at half-leading + OS/2 ascent; rounded to half pixels (2x)."""
-    pixels = line_height(round(size * NORMAL) if line is None else round(size * line * 2) / 2, size) * size
+    pixels = lh(size, line) * size
     ascent, descent = round(_HHEA[0] * size), round(_HHEA[1] * size)
     chrome = (pixels - ascent - descent) / 2 + ascent
     takumi = (pixels - (_OS2[0] + _OS2[1]) * size) / 2 + _OS2[0] * size

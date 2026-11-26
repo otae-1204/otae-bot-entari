@@ -76,7 +76,9 @@ def _sanity(account: DailyAccountView):
     numbers = ef.row(
         ef.text(_value(account.stamina_current), 82, weight=700, line=1.05, letterSpacing=-4.5, wrap=False),
         ef.text(f"/ {_value(account.stamina_max)}", 27, color="text3", line=1.05, wrap=False),
+        # Chrome's baseline row is 84.4px high (the 86.1px line box of the 82px number overhangs it).
         gap=8, align="baseline", margin=[10, 0, 0, 0], padding=[0, 0, 0 if full else 12, 0],
+        height=84.5 + (0 if full else 12),
     )
     if full:
         state = ef.tag(FULL, "solid", 17)
@@ -118,7 +120,7 @@ def _metric(label: str, current: int | None, total: int | None, *, done_text: st
                 b.span(f" / {_value(total)}", font_size=22, font_weight=400, color="text3"),
             ],
             max_lines=1,
-            style={"lineHeight": 1.1},
+            style=ef.lifted(32, 1.1, {"fontSize": 32, "lineHeight": ef.lh(32, 1.1)}),
         ),
         gap=12, align="baseline",
     )
@@ -148,7 +150,8 @@ def _account(account: DailyAccountView, index: int, avatars: dict[str, str]):
     return ef.list_panel(
         _id_block(account, index, avatars, side=_level(account)),
         ef.hline(),
-        ef.row(_sanity(account), metrics, gap=28, align="stretch", padding=[20, 26, 24, 26]),
+        # The approved card's body is 235.2px high whatever the sanity state (its metric rows set it).
+        ef.row(_sanity(account), metrics, gap=28, align="stretch", padding=[20, 26, 24, 26], minHeight=279),
         highlight=account.stamina_recover_text == FULL,
     )
 
