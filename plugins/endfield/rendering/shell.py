@@ -194,12 +194,19 @@ def page(*children: Any, header: Any, footer_left: str = "", footer_right: str =
 # --- header -------------------------------------------------------------------------------------------------------
 
 
-def head_tag(content: str):
-    """Outlined header tag (counts, states): white 82 %, never yellow."""
+def head_tag(content: str, *, scale: float = 1):
+    """Outlined header tag (counts, states): white 82 %, never yellow; bold like the designs' ``.head``.
+    ``scale`` is the header's (wide cards, §5)."""
     return b.stack(
-        text(content, 16, weight=500, color="headTag", line=1.3, letterSpacing=1.9),
-        style={"padding": [5, 12], "radius": 6, "border": {"color": "headLine", "width": 1}, "gap": 0},
+        text(content, 16 * scale, weight=700, color="headTag", line=1.3, letterSpacing=1.9 * scale),
+        style={"padding": [5 * scale, 12 * scale], "radius": 6 * scale, "border": {"color": "headLine", "width": 1},
+               "gap": 0},
     )
+
+
+def header_scale(width: int) -> float:
+    """§5 宽卡等比放大: a 1600 or 1920 card draws its whole header at width / 1280."""
+    return width / WIDTH
 
 
 #: §5 watermark letter-spacing: -4px at 96px, -3px at 72px (the slim header), i.e. -1/24 em.
@@ -230,37 +237,52 @@ def _watermark_png(word: str) -> tuple[bytes, int]:
     return buffer.getvalue(), image.width
 
 
-def watermark_layer(word: str, size: int = 96, *, bottom: int = 4):
+def watermark_layer(word: str, size: float = 96, *, bottom: float = 4, right: float = 24):
     """§5 watermark, a background layer of the header: bottom-right, letters ~4px above the accent line."""
     png, pixel_width = _watermark_png(word)
     width = pixel_width / 2 * size / 96
     return b.image_layer(data_uri(png, "image/png"), size=round(width, 1), opacity=0.048,
-                         position={"x": "end", "y": "end", "offsetX": 24, "offsetY": bottom})
+                         position={"x": "end", "y": "end", "offsetX": right, "offsetY": bottom})
+
+
+def _half(value: float) -> float:
+    """Half pixels: one device pixel at 2x."""
+    return round(value * 2) / 2
 
 
 def header(title: str, *, source: Source, watermark: str, subtitle: str | None = None, side: Any = None,
-           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None):
+           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None, width: int = WIDTH):
     """§5 header: dark rounded block, kicker / title / subtitle on the left, one thing on the right,
-    a 7px accent line along the bottom (§5; a real ``border-bottom``, so it bends up the rounded corners),
-    the watermark in the bottom-right corner under the right-side content."""
+    a 7px accent line along the bottom (a real ``border-bottom``, so it bends up the rounded corners),
+    the watermark in the bottom-right corner under the right-side content.
+
+    ``width`` is the card's: on 1600 / 1920 cards the whole header grows by width / 1280 (§5 宽卡等比放大):
+    paddings, accent line, kicker, title, subtitle, watermark. A ``head_tag`` on the right takes the same
+    ``scale=header_scale(width)``.
+    """
+    s = header_scale(width)
     pad = [24, 32, 22, 32] if slim else [30, 36, 28, 36]
     if bottom_padding is not None:
         pad[2] = bottom_padding
-    kicker = 14 if slim else 15
+    pad = [_half(value * s) for value in pad]
+    kicker = (14 if slim else 15) * s
     left = column(
-        # The designs' 600 picks HarmonyOS Sans Bold (their @font-face maps 600–900 to it).
+        # The designs' @font-face maps 400–500 to Regular and 600–900 to Bold: their 600 kicker is Bold,
+        # their 500 subtitle Regular.
         text(f"ENDFIELD / {source}", kicker, weight=700, color="headText3", letterSpacing=kicker * 0.24),
-        text(title, 36 if slim else 44, weight=700, color="headText", line=1.1, margin=[6 if slim else 8, 0, 0, 0]),
-        subtitle and text(subtitle, 19, weight=500, color="headText2", margin=[8, 0, 0, 0]),
+        text(title, (36 if slim else 44) * s, weight=700, color="headText", line=1.1,
+             margin=[_half((6 if slim else 8) * s), 0, 0, 0]),
+        subtitle and text(subtitle, 19 * s, weight=400, color="headText2", margin=[_half(8 * s), 0, 0, 0]),
         grow=1, minWidth=0,
     )
     right = side is not None and column(side, align="end", shrink=0)
     return b.stack(
-        row(left, right, gap=24, align="start"),
-        background=[watermark_layer(watermark, 72 if slim else 96, bottom=2 if slim else 4)],
+        row(left, right, gap=_half(24 * s), align="start"),
+        background=[watermark_layer(watermark, (72 if slim else 96) * s, bottom=_half((2 if slim else 4) * s),
+                                    right=_half(24 * s))],
         style={
             "background": "head", "radius": 18, "padding": pad, "shadow": "head", "gap": 0,
-            "border": {"bottom": {"width": 7, "color": accent}},
+            "border": {"bottom": {"width": _half(7 * s), "color": accent}},
         },
     )
 
@@ -403,6 +425,7 @@ __all__ = [
     "frame",
     "head_tag",
     "header",
+    "header_scale",
     "hline",
     "lh",
     "lifted",

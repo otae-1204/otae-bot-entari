@@ -47,7 +47,7 @@ def _id_block(account: DailyAccountView, index: int, avatars: dict[str, str], *,
         grow=1, shrink=1, minWidth=0,
     )
     return ef.row(
-        ef.text(f"{index:02d}", 15, weight=500, color="text3", letterSpacing=1.2, padding=[0, 15, 0, 0]),
+        ef.text(f"{index:02d}", 15, weight=700, color="text3", letterSpacing=1.2, padding=[0, 15, 0, 0]),
         ef.vline(),
         _avatar(account, avatars),
         ident,
@@ -135,7 +135,7 @@ def _metric(label: str, current: int | None, total: int | None, *, done_text: st
 def _account(account: DailyAccountView, index: int, avatars: dict[str, str]):
     if account.status != "ok":
         return ef.list_panel(
-            _id_block(account, index, avatars, side=ef.text("查询失败", 15, weight=500, color="text3")),
+            _id_block(account, index, avatars, side=ef.text("查询失败", 15, weight=400, color="text3")),
             ef.hline(),
             b.stack(ef.error_block(account.message or "查询失败，请稍后重试"),
                     style={"padding": [18, 26, 22, 26], "gap": 0}),
