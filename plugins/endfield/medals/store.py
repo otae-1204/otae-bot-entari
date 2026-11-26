@@ -18,11 +18,15 @@ from otae_bot.infrastructure.storage.json_store import JsonStore
 
 from ..catalog.models import MedalBaselineView, MedalItemView, MedalSnapshotView
 from ..catalog.snapshot_store import persist_snapshot
+from ..catalog.views.medals import plain_medal_text
 
 _DEFAULT_PATH = str(Path("data") / "endfield" / "medal_snapshot.json")
 
 # 仅取已知字段，容忍磁盘上多余/缺失键（手动编辑或未来字段增删）
 _MEDAL_ITEM_FIELDS = frozenset(MedalItemView.__dataclass_fields__)
+# 旧快照里的文案可能还带游戏行内标记（<image=…> 等），读出时清掉，不必等来源修订变化重抓。
+_MEDAL_TEXT_FIELDS = ("description", "condition", "plate_condition", "next_description", "next_condition")
+_MEDAL_TIER_FIELDS = ("tier_desc", "tier_cond")
 
 
 class MedalSnapshotStore:
@@ -84,9 +88,7 @@ def _dict_to_snapshot(data: dict[str, Any]) -> MedalSnapshotView:
     medals: list[MedalItemView] = []
     for raw in data.get("medals") or []:
         if isinstance(raw, dict):
-            medals.append(
-                MedalItemView(**{k: v for k, v in raw.items() if k in _MEDAL_ITEM_FIELDS})
-            )
+            medals.append(_dict_to_medal(raw))
     level_raw = data.get("level_counts")
     level_counts = (
         {int(k): int(v) for k, v in level_raw.items()}
@@ -111,6 +113,20 @@ def _dict_to_snapshot(data: dict[str, Any]) -> MedalSnapshotView:
         upgradable_count=int(data.get("upgradable_count") or 0),
         category_counts=category_counts,
     )
+
+
+def _dict_to_medal(raw: dict[str, Any]) -> MedalItemView:
+    fields = {k: v for k, v in raw.items() if k in _MEDAL_ITEM_FIELDS}
+    for key in _MEDAL_TEXT_FIELDS:
+        if isinstance(fields.get(key), str):
+            fields[key] = plain_medal_text(fields[key])
+    for key in _MEDAL_TIER_FIELDS:
+        if isinstance(fields.get(key), dict):
+            fields[key] = {
+                level: plain_medal_text(text) if isinstance(text, str) else text
+                for level, text in fields[key].items()
+            }
+    return MedalItemView(**fields)
 
 
 def _baseline_to_dict(baseline: MedalBaselineView) -> dict[str, Any]:

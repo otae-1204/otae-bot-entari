@@ -64,6 +64,22 @@ class MedalStoreRoundTripTest(unittest.TestCase):
         self.assertEqual(snap.version, "")
         self.assertEqual(snap.level_counts, {})
 
+    def test_stored_markup_is_cleaned_on_load(self):
+        """旧快照里「洗尽浊蓝」条件带的 <image=…> 标记读出时就清掉。"""
+        raw_condition = (
+            "在「危机合约 浸蓝测试作战」中，成功达成指标总计20"
+            '<image="Common/icon_contingency_contract_entry_black" width=30 height=30>及以上的挑战'
+        )
+        snap = _dict_to_snapshot({"medals": [{
+            "medal_id": "achv_event_contingency_contract_1", "name": "“洗尽浊蓝”",
+            "condition": raw_condition, "tier_cond": {"1": raw_condition},
+            "description": "<@ba.x>污秽</>的蓝色",
+        }]})
+        medal = snap.medals[0]
+        self.assertEqual(medal.condition, "在「危机合约 浸蓝测试作战」中，成功达成指标总计20及以上的挑战")
+        self.assertEqual(medal.tier_cond, {"1": medal.condition})
+        self.assertEqual(medal.description, "污秽的蓝色")
+
 
 class MedalSnapshotStoreTest(unittest.IsolatedAsyncioTestCase):
     # current/baseline 的存取契约与档案共用 test_endfield_archive.SnapshotStoreTest。
@@ -648,6 +664,27 @@ class AkedataMedalSnapshotTest(unittest.TestCase):
         self.assertEqual(snap.level_counts, {3: 2})
         self.assertEqual(snap.upgradable_count, 1)
         self.assertEqual(snap.platable_count, 1)
+
+    def test_build_akedata_snapshot_strips_inline_markup(self):
+        """AKEData 文案里的图标 / 按键 / 样式标记不进快照（线上「洗尽浊蓝」条件露出 <image=…>）。"""
+        from plugins.endfield.catalog.service import build_akedata_medal_snapshot
+
+        achievement, type_table, i18n = self._tables()
+        i18n.update({
+            "3001": '成功达成指标总计20<image="Common/icon_contingency_contract_entry_black" width=30 height=30>及以上的挑战',
+            "3002": "按住<image=\"KeyIcon/icon_key_alt\" scale=1.3>点击<action=common_interact><@gd.key>此处</>",
+            "3003": "<image>Reading/collection_ldz_sun</image>多行\n描述",
+        })
+        achievement["achv_test_single"]["levelInfos"]["3"].update({
+            "completeDesc": {"id": "3003"},
+            "conditions": [{"desc": {"id": "3001"}}, {"desc": {"id": "3002"}}],
+        })
+        achievement["achv_test_single"]["plateConditions"] = [{"desc": {"id": "3001"}}]
+        medal = next(m for m in build_akedata_medal_snapshot(achievement, type_table, i18n).medals
+                     if m.medal_id == "achv_test_single")
+        self.assertEqual(medal.condition, "成功达成指标总计20及以上的挑战；按住点击此处")
+        self.assertEqual(medal.description, "多行\n描述")
+        self.assertEqual(medal.plate_condition, "成功达成指标总计20及以上的挑战")
 
     def test_akedata_snapshot_plugs_into_md5_association(self):
         """AKEData 快照（achv_id 主键）与森空岛 hex 经 md5 关联，缺章判定正确。"""
