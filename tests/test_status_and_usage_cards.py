@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta
@@ -23,12 +24,17 @@ from otae_bot.infrastructure.recent_alerts import Alert
 from plugins.status import handlers as status_handlers
 from tests.support.dispatch import run_scenarios
 from plugins.status.collect import Job, Meter, StatusSnapshot
-from plugins.status.presentation import panel_html as status_panel
+from plugins.status.presentation import panel as status_panel_node
 from plugins.usage_stats.presentation import format_text
 from plugins.usage_stats.presentation import panel_html as stats_panel
 from plugins.usage_stats.query import parse_query
 
 NOW = datetime(2026, 10, 27, 15, 0, 0)
+
+
+def status_panel(snapshot, *, detail):
+    """The panel's words: every text the Afterglow document carries, as one string."""
+    return json.dumps(status_panel_node(snapshot, detail=detail).to_dict(), ensure_ascii=False)
 PLUGINS = ["endfield", "hyw", "radar"]
 
 
@@ -88,10 +94,9 @@ class StatusCardTests(unittest.TestCase):
         for shown in ("localhost:5500", "12 个群", "窥视", "群管理", "HTTPStatusError: 502", "上游 502", "Python", "仅超管私聊可见"):
             self.assertIn(shown, html)
 
-    def test_untrusted_text_is_escaped(self):
-        html = status_panel(snapshot(alerts=[Alert(NOW, "ERROR", "x", "<script>bad()</script>")]), detail=True)
-        self.assertNotIn("<script>", html)
-        self.assertIn("&lt;script&gt;", html)
+    def test_untrusted_text_stays_plain_text(self):
+        text = status_panel(snapshot(alerts=[Alert(NOW, "ERROR", "x", "<script>bad()</script>")]), detail=True)
+        self.assertIn("<script>bad()</script>", text)
 
 
 class QueryTests(unittest.TestCase):
