@@ -12,13 +12,19 @@ skia-python==138.0
 opencv-python>=4.5.0
 numpy>=1.21.0
 playwright>=1.30.0
-pydantic>=2.0.0
+pydantic>=2.10
 pytz
 pypinyin
 apscheduler>=3.10.0
 PyYAML>=6.0
 pycryptodome>=3.20.0
 psutil>=5.9
+
+# ── Afterglow Frame 出图 SDK ──
+# 不发布到 PyPI：wheel 由 scripts/sync_afterglow_sdk.py 从上游 Afterglow-Frame 构建，
+# 版本号带上游提交（0.1.0+g<提交>），收在 vendor/wheels/。升级只跑那个脚本。
+--find-links vendor/wheels
+afterglow-frame==0.1.0+g57c58a5
 
 # ── HYW 搜索问答的核心库 ──
 # 这两个包不发布到 PyPI，源码收在 vendor/hyw-frontier/ 里，以可编辑方式装。
