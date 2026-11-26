@@ -118,12 +118,22 @@ def tag(content: str, look: dict[str, Any]):
                           "background": look["background"], **({"border": look["border"]} if "border" in look else {})})
 
 
+def paragraph(content: str, size: float, *, line: float, margin: list[float], **style: Any):
+    """``white-space: pre-wrap`` text: the game's copy breaks lines with ``\\n``, one text per line."""
+    if "\n" not in content:
+        return ef.text(content, size, line=line, margin=margin, **style)
+    height = ef.lh(size, line) * size
+    lines = [ef.text(part, size, line=line, **style) if part.strip()
+             else b.stack(style={"height": height, "gap": 0}) for part in content.split("\n")]
+    return ef.column(*lines, margin=margin)
+
+
 def copy(description: str, condition: str, *, first_margin: float):
     """``.medal-desc`` 17/1.55，``.medal-cond`` 15/1.55 --text-2（上一段之后 2px）。"""
     return [
-        description and ef.text(description, 17, line=1.55, margin=[first_margin, 0, 0, 0]),
-        condition and ef.text(condition, 15, color="text2", line=1.55,
-                              margin=[2 if description else first_margin, 0, 0, 0]),
+        description and paragraph(description, 17, line=1.55, margin=[first_margin, 0, 0, 0]),
+        condition and paragraph(condition, 15, color="text2", line=1.55,
+                                margin=[2 if description else first_margin, 0, 0, 0]),
     ]
 
 

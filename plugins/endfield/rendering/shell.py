@@ -109,6 +109,8 @@ GLYPH_DROP = {
     (17, None, 400): 1, (18, None, 700): 0, (19, None, 700): 0.5,
     # medal statistics card, measured in context against A_medal_stats_real_r3 (20 medal tiles)
     (28, None): 0.5, (20, 1.4): 0.5, (17, 1.55): 1, (15, 1.55): 1.5,
+    # missing-medal card stage labels (当前档位 / 升级后), measured in context against A_medal_missing_real_r5
+    (14, 1.4): 1,
 }
 
 
@@ -267,7 +269,8 @@ def _half(value: float) -> float:
 
 
 def header(title: str, *, source: Source, watermark: str, subtitle: str | None = None, side: Any = None,
-           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None, width: int = WIDTH):
+           slim: bool = False, accent: str = "accent", bottom_padding: int | None = None, width: int = WIDTH,
+           align: str = "start", below: Any = None):
     """§5 header: dark rounded block, kicker / title / subtitle on the left, one thing on the right,
     a 7px accent line along the bottom (a real ``border-bottom``, so it bends up the rounded corners),
     the watermark in the bottom-right corner under the right-side content.
@@ -275,6 +278,9 @@ def header(title: str, *, source: Source, watermark: str, subtitle: str | None =
     ``width`` is the card's: on 1600 / 1920 cards the whole header grows by width / 1280 (§5 宽卡等比放大):
     paddings, accent line, kicker, title, subtitle, watermark. A ``head_tag`` on the right takes the same
     ``scale=header_scale(width)``.
+
+    ``align`` is the cross-axis alignment of the left block and the right-side content (``center`` for tall art
+    on the right, ``.x-head.has-art``); ``below`` goes under the subtitle in the left block (counts, chips).
     """
     s = header_scale(width)
     pad = [24, 32, 22, 32] if slim else [30, 36, 28, 36]
@@ -289,11 +295,12 @@ def header(title: str, *, source: Source, watermark: str, subtitle: str | None =
         text(title, (36 if slim else 44) * s, weight=700, color="headText", line=1.1,
              margin=[_half((6 if slim else 8) * s), 0, 0, 0]),
         subtitle and text(subtitle, 19 * s, weight=400, color="headText2", margin=[_half(8 * s), 0, 0, 0]),
+        below,
         grow=1, minWidth=0,
     )
     right = side is not None and column(side, align="end", shrink=0)
     return b.stack(
-        row(left, right, gap=_half(24 * s), align="start"),
+        row(left, right, gap=_half(24 * s), align=align),
         background=[watermark_layer(watermark, (72 if slim else 96) * s, bottom=_half((2 if slim else 4) * s),
                                     right=_half(24 * s))],
         style={
