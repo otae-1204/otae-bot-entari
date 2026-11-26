@@ -20,6 +20,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$script:Supervising = $false
 $Project = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $RuntimeDir = Join-Path $Project 'data\render-server'
 $Config = Join-Path $RuntimeDir 'render-server.config.json'
@@ -43,7 +44,7 @@ function Write-Log([string]$File, [string]$Text) {
 function Fail([string]$Text) {
     Write-Host "[ERROR] $Text" -ForegroundColor Red
     # Under the scheduled task nobody sees the console: keep the reason in the supervisor log.
-    if (Test-Path $LogDir) { Write-Log (Join-Path $LogDir 'supervisor.log') "error: $Text" }
+    if ($script:Supervising -and (Test-Path $LogDir)) { Write-Log (Join-Path $LogDir 'supervisor.log') "error: $Text" }
     exit 1
 }
 
@@ -104,6 +105,7 @@ function Get-Health([hashtable]$Server) {
 }
 
 function Invoke-Run {
+    $script:Supervising = $true
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     $server = Read-ServerConfig
     if ($server.Port -ge $ReservedFrom) { Fail "Port $($server.Port) is in Windows' dynamic range ($ReservedFrom-65535); pick one below, e.g. 41770." }
@@ -127,6 +129,8 @@ function Invoke-Run {
         $process = Start-Process -FilePath $nodePath -ArgumentList @("`"$Main`"", "`"$Marker`"") `
             -WorkingDirectory $RuntimeDir -RedirectStandardOutput $out -RedirectStandardError $err `
             -NoNewWindow -PassThru
+        # Touch the handle now: without it ExitCode stays empty after the process is gone.
+        $null = $process.Handle
         $process.WaitForExit()
         Write-Log $supervisorLog "exit: code $($process.ExitCode)"
         if (Test-Path $StopFlag) {
