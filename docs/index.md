@@ -16,6 +16,7 @@
 | [operations/endfield_gacha_batch_scripts.md](operations/endfield_gacha_batch_scripts.md) | 终末地寻访批量脚本使用说明 | 现行 |
 | [operations/endfield_ownership_stats_operations.md](operations/endfield_ownership_stats_operations.md) | 终末地持有率刷新运维日志 | 现行 |
 | [operations/live_testing.md](operations/live_testing.md) | 实测（双向限制的测试 bot） | 现行 |
+| [operations/render_server.md](operations/render_server.md) | 出图服务（Afterglow render-server） | 现行 |
 | [operations/rsshub_selfhost.md](operations/rsshub_selfhost.md) | RSSHub 自建部署手册 | 现行 |
 | [operations/setup.md](operations/setup.md) | 首次安装 | 现行 |
 | [operations/troubleshooting.md](operations/troubleshooting.md) | 故障排查 | 现行 |
