@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import importlib.util
 import sys
 import types
@@ -304,28 +303,25 @@ class EndfieldAssetFetchTests(unittest.TestCase):
             }
             return resolved, {url: "deadline" for url, item in resolved.items() if item is None}
 
+        operator = importlib.import_module("endfield_asset_test.rendering.operator")
         with health_module.track_render_health() as health, patch.object(draw, "fetch_many_resilient", side_effect=fake_fetch):
-            prepared = asyncio.run(draw._prepare_operator_card_html(view, inline=True))
-        return prepared, requested, health, portrait
+            art = asyncio.run(operator.load_art(view))
+        return art, requested, health, portrait
 
     def test_operator_card_art_slot_uses_portrait_not_avatar(self):
         # /zmd 啥子：陈千语的立绘位必须是 characterportrait，而不是头像。
-        prepared, requested, health, portrait = self._chen_qianyu_card(portrait_ok=True)
+        art, requested, health, portrait = self._chen_qianyu_card(portrait_ok=True)
         self.assertEqual(requested, [portrait])
-        art = base64.b64encode(b"art:" + portrait.encode()).decode("ascii")
-        self.assertIn(f'<img src="data:image/png;base64,{art}" alt="陈千语">', prepared.html)
+        self.assertEqual(art.portrait, b"art:" + portrait.encode())
         self.assertTrue(health.complete)
-        self.assertTrue(prepared.complete)
 
     def test_operator_card_portrait_miss_never_falls_back_to_avatar(self):
         # characterportrait 原图十几 MB，超出素材预算时曾拿 charremoteicon 头像顶替，
         # 且整卡仍算完整被缓存；现在立绘位留空，整卡标记缺图不进缓存。
-        prepared, requested, health, portrait = self._chen_qianyu_card(portrait_ok=False)
+        art, requested, health, portrait = self._chen_qianyu_card(portrait_ok=False)
         self.assertEqual(requested, [portrait])
-        self.assertNotIn('alt="陈千语"', prepared.html)
-        self.assertIn('<div class="portrait-fallback">陈</div>', prepared.html)
+        self.assertIsNone(art.portrait)
         self.assertFalse(health.complete)
-        self.assertFalse(prepared.complete)
 
     def test_nested_weapon_info_tags_render_inner_key(self):
         draw = _load_draw()
@@ -344,24 +340,6 @@ class EndfieldAssetFetchTests(unittest.TestCase):
         self.assertNotIn("&lt;/&gt;", html)
         self.assertIn("info-note", html)
         self.assertIn("身形如风", html)
-
-    def test_ultimate_meta_uses_cooldown_field(self):
-        draw = _load_draw()
-        skill = SkillView(
-            "ult",
-            "冰山呼告",
-            category="终结技",
-            levels=[
-                models.SkillLevelView(
-                    "Lv9",
-                    9,
-                    values={"所需能量": "200", "冷却时间": "20s"},
-                )
-            ],
-        )
-        html = draw.skill_meta(skill)
-        self.assertIn("20s", html)
-        self.assertIn("200", html)
 
 
 if __name__ == "__main__":

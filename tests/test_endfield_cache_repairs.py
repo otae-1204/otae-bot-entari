@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import tempfile
 import time
@@ -321,18 +320,16 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
 
     async def operator_card(self):
         from otae_bot.infrastructure.http.asset_policy import asset_render_budget
-        from plugins.endfield.rendering import cards
+        from plugins.endfield.rendering import operator
         from plugins.endfield.rendering.health import track_render_health
 
         with track_render_health() as health, asset_render_budget(0.5):
-            prepared = await cards._prepare_operator_card_html(self.view, inline=True)
-        return prepared, health
+            art = await operator.load_art(self.view)
+        return art, health
 
-    def assert_portrait(self, prepared, health):
-        art = base64.b64encode(b"wulfa-portrait").decode("ascii")
-        self.assertIn(f'<img src="data:image/png;base64,{art}" alt="洛茜">', prepared.html)
+    def assert_portrait(self, art, health):
+        self.assertEqual(art.portrait, b"wulfa-portrait")
         self.assertTrue(health.complete)
-        self.assertTrue(prepared.complete)
         avatars = ("/charremoteicon/", "/charicon/", "/charroundicon/")
         self.assertFalse(
             [url for url, _tag in self.requested if any(part in url for part in avatars)]
@@ -354,15 +351,15 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
         from plugins.endfield.cold_start import remote_assets_cold
 
         self.assertFalse(await remote_assets_cold([self.portrait], namespace="endfield-assets"))
-        prepared, health = await self.operator_card()
-        self.assert_portrait(prepared, health)
+        art, health = await self.operator_card()
+        self.assert_portrait(art, health)
         self.assertEqual(self.requested, [])
 
     async def test_stale_gacha_copy_is_revalidated_in_place(self):
         await self.seed_gacha_banner(age=7200)
         self.network = "304"
-        prepared, health = await self.operator_card()
-        self.assert_portrait(prepared, health)
+        art, health = await self.operator_card()
+        self.assert_portrait(art, health)
         self.assertEqual(self.requested, [(self.portrait, '"v1"')])
         self.assertTrue(self.disk.flush(5))
         # 304 刷新的是借来的那一行，不再复制一份十几 MB 的立绘。
@@ -372,8 +369,8 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stale_gacha_copy_paints_when_revalidation_misses_budget(self):
         await self.seed_gacha_banner(age=7200)
-        prepared, health = await self.operator_card()
-        self.assert_portrait(prepared, health)
+        art, health = await self.operator_card()
+        self.assert_portrait(art, health)
         self.assertEqual(self.requested, [(self.portrait, '"v1"')])
 
     async def test_gacha_banner_borrows_operator_card_copy(self):
@@ -393,21 +390,19 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requested, [])
 
     async def test_true_miss_leaves_placeholder_and_never_requests_avatar(self):
-        prepared, health = await self.operator_card()
-        self.assertNotIn('alt="洛茜"', prepared.html)
-        self.assertIn('<div class="portrait-fallback">洛</div>', prepared.html)
+        art, health = await self.operator_card()
+        self.assertIsNone(art.portrait)
         self.assertEqual({url for url, _tag in self.requested}, {self.portrait})
         self.assertFalse(health.complete)
-        self.assertFalse(prepared.complete)
 
     async def test_card_cache_skips_blank_portrait_and_keeps_painted_one(self):
         from otae_bot.infrastructure.http.asset_policy import asset_render_budget
-        from plugins.endfield.rendering import cards
+        from plugins.endfield.rendering import operator
 
-        htmls: list[str] = []
+        portraits: list[bytes | None] = []
 
         async def draw(view):
-            htmls.append((await cards.prepare_operator_card_html(view)).html)
+            portraits.append((await operator.load_art(view)).portrait)
             return b"png"
 
         candidate = catalog_handlers.EndfieldCandidate("operator", "干员/洛茜", "洛茜", 100, "fz")
@@ -422,13 +417,11 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
         ):
             for _ in range(2):
                 self.assertEqual(await catalog_handlers._render_candidate(candidate), (b"png",))
-            self.assertEqual(len(htmls), 2)
-            self.assertTrue(all('alt="洛茜"' not in html for html in htmls))
+            self.assertEqual(portraits, [None, None])
             await self.seed_gacha_banner()
             for _ in range(2):
                 self.assertEqual(await catalog_handlers._render_candidate(candidate), (b"png",))
-        self.assertEqual(len(htmls), 3)
-        self.assertIn('alt="洛茜"', htmls[-1])
+        self.assertEqual(portraits, [None, None, b"wulfa-portrait"])
 
 
 class OperatorPortraitColdDownloadTests(unittest.IsolatedAsyncioTestCase):
@@ -499,22 +492,19 @@ class OperatorPortraitColdDownloadTests(unittest.IsolatedAsyncioTestCase):
         self.directory.cleanup()
 
     async def operator_card(self):
-        from plugins.endfield.rendering import cards
+        from plugins.endfield.rendering import operator
         from plugins.endfield.rendering.health import track_render_health
 
         self.started = time.monotonic()
         with track_render_health() as health:
-            prepared = await cards._prepare_operator_card_html(self.view, inline=True)
-        return prepared, health, time.monotonic() - self.started
+            art = await operator.load_art(self.view)
+        return art, health, time.monotonic() - self.started
 
     async def test_slow_cold_portrait_lands_after_card_budget(self):
-        prepared, health, elapsed = await self.operator_card()
-        art = base64.b64encode(b"jsspsi-portrait").decode("ascii")
-        self.assertIn(f'<img src="data:image/png;base64,{art}" alt="祀">', prepared.html)
-        icon = base64.b64encode(b"skill-icon").decode("ascii")
-        self.assertIn(f"data:image/png;base64,{icon}", prepared.html)
+        art, health, elapsed = await self.operator_card()
+        self.assertEqual(art.portrait, b"jsspsi-portrait")
+        self.assertIn(self.icon, self.served)
         self.assertTrue(health.complete)
-        self.assertTrue(prepared.complete)
         # 立绘晚于整卡预算才到，仍画进本次卡片；图标不用等立绘。
         self.assertGreater(self.served[self.portrait], self.CARD_BUDGET)
         self.assertLess(self.served[self.icon], self.CARD_BUDGET)
@@ -522,11 +512,9 @@ class OperatorPortraitColdDownloadTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_portrait_that_never_arrives_stops_at_portrait_budget(self):
         self.portrait_delay = None
-        prepared, health, elapsed = await self.operator_card()
-        self.assertNotIn('alt="祀"', prepared.html)
-        self.assertIn('<div class="portrait-fallback">祀</div>', prepared.html)
+        art, health, elapsed = await self.operator_card()
+        self.assertIsNone(art.portrait)
         self.assertFalse(health.complete)
-        self.assertFalse(prepared.complete)
         self.assertGreaterEqual(elapsed, self.PORTRAIT_BUDGET - 0.05)
         self.assertLess(elapsed, self.PORTRAIT_BUDGET + 1.0)
 
@@ -534,10 +522,9 @@ class OperatorPortraitColdDownloadTests(unittest.IsolatedAsyncioTestCase):
         from otae_bot.infrastructure.http.asset_policy import asset_render_budget
 
         with asset_render_budget(self.CARD_BUDGET):
-            prepared, health, elapsed = await self.operator_card()
-        self.assertNotIn('alt="祀"', prepared.html)
+            art, health, elapsed = await self.operator_card()
+        self.assertIsNone(art.portrait)
         self.assertFalse(health.complete)
-        self.assertFalse(prepared.complete)
         self.assertLess(elapsed, self.PORTRAIT_BUDGET)
 
     async def test_portrait_budget_never_shorter_than_card_budget(self):

@@ -31,7 +31,7 @@ from .models import (
 )
 from .views.common import _format_fz_template, _format_plain_number, clean_text
 from .views.constants import SKILL_CATEGORY_ORDER
-from .views.operators import _effect_values, _skill_group_category
+from .views.operators import _skill_group_category
 from .views.weapons import _blackboard_values
 
 ATTRIBUTE_NAMES = {39: "力量", 40: "敏捷", 41: "智识", 42: "意志"}

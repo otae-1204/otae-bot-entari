@@ -16,8 +16,6 @@ from plugins.endfield.account.detail.names import build_account_detail_name_map
 from plugins.endfield.account.detail.service import build_account_detail_view
 from plugins.endfield.catalog.models import (
     EquipmentView,
-    OperatorView,
-    SkillView,
     TermStyleView,
     WeaponSkillLevelView,
     WeaponSkillView,
@@ -146,12 +144,6 @@ def rich_icon_pages():
     tag = "ba.naturalinflict"
     desc = f"目标受到<#{tag}>自然附着</>。"
     styles = {tag: TermStyleView(tag, "#8eae20", "term")}
-    operator = OperatorView(
-        "测试干员",
-        "operator",
-        "chr_1",
-        skills=[SkillView("s", "测试技能", category="战技", description=desc)],
-    )
     weapon = WeaponView(
         "测试武器",
         "weapon",
@@ -163,7 +155,6 @@ def rich_icon_pages():
         "测试装备", "装备/测试", suit_description=desc, term_styles=styles
     )
     return {
-        "operator": cards._render_html(operator, "", {}, {}, styles, {tag: icon}),
         "weapon": cards._render_weapon_html(weapon, "", {"term": icon}),
         "equipment": cards._render_equipment_html(equipment, "", {}, {tag: icon}),
     }

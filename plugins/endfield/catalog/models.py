@@ -102,6 +102,8 @@ class OperatorDetailView:
     potential_texts: dict[int, str] = field(default_factory=dict)
     main_attribute: str = ""
     sub_attribute: str = ""
+    #: Column labels of the value tables (other sources may show other levels than Lv9–M3).
+    level_labels: list[str] = field(default_factory=lambda: [label for _, label in LEVEL_COLUMNS])
 
 
 @dataclass(slots=True)

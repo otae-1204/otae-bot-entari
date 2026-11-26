@@ -14,7 +14,6 @@ from plugins.endfield.rendering import cards as draw
 from plugins.endfield.providers.warfarin import WarfarinAPIError
 from plugins.endfield.catalog.commands import EndfieldCandidate, ParsedEndfieldCommand
 from plugins.endfield.catalog.models import (
-    EffectView,
     EquipmentCatalogGroupView,
     EquipmentCatalogItemView,
     EquipmentCatalogView,
@@ -146,102 +145,6 @@ class EndfieldPerformanceBehaviorTests(unittest.IsolatedAsyncioTestCase):
             results = await draw._image_data_urls(["https://asset/a.png", "https://asset/a.png"])
         self.assertEqual(seen, ["https://asset/a.png"])
         self.assertTrue(results["https://asset/a.png"].startswith("data:image/png;base64,"))
-
-    async def test_endfield_screenshot_keeps_two_x_and_short_settle(self):
-        view = OperatorView(name="测试", slug="干员/测试", operator_id="test")
-        screenshot = AsyncMock(return_value=b"png")
-        prepared = draw.PreparedCardHtml("<div class='endfield-card'></div>", {}, draw.OPERATOR_CARD_WIDTH)
-        with patch.object(draw, "prepare_operator_card_html", AsyncMock(return_value=prepared)):
-            with patch.object(draw, "screenshot_web_element", screenshot):
-                output = await draw.draw_operator_card(view)
-        self.assertEqual(output, b"png")
-        kwargs = screenshot.await_args.kwargs
-        self.assertEqual(kwargs["device_scale_factor"], 2.0)
-        self.assertEqual(kwargs["settle_ms"], 50)
-        self.assertTrue(kwargs["strict_max_height"])
-        self.assertTrue(kwargs["wait_for_images"])
-
-    async def test_production_card_resources_use_virtual_urls_without_remote_base64(self):
-        buffer = io.BytesIO()
-        Image.new("RGB", (32, 32), "white").save(buffer, format="PNG")
-        image_bytes = buffer.getvalue()
-
-        async def fake_fetch_many(urls, **kwargs):
-            return {
-                url: HttpResource(image_bytes, "image/png", 200, url)
-                for url in urls
-            }
-
-        view = OperatorView(
-            name="测试",
-            slug="干员/测试",
-            operator_id="test",
-            portrait_url="https://asset/portrait.png",
-        )
-        with patch.object(draw, "fetch_many_resilient", fake_fetch_many):
-            prepared = await draw.prepare_operator_card_html(view)
-        virtual_url = next(iter(prepared.resources))
-        self.assertIn(f'src="{virtual_url}" alt="测试"', prepared.html)
-        self.assertNotIn('src="data:image/png;base64,', prepared.html.split('<div class="portrait">', 1)[1].split('</div>', 2)[0])
-        self.assertEqual(len(prepared.resources), 1)
-
-    async def test_operator_portrait_falls_back_to_vertical_icon_when_primary_asset_fails(self):
-        buffer = io.BytesIO()
-        Image.new("RGB", (152, 212), "white").save(buffer, format="PNG")
-        image_bytes = buffer.getvalue()
-        portrait_url = "https://asset/missing-portrait.webp"
-        icon_url = "https://asset/operator-icon.webp"
-
-        async def fake_fetch_many(urls, **kwargs):
-            return {
-                url: None if url == portrait_url else HttpResource(image_bytes, "image/png", 200, url)
-                for url in urls
-            }
-
-        view = OperatorView(
-            name="测试",
-            slug="test",
-            operator_id="test",
-            portrait_url=portrait_url,
-            icon_url=icon_url,
-        )
-        with patch.object(draw, "fetch_many_resilient", fake_fetch_many):
-            prepared = await draw.prepare_operator_card_html(view)
-
-        virtual_url = next(iter(prepared.resources))
-        portrait_html = prepared.html.split('<div class="portrait">', 1)[1].split('<section class="panel">', 1)[0]
-        self.assertIn(f'src="{virtual_url}" alt="测试"', portrait_html)
-        self.assertNotIn(portrait_url, prepared.html)
-
-    async def test_operator_card_allows_five_long_potentials_to_expand_rail(self):
-        view = OperatorView(
-            "诀",
-            "arcane",
-            "Warfarin/arcane",
-            potentials=[
-                EffectView(
-                    f"potential-{index}",
-                    f"P{index} 潜能效果",
-                    "长文本效果说明" * (9 if index in {1, 5} else 3),
-                    "potential",
-                )
-                for index in range(1, 6)
-            ],
-        )
-        real_screenshot = draw.screenshot_web_element
-
-        async def layout_only_screenshot(*args, **kwargs):
-            # Height and overflow checks run in CSS px, so 1x keeps them while skipping
-            # the 2x PNG encode (2x itself is pinned by test_endfield_screenshot_keeps_two_x...).
-            return await real_screenshot(*args, **{**kwargs, "device_scale_factor": 1.0})
-
-        with (
-            patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})),
-            patch.object(draw, "screenshot_web_element", layout_only_screenshot),
-        ):
-            output = await draw.draw_operator_card(view)
-
-        self.assertTrue(output.startswith(b"\x89PNG"))
 
     async def test_rendered_card_cache_singleflights_and_dev_clear_works(self):
         calls = 0

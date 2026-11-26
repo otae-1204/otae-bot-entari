@@ -4,21 +4,17 @@ import unittest
 
 from PIL import Image
 
-from plugins.endfield.rendering import cards as draw
+from plugins.endfield.rendering import operator
 from scripts.endfield.build_endfield_zero_potential_icon import build_zero_potential_icon
 
 
 class EndfieldPotentialIconTests(unittest.TestCase):
     def test_zero_level_uses_zero_potential_asset(self) -> None:
-        markup = draw.potential_star("0")
+        self.assertTrue(operator.potential_star_src(0).startswith("data:image/png;base64,"))
 
-        self.assertIn("potential-star-p0", markup)
-        self.assertIn("data:image/png;base64,", markup)
-        self.assertIn('alt="P0"', markup)
-
-    def test_invalid_and_negative_levels_use_zero_state(self) -> None:
-        self.assertIn("potential-star-p0", draw.potential_star("invalid"))
-        self.assertIn("potential-star-p0", draw.potential_star("-1"))
+    def test_out_of_range_levels_use_the_nearest_state(self) -> None:
+        self.assertEqual(operator.potential_star_src(-1), operator.potential_star_src(0))
+        self.assertEqual(operator.potential_star_src(9), operator.potential_star_src(5))
 
     def test_builder_matches_other_potential_inactive_cell_color(self) -> None:
         source = Path("assets/image/endfield/potential/wpn_potential_01.png")

@@ -1,36 +1,6 @@
 {
   "baseline_commit": "9d0b1bba8bc341e63b9d20038c4b6ea0fd6ada2d",
   "cases": {
-    "operator_dense": {
-      "image": {
-        "png_bytes": 1370871,
-        "png_sha256": "b344287abaea003694a11767cc539a6f4564a5959e077776af2d4d555032a8fd",
-        "size": [
-          3200,
-          1868
-        ],
-        "rgba_sha256": "681751a16976e39c26bf83672cfd838e20cc4c741d0f6c9777b8925b373e1e18"
-      },
-      "visual_signature": [
-        "73425e135258def8",
-        "9PXy8/Xz9vf09/j37/Dt89At9cgA888o2dnVz9DS6+3s5+jmsrKrrK+xqayuwsXGy83MoaSkt7m40dPU8fLr9M8l9ckA9NAuw8PAtLa35+fm4eHfqaihnqChmp2dury93uHeyczL3+De5ujp8O/k9M4f9skA8c4ux8W11dbY+vr78/Lo2tjO7/Dx////+Pn57u/t8fLw7Ozq+Pn78O7f9M0Z9skA78802dXHzMzMxcnO3dzQ1M+/w8XIyMvN3+Hi3+Dg9/j34+Ti/f7/7+3Y9MwU9skA8dE+3NzY293d5efp8O3g2trR3ODi6Ono6+zp29zb5ufm19jW7O7y7+vR9MsQ9soA79FFycnB2NnZ+Pj67+3ix8a54eLl+Pj47u/v39/U0tPS7e3r7e/07unI9MsM9skA79JN2dbOysrIxMjM3t7T3NfHxcfIy87P4OLj6Ojk1dXU5ebl/f7/8OnA7MMJ5bwA8NZX29zd3+Hg5+nr8e/g1NPH2NrZ4+Pe6Ojk6Ojk1tfV5ubk+fv+8Oe47sQG5rwA79dj5Obr9fXx+fr68/Pt5+fk9PX28vPy6+zr6Onl1tbU5ebk+vz+7uSv9coD9soA69ZsxMbI0dLQ8/T09PTyzc3I29zc+Pj38vPz6enl1tbT5ebk+vz+7+Om9ckB9soA6dZ36+/37e3q7+/w8vLx6uro7Ozs6erp5efn6erm2NjW5ufk+vz+7+Gd9MkA9coA6tmC3OLx297d2dze1trc1trc1Njbz9TWz9TX6Ofh0tLO4+Ph+/3+7+CU9MkA9coA69yN4ej44ePj3+Pl3OHj2t/i2N3g1tvf1Nnd8PHu7/Dt8fLu9/r/8N+L9MkA9coA6tyW4Of23+Pi3eHk29/i2d7h19zf1drd09jc9fb1+fr4+fn09/v/8N6B9MkA9ckB6N2f3+X03uHh3ODj2t7h2Nzg1tve09nc0dfb7/Dv8PHx8PHt7vP87tp29MgA9MgD5tym3eTx3eDh29/i2d3g1tvf1Nrd0tjb0Nba"
-      ]
-    },
-    "operator_sparse": {
-      "image": {
-        "png_bytes": 1281901,
-        "png_sha256": "64641004a6945c5fe44efb4ebd84f1192cbe07ad3fa4209026442911c2974a50",
-        "size": [
-          3200,
-          1868
-        ],
-        "rgba_sha256": "49e19656dd1b30910532171cb7544a935668df60dddfd55d3ab25524abcc6cff"
-      },
-      "visual_signature": [
-        "71074e5a5a52daf8",
-        "9PXy8/Xz9vf09/j37/Dt89At9cgA888o2NnVz9DS6+zs5+jms7OtrK+xqayuwsXGy83MoaSkt7m40dPU8fLr9M8l9ckA9NAuw8PAtba46Ojn4ODdpaScnqChm52eury93uHeyczL3+De5ujp8O/k9M4f9skA8c4uyMa10tPV9vb1+fn6////////////+Pn57u/t8fLw7Ozq+Pn78O7f9M0Z9skA8M8109LI4eLi2tzc7u7s9vb08/Tz9PX07u/v3+Dg9/j34+Ti/f7/7+3Y9MwU9ckA8tI/2NjW6+zs9PX08vLw9vf29vf29/f37/Dw293b5ufm19jW7O7y7+vR9MsQ9skA79JJxsfI09PT8/Pz+vr69/j39/f3+fn48PHx4N/V09TS7e7r7e/07unI9MsM9skA7dJT7O727u3q7/Dv8/Tz8vPy8/Pz6+zr5ufo6Ojj09TS5OXj/f//8OnA7MMJ5rwA8NZd3uTy3+Hf3eDi2t3f2Nze19rd09fa1Nnb9PXz+Pn39/jz9fj+8Oi57sQG5rwA8Nlo5ev75ejn5Ofp4eXn3+Pm3eHk2+Dj2d7h9Pb09/j29/fz9vr/7+Ww9coD9skA7tlx5ev75Ofm4ubo4OTm3uLl3ODj2t7h2Nzg9Pb09/j29/fz9vr/7+On9ckB9ckA7dp75Or64+bl4eXn3+Pl3eHk29/i2N3g1tvf9PX09/j29/fz9vr/8OKe9ckA9ckA7NuE4+n54uXk4OTm3uLk2+Dj2d7h19zf1dre9PX09/j29/fy9vr/8OCU9MkA9coA69yN4ej44eTj3+Ll3OHj2t/i2N3g1tve1Nnd9PX09/j29/fy9vr/8N+L9MkA9coA6tyW4Of23+Pi3eHk29/i2d7h19zf1drd09jc9PX0+Pn3+Pjz9/v/8N6B9MkA9ckB6N2f3+X03uHh3ODj2t7h2N3g1tve09nc0dfb7/Hv8PLx8PHt7vP87tp29MgA9MgD5tym3eTx3eDh29/i2d3g1tvf1Nrd0tjb0Nba"
-      ]
-    },
     "weapon_dense": {
       "image": {
         "png_bytes": 1687010,

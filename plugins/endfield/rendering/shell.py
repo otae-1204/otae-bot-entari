@@ -53,20 +53,21 @@ def theme():
     return _theme
 
 
-def profile(width: int = WIDTH) -> dict[str, Any]:
+def profile(width: int = WIDTH, padding: int = 30) -> dict[str, Any]:
+    """§2 canvas; ``padding`` round the page (30; the operator detail card keeps its own 32)."""
     return {
         "id": "endfield",
         "logicalWidth": width,
         "maxWidth": width,
-        "contentPadding": 30,
+        "contentPadding": padding,
         "typographyScale": 1,
         "spacingScale": 1,
         "pixelRatio": PIXEL_RATIO,
     }
 
 
-async def render(document: PortableDocument, *, width: int = WIDTH, label: str) -> bytes:
-    return await render_png(document, theme=theme(), profile=profile(width), label=f"endfield {label}")
+async def render(document: PortableDocument, *, width: int = WIDTH, padding: int = 30, label: str) -> bytes:
+    return await render_png(document, theme=theme(), profile=profile(width, padding), label=f"endfield {label}")
 
 
 # --- primitives ---------------------------------------------------------------------------------------------------

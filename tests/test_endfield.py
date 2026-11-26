@@ -71,7 +71,15 @@ commands = _load_endfield_module("commands")
 models = sys.modules["endfield_for_test.catalog.models"]
 aliases = sys.modules["endfield_for_test.catalog.aliases"]
 
-render_operator_card_html = draw.render_operator_card_html
+operator_card = importlib.import_module("endfield_for_test.rendering.operator")
+
+
+def _document_text(document) -> str:
+    """An Afterglow document as JSON, inline images cut short."""
+    import json
+    import re
+
+    return re.sub(r'(data:[^,"]+,)[^"]*', r"\1…", json.dumps(document.to_dict(), ensure_ascii=False))
 render_weapon_card_html = draw.render_weapon_card_html
 render_equipment_card_html = draw.render_equipment_card_html
 render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
@@ -2761,17 +2769,12 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(rows["阵诀·智诀明伤害倍率"], ["1152%", "1232%", "1328%", "1440%"])
         self.assertEqual(rows["阵诀·意诀明伤害倍率"], ["288%", "308%", "332%", "360%"])
 
-        common, groups = draw.skill_metric_row_groups(skill)
-        self.assertEqual([group[0] for group in groups], ["阵诀·智", "阵诀·意"])
-        self.assertEqual([row[1] for row in groups[0][2]], ["集束打击倍率", "诀明伤害倍率"])
-        self.assertEqual([row[1] for row in groups[1][2]], ["集束打击倍率", "诀明伤害倍率"])
-        self.assertNotIn("阵诀·智集束打击倍率", [name for name, _ in common])
-
-        html = draw.metric_table(skill)
-        self.assertIn('<span class="metric-group-name">阵诀·智</span>', html)
-        self.assertIn('<span class="metric-group-note">智识值 ≥ 意志值</span>', html)
-        self.assertIn('<span class="metric-group-name">阵诀·意</span>', html)
-        self.assertIn('<div class="metric-name">诀明伤害倍率</div>', html)
+        skill.form_descriptions = [("阵诀·智", "智"), ("阵诀·意", "意")]
+        detail = operator_card.detail_from_view(models.OperatorView("诀", "", "", skills=[skill]))
+        rows = [(row.form, row.name) for row in detail.skills[0].metrics]
+        self.assertEqual(sorted([(-1, "破晦阵伤害倍率"), (0, "集束打击倍率"), (1, "集束打击倍率"), (0, "诀明伤害倍率"), (1, "诀明伤害倍率")]),
+                         sorted(rows))
+        self.assertEqual(["阵诀·智", "阵诀·意"], [form.name for form in detail.skills[0].forms])
 
     def test_single_form_skill_keeps_flat_metric_table(self):
         skill = models.SkillView(
@@ -2783,11 +2786,11 @@ class EndfieldServiceTests(unittest.TestCase):
             ],
         )
 
-        common, groups = draw.skill_metric_row_groups(skill)
+        detail = operator_card.detail_from_view(models.OperatorView("单", "", "", skills=[skill]))
 
-        self.assertEqual(common, draw.skill_metric_rows(skill))
-        self.assertEqual(groups, [])
-        self.assertNotIn("metric-group", draw.metric_table(skill))
+        self.assertEqual([], detail.skills[0].forms)
+        self.assertEqual([("阵诀·智伤害倍率", -1), ("失衡值", -1)],
+                         [(row.name, row.form) for row in detail.skills[0].metrics])
 
     def test_warfarin_combo_uses_condition_descriptions_when_group_desc_is_empty(self):
         skill_id = "chr_0032_lizhiyan_combo_skill"
@@ -2822,12 +2825,9 @@ class EndfieldServiceTests(unittest.TestCase):
             skill.form_descriptions,
             [("阵诀·智", "命中后返还技力。"), ("阵诀·意", "施放时牵引敌人。")],
         )
-        html = draw.skill_form_descriptions(skill, {}, {})
-        self.assertIn('<div class="skill-form-name">阵诀·智</div>', html)
-        self.assertIn('<div class="skill-form-text">命中后返还技力。</div>', html)
-        self.assertIn('<div class="skill-form-name">阵诀·意</div>', html)
-        self.assertIn('<div class="skill-form-text">施放时牵引敌人。</div>', html)
-        self.assertNotIn("- ", html)
+        forms = operator_card.detail_from_view(models.OperatorView("诀", "", "", skills=[skill])).skills[0].forms
+        self.assertEqual([("阵诀·智", "命中后返还技力。"), ("阵诀·意", "施放时牵引敌人。")],
+                         [(form.name, form.description) for form in forms])
 
     def test_warfarin_arcane_effect_placeholders_and_expressions_are_resolved(self):
         potential = {
@@ -2868,34 +2868,17 @@ class EndfieldServiceTests(unittest.TestCase):
 
         self.assertEqual(rendered, "重击会造成17点失衡。")
 
-    def test_render_operator_card_html_contains_fixed_columns_and_values(self):
+    def test_operator_card_document_contains_fixed_columns_and_values(self):
         view = build_operator_view(_sample_operator())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_operator_card_html(view))
+        text = _document_text(operator_card.operator_document(view, operator_card.OperatorArt(
+            terms={"ba.airborne": "data:image/png;base64,AA"})))
 
         for _, label in LEVEL_COLUMNS:
-            self.assertIn(label, html)
-        self.assertIn("干员数据详表", html)
-        self.assertIn("技能效果与倍率", html)
-        self.assertIn("破飞霞", html)
-        self.assertIn("处决攻击倍率", html)
-        self.assertIn("下落攻击倍率", html)
-        self.assertIn("归穹宇", html)
-        self.assertIn("冽风霜", html)
-        self.assertIn("见天河", html)
-        self.assertIn("所需能量", html)
-        self.assertIn("冷却", html)
-        self.assertIn("天赋效果", html)
-        self.assertIn("潜能效果", html)
-        self.assertIn("120%", html)
-        self.assertIn("最后一段倍率", html)
-        self.assertIn("term-icon", html)
-        self.assertIn("物理伤害", html)
-        self.assertIn("击飞", html)
-        self.assertIn("寒冷附着", html)
-        self.assertIn(draw.normalize_rich_color("#30d6e0"), html)
-        self.assertIn("归穹宇", html)
-        self.assertNotIn("S01", html)
+            self.assertIn(label, text)
+        for shown in ("破飞霞", "处决攻击倍率", "下落攻击倍率", "归穹宇", "冽风霜", "见天河", "所需能量", "冷却",
+                      "天赋效果", "潜能效果", "120%", "物理伤害", "击飞", "寒冷附着"):
+            self.assertIn(shown, text)
+        self.assertNotIn("S01", text)
 
     def test_build_fz_equipment_view_extracts_reference_card_fields(self):
         view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
@@ -3584,12 +3567,12 @@ class EndfieldServiceTests(unittest.TestCase):
                 ("阵诀·意", "施放时牵引敌人。"),
             ],
         )
-        html = draw.skill_form_descriptions(skill, draw.merged_term_styles(view), {})
-        self.assertIn('<div class="skill-form-name">阵诀·智</div>', html)
-        self.assertIn("命中", html)
-        self.assertIn("囹圄", html)
-        self.assertIn('<div class="skill-form-name">阵诀·意</div>', html)
-        self.assertNotIn("- ", html)
+        text = _document_text(operator_card.operator_document(view, operator_card.OperatorArt()))
+        self.assertIn("阵诀·智", text)
+        self.assertIn("命中", text)
+        self.assertIn("囹圄", text)
+        self.assertIn("阵诀·意", text)
+        self.assertNotIn("<@ba.key>", text)
 
     def test_fz_multiform_skill_metrics_are_kept_by_condition(self):
         raw = _sample_fz_operator()
@@ -3622,13 +3605,13 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(rows["阵诀·智攻击倍率"], ["106%", "107%", "108%", "109%"])
         self.assertEqual(rows["阵诀·意攻击倍率"], ["206%", "207%", "208%", "209%"])
         self.assertEqual(rows["失衡值"], ["10", "10", "10", "10"])
-        common, groups = draw.skill_metric_row_groups(parsed)
-        common_rows = dict(common)
-        self.assertEqual(common_rows["技力消耗"], ["100"] * 4)
-        self.assertEqual(common_rows["失衡值"], ["10"] * 4)
-        self.assertEqual([group[0] for group in groups], ["阵诀·智", "阵诀·意"])
-        self.assertEqual([row[1] for row in groups[0][2]], ["攻击倍率"])
-        self.assertEqual([row[1] for row in groups[1][2]], ["攻击倍率"])
+        parsed.form_descriptions = [("阵诀·智", "智"), ("阵诀·意", "意")]
+        detail = operator_card.detail_from_view(models.OperatorView("诀", "", "", skills=[parsed]))
+        rows = {(row.form, row.name): row.values for row in detail.skills[0].metrics}
+        self.assertEqual(rows[(-1, "技力消耗")], ["100"] * 4)
+        self.assertEqual(rows[(-1, "失衡值")], ["10"] * 4)
+        self.assertEqual(rows[(0, "攻击倍率")], ["106%", "107%", "108%", "109%"])
+        self.assertEqual(rows[(1, "攻击倍率")], ["206%", "207%", "208%", "209%"])
 
     def test_fz_skill_metric_rows_keep_specific_param_table_rows(self):
         raw = _sample_fz_operator()
@@ -3799,58 +3782,26 @@ class EndfieldServiceTests(unittest.TestCase):
             self.assertNotIn("{", effect.description)
             self.assertNotIn("}", effect.description)
 
-    def test_render_fz_operator_card_html_uses_mastery_level_labels(self):
+    def test_fz_operator_card_document_uses_mastery_level_labels(self):
         view = service.build_fz_operator_view(_sample_fz_operator(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_operator_card_html(view))
+        detail = operator_card.detail_from_view(view)
+        text = _document_text(operator_card.operator_document(view, operator_card.OperatorArt()))
 
-        self.assertIn("Lv7", html)
-        self.assertIn("Lv8", html)
-        self.assertIn("Lv9", html)
-        self.assertNotIn("Lv10", html)
-        self.assertIn("<span>M1</span>", html)
-        self.assertNotIn("<span>M2</span>", html)
-        self.assertNotIn("<span>M3</span>", html)
-        self.assertIn("攻击倍率", html)
-        self.assertNotIn("atk_scale", html)
-        self.assertIn("所需能量 <strong>80</strong>", html)
-        self.assertIn("冷却 <strong>10s</strong>", html)
-        self.assertIn("种族", html)
-        self.assertIn("黎博利", html)
-        ultimate_html = html[html.index('<div class="skill-name">协议ε·70.41κ</div>'):]
-        ultimate_html = ultimate_html[: ultimate_html.index("</article>")]
-        self.assertNotIn('<div class="metric-name">所需能量</div>', ultimate_html)
-        self.assertNotIn('<div class="metric-name">冷却</div>', ultimate_html)
-        self.assertIn(draw.normalize_rich_color("#9eb7ff"), html)
-        self.assertIn(draw.normalize_rich_color("#33c2ff"), html)
-        self.assertIn(draw.normalize_rich_color("#ffcc00"), html)
-        self.assertIn("term-icon", html)
-        self.assertNotIn("&lt;@ba.vup", html)
-        self.assertNotIn("<@ba.vup", html)
-        self.assertNotIn("margin-top: auto", html)
-        self.assertIn(f"left: {draw.OPERATOR_ACCENT_LEFT}px", html)
-        self.assertIn(f"min-height: {draw.OPERATOR_RAIL_HEIGHT}px", html)
-        self.assertIn("height: auto", html)
-        self.assertIn("align-content: start", html)
-        self.assertNotIn("align-content: space-between", html)
-        self.assertNotIn("flex: 1 1 auto", html)
-        self.assertIn("align-self: start", html)
-        self.assertIn("Math.ceil(rail.scrollHeight) + 56", html)
-        self.assertNotIn("max-height: calc(100% - 56px)", html)
-        self.assertNotIn("min-height: 244px", html)
+        self.assertEqual(["Lv7", "Lv8", "Lv9", "M1"], detail.level_labels)
+        self.assertNotIn("M2", text)
+        self.assertNotIn("M3", text)
+        self.assertIn("攻击倍率", text)
+        self.assertNotIn("atk_scale", text)
+        ultimate = next(skill for skill in detail.skills if skill.title == "协议ε·70.41κ")
+        self.assertEqual([("所需能量", "80"), ("冷却", "10s")], ultimate.header_specs)
+        self.assertNotIn("所需能量", [row.name for row in ultimate.metrics])
+        self.assertIn("黎博利", text)
+        self.assertNotIn("<@ba.vup", text)
 
     def test_rich_colors_preserve_source_values(self):
         self.assertEqual(draw.normalize_rich_color("#9eb7ff"), "#9eb7ff")
         self.assertEqual(draw.normalize_rich_color("FFCC00"), "#ffcc00")
         self.assertEqual(draw.normalize_rich_color("currentColor"), "currentColor")
-
-    def test_metric_label_width_uses_three_display_width_buckets(self):
-        short = models.SkillView("short", "短", levels=[models.SkillLevelView("Lv1", 1, {"倍率": "1"})])
-        medium = models.SkillView("medium", "中", levels=[models.SkillLevelView("Lv1", 1, {"处决攻击倍率": "1"})])
-        long = models.SkillView("long", "长", levels=[models.SkillLevelView("Lv1", 1, {"终结技期间燃烧失衡值": "1"})])
-        self.assertEqual(draw.metric_label_width(short), 92)
-        self.assertEqual(draw.metric_label_width(medium), 108)
-        self.assertEqual(draw.metric_label_width(long), 124)
 
     def test_weapon_width_uses_all_four_complexity_buckets(self):
         def weapon(description, *, skills=3):
@@ -3878,22 +3829,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(draw.weapon_operator_names(["弭弗"]), "弭弗")
         self.assertEqual(draw.weapon_operator_names(["弭弗", "余烬", "昼雪"]), "弭弗、余烬、昼雪")
         self.assertEqual(draw.weapon_operator_names(["余烬", "昼雪", "别礼", "大潘"]), "余烬、昼雪等4名")
-
-    def test_portrait_override_and_analysis_stay_within_bounds(self):
-        override = asyncio.run(draw._portrait_layout(models.OperatorView("莱万汀", "", ""), b"ignored"))
-        self.assertEqual(override, draw.PortraitLayout(50.0, 46.0, 1.12))
-        buffer = io.BytesIO()
-        Image.new("RGBA", (120, 200), (0, 0, 0, 0)).save(buffer, format="PNG")
-        image = Image.open(io.BytesIO(buffer.getvalue()))
-        for x in range(35, 85):
-            for y in range(30, 180):
-                image.putpixel((x, y), (255, 80, 60, 255))
-        rendered = io.BytesIO()
-        image.save(rendered, format="PNG")
-        layout = draw._analyze_portrait_layout(rendered.getvalue())
-        self.assertTrue(35 <= layout.x <= 65)
-        self.assertTrue(30 <= layout.y <= 58)
-        self.assertTrue(1.05 <= layout.scale <= 1.18)
 
     def test_png_container_optimization_is_lossless(self):
         buffer = io.BytesIO()

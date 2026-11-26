@@ -7,16 +7,13 @@ from .health import (
     record_fallback_success,
 )
 
-import asyncio
 import base64
 import html
 import hashlib
 import mimetypes
 import re
 import struct
-import unicodedata
 import zlib
-from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from functools import lru_cache, partial
 from io import BytesIO
@@ -24,8 +21,6 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Iterable, Sequence
 
-import cv2
-import numpy as np
 from loguru import logger
 from PIL import Image
 
@@ -49,7 +44,6 @@ from ..catalog.models import (
     ArchiveItemView,
     ArchiveProgressView,
     DailyDashboardView,
-    EffectView,
     EquipmentCatalogAttributeView,
     EquipmentCatalogGroupView,
     EquipmentCatalogItemView,
@@ -91,7 +85,6 @@ from ..providers.assets import (
     element_icon_urls,
     item_icon_urls,
     operator_icon_urls,
-    operator_portrait_urls,
     profession_icon_urls,
     skill_icon_urls,
     sprite_png,
@@ -109,8 +102,6 @@ CARD_WIDTH = OPERATOR_CARD_WIDTH
 CARD_MIN_HEIGHT = 780
 CARD_MAX_HEIGHT = 6144
 GACHA_PAGE_ROW_BUDGETS = (55, 45, 35)
-OPERATOR_RAIL_HEIGHT = 880
-OPERATOR_ACCENT_LEFT = 440
 REMOTE_ASSET_NAMESPACE = "endfield-assets"
 # AKE TermIcon sprites include transparent padding (normally 44 x 36).
 # Scale their canvas with the surrounding text and retain its aspect ratio;
@@ -134,21 +125,11 @@ NO_ICON_TERMS = {"物理伤害", "法术伤害", "灼热伤害", "电磁伤害",
 TERM_BOUNDARY_EXCEPTIONS = {"法术脆弱", "法术附着", "寒冷附着", "灼热附着", "电磁附着", "自然附着"}
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_DROPPED_CHUNKS = {b"tEXt", b"zTXt", b"iTXt", b"tIME", b"eXIf"}
-_PORTRAIT_LAYOUT_CACHE: OrderedDict[str, "PortraitLayout"] = OrderedDict()
-
-
 def clear_render_asset_caches() -> int:
-    removed = len(_PORTRAIT_LAYOUT_CACHE)
-    _PORTRAIT_LAYOUT_CACHE.clear()
-    return removed
+    """Drop baked operator headers (portrait art); the count removed."""
+    from .operator import clear_hero_cache
 
-
-_PORTRAIT_LAYOUT_OVERRIDES = {
-    "莱万汀": (50.0, 46.0, 1.12),
-    "骏卫": (50.0, 47.0, 1.08),
-    "佩丽卡": (52.0, 45.0, 1.10),
-    "弭弗": (50.0, 44.0, 1.10),
-}
+    return clear_hero_cache()
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,13 +138,6 @@ class PreparedCardHtml:
     resources: dict[str, BrowserResource]
     width: int
     complete: bool = True
-
-
-@dataclass(frozen=True, slots=True)
-class PortraitLayout:
-    x: float = 50.0
-    y: float = 45.0
-    scale: float = 1.12
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,45 +151,10 @@ class _PreparedAssets:
 
 
 async def draw_operator_card(view: OperatorView) -> bytes:
-    started = perf_counter()
-    prepared = await prepare_operator_card_html(view)
-    html_path = await _write_temp_html(prepared.html)
-    assets_seconds = perf_counter() - started
-    try:
-        screenshot_started = perf_counter()
-        with screenshot_timing() as timing:
-            output = await screenshot_web_element(
-                html_path.resolve().as_uri(),
-                ".endfield-card",
-                viewport=(prepared.width, 1),
-                timeout_ms=15000,
-                max_height=CARD_MAX_HEIGHT,
-                device_scale_factor=2.0,
-                settle_ms=50,
-                resources=prepared.resources,
-                wait_for_images=True,
-                strict_max_height=True,
-                overflow_selectors=(
-                    ".rail",
-                    ".info-box",
-                    ".potential-item",
-                    ".skill-card",
-                    ".effect-card",
-                    ".metric-table",
-                ),
-            )
-        optimize_started = perf_counter()
-        optimized = await run_image_render(optimize_png_container, output)
-        logger.info(
-            f"[endfield] draw kind=operator assets={assets_seconds:.3f}s "
-            f"queue_wait={timing.queue_wait:.3f}s "
-            f"screenshot={optimize_started - screenshot_started:.3f}s "
-            f"png_optimize={perf_counter() - optimize_started:.3f}s "
-            f"bytes={len(output)}->{len(optimized)}"
-        )
-        return optimized
-    finally:
-        schedule_temp_file_cleanup(html_path, delay_seconds=30)
+    """干员详情卡，Afterglow 版本在 ``operator.py``。"""
+    from .operator import draw_operator_card as draw
+
+    return await draw(view)
 
 
 async def draw_weapon_card(view: WeaponView) -> bytes:
@@ -1971,10 +1910,6 @@ async def _draw_gallery_catalog(
         schedule_temp_file_cleanup(html_path, delay_seconds=30)
 
 
-async def render_operator_card_html(view: OperatorView) -> str:
-    return (await _prepare_operator_card_html(view, inline=True)).html
-
-
 async def render_loadout_card_html(view: LoadoutView) -> str:
     return (await _prepare_loadout_card_html(view, inline=True)).html
 
@@ -1996,68 +1931,6 @@ async def _prepare_loadout_card_html(view: LoadoutView, *, inline: bool) -> Prep
         assets.resources,
         1500,
         complete=all(mapped.get(key) or not unique_urls(*urls) for key, urls in groups.items()),
-    )
-
-
-async def prepare_operator_card_html(view: OperatorView) -> PreparedCardHtml:
-    return await _prepare_operator_card_html(view, inline=False)
-
-
-async def _prepare_operator_card_html(view: OperatorView, *, inline: bool) -> PreparedCardHtml:
-    # 立绘位只收立绘：characterportrait 原图十几 MB，超出素材预算时宁可留空不缓存，
-    # 也不能拿头像顶上去再被当成完整卡片缓存。
-    portrait_urls = operator_portrait_urls(view.operator_id, view.portrait_url)
-    groups: dict[str, tuple[str, ...]] = {"portrait": portrait_urls}
-    for skill in view.skills:
-        groups[f"skill:{skill.skill_id}"] = skill_icon_urls(skill.icon_id, *skill.icon_fallbacks)
-    for effect in view.talents:
-        groups[f"talent:{effect.effect_id}"] = skill_icon_urls(effect.icon_url, *effect.icon_fallbacks)
-    term_styles = merged_term_styles(view)
-    used_terms = _operator_terms_used(view, term_styles)
-    for term, style in term_styles.items():
-        if style.icon_url and term in used_terms:
-            urls = term_icon_urls(style.icon_url)
-            if urls:
-                groups[f"term:{term}"] = urls
-    # 立绘单独计时（见 PORTRAIT_RENDER_BUDGET_SECONDS），与图标并行取：图标仍按整卡预算到点，
-    # 冷缓存时整卡等立绘下完再出图，不再因为整卡预算先到而留空。
-    icon_groups = {key: urls for key, urls in groups.items() if key != "portrait"}
-    (assets, mapped, sources), (portrait_assets, portrait_mapped, portrait_sources) = await asyncio.gather(
-        _resolve_asset_groups(icon_groups, inline=inline),
-        _resolve_asset_groups(
-            {"portrait": portrait_urls}, inline=inline, budget_seconds=_portrait_render_budget()
-        ),
-    )
-    assets = _merge_prepared_assets(assets, portrait_assets)
-    mapped = {**mapped, **portrait_mapped}
-    sources = {**sources, **portrait_sources}
-    portrait_source = sources.get("portrait", "")
-    skill_icons = {
-        skill.icon_id: mapped.get(f"skill:{skill.skill_id}", "")
-        for skill in view.skills
-    }
-    skill_icons.update(
-        {
-            skill.skill_id: mapped.get(f"skill:{skill.skill_id}", "")
-            for skill in view.skills
-        }
-    )
-    talent_icons = {effect.effect_id: mapped.get(f"talent:{effect.effect_id}", "") for effect in view.talents}
-    term_icons = {
-        term: mapped.get(f"term:{term}", "")
-        for term, style in term_styles.items()
-        if style.icon_url and term in used_terms
-    }
-    layout = await _portrait_layout(
-        view,
-        assets.contents.get(portrait_source, b""),
-        digest=assets.digests.get(portrait_source, ""),
-    )
-    return PreparedCardHtml(
-        _render_html(view, mapped.get("portrait", ""), skill_icons, talent_icons, term_styles, term_icons, layout),
-        assets.resources,
-        OPERATOR_CARD_WIDTH,
-        complete=all(mapped.get(key) or not urls for key, urls in groups.items()),
     )
 
 
@@ -2343,242 +2216,6 @@ def _loadout_forge_summary(levels: tuple[int, ...]) -> str:
     if len(set(levels)) == 1:
         return f"全部 {levels[0]} 锻"
     return " / ".join(f"词条{index} {level}锻" for index, level in enumerate(levels, 1))
-
-
-def _render_html(
-    view: OperatorView,
-    portrait: str,
-    skill_icons: dict[str, str],
-    talent_icons: dict[str, str],
-    term_styles: dict[str, TermStyleView],
-    term_icons: dict[str, str],
-    portrait_layout: PortraitLayout | None = None,
-) -> str:
-    card_height = estimate_card_height(view)
-    portrait_layout = portrait_layout or PortraitLayout()
-    level_labels = operator_level_labels(view)
-    return f"""<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<style>
-* {{ box-sizing: border-box; }}
-html, body {{
-  margin: 0;
-  width: {CARD_WIDTH}px;
-  min-height: {card_height}px;
-  background: #d9dde0;
-  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", Arial, sans-serif;
-  color: #171b1f;
-}}
-.endfield-card {{
-  position: relative;
-  width: {CARD_WIDTH}px;
-  height: {card_height}px;
-  overflow: hidden;
-  background:
-    linear-gradient(90deg, rgba(29,34,39,.08) 1px, transparent 1px) 0 0 / 40px 40px,
-    linear-gradient(0deg, rgba(29,34,39,.08) 1px, transparent 1px) 0 0 / 40px 40px,
-    linear-gradient(135deg, #f5f6f3 0%, #e6e9eb 58%, #cfd5d9 100%);
-}}
-.endfield-card::before {{
-  content: "";
-  position: absolute;
-  left: {OPERATOR_ACCENT_LEFT}px;
-  top: -80px;
-  width: 360px;
-  height: calc(100% + 160px);
-  background: #f5c900;
-  clip-path: polygon(22% 0, 100% 0, 78% 100%, 0 100%);
-  opacity: .96;
-}}
-.endfield-card::after {{
-  content: none;
-}}
-.rail {{
-  position: absolute;
-  left: 28px;
-  top: 28px;
-  z-index: 3;
-  width: 390px;
-  min-height: {OPERATOR_RAIL_HEIGHT}px;
-  height: auto;
-  padding: 20px 22px;
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
-  border: 1px solid rgba(29,34,39,.28);
-  background: rgba(247,248,246,.92);
-}}
-.kicker {{ font-size: 17px; font-weight: 800; color: #6a7278; }}
-.name {{ margin-top: 10px; font-size: 54px; line-height: .96; font-weight: 900; letter-spacing: 0; }}
-.eng {{ margin-top: 6px; font-size: 17px; color: #5d656b; font-weight: 700; }}
-.stars {{ display: flex; align-items: center; gap: 6px; margin-top: 10px; min-height: 42px; color: transparent; font-size: 0; line-height: 1; }}
-.rarity-star {{ width: 40px; height: 40px; object-fit: contain; flex: 0 0 auto; filter: drop-shadow(0 1px 0 rgba(255,255,255,.65)) drop-shadow(0 2px 2px rgba(23,27,31,.22)); }}
-.info-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 13px; }}
-.info-box {{ min-height: 50px; border-left: 5px solid #171b1f; background: rgba(255,255,255,.58); padding: 6px 8px; overflow: visible; }}
-.info-label {{ font-size: 12px; color: #697279; font-weight: 800; }}
-.info-value {{ margin-top: 3px; font-size: 18px; line-height: 1.08; font-weight: 900; white-space: normal; overflow-wrap: anywhere; }}
-.tag-list {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }}
-.tag-list:empty {{ display: none; }}
-.tag {{ padding: 3px 8px; border: 1px solid rgba(23,27,31,.3); background: rgba(23,27,31,.08); font-size: 13px; font-weight: 800; }}
-.left-title {{ display: flex; align-items: center; gap: 8px; margin: 15px 0 8px; font-size: 19px; font-weight: 900; border-top: 5px solid #171b1f; padding-top: 10px; }}
-.left-title::before {{ content: ""; width: 10px; height: 22px; background: #ffd000; display: inline-block; }}
-.potential-list {{ display: grid; gap: 7px; align-content: start; min-height: 0; }}
-.potential-item {{
-  display: grid;
-  grid-template-columns: 68px 1fr;
-  gap: 8px;
-  min-height: 66px;
-  padding: 7px 8px;
-  align-items: center;
-  border: 1px solid rgba(23,27,31,.22);
-  background: rgba(255,255,255,.56);
-}}
-.potential-icon {{ width: 68px; height: 54px; border: 0; border-radius: 0; background: transparent; display: flex; align-items: center; justify-content: center; overflow: visible; color: transparent; font-size: 0; line-height: 0; }}
-.potential-star-img {{ width: 58px; height: 58px; object-fit: contain; display: block; filter: drop-shadow(0 2px 2px rgba(23,27,31,.18)); }}
-.potential-star-p5 {{ filter: drop-shadow(0 0 3px rgba(255,216,0,.38)) drop-shadow(0 2px 2px rgba(23,27,31,.18)); }}
-.potential-title {{ font-size: 16px; line-height: 1.12; font-weight: 900; white-space: normal; overflow-wrap: anywhere; }}
-.potential-desc {{ margin-top: 3px; color: #364047; font-size: 13px; line-height: 1.28; font-weight: 700; overflow: visible; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }}
-.potential-desc strong, .effect-desc strong {{ color: #11161a; background: #ffd000; padding: 0 3px; }}
-.term {{ color: var(--term-color, #e3c19a); font-weight: 900; white-space: nowrap; }}
-.term-plain {{ color: inherit; font-weight: 900; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; white-space: nowrap; }}
-{TERM_ICON_CSS}
-.rich-style, .vup, .info-note {{ font-weight: 900; }}
-.info-note {{ color: #59636a; }}
-.visual {{
-  position: absolute;
-  z-index: 1;
-  left: 370px;
-  top: 0;
-  width: 520px;
-  height: 100%;
-  overflow: visible;
-}}
-.visual-frame {{ position: absolute; inset: 0; border: 1px solid rgba(23,27,31,.25); clip-path: polygon(0 0, 93% 0, 100% 7%, 100% 100%, 7% 100%, 0 93%); }}
-.portrait {{
-  position: absolute;
-  left: -116px;
-  top: 26px;
-  width: 730px;
-  height: calc(100% - 52px);
-  border-radius: 0;
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}}
-.portrait img {{ width: {portrait_layout.scale * 100:.2f}%; height: {portrait_layout.scale * 100:.2f}%; object-fit: contain; object-position: {portrait_layout.x:.2f}% {portrait_layout.y:.2f}%; filter: drop-shadow(0 28px 30px rgba(29,34,39,.30)); }}
-.portrait-fallback {{ position: absolute; font-size: 110px; font-weight: 900; color: rgba(23,27,31,.20); }}
-.panel {{
-  position: absolute;
-  z-index: 3;
-  right: 24px;
-  top: 28px;
-  width: 780px;
-  background: rgba(247,248,246,.93);
-  border: 1px solid rgba(23,27,31,.32);
-  padding: 15px 16px 14px;
-  box-shadow: -12px 18px 44px rgba(23,27,31,.14);
-}}
-.panel-title {{ display: grid; grid-template-columns: 1fr auto; align-items: end; border-bottom: 4px solid #171b1f; padding-bottom: 10px; }}
-.panel-title h1 {{ margin: 0; font-size: 34px; line-height: 1; font-weight: 900; }}
-.columns {{ display: grid; grid-template-columns: 88px repeat(4, 1fr); gap: 0; width: 372px; border: 1px solid rgba(23,27,31,.28); }}
-.columns span {{ padding: 6px 6px; background: #171b1f; color: #fff; font-size: 15px; font-weight: 900; text-align: center; border-left: 1px solid rgba(255,255,255,.2); }}
-.columns span:first-child {{ color: #ffd000; border-left: 0; }}
-.section-title {{ display: flex; align-items: center; gap: 10px; margin: 9px 0 6px; font-size: 19px; font-weight: 900; }}
-.section-title::before {{ content: ""; width: 11px; height: 22px; background: #ffd000; display: inline-block; }}
-.skill-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: start; }}
-.skill-card {{ align-self: start; border: 1px solid rgba(23,27,31,.24); background: linear-gradient(180deg, rgba(255,255,255,.78), rgba(234,237,238,.84)); padding: 7px; position: relative; overflow: visible; }}
-.skill-card::before {{ content: ""; position: absolute; top: 0; left: 0; width: 8px; height: 100%; background: #ffd000; }}
-.skill-head {{ display: grid; grid-template-columns: 40px 1fr; gap: 7px; align-items: center; padding-left: 5px; }}
-.round-icon {{ width: 36px; height: 36px; border-radius: 50%; background: #20252a; border: 2px solid #ffd000; overflow: hidden; display: grid; place-items: center; color: #ffd000; font-size: 13px; font-weight: 900; }}
-.round-icon img {{ width: 100%; height: 100%; object-fit: cover; }}
-.skill-name {{ font-size: 19px; line-height: 1.08; font-weight: 900; white-space: normal; overflow-wrap: anywhere; }}
-.skill-cat {{ font-size: 12px; color: #6b7379; font-weight: 900; margin-top: 2px; }}
-.skill-desc {{ margin: 7px 0 0 13px; color: #303941; font-size: 13px; line-height: 1.28; font-weight: 700; overflow: visible; }}
-.skill-desc:empty {{ display: none; }}
-.skill-form-list {{ margin: 6px 0 0 13px; display: grid; gap: 5px; }}
-.skill-form-desc {{ padding: 5px 7px; border-left: 4px solid #ffd000; background: rgba(23,27,31,.055); }}
-.skill-form-name {{ color: #171b1f; font-size: 13px; line-height: 1.15; font-weight: 900; }}
-.skill-form-text {{ margin-top: 2px; color: #364047; font-size: 12.5px; line-height: 1.25; font-weight: 700; }}
-.skill-meta {{ margin: 6px 0 0 13px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }}
-.skill-meta:empty {{ display: none; }}
-.skill-meta span {{ min-height: 22px; padding: 3px 5px; background: rgba(23,27,31,.08); color: #313940; font-size: 12.5px; font-weight: 900; text-align: center; white-space: normal; overflow-wrap: anywhere; }}
-.skill-meta strong {{ color: #11161a; background: #ffd000; padding: 0 3px; }}
-.metric-table {{ --metric-label-width: 92px; margin: 6px 0 0 13px; display: grid; grid-template-columns: var(--metric-label-width) repeat(4, minmax(46px, 1fr)); grid-auto-rows: minmax(22px, auto); border-top: 1px solid rgba(23,27,31,.2); border-left: 1px solid rgba(23,27,31,.2); }}
-.metric-table div {{ min-height: 22px; padding: 3px 4px; border-right: 1px solid rgba(23,27,31,.2); border-bottom: 1px solid rgba(23,27,31,.2); font-size: 12.5px; font-weight: 800; line-height: 1.1; overflow: visible; }}
-.metric-group {{ grid-column: 1 / -1; min-height: 27px !important; padding: 5px 8px !important; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #20252a; color: #ffd000; border-right: 0 !important; font-size: 14px !important; font-weight: 900 !important; }}
-.metric-group::before {{ content: ""; width: 5px; height: 16px; flex: 0 0 auto; background: #ffd000; }}
-.metric-group-name {{ margin-right: auto; }}
-.metric-group-note {{ color: #e1e5e7; font-size: 11px; font-weight: 800; }}
-.metric-name {{ background: rgba(23,27,31,.08); color: #313940; white-space: normal; overflow-wrap: anywhere; word-break: break-word; display: flex; align-items: center; }}
-.metric-name.long {{ font-size: 11.5px; line-height: 1.08; }}
-.metric-value {{ background: #f9fbfa; text-align: center; color: #171b1f; display: flex; align-items: center; justify-content: center; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }}
-.metric-value.strong {{ background: #f9fbfa; color: #a86500; font-weight: 900; }}
-.effect-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px; align-items: start; }}
-.effect-card {{ align-self: start; display: grid; grid-template-columns: 40px 1fr; gap: 8px; border: 1px solid rgba(23,27,31,.24); background: rgba(255,255,255,.62); padding: 7px; }}
-.effect-title {{ font-size: 16px; line-height: 1.1; font-weight: 900; white-space: normal; overflow-wrap: anywhere; }}
-.effect-desc {{ margin-top: 3px; font-size: 13px; line-height: 1.28; color: #333b41; font-weight: 700; overflow: visible; }}
-.footer-line {{ margin-top: 12px; padding-top: 12px; display: flex; justify-content: flex-end; color: #697279; font-size: 13px; line-height: 1.1; font-weight: 900; }}
-</style>
-</head>
-<body>
-<div class="endfield-card">
-  <section class="rail">
-    <div class="kicker">ARKNIGHTS: ENDFIELD</div>
-    <div class="name">{esc(view.name)}</div>
-    <div class="eng">{esc(view.english_name or view.slug)}</div>
-    <div class="stars">{stars(view.rarity)}</div>
-    <div class="info-grid">
-      {info_box("职业", view.profession)}
-      {info_box("属性", view.damage_type)}
-      {info_box("武器", view.weapon_type)}
-      {info_box(view.species_label or "种族", view.species or "未知")}
-    </div>
-    {tag_block(view.tags)}
-    <div class="left-title">潜能效果</div>
-    <div class="potential-list">{potential_items(view.potentials, term_styles, term_icons, operator_keyword_terms(view))}</div>
-  </section>
-  <section class="visual">
-    <div class="visual-frame"></div>
-    <div class="portrait">
-      <div class="portrait-fallback">{esc((view.name or "?")[:1])}</div>
-      {image(portrait, view.name)}
-    </div>
-  </section>
-  <section class="panel">
-    <div class="panel-title">
-      <h1>干员数据详表</h1>
-      <div class="columns"><span>技能等级</span>{''.join(f'<span>{label}</span>' for label in level_labels)}</div>
-    </div>
-    <div class="section-title">技能效果与倍率</div>
-    <div class="skill-grid">{skill_cards(view.skills, skill_icons, term_styles, term_icons)}</div>
-    <div class="section-title">天赋效果</div>
-    <div class="effect-grid">{effect_cards(view.talents, "T", talent_icons, term_styles, term_icons)}</div>
-    <div class="footer-line"><span>数据版本 {esc(view.source_version or "--")}</span></div>
-  </section>
-</div>
-<script>
-(function() {{
-  const card = document.querySelector('.endfield-card');
-  const rail = document.querySelector('.rail');
-  const panel = document.querySelector('.panel');
-  if (!card || !rail || !panel) return;
-  const cardHeight = Math.max(
-    {CARD_MIN_HEIGHT},
-    Math.ceil(rail.scrollHeight) + 56,
-    Math.ceil(panel.scrollHeight) + 56
-  );
-  card.style.height = cardHeight + 'px';
-  document.documentElement.style.height = cardHeight + 'px';
-  document.body.style.height = cardHeight + 'px';
-}})();
-</script>
-</body>
-</html>"""
 
 
 def _render_weapon_html(view: WeaponView, weapon_img: str, rich_icons: dict[str, str], card_width: int | None = None) -> str:
@@ -3319,50 +2956,6 @@ def _equipment_attribute_icon_filename(label: str) -> str:
     return exact.get(label, "")
 
 
-def estimate_card_height(view: OperatorView) -> int:
-    skill_cards_height = [_estimated_skill_card_height(skill) for skill in view.skills[:4]]
-    if not skill_cards_height:
-        skill_area = 120
-    else:
-        first_row = max(skill_cards_height[:2] or [0])
-        second_row = max(skill_cards_height[2:4] or [0])
-        skill_area = first_row + second_row + (8 if second_row else 0)
-    talent_cards_height = [_estimated_effect_card_height(effect) for effect in view.talents[:4]]
-    if not talent_cards_height:
-        talent_area = 52
-    else:
-        first_row = max(talent_cards_height[:2] or [0])
-        second_row = max(talent_cards_height[2:4] or [0])
-        talent_area = first_row + second_row + (7 if second_row else 0)
-    footer_allowance = 56
-    panel_height = 15 + 43 + 9 + 22 + 6 + skill_area + 9 + 22 + 6 + talent_area + 12 + 16 + 14 + footer_allowance
-    return min(CARD_MAX_HEIGHT, max(CARD_MIN_HEIGHT, int(max(panel_height, OPERATOR_RAIL_HEIGHT) + 56)))
-
-
-def _estimated_skill_card_height(skill: SkillView) -> int:
-    row_count = len(skill_metric_rows(skill)) or 1
-    desc_lines = _estimated_lines(skill.description, chars_per_line=29)
-    meta_height = 28 if skill.category == "终结技" else 0
-    return 7 + 42 + 7 + desc_lines * 17 + meta_height + 6 + row_count * 25 + 10
-
-
-def _estimated_effect_card_height(effect: EffectView) -> int:
-    desc_lines = _estimated_lines(effect.description, chars_per_line=37)
-    return 14 + 20 + desc_lines * 17
-
-
-def _estimated_potential_card_height(effect: EffectView) -> int:
-    title_lines = _estimated_lines(effect.title, chars_per_line=17)
-    desc_lines = _estimated_lines(effect.description, chars_per_line=23)
-    return max(68, 14 + title_lines * 18 + desc_lines * 17)
-
-
-def _estimated_lines(text: str, *, chars_per_line: int) -> int:
-    if not text:
-        return 1
-    return max(1, (len(text) + chars_per_line - 1) // chars_per_line)
-
-
 @lru_cache(maxsize=16)
 def _local_image_data_url(path: Path) -> str:
     if not path.exists():
@@ -3580,93 +3173,6 @@ async def _resolve_asset_groups_within_budget(
     return assets, mapped, chosen_source
 
 
-async def _portrait_layout(view: OperatorView, content: bytes, *, digest: str = "") -> PortraitLayout:
-    override = _PORTRAIT_LAYOUT_OVERRIDES.get(view.name)
-    if override:
-        return PortraitLayout(*override)
-    if not content:
-        return PortraitLayout()
-    digest = digest or hashlib.sha256(content).hexdigest()
-    cached = _PORTRAIT_LAYOUT_CACHE.get(digest)
-    if cached is not None:
-        _PORTRAIT_LAYOUT_CACHE.move_to_end(digest)
-        return cached
-    layout = await run_image_render(_analyze_portrait_layout, content)
-    _PORTRAIT_LAYOUT_CACHE[digest] = layout
-    _PORTRAIT_LAYOUT_CACHE.move_to_end(digest)
-    while len(_PORTRAIT_LAYOUT_CACHE) > 64:
-        _PORTRAIT_LAYOUT_CACHE.popitem(last=False)
-    return layout
-
-
-def _analyze_portrait_layout(content: bytes) -> PortraitLayout:
-    try:
-        image = Image.open(BytesIO(content)).convert("RGBA")
-    except Exception:
-        return PortraitLayout()
-    rgba = np.asarray(image)
-    height, width = rgba.shape[:2]
-    if not width or not height:
-        return PortraitLayout()
-
-    alpha = rgba[:, :, 3]
-    active = alpha > 12
-    if active.any():
-        rows, columns = np.where(active)
-        x = float((columns.min() + columns.max()) / 2 / width * 100)
-        y = float((rows.min() + rows.max()) / 2 / height * 100)
-        coverage = max((columns.max() - columns.min() + 1) / width, (rows.max() - rows.min() + 1) / height)
-        scale = 1.18 if coverage < 0.68 else 1.12 if coverage < 0.86 else 1.07
-    else:
-        x, y, scale = 50.0, 45.0, 1.10
-
-    rgb = cv2.cvtColor(rgba[:, :, :3], cv2.COLOR_RGB2BGR)
-    gray = cv2.cvtColor(rgb, cv2.COLOR_BGR2GRAY)
-    face_center = _largest_face_center(gray)
-    if face_center is not None:
-        face_x, face_y = face_center
-        x = x * 0.35 + face_x / width * 100 * 0.65
-        y = y * 0.25 + face_y / height * 100 * 0.75
-    else:
-        saliency = _portrait_saliency_center(rgb, active)
-        if saliency is not None:
-            salient_x, salient_y = saliency
-            x = x * 0.55 + salient_x / width * 100 * 0.45
-            y = y * 0.55 + salient_y / height * 100 * 0.45
-
-    return PortraitLayout(
-        x=max(35.0, min(65.0, x)),
-        y=max(30.0, min(58.0, y)),
-        scale=max(1.05, min(1.18, scale)),
-    )
-
-
-def _largest_face_center(gray: np.ndarray) -> tuple[float, float] | None:
-    try:
-        cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24))
-    except Exception:
-        return None
-    if len(faces) == 0:
-        return None
-    face_x, face_y, face_width, face_height = max(faces, key=lambda item: int(item[2]) * int(item[3]))
-    return face_x + face_width / 2, face_y + face_height / 2
-
-
-def _portrait_saliency_center(rgb: np.ndarray, active: np.ndarray) -> tuple[float, float] | None:
-    hsv = cv2.cvtColor(rgb, cv2.COLOR_BGR2HSV)
-    saturation = hsv[:, :, 1].astype(np.float32) / 255.0
-    edges = cv2.Canny(cv2.cvtColor(rgb, cv2.COLOR_BGR2GRAY), 60, 150).astype(np.float32) / 255.0
-    weights = saturation * 0.45 + cv2.GaussianBlur(edges, (0, 0), 3) * 0.55
-    if active.any():
-        weights *= active.astype(np.float32)
-    total = float(weights.sum())
-    if total <= 1e-6:
-        return None
-    rows, columns = np.indices(weights.shape)
-    return float((columns * weights).sum() / total), float((rows * weights).sum() / total)
-
-
 def weapon_card_width(view: WeaponView) -> int:
     lengths = [
         len(_weapon_level_plain_text(skill.description, level.values))
@@ -3733,22 +3239,6 @@ def optimize_png_container(content: bytes) -> bytes:
     if perf_counter() - started > 0.05 or len(optimized) >= len(content):
         return content
     return optimized
-
-
-def skill_cards(skills: Iterable[SkillView], icons: dict[str, str], term_styles: dict[str, TermStyleView], term_icons: dict[str, str]) -> str:
-    cards = [
-        skill_card(
-            skill,
-            index + 1,
-            icons.get(skill.icon_id, "") or icons.get(skill.skill_id, ""),
-            term_styles,
-            term_icons,
-        )
-        for index, skill in enumerate(skills)
-    ]
-    if not cards:
-        return '<div class="skill-card"><div class="skill-name">暂无技能数据</div></div>'
-    return "".join(cards[:4])
 
 
 def weapon_skill_cards(skills: Iterable[WeaponSkillView], view: WeaponView, rich_icons: dict[str, str]) -> str:
@@ -3865,117 +3355,6 @@ def weapon_term_icon(url: str, rich_icons: dict[str, str]) -> str:
     return term_image(src, "")
 
 
-def skill_card(skill: SkillView, index: int, icon_url: str, term_styles: dict[str, TermStyleView], term_icons: dict[str, str]) -> str:
-    return f"""
-<article class="skill-card">
-  <div class="skill-head">
-    <div class="round-icon">{image(icon_url, skill.title) or esc(index)}</div>
-    <div><div class="skill-name">{esc(skill.title)}</div><div class="skill-cat">{esc(skill.category)}</div></div>
-  </div>
-  <div class="skill-desc">{highlight_terms(skill.description, term_styles, term_icons)}</div>
-  {skill_form_descriptions(skill, term_styles, term_icons)}
-  {skill_meta(skill)}
-  {metric_table(skill)}
-</article>"""
-
-
-def metric_table(skill: SkillView) -> str:
-    common_rows, form_groups = skill_metric_row_groups(skill)
-    label_width = metric_label_width(skill)
-    cells: list[str] = []
-
-    def append_row(name: str, values: list[str], label: str | None = None) -> None:
-        strong_index = _strong_value_index(skill, name, values)
-        rendered_label = label or skill_metric_label(skill, name)
-        metric_class = "metric-name long" if len(rendered_label) > 10 else "metric-name"
-        cells.append(f'<div class="{metric_class}">{esc(rendered_label)}</div>')
-        for index, value in enumerate(values):
-            strong = " strong" if index == strong_index and value != "--" else ""
-            cells.append(f'<div class="metric-value{strong}">{esc(value or "--")}</div>')
-
-    for name, values in common_rows:
-        append_row(name, values)
-    for group_name, note, rows in form_groups:
-        cells.append(
-            f'<div class="metric-group"><span class="metric-group-name">{esc(group_name)}</span>'
-            f'<span class="metric-group-note">{esc(note)}</span></div>'
-        )
-        for name, label, values in rows:
-            append_row(name, values, label)
-    if not cells:
-        cells = ['<div class="metric-name">效果</div>'] + ['<div class="metric-value">--</div>' for _ in skill_level_labels(skill)]
-    return f'<div class="metric-table" style="--metric-label-width:{label_width}px">' + "".join(cells) + "</div>"
-
-
-def metric_label_width(skill: SkillView) -> int:
-    common_rows, form_groups = skill_metric_row_groups(skill)
-    labels = [skill_metric_label(skill, name) for name, _ in common_rows]
-    labels.extend(label for _, _, rows in form_groups for _, label, _ in rows)
-    labels = labels or ["效果"]
-    display_width = max(_text_display_width(label) for label in labels)
-    if display_width <= 8:
-        return 92
-    if display_width <= 12:
-        return 108
-    return 124
-
-
-def _text_display_width(text: str) -> int:
-    return sum(2 if unicodedata.east_asian_width(char) in {"W", "F", "A"} else 1 for char in str(text or ""))
-
-
-def potential_items(effects: Iterable[EffectView], term_styles: dict[str, TermStyleView], term_icons: dict[str, str], keyword_terms: set[str]) -> str:
-    cards = []
-    for effect in effects:
-        level_match = re.search(r"^P(\d+)", effect.title)
-        badge = level_match.group(1) if level_match else "?"
-        potential_icon = potential_star(badge)
-        cards.append(
-            f"""<article class="potential-item">
-  <div class="potential-icon">
-    {potential_icon}
-  </div>
-  <div><div class="potential-title">{esc(effect.title)}</div><div class="potential-desc">{highlight_terms(effect.description, term_styles, term_icons, keyword_terms)}</div></div>
-</article>"""
-        )
-    return "".join(cards) if cards else '<div class="potential-item"><div class="potential-icon">--</div><div class="potential-title">暂无数据</div></div>'
-
-
-def skill_form_descriptions(
-    skill: SkillView,
-    term_styles: dict[str, TermStyleView],
-    term_icons: dict[str, str],
-) -> str:
-    if not skill.form_descriptions:
-        return ""
-    items = [
-        '<div class="skill-form-desc">'
-        f'<div class="skill-form-name">{esc(name)}</div>'
-        f'<div class="skill-form-text">{highlight_terms(description, term_styles, term_icons)}</div>'
-        '</div>'
-        for name, description in skill.form_descriptions
-    ]
-    return '<div class="skill-form-list">' + "".join(items) + "</div>"
-
-
-def effect_cards(effects: Iterable[EffectView], fallback: str, icons: dict[str, str], term_styles: dict[str, TermStyleView], term_icons: dict[str, str]) -> str:
-    cards = [effect_card(effect, fallback, icons.get(effect.effect_id, ""), term_styles, term_icons) for effect in effects]
-    if not cards:
-        return '<div class="effect-card"><div class="round-icon">--</div><div><div class="effect-title">暂无数据</div></div></div>'
-    return "".join(cards[:4])
-
-
-def effect_card(effect: EffectView, fallback: str, icon_url: str, term_styles: dict[str, TermStyleView], term_icons: dict[str, str]) -> str:
-    return f"""
-<article class="effect-card">
-  <div class="round-icon">{image(icon_url or effect.icon_url, effect.title) or esc(fallback)}</div>
-  <div>
-    <div class="effect-title">{esc(effect.title)}</div>
-    <div class="effect-desc">{highlight_terms(effect.description, term_styles, term_icons)}</div>
-  </div>
-</article>"""
-
-
 def skill_metric_rows(skill: SkillView) -> list[tuple[str, list[str]]]:
     if skill.category == "普攻":
         if not skill.extra_levels or skill.preserve_metric_rows:
@@ -4006,32 +3385,6 @@ def skill_metric_rows(skill: SkillView) -> list[tuple[str, list[str]]]:
     if skill.category == "连携技":
         rows = _prioritize_combo_metric_rows(rows)
     return _prefer_specific_metric_rows(rows)
-
-
-def skill_metric_row_groups(
-    skill: SkillView,
-) -> tuple[list[tuple[str, list[str]]], list[tuple[str, str, list[tuple[str, str, list[str]]]]]]:
-    rows = skill_metric_rows(skill)
-    form_definitions = (
-        ("阵诀·智", "智识值 ≥ 意志值"),
-        ("阵诀·意", "意志值 > 智识值"),
-    )
-    grouped: dict[str, list[tuple[str, str, list[str]]]] = {name: [] for name, _ in form_definitions}
-    common: list[tuple[str, list[str]]] = []
-    for name, values in rows:
-        group_name = next((prefix for prefix, _ in form_definitions if name.startswith(prefix)), "")
-        if not group_name:
-            common.append((name, values))
-            continue
-        label = name[len(group_name):].strip(" ·：:") or "效果"
-        grouped[group_name].append((name, label, values))
-    if not all(grouped[name] for name, _ in form_definitions):
-        return rows, []
-    groups = [
-        (name, note, grouped[name])
-        for name, note in form_definitions
-    ]
-    return common, groups
 
 
 def _rows_for_metric_names(skill: SkillView, names: list[str]) -> list[tuple[str, list[str]]]:
@@ -4071,17 +3424,6 @@ def _skill_metric_names(skill: SkillView) -> list[str]:
             if name not in names:
                 names.append(name)
     return names
-
-
-def skill_metric_label(skill: SkillView, name: str) -> str:
-    if skill.category == "普攻":
-        if name == "普攻倍率":
-            return "最后一段倍率"
-        if name == "处决攻击倍率":
-            return "处决攻击倍率"
-        if name == "下落攻击倍率":
-            return "下落攻击倍率"
-    return name
 
 
 def highlight_terms(
@@ -4201,14 +3543,6 @@ def _term_boundary_ok(text: str, index: int, term: str) -> bool:
     return True
 
 
-def _strong_value_index(skill: SkillView, name: str, values: list[str]) -> int:
-    if not values:
-        return 0
-    if skill.category == "连携技" and name == "冷却":
-        return min(range(len(values)), key=lambda i: _numeric_signal(values[i], missing=999999.0))
-    return max(range(len(values)), key=lambda i: _numeric_signal(values[i]))
-
-
 def _numeric_signal(value: str, missing: float = -1.0) -> float:
     match = re.search(r"-?\d+(?:\.\d+)?", value or "")
     return float(match.group(0)) if match else missing
@@ -4238,27 +3572,6 @@ def normalize_rich_color(color: object) -> str:
     return f"#{match.group(1).lower()}"
 
 
-def operator_keyword_terms(view: OperatorView) -> set[str]:
-    return {
-        item.title
-        for item in [*view.skills, *view.talents]
-        if item.title and len(item.title) >= 2
-    }
-
-
-def _operator_terms_used(view: OperatorView, term_styles: dict[str, TermStyleView]) -> set[str]:
-    text = "\n".join(
-        [
-            *(skill.description for skill in view.skills),
-            *(effect.description for effect in view.talents),
-            *(effect.description for effect in view.potentials),
-        ]
-    )
-    used = {term for term in term_styles if term and term in text}
-    used.update(re.findall(r"<[@#]([A-Za-z0-9_.-]+)>", text))
-    return used
-
-
 def info_box(label: str, value: str) -> str:
     return f'<div class="info-box"><div class="info-label">{esc(label)}</div><div class="info-value">{esc(value)}</div></div>'
 
@@ -4272,61 +3585,12 @@ def weapon_operator_names(names: list[str]) -> str:
     return f"{'、'.join(unique_names[:2])}等{len(unique_names)}名"
 
 
-def tags(values: list[str]) -> str:
-    if not values:
-        return ""
-    return "".join(f'<span class="tag">{esc(value)}</span>' for value in values)
-
-
-def tag_block(values: list[str]) -> str:
-    content = tags(values)
-    if not content:
-        return ""
-    return f'<div class="tag-list">{content}</div>'
-
-
 def stars(rarity: int) -> str:
     count = max(1, min(6, int(rarity or 0)))
     url = _local_image_data_url(ASSET_DIR / "rarity-star.png")
     if not url:
         return "★" * count
     return "".join(f'<img class="rarity-star" src="{esc_attr(url)}" alt="star">' for _ in range(count))
-
-
-def potential_star(level: str) -> str:
-    try:
-        number = max(0, min(5, int(level)))
-    except (TypeError, ValueError):
-        number = 0
-    url = _local_image_data_url(ASSET_DIR / "potential" / f"wpn_potential_{number:02d}.png")
-    if not url:
-        return "--"
-    return f'<img class="potential-star-img potential-star-p{number}" src="{esc_attr(url)}" alt="P{number}">'
-
-
-def skill_meta(skill: SkillView) -> str:
-    if skill.category != "终结技":
-        return ""
-    cost = "--"
-    cooldown = "--"
-    target = next((level for level in skill.levels if level.label == "Lv9"), None)
-    target = target or (skill.levels[-1] if skill.levels else None)
-    if target:
-        cost = _display_value(target.cost, target.values.get("所需能量"), target.values.get("所需终结技能量"))
-        cooldown = _display_value(
-            target.cooldown,
-            target.values.get("冷却"),
-            target.values.get("冷却时间"),
-        )
-    return f'<div class="skill-meta"><span>所需能量 <strong>{esc(cost)}</strong></span><span>冷却 <strong>{esc(cooldown)}</strong></span></div>'
-
-
-def _display_value(*values: object) -> str:
-    for value in values:
-        text = str(value or "").strip()
-        if text and text != "--":
-            return text
-    return "--"
 
 
 def image(url: str, alt: str) -> str:
@@ -4344,18 +3608,6 @@ def term_image(url: str, alt: str) -> str:
 def skill_icon_url(icon_id: str) -> str:
     urls = skill_icon_urls(icon_id)
     return urls[0] if urls else ""
-
-
-def operator_level_labels(view: OperatorView) -> list[str]:
-    for skill in view.skills:
-        labels = skill_level_labels(skill)
-        if labels:
-            return labels
-    return [label for _, label in LEVEL_COLUMNS]
-
-
-def skill_level_labels(skill: SkillView) -> list[str]:
-    return [level.label for level in skill.levels[:4]] or [label for _, label in LEVEL_COLUMNS]
 
 
 def esc(value: object) -> str:

@@ -17,10 +17,6 @@ from PIL import Image, ImageDraw
 from plugins.endfield.rendering import cards as draw
 from plugins.endfield.stages import draw as stage_draw
 from plugins.endfield.catalog.models import (
-    EffectView,
-    OperatorView,
-    SkillLevelView,
-    SkillView,
     WeaponSkillLevelView,
     WeaponSkillView,
     WeaponView,
@@ -85,48 +81,6 @@ def _data_image() -> str:
     output = io.BytesIO()
     image.save(output, format="PNG")
     return "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
-
-
-def _operator_sample(*, dense: bool) -> OperatorView:
-    levels = [
-        SkillLevelView(f"Lv{level}", level, {"攻击倍率": f"{level * 11}%", "失衡值": str(level + 5)})
-        for level in range(7, 11)
-    ]
-    skill_count = 4 if dense else 1
-    skills = [
-        SkillView(
-            f"skill-{index}",
-            f"测试技能标题 {index}",
-            category=("普攻", "战技", "连携技", "终结技")[index],
-            description=("对目标造成物理伤害，并根据目标状态追加失衡值。" * (3 if dense else 1)),
-            levels=levels,
-        )
-        for index in range(skill_count)
-    ]
-    effects = [
-        EffectView(f"effect-{index}", f"测试天赋标题 {index}", "提升攻击力并延长技能持续时间。", "talent")
-        for index in range(2 if dense else 1)
-    ]
-    potentials = [
-        EffectView(f"potential-{index}", f"P{index + 1} 潜能标题 {index + 1}", "提高属性并增强技能效果。", "potential")
-        for index in range(5 if dense else 1)
-    ]
-    return OperatorView(
-        name="视觉测试干员",
-        slug="visual-operator",
-        operator_id="visual-operator",
-        english_name="Visual Operator",
-        rarity=6,
-        profession="先锋",
-        damage_type="物理",
-        weapon_type="单手剑",
-        species="黎博利",
-        portrait_url=_data_image(),
-        skills=skills,
-        talents=effects,
-        potentials=potentials,
-        source_version="visual-v2",
-    )
 
 
 def _weapon_sample(*, dense: bool) -> WeaponView:
@@ -316,10 +270,8 @@ class EndfieldVisualRegressionTests(unittest.IsolatedAsyncioTestCase):
         await close_image_executor()
         await close_http_client()
 
-    async def test_four_card_density_snapshots(self):
+    async def test_weapon_card_density_snapshots(self):
         cases = {
-            "operator_dense": (await draw.draw_operator_card(_operator_sample(dense=True)), 3200),
-            "operator_sparse": (await draw.draw_operator_card(_operator_sample(dense=False)), 3200),
             "weapon_dense": (await draw.draw_weapon_card(_weapon_sample(dense=True)), 3200),
             "weapon_sparse": (await draw.draw_weapon_card(_weapon_sample(dense=False)), 2720),
         }
