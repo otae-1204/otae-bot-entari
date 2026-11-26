@@ -297,7 +297,11 @@ def frame_document(
         direction="row",
         background=[
             b.color_layer(theme.accent),
-            b.image_layer(svg_uri(_banner_ornament(theme)), position={"x": "end", "y": "start", "offsetX": 23, "offsetY": 5}),
+            b.image_layer(
+                svg_uri(_banner_ornament(theme)),
+                size=BANNER_ORNAMENT_WIDTH,
+                position={"x": "end", "y": "start", "offsetX": 23, "offsetY": 5},
+            ),
         ],
         style={"height": BANNER_HEIGHT, "radius": 21, "align": "center", "padding": [0, 0, 0, 32]},
     )

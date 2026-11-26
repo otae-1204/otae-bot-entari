@@ -54,8 +54,8 @@ PAGES_PATH = PROJECT_ROOT / "scripts/help_pages.json"
 
 DIGEST_KEY = "otae-help-digest"
 # Bump when the panel below changes the output, so shipped images are reported stale.
-# 5: Afterglow render-server instead of the browser.
-TEMPLATE_VERSION = 5
+# 5: Afterglow render-server instead of the browser. 6: banner ornament drawn at its own size.
+TEMPLATE_VERSION = 6
 
 
 @dataclass(frozen=True)
