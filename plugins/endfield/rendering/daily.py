@@ -59,11 +59,15 @@ def _id_block(account: DailyAccountView, index: int, avatars: dict[str, str], *,
 def _level(account: DailyAccountView):
     if account.account_level is None:
         return None
+    # .daily-level: the label sits on the value's baseline; the divider spans the row's height.
     return ef.row(
         ef.vline(),
-        ef.text("账号等级", 14, color="text2", margin=[0, 0, 0, 10]),
-        ef.text(f"Lv {account.account_level}", 24, weight=700, line=1.2),
-        gap=10, align="center", shrink=0,
+        ef.row(
+            ef.text("账号等级", 14, color="text2"),
+            ef.text(f"Lv {account.account_level}", 24, weight=700, line=1.2),
+            gap=10, align="baseline",
+        ),
+        gap=20, align="stretch", shrink=0,
     )
 
 
