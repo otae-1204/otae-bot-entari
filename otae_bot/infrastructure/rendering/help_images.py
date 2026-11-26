@@ -17,12 +17,17 @@ VARIANT_DIR_NAME = "variants"
 
 
 @lru_cache(maxsize=64)
-def image_ratio(path: str) -> float:
-    """Width / height of an image, read from the header only."""
+def image_size(path: str) -> tuple[int, int]:
+    """Width and height of an image, read from the header only."""
     from PIL import Image
 
     with Image.open(path) as image:
-        width, height = image.size
+        return image.size
+
+
+def image_ratio(path: str) -> float:
+    """Width / height of an image, read from the header only."""
+    width, height = image_size(path)
     return width / height if height else 1.0
 
 

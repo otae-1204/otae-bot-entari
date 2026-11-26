@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import random
 from dataclasses import dataclass
 from html import escape
+from typing import Any
 
 from otae_bot.infrastructure.rendering import art_frame
+from otae_bot.infrastructure.rendering.afterglow import render_png
 from otae_bot.infrastructure.rendering.browser import screenshot_web_element
 from .temp_files import write_temp_html
 
@@ -45,19 +48,30 @@ _heights: dict[str, int] = {}
 
 @dataclass(frozen=True)
 class ArtCard:
-    """One card. ``title`` / ``subtitle`` are plain text; ``panel_html`` and ``css`` are trusted."""
+    """One card. ``title`` / ``subtitle`` are plain text.
+
+    ``panel`` is an Afterglow node (``afterglow_frame.builders``) rendered by the render-server;
+    cards not migrated yet pass trusted ``panel_html`` and ``css`` for the browser instead.
+    """
 
     title: str
     subtitle: str
-    panel_html: str
+    panel_html: str = ""
     css: str = ""
     min_card_height: int = DEFAULT_MIN_CARD_HEIGHT
     document_title: str = ""
+    panel: Any = None
 
     @property
     def key(self) -> str:
-        payload = f"{self.title}\0{self.subtitle}\0{self.panel_html}\0{self.css}\0{self.min_card_height}"
+        content = _panel_json(self.panel) if self.panel is not None else f"{self.panel_html}\0{self.css}"
+        payload = f"{self.title}\0{self.subtitle}\0{content}\0{self.min_card_height}"
         return hashlib.sha1(payload.encode()).hexdigest()
+
+
+def _panel_json(panel: Any) -> str:
+    wire = panel.to_dict() if hasattr(panel, "to_dict") else panel
+    return json.dumps(wire, ensure_ascii=False, sort_keys=True)
 
 
 def theme_variables(theme: art_frame.HelpTheme = THEME) -> str:
@@ -93,7 +107,28 @@ def _remember(key: str, height: int) -> None:
     _heights[key] = height
 
 
+def card_document(card: ArtCard, art: art_frame.Artwork, *, expected_height: int | None = None):
+    """The Afterglow document of a card with ``panel``."""
+    return art_frame.frame_document(
+        card.title,
+        card.subtitle,
+        art,
+        card.panel,
+        THEME,
+        min_card_height=card.min_card_height,
+        expected_height=expected_height,
+        document_title=card.document_title,
+    )
+
+
 async def _shoot(card: ArtCard, art: art_frame.Artwork) -> bytes:
+    if card.panel is not None:
+        return await render_png(
+            card_document(card, art, expected_height=_heights.get(card.key)),
+            theme=art_frame.afterglow_theme(),
+            profile=art_frame.afterglow_profile(THEME),
+            label=f"art-card {card.document_title or card.title}",
+        )
     path = await write_temp_html(card_html(card, art))
     try:
         return await screenshot_web_element(
@@ -124,6 +159,8 @@ async def render_card(card: ArtCard, *, rng: random.Random | None = None) -> byt
     art = rng.choice(candidates(_heights.get(card.key)))
     png = await _shoot(card, art)
     height = _png_height(png)
+    if card.panel is not None:
+        height = round(height / art_frame.PIXEL_RATIO)
     _remember(card.key, height)
     fitting = candidates(height)
     if art not in fitting:
@@ -140,6 +177,7 @@ __all__ = [
     "THEME",
     "ArtCard",
     "candidates",
+    "card_document",
     "card_html",
     "render_card",
     "theme_variables",

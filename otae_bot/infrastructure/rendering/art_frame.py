@@ -24,7 +24,11 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from otae_bot.infrastructure.rendering.help_images import cover_visibility, image_ratio
+from afterglow_frame import PortableDocument, load_theme
+from afterglow_frame import builders as b
+
+from otae_bot.infrastructure.rendering.afterglow import local_src, svg_uri
+from otae_bot.infrastructure.rendering.help_images import cover_visibility, image_ratio, image_size
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ART_DIR = PROJECT_ROOT / "assets/image/help/art"
@@ -274,6 +278,147 @@ def frame_body(title: str, subtitle_html: str, art: Artwork, panel_html: str, th
 </div></body></html>"""
 
 
+# ---------------------------------------------------------------------------
+# Frame as an Afterglow document
+
+THEME_PATH = Path(__file__).with_name("art_theme.json")
+#: Same output as the browser frame: 1325 px wide at 1x.
+PIXEL_RATIO = 1
+BANNER_HEIGHT = 52
+#: Dots and the white pill at the banner's right end, one SVG (``.dots`` + ``.pill`` of the HTML frame).
+BANNER_ORNAMENT_WIDTH = 174 + 143
+
+
+_theme_cache: Any = None
+
+
+def afterglow_theme():
+    """The frame's ``BrandTheme`` (``art_theme.json``), loaded once."""
+    global _theme_cache
+    if _theme_cache is None:
+        _theme_cache = load_theme(THEME_PATH)
+    return _theme_cache
+
+
+def afterglow_profile(theme: HelpTheme = HelpTheme()) -> dict[str, Any]:
+    return {
+        "id": "otae-art-frame",
+        "logicalWidth": theme.page_width,
+        "maxWidth": theme.page_width,
+        "contentPadding": 0,
+        "typographyScale": 1,
+        "spacingScale": 1,
+        "pixelRatio": PIXEL_RATIO,
+    }
+
+
+def _banner_ornament(theme: HelpTheme) -> str:
+    circles = "".join(
+        f'<circle cx="{column * 16 + 3 + (3 - row) * 8}" cy="{row * 12 + 3}" r="3"/>'
+        for row in range(4) for column in range(10)
+    )
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{BANNER_ORNAMENT_WIDTH}" height="42" '
+        f'viewBox="0 0 {BANNER_ORNAMENT_WIDTH} 42"><g fill="{theme.accent_soft}">{circles}</g>'
+        '<rect x="174" y="2" width="143" height="36" rx="18" fill="#ffffff"/></svg>'
+    )
+
+
+def _backdrop_blur(art: Artwork, card_height: int, theme: HelpTheme) -> float:
+    """The CSS ``blur(8px)`` of the HTML frame in the artwork's own pixels (Afterglow's unit)."""
+    width, height = image_size(str(art.path))
+    box_width = theme.page_width - CARD_WIDTH_INSET
+    box_height = max(1, card_height - CARD_HEIGHT_INSET)
+    scale = max(box_width / max(1, width), box_height / max(1, height))
+    return round(theme.backdrop_blur / scale, 1)
+
+
+def _focus_dict(focus: tuple[float, float]) -> dict[str, float]:
+    return {"x": focus[0], "y": focus[1]}
+
+
+def frame_document(
+    title: str,
+    subtitle: str,
+    art: Artwork,
+    panel: Any,
+    theme: HelpTheme = HelpTheme(),
+    *,
+    min_card_height: int | None = None,
+    expected_height: int | None = None,
+    document_title: str = "",
+) -> PortableDocument:
+    """The illustrated frame around ``panel`` (an Afterglow node, usually a column stack).
+
+    ``expected_height`` (the page height, when known) only sharpens the backdrop blur estimate.
+    """
+    card_height = theme.min_card_height if min_card_height is None else min_card_height
+    art_src = local_src(art.path)
+    banner = b.stack(
+        b.stack(
+            b.text(title, max_lines=1, style={"fontSize": 30, "fontWeight": 700, "color": "#ffffff", "letterSpacing": 0.5, "lineHeight": 1.15}),
+            subtitle
+            and b.text(subtitle, max_lines=1, style={"fontSize": 18, "fontWeight": 500, "color": "rgba(255,255,255,0.86)", "shrink": 1}),
+            direction="row",
+            style={"align": "baseline", "gap": 16, "maxWidth": theme.page_width - CARD_WIDTH_INSET - 32 - BANNER_ORNAMENT_WIDTH - 40},
+        ),
+        direction="row",
+        background=[
+            b.color_layer(theme.accent),
+            b.image_layer(svg_uri(_banner_ornament(theme)), position={"x": "end", "y": "start", "offsetX": 23, "offsetY": 5}),
+        ],
+        style={"height": BANNER_HEIGHT, "radius": 21, "align": "center", "padding": [0, 0, 0, 32]},
+    )
+    window = b.stack(
+        background=[b.image_layer(art_src, fit="cover", focus=_focus_dict(art.focus))],
+        style={
+            "width": theme.window_width,
+            "shrink": 0,
+            "radius": 24,
+            "border": {"width": 3, "color": "rgba(255,255,255,0.9)"},
+            "shadow": "0 6px 18px rgba(37,30,25,0.28)",
+        },
+    )
+    card = b.stack(
+        b.stack(
+            panel,
+            style={
+                "grow": 1,
+                "minWidth": 0,
+                "minHeight": card_height - PANEL_HEIGHT_INSET,
+                "background": f"rgba(255,255,255,{theme.panel_alpha})",
+                "radius": 24,
+                "padding": [34, 32, 18, 36],
+            },
+        ),
+        window,
+        direction="row",
+        background=[
+            b.color_layer("#b9c3c0"),
+            b.image_layer(
+                art_src,
+                fit="cover",
+                focus=_focus_dict(art.backdrop_focus or art.focus),
+                blur=_backdrop_blur(art, expected_height or card_height + 100, theme),
+            ),
+        ],
+        style={
+            "minHeight": card_height,
+            "gap": 22,
+            "align": "stretch",
+            "radius": 24,
+            "border": {"width": 2, "color": theme.border_color},
+            "padding": [38, 34, 30, 37],
+        },
+    )
+    root = b.stack(
+        banner,
+        card,
+        style={"gap": 15, "padding": [17, 13, 16, 17], "background": "#ffffff", "width": theme.page_width},
+    )
+    return b.document(root, title=document_title or title, locale="zh-CN")
+
+
 def subtitle_html(subtitle: str) -> str:
     return f'<span class="subtitle" data-fit>{escape(subtitle)}</span>' if subtitle else ""
 
@@ -290,7 +435,10 @@ __all__ = [
     "Gallery",
     "HelpSpecError",
     "HelpTheme",
+    "afterglow_profile",
+    "afterglow_theme",
     "backdrop_ratio",
+    "frame_document",
     "candidates",
     "font_face_css",
     "frame_body",

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "id": "otae-art-frame",
+  "tokens": {
+    "colors": {
+      "primary": "#527fbe",
+      "accent": "#527fbe",
+      "accentSoft": "#a5bcde",
+      "heading": "#434343",
+      "text": "#5b5b5b",
+      "textMuted": "#8a8a8a",
+      "body": "#5b5b5b",
+      "background": "#ffffff",
+      "surface": "#ffffff",
+      "surfaceMuted": "#f2f4f7",
+      "border": "#dfe3ea",
+      "frameBorder": "#251e19",
+      "label": "#5b5b5b",
+      "onLabel": "#ffffff",
+      "success": "#3d9a6a",
+      "warning": "#c98a1b",
+      "danger": "#c8473d"
+    },
+    "spaces": { "xs": 4, "sm": 8, "md": 16, "lg": 24, "xl": 32 },
+    "radii": { "xs": 4, "sm": 8, "md": 12, "lg": 18, "xl": 24, "full": 9999 },
+    "fonts": {
+      "families": { "body": "HarmonyOS Sans SC", "heading": "HarmonyOS Sans SC", "number": "HarmonyOS Sans SC", "mono": "HarmonyOS Sans SC" },
+      "sizes": { "xs": 14, "sm": 16, "md": 18, "lg": 22, "xl": 30 },
+      "weights": { "normal": 500, "medium": 500, "bold": 700 },
+      "lineHeights": { "tight": 1.2, "normal": 1.45, "loose": 1.7 }
+    }
+  }
+}
