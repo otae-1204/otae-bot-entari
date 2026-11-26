@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from otae_bot.infrastructure.http.client import close_http_client
+from otae_bot.infrastructure.rendering.afterglow import close_render_client
 from otae_bot.infrastructure.rendering.browser import close_browser
 from otae_bot.infrastructure.rendering.executor import close_image_executor
 from otae_bot.scheduling.jobs import close_scheduled_jobs
@@ -44,4 +45,5 @@ async def close_shared_resources() -> None:
         close_http_client(),
         close_image_executor(),
         close_browser(),
+        close_render_client(),
     )

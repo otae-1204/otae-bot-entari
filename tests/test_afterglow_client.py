@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import base64
+import functools
+import json
+import unittest
+from unittest.mock import patch
+
+import httpx
+from afterglow_frame import builders as b
+
+from otae_bot.config import settings
+from otae_bot.infrastructure.rendering import afterglow
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+URL = "http://127.0.0.1:41770"
+
+
+def _doc():
+    return b.document(b.text("hello"), title="t", locale="zh-CN")
+
+
+class AfterglowClientTests(unittest.IsolatedAsyncioTestCase):
+    def serve(self, handler, url: str = URL):
+        """Route the module's httpx client to ``handler`` under ``otae.render.url = url``."""
+        self.requests: list[httpx.Request] = []
+
+        def record(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            return handler(request)
+
+        factory = functools.partial(httpx.AsyncClient, transport=httpx.MockTransport(record))
+        for context in (
+            settings.override({"otae": {"render": {"url": url}}}),
+            patch.object(afterglow.httpx, "AsyncClient", factory),
+        ):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+        self.addAsyncCleanup(afterglow.close_render_client)
+
+    async def test_render_png_posts_document_and_returns_bytes(self):
+        self.serve(lambda request: httpx.Response(
+            200, content=PNG, headers={"Content-Type": "image/png", "X-Afterglow-Width": "10"}
+        ))
+        content = await afterglow.render_png(_doc(), width=640, label="demo")
+        self.assertEqual(content, PNG)
+        request = self.requests[0]
+        self.assertEqual(str(request.url), f"{URL}/render")
+        body = json.loads(request.content)
+        self.assertEqual(body["width"], 640)
+        self.assertIn("hello", json.dumps(body["document"], ensure_ascii=False))
+
+    async def test_client_ignores_proxy_environment(self):
+        self.serve(lambda request: httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"}))
+        await afterglow.render_png(_doc())
+        self.assertFalse(afterglow._holder.http._trust_env)
+
+    async def test_empty_url_is_unavailable(self):
+        self.serve(lambda request: httpx.Response(500), url="")
+        with self.assertRaises(afterglow.RenderUnavailable):
+            await afterglow.render_png(_doc())
+        self.assertEqual(self.requests, [])
+
+    async def test_refused_connection_is_unavailable(self):
+        def refuse(request):
+            raise httpx.ConnectError("refused", request=request)
+
+        self.serve(refuse)
+        with patch.object(afterglow.asyncio, "sleep", return_value=None):
+            with self.assertRaises(afterglow.RenderUnavailable):
+                await afterglow.render_png(_doc())
+
+    async def test_refused_document_is_a_render_error(self):
+        self.serve(lambda request: httpx.Response(
+            400, json={"error": "invalid document", "issues": [{"path": ["root"], "message": "bad"}]}
+        ))
+        with self.assertRaises(afterglow.RenderError) as caught:
+            await afterglow.render_png(_doc())
+        self.assertNotIsInstance(caught.exception, afterglow.RenderUnavailable)
+
+    async def test_page_too_large_is_a_render_error(self):
+        self.serve(lambda request: httpx.Response(413, json={"error": "page too large"}))
+        with self.assertRaises(afterglow.RenderError) as caught:
+            await afterglow.render_png(_doc())
+        self.assertNotIsInstance(caught.exception, afterglow.RenderUnavailable)
+
+    async def test_probe_logs_and_never_raises(self):
+        def refuse(request):
+            raise httpx.ConnectError("refused", request=request)
+
+        self.serve(refuse)
+        with patch.object(afterglow, "logger") as log:
+            await afterglow.probe_render_server()
+        log.warning.assert_called_once()
+
+        await afterglow.close_render_client()
+        self.serve(lambda request: httpx.Response(200, json={"ok": True, "backend": "takumi", "warm": True}))
+        with patch.object(afterglow, "logger") as log:
+            await afterglow.probe_render_server()
+        self.assertIn("backend=takumi", log.info.call_args.args[0])
+        self.assertEqual(str(self.requests[-1].url), f"{URL}/health")
+
+
+class AssetSourceTests(unittest.TestCase):
+    def test_local_src_serves_only_shipped_assets(self):
+        self.assertEqual(
+            afterglow.local_src("plugins/endfield/assets/fonts/a.ttf"), "/plugins/endfield/assets/fonts/a.ttf"
+        )
+        self.assertEqual(afterglow.local_src(afterglow.REPO_ROOT / "assets" / "image" / "x.png"), "/assets/image/x.png")
+        for path in ("data/cache/x.png", ".env", "plugins/endfield/config.py", "../outside.png", "/etc/passwd"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                afterglow.local_src(path)
+
+    def test_data_uri_sniffs_image_types(self):
+        self.assertEqual(afterglow.data_uri(PNG), "data:image/png;base64," + base64.b64encode(PNG).decode())
+        self.assertTrue(afterglow.data_uri(b"\xff\xd8\xff\xe0rest").startswith("data:image/jpeg;"))
+        self.assertTrue(afterglow.data_uri(b"RIFF\0\0\0\0WEBPVP8 ").startswith("data:image/webp;"))
+        self.assertTrue(afterglow.svg_uri('<svg xmlns="http://www.w3.org/2000/svg"/>').startswith("data:image/svg+xml;"))
+        with self.assertRaises(ValueError):
+            afterglow.data_uri(b"<html>")
+
+
+if __name__ == "__main__":
+    unittest.main()
