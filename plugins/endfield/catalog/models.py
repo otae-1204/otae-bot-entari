@@ -54,6 +54,57 @@ class TermStyleView:
 
 
 @dataclass(slots=True)
+class SkillMetricRow:
+    """One row of a skill's value table: a value per level column (``LEVEL_COLUMNS``)."""
+
+    name: str
+    values: list[str]
+    #: Index into ``SkillDetailView.forms``; -1 for a value every form shares.
+    form: int = -1
+    #: A cooldown: the smallest value is the best one.
+    cooldown: bool = False
+
+
+@dataclass(slots=True)
+class SkillFormView:
+    """A skill form (``conditionId`` of the skill group, e.g. 诀's 阵诀·智 / 阵诀·意)."""
+
+    condition_id: str
+    name: str
+    icon_id: str = ""
+    description: str = ""
+
+
+@dataclass(slots=True)
+class SkillDetailView:
+    skill_id: str
+    title: str
+    category: str
+    icon_id: str = ""
+    #: Rich text with its original line breaks and ``- `` list items.
+    description: str = ""
+    #: Fixed values of the card head, e.g. ``("技力消耗", "100")``.
+    header_specs: list[tuple[str, str]] = field(default_factory=list)
+    #: Every value in the official order; same-named values of different forms stay apart.
+    metrics: list[SkillMetricRow] = field(default_factory=list)
+    forms: list[SkillFormView] = field(default_factory=list)
+    icon_fallbacks: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
+class OperatorDetailView:
+    """The detail card's own data (AKEData): skills by form, multi-line talent and potential text."""
+
+    skills: list[SkillDetailView] = field(default_factory=list)
+    #: Talent effect id → description with line breaks.
+    talent_texts: dict[str, str] = field(default_factory=dict)
+    #: Potential level (1–5) → description with line breaks.
+    potential_texts: dict[int, str] = field(default_factory=dict)
+    main_attribute: str = ""
+    sub_attribute: str = ""
+
+
+@dataclass(slots=True)
 class OperatorView:
     name: str
     slug: str
@@ -75,6 +126,8 @@ class OperatorView:
     term_styles: dict[str, TermStyleView] = field(default_factory=dict)
     source_version: str = ""
     source_name: str = ""
+    #: AKEData only: the detail card's per-form skill data (other sources leave it empty).
+    detail: OperatorDetailView | None = None
 
 
 @dataclass(slots=True)

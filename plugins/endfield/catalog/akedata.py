@@ -14,6 +14,7 @@ from collections import defaultdict
 from ..providers.assets import item_icon_urls, operator_icon_urls
 from ..providers.repository import AkeDataIncomplete, AkeSnapshot, localize
 from .models import LEVEL_COLUMNS, SkillLevelView, SkillView
+from .operator_detail import build_operator_detail
 from .views.common import (
     _format_fz_template,
     _format_plain_number,
@@ -479,6 +480,7 @@ class AkeCatalog:
         for effect in (*view.talents, *view.potentials):
             native = effects[effect.effect_id]
             effect.description = effect_description(native)
+        view.detail = build_operator_detail(data)
         return view
 
     async def weapon_raw(self, query: str) -> dict:
