@@ -142,7 +142,8 @@
 - 选图：`art_frame.candidates(高度, 图库, 主题)`，立绘窗门槛与 help 相同；高度未知时给整个图库。
   高度要渲染后才知道的卡片（如更新日志），先随机挑一张出图，量出高度后不合格再重挑重出，
   见 `plugins/changelog/rendering.py`。
-- 渲染：一般直接用 `art_card.render_card(ArtCard(标题, 副标题, 面板 HTML, css))`，它负责离线文档、CSP、随机插画和按高度重挑，见 `docs/features/status_and_usage_stats.md`。
-- 外框：`font_face_css(主题)` + `frame_css(主题, 插画, min_card_height=…)` 放进 `<style>`，
-  页面用 `frame_body(标题, subtitle_html(副标题), 插画, 面板内容, 主题)` 生成；截图选择器为 `.page`。
-  卡片只写面板内容和它的样式，类名加自己的前缀，避免和外框的 `.page`、`.card`、`.panel` 等冲突。
+- 渲染：一般直接用 `art_card.render_card(ArtCard(标题, 副标题, panel=面板节点))`，它负责套外框、随机插画和按高度重挑，见 `docs/features/status_and_usage_stats.md`。
+- 外框：`art_frame.frame_document(标题, 副标题, 插画, 面板节点, 主题, min_card_height=…)` 生成 Afterglow 文档，
+  主题 `art_frame.afterglow_theme()`（`art_theme.json`）、`afterglow_profile()`，经 render-server 出图。
+- 面板：用 Afterglow 节点写，常用部件在 `art_panel.py`（统计条、小节标题、状态行与徽标、标签、计量条、SVG 柱状图、
+  双栏、页脚）；行高用 `art_panel.line_height(像素, 字号)`，渲染器会把每行行高向上取整。

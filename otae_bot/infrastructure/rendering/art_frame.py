@@ -7,9 +7,9 @@ One place owns what the cards have in common, so they can never drift apart:
   when the file changes, so every card sees an added or removed artwork at the same time);
 * the artwork choice (``candidates``: the standee window is the only gate);
 * the frame itself: blue banner, blurred backdrop, frosted panel and sharp standee
-  (``frame_css`` + ``frame_body``).
+  (``frame_document``, an Afterglow document rendered by the render-server).
 
-A card only supplies its panel content and the CSS for it. ``help_cards`` builds the help
+A card only supplies its panel content, as Afterglow nodes (``art_panel`` has the shared parts). ``help_cards`` builds the help
 pages on top of this module; ``plugins/changelog`` is the second user.
 """
 
@@ -20,7 +20,6 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +32,6 @@ from otae_bot.infrastructure.rendering.help_images import cover_visibility, imag
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ART_DIR = PROJECT_ROOT / "assets/image/help/art"
 GALLERY_PATH = ART_DIR / "gallery.json"
-FONT_FAMILY = "OtaeHelpSans"
 
 
 class HelpSpecError(ValueError):
@@ -163,8 +161,8 @@ def shared_gallery(path: Path = GALLERY_PATH) -> Gallery:
 #: it only orders the pool, best match first.
 WINDOW_VISIBILITY_FLOOR = 0.15
 
-#: Card metrics from ``frame_css``: `.card` is inset from `.page`, and `.panel` is inset
-#: from `.card` again. Keep in sync with the CSS.
+#: Card metrics of ``frame_document``: the card is inset from the page, and the panel is inset
+#: from the card again. Keep in sync with its paddings.
 CARD_WIDTH_INSET = 30
 CARD_HEIGHT_INSET = 100
 PANEL_HEIGHT_INSET = 72
@@ -210,72 +208,6 @@ def candidates(
     scored.sort(key=lambda row: (-row[0], row[2].id))
     usable = [row for row in scored if row[1] >= WINDOW_VISIBILITY_FLOOR] or scored
     return tuple(row[2] for row in usable)
-
-
-# ---------------------------------------------------------------------------
-# Frame HTML / CSS
-
-
-def _object_position(focus: tuple[float, float]) -> str:
-    return f"{focus[0] * 100:.1f}% {focus[1] * 100:.1f}%"
-
-
-def _dots(color: str) -> str:
-    circles = "".join(
-        f'<circle cx="{column * 16 + 3 + (3 - row) * 8}" cy="{row * 12 + 3}" r="3"/>'
-        for row in range(4) for column in range(10)
-    )
-    return f'<svg class="dots" width="174" height="42" viewBox="0 0 174 42" fill="{color}">{circles}</svg>'
-
-
-def font_face_css(theme: HelpTheme) -> str:
-    return "".join(
-        f'@font-face{{font-family:"{FONT_FAMILY}";font-weight:{weight};'
-        f'src:url("{(theme.font_dir / name).resolve().as_uri()}") format("truetype")}}'
-        for weight, name in theme.font_files
-    )
-
-
-def frame_css(theme: HelpTheme, art: Artwork, *, min_card_height: int | None = None) -> str:
-    """Stylesheet for the frame: page, banner, card, blurred backdrop, frosted panel, standee.
-
-    ``min_card_height`` defaults to the theme's; cards with short content may lower it.
-    The panel padding and insets match ``CARD_HEIGHT_INSET`` / ``PANEL_HEIGHT_INSET``.
-    """
-    t = theme
-    card_height = t.min_card_height if min_card_height is None else min_card_height
-    return f"""*{{box-sizing:border-box;margin:0;padding:0}}
-html,body{{background:#fff}}
-body{{font-family:"{FONT_FAMILY}",sans-serif;font-synthesis:none}}
-.page{{width:{t.page_width}px;padding:17px 13px 16px 17px;background:#fff}}
-.banner{{position:relative;height:52px;border-radius:21px;background:{t.accent}}}
-.titles{{position:absolute;left:32px;top:0;height:52px;display:flex;align-items:baseline;gap:16px;
-  padding-top:9px;white-space:nowrap}}
-.titles h1{{font-size:30px;line-height:34px;font-weight:700;letter-spacing:.5px;color:#fff}}
-.subtitle{{font-size:18px;font-weight:500;color:rgba(255,255,255,.86)}}
-.dots{{position:absolute;right:166px;top:5px}}
-.pill{{position:absolute;right:23px;top:7px;width:143px;height:36px;border-radius:18px;background:#fff}}
-.card{{position:relative;margin-top:15px;width:{t.page_width - CARD_WIDTH_INSET}px;min-height:{card_height}px;display:flex;gap:22px;
-  border:2px solid {t.border_color};border-radius:24px;overflow:hidden;background:#b9c3c0;padding:38px 34px 30px 37px}}
-.backdrop{{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
-  object-position:{_object_position(art.backdrop_focus or art.focus)};
-  filter:blur({t.backdrop_blur}px);transform:scale(1.06)}}
-.panel{{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;min-height:{card_height - PANEL_HEIGHT_INSET}px;
-  border-radius:24px;background:rgba(255,255,255,{t.panel_alpha});padding:34px 32px 18px 36px}}
-.window{{position:relative;flex:0 0 {t.window_width}px;border-radius:24px;overflow:hidden;
-  border:3px solid rgba(255,255,255,.9);box-shadow:0 6px 18px rgba(37,30,25,.28)}}
-.window img{{display:block;width:100%;height:100%;object-fit:cover;object-position:{_object_position(art.focus)}}}"""
-
-
-def frame_body(title: str, subtitle_html: str, art: Artwork, panel_html: str, theme: HelpTheme) -> str:
-    """The frame markup around ``panel_html``. ``title`` is escaped here; the rest is HTML."""
-    art_uri = art.path.resolve().as_uri()
-    return f"""<body><div class="page">
-<div class="banner"><div class="titles"><h1 data-fit>{escape(title)}</h1>{subtitle_html}</div>{_dots(theme.accent_soft)}<div class="pill"></div></div>
-<div class="card"><img class="backdrop" alt="backdrop" src="{art_uri}">
-<div class="panel">{panel_html}</div>
-<div class="window"><img alt="{escape(art.id)}" src="{art_uri}"></div></div>
-</div></body></html>"""
 
 
 # ---------------------------------------------------------------------------
@@ -419,15 +351,10 @@ def frame_document(
     return b.document(root, title=document_title or title, locale="zh-CN")
 
 
-def subtitle_html(subtitle: str) -> str:
-    return f'<span class="subtitle" data-fit>{escape(subtitle)}</span>' if subtitle else ""
-
-
 __all__ = [
     "ART_DIR",
     "CARD_HEIGHT_INSET",
     "CARD_WIDTH_INSET",
-    "FONT_FAMILY",
     "GALLERY_PATH",
     "PANEL_HEIGHT_INSET",
     "WINDOW_VISIBILITY_FLOOR",
@@ -440,11 +367,7 @@ __all__ = [
     "backdrop_ratio",
     "frame_document",
     "candidates",
-    "font_face_css",
-    "frame_body",
-    "frame_css",
     "load_gallery",
     "shared_gallery",
-    "subtitle_html",
     "window_ratio",
 ]
