@@ -4,7 +4,9 @@
     python scripts/render/render_help_cards.py --page endfield  # only some pages (repeatable)
     python scripts/render/render_help_cards.py --stress         # also check long text for each page
     python scripts/render/render_help_cards.py --write          # validate, then replace the shipped PNGs
-    python scripts/render/render_help_cards.py --check          # no browser: list shipped images that are stale
+
+Rendering goes through the Afterglow render-server (otae.render.url, see docs/operations/render_server.md).
+    python scripts/render/render_help_cards.py --check          # no render-server: list shipped images that are stale
 
 Nothing is written to assets/ unless every rendered image passes the layout checks.
 """
@@ -75,7 +77,7 @@ def check_only(targets: list[help_cards.RenderTarget]) -> int:
 
 
 async def render_all(args: argparse.Namespace, targets: list[help_cards.RenderTarget]) -> dict[str, dict]:
-    from playwright.async_api import async_playwright
+    from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
     theme = help_cards.HelpTheme()
     cases = [(target, target.page, f"{target.page.id}.{target.art.id}") for target in targets]
@@ -84,26 +86,22 @@ async def render_all(args: argparse.Namespace, targets: list[help_cards.RenderTa
                   for target in targets if target.primary]
     reports: dict[str, dict] = {}
     failures: list[str] = []
-    async with async_playwright() as playwright:
-        browser = await help_cards.launch_browser(playwright)
-        try:
-            for target, page, name in cases:
-                art = target.art if target else help_cards.load_gallery().resolve(page)[0]
-                png, report = await help_cards.render_target(
-                    browser, page, art, args.output_dir / f"{name}.html", theme
-                )
-                problems = help_cards.layout_problems(report, theme)
-                report["problems"] = problems
-                if target:
-                    png = help_cards.finalize_png(png, target.digest)
-                (args.output_dir / f"{name}.png").write_bytes(png)
-                reports[name] = report
-                print(f"{'FAIL' if problems else 'ok  '} {name}: {report['width']}x{report['height']} "
-                      f"columns={report['columnHeights']}" + (f" {problems}" if problems else ""))
-                if problems:
-                    failures.append(name)
-        finally:
-            await browser.close()
+    try:
+        for target, page, name in cases:
+            art = target.art if target else help_cards.load_gallery().resolve(page)[0]
+            png, report = await help_cards.render_page(page, art, theme)
+            problems = help_cards.layout_problems(report, theme)
+            report["problems"] = problems
+            if target:
+                png = help_cards.finalize_png(png, target.digest)
+            (args.output_dir / f"{name}.png").write_bytes(png)
+            reports[name] = report
+            print(f"{'FAIL' if problems else 'ok  '} {name}: {report['width']}x{report['height']}"
+                  + (f" {problems}" if problems else ""))
+            if problems:
+                failures.append(name)
+    finally:
+        await close_render_client()
     (args.output_dir / "validation.json").write_text(
         json.dumps(reports, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
