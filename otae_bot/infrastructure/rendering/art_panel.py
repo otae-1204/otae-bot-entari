@@ -52,6 +52,17 @@ def column(*children: Any, gap: float = 0, **style: Any):
     return b.stack(*children, style=_style(gap=gap, **style))
 
 
+def two_columns(items: Sequence[Any], *, width: float, column_gap: float = 18, row_gap: float = 0):
+    """Items in two equal columns, filled row by row like a CSS grid (whose single ``gap`` cannot do 2px × 18px)."""
+    half = (width - column_gap) / 2
+    return row(
+        column(*items[0::2], gap=row_gap, width=half, shrink=0),
+        column(*items[1::2], gap=row_gap, width=half, shrink=0),
+        gap=column_gap,
+        align="start",
+    )
+
+
 def spacer():
     return b.stack(style={"grow": 1})
 
@@ -93,6 +104,37 @@ def track(ratio: float | None, *, color: str = ACCENT, height: float = 8, backgr
     return b.stack(
         b.stack(style={"width": f"{percent:.1f}%", "height": height, "radius": height / 2, "background": color}),
         style={"height": height, "grow": 1, "minWidth": 0, "radius": height / 2, "background": background},
+    )
+
+
+def stat_strip(cells: Iterable[tuple[str, str, str, str]]):
+    """The row of headline figures at the top of a data card: label, value, unit, note per cell."""
+    return row(
+        *(
+            column(
+                text(label, 15, line_height=20),
+                b.text(
+                    spans=[
+                        b.span(value, font_size=32, font_weight=700, color=ACCENT),
+                        b.span(" " + unit, font_size=16, font_weight=500, color=BODY),
+                    ],
+                    max_lines=1,
+                    style={"lineHeight": 1.25, "tabularNumbers": True},
+                ),
+                text(note, 14, color=MUTED, line_height=18, max_lines=1, margin=[4, 0, 0, 0]),
+                grow=1,
+                width=0,
+                minWidth=0,
+                padding=[0, 22],
+                border={"left": {"width": 2, "color": TINT}} if index else None,
+            )
+            for index, (label, value, unit, note) in enumerate(cells)
+        ),
+        align="stretch",
+        padding=[14, 0, 12, 0],
+        radius=16,
+        background="rgba(255,255,255,0.62)",
+        margin=[0, 0, 22, 0],
     )
 
 
@@ -165,6 +207,8 @@ __all__ = [
     "note",
     "row",
     "spacer",
+    "stat_strip",
     "text",
     "track",
+    "two_columns",
 ]

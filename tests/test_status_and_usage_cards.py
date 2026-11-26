@@ -26,7 +26,7 @@ from tests.support.dispatch import run_scenarios
 from plugins.status.collect import Job, Meter, StatusSnapshot
 from plugins.status.presentation import panel as status_panel_node
 from plugins.usage_stats.presentation import format_text
-from plugins.usage_stats.presentation import panel_html as stats_panel
+from plugins.usage_stats.presentation import panel as stats_panel_node
 from plugins.usage_stats.query import parse_query
 
 NOW = datetime(2026, 10, 27, 15, 0, 0)
@@ -35,6 +35,10 @@ NOW = datetime(2026, 10, 27, 15, 0, 0)
 def status_panel(snapshot, *, detail):
     """The panel's words: every text the Afterglow document carries, as one string."""
     return json.dumps(status_panel_node(snapshot, detail=detail).to_dict(), ensure_ascii=False)
+
+
+def stats_panel(report, days, now):
+    return json.dumps(stats_panel_node(report, days, now).to_dict(), ensure_ascii=False)
 PLUGINS = ["endfield", "hyw", "radar"]
 
 
@@ -127,8 +131,7 @@ class UsageCardTests(unittest.TestCase):
         ])
         group_html = stats_panel(self.report(), 7, NOW)
         self.assertIn("最常用的群友", group_html)
-        self.assertIn("&lt;b&gt;夜岚&lt;/b&gt;", group_html)
-        self.assertNotIn("<b>夜岚</b>", group_html)
+        self.assertIn("<b>夜岚</b>", group_html)
         self.assertIn("使用量最高的用户", stats_panel(self.report(Scope()), 7, NOW))
         self.assertIn("1. /ef 持有率  1 次", format_text(self.report(), 7))
 

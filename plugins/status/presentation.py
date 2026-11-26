@@ -79,32 +79,7 @@ def _strip(snapshot: StatusSnapshot):
         ("今日成功率", f"{rate:.1f}", "%", f"失败 {today.failures} 次"),
         ("功能插件", str(loaded), f"/ {len(features)}", f"{missing} 个未加载" if missing else "全部已加载"),
     )
-    return p.row(
-        *(
-            p.column(
-                p.text(label, 15, line_height=20),
-                b.text(
-                    spans=[
-                        b.span(value, font_size=32, font_weight=700, color=p.ACCENT),
-                        b.span(" " + unit, font_size=16, font_weight=500, color=p.BODY),
-                    ],
-                    max_lines=1,
-                    style={"lineHeight": 1.25, "tabularNumbers": True},
-                ),
-                p.text(note, 14, color=p.MUTED, line_height=18, max_lines=1, margin=[4, 0, 0, 0]),
-                grow=1,
-                minWidth=0,
-                padding=[0, 22],
-                border={"left": {"width": 2, "color": p.TINT}} if index else None,
-            )
-            for index, (label, value, unit, note) in enumerate(cells)
-        ),
-        align="stretch",
-        padding=[14, 0, 12, 0],
-        radius=16,
-        background="rgba(255,255,255,0.62)",
-        margin=[0, 0, 22, 0],
-    )
+    return p.stat_strip(cells)
 
 
 def _render_row(snapshot: StatusSnapshot, detail: bool):
