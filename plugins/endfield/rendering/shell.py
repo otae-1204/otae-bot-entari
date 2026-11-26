@@ -199,15 +199,29 @@ def head_tag(content: str):
     )
 
 
+#: §5 watermark letter-spacing: -4px at 96px, -3px at 72px (the slim header), i.e. -1/24 em.
+WATERMARK_TRACKING = -1 / 24
+
+
 @lru_cache(maxsize=32)
 def _watermark_png(word: str) -> tuple[bytes, int]:
-    """The word in HarmonyOS Sans Bold, white, 192px (96 logical at 2x), cropped to its ink."""
+    """The word in HarmonyOS Sans Bold, white, 192px (96 logical at 2x), letter-spaced like the design,
+    cropped to its ink."""
     from PIL import Image, ImageDraw, ImageFont
 
-    font = ImageFont.truetype(str(BOLD_FONT), 192)
-    left, top, right, bottom = font.getbbox(word)
-    image = Image.new("RGBA", (right - left, bottom - top), (255, 255, 255, 0))
-    ImageDraw.Draw(image).text((-left, -top), word, font=font, fill=(255, 255, 255, 255))
+    size = 192
+    font = ImageFont.truetype(str(BOLD_FONT), size)
+    # Each letter where the kerned run puts it, moved by the letter-spacing of the letters before it.
+    starts = [font.getlength(word[:index + 1]) - font.getlength(char) + index * WATERMARK_TRACKING * size
+              for index, char in enumerate(word)]
+    boxes = [font.getbbox(char) for char in word]
+    left = min(start + box[0] for start, box in zip(starts, boxes))
+    right = max(start + box[2] for start, box in zip(starts, boxes))
+    top, bottom = min(box[1] for box in boxes), max(box[3] for box in boxes)
+    image = Image.new("RGBA", (round(right - left), bottom - top), (255, 255, 255, 0))
+    draw = ImageDraw.Draw(image)
+    for start, char in zip(starts, word):
+        draw.text((start - left, -top), char, font=font, fill=(255, 255, 255, 255))
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue(), image.width
@@ -231,7 +245,8 @@ def header(title: str, *, source: Source, watermark: str, subtitle: str | None =
         pad[2] = bottom_padding
     kicker = 14 if slim else 15
     left = column(
-        text(f"ENDFIELD / {source}", kicker, weight=500, color="headText3", letterSpacing=kicker * 0.24),
+        # The designs' 600 picks HarmonyOS Sans Bold (their @font-face maps 600–900 to it).
+        text(f"ENDFIELD / {source}", kicker, weight=700, color="headText3", letterSpacing=kicker * 0.24),
         text(title, 36 if slim else 44, weight=700, color="headText", line=1.1, margin=[6 if slim else 8, 0, 0, 0]),
         subtitle and text(subtitle, 19, weight=500, color="headText2", margin=[8, 0, 0, 0]),
         grow=1, minWidth=0,

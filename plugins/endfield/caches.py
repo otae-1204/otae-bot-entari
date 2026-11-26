@@ -28,7 +28,7 @@ from .state import calendar_source, gacha_asset_cache, official_client, service,
 RENDER_CACHE_TTL_SECONDS = 30 * 60.0
 CARD_CACHE_TTL_SECONDS = RENDER_CACHE_TTL_SECONDS
 CARD_CACHE_MAX_BYTES = 48 * 1024 * 1024
-CARD_RENDER_VERSION = "endfield-card-v60"
+CARD_RENDER_VERSION = "endfield-card-v61"
 CardCacheKey = tuple[str, str, str, str, str, str, str]
 _CARD_CACHE: AsyncTTLCache[CardCacheKey, tuple[bytes, ...]] = AsyncTTLCache(
     ttl_seconds=CARD_CACHE_TTL_SECONDS,
