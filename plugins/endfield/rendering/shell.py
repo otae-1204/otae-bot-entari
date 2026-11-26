@@ -87,7 +87,7 @@ def lh(size: float, line: float | None = None) -> float:
 
 #: How much lower takumi sets the glyphs in a line box than Chrome did in the designs (px, measured per
 #: font size and line height with scripts/render/measure_endfield_glyph_drop.py; ``None`` is ``normal``).
-#: Add the pair when a card uses a new one. takumi places the baseline with the font's OS/2 metrics (1.056 / 0.271 em),
+#: Measured pairs win; any other pair falls back to ``model_drop`` (the font metrics), measure it when it matters. takumi places the baseline with the font's OS/2 metrics (1.056 / 0.271 em),
 #: Chrome with hhea (0.928 / 0.244 em) rounded to pixels. Texts are lifted by it, their box kept in place,
 #: so baseline-aligned rows of different sizes line up as in the design and stay as tall.
 GLYPH_DROP = {
@@ -97,8 +97,25 @@ GLYPH_DROP = {
 }
 
 
+#: HarmonyOS Sans SC vertical metrics (em): Chrome lays lines out with hhea, takumi with OS/2 (win = typo).
+_HHEA = (0.928, 0.244)
+_OS2 = (1.056, 0.271)
+
+
+def model_drop(size: float, line: float | None) -> float:
+    """``GLYPH_DROP`` for a pair nobody measured yet, from the font metrics: Chrome puts the baseline at
+    half-leading + rounded hhea ascent, takumi at half-leading + OS/2 ascent; rounded to half pixels (2x)."""
+    pixels = line_height(round(size * NORMAL) if line is None else round(size * line * 2) / 2, size) * size
+    ascent, descent = round(_HHEA[0] * size), round(_HHEA[1] * size)
+    chrome = (pixels - ascent - descent) / 2 + ascent
+    takumi = (pixels - (_OS2[0] + _OS2[1]) * size) / 2 + _OS2[0] * size
+    return round((takumi - chrome) * 2) / 2
+
+
 def lifted(size: float, line: float | None, style: dict[str, Any]) -> dict[str, Any]:
-    drop = GLYPH_DROP.get((size, line), 0)
+    drop = GLYPH_DROP.get((size, line))
+    if drop is None:
+        drop = model_drop(size, line)
     if not drop:
         return style
     top, right, bottom, left = _sides(style.get("margin"))
