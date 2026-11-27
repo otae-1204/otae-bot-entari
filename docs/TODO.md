@@ -266,6 +266,8 @@
 - [ ] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。
 - [ ] **账号详情：私聊副标题露出完整 UID**。`account/handlers.py` 的 `_render_account_detail` 私聊时传 `role.role_id`，群聊才传 `masked_uid`；规范 §7 要求一律打码（与资源流水同一问题，迁移前就如此）。
 - [ ] **账号详情：没有理智数据时统计块写「已回满」**。`account/detail/service.py` 的 `_stamina_note` 在 `dungeon.maxTs` 或 `currentTs` 缺失时也返回「已回满」，于是出现数值「--」配注释「已回满」；缺数据时应留空。
+- [ ] **养成统计：私聊副标题露出完整 UID**。`account/handlers.py` 的 `_render_account_investment` 私聊时传 `role.role_id`，群聊才传 `masked_uid`；规范 §7 要求一律打码（与账号详情同一问题，迁移前就如此）。
+- [ ] **养成统计：「五类投入」五格注释全是「可折算理智」**。`investment/service.py` 建五类时不给 `note`，卡片只能用兜底词，五格重复同一句（定稿样例数据带「精英化与等级」这类注释）；应按类给出简短口径，或干脆不画注释行。另：折金票既在统计块里，又作为 `item_gold` 出现在材料明细，重复一次。
 
 - [ ] **运行状态卡的出图统计只看浏览器**。`/status` 的「平均出图 / P95」与「图片渲染 排队」读的是 `browser.render_timing_snapshot` / `browser_queue_snapshot`；改走 render-server 的卡（help、状态、统计、更新日志、已迁的终末地卡）不计入，迁得越多越失真。需要 `afterglow.render_png` 记耗时，状态卡合并两边或改看 render-server `/health`。
 
