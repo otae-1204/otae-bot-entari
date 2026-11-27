@@ -281,7 +281,56 @@
 - [ ] **派生图按扩展名判断格式**：内容是 JPEG、扩展名是 `.png` 的图做 blur / brightness 后变成全透明。本仓库已把两张插画改回 `.jpg`，上游应按内容嗅探。
 - [ ] **takumi 不支持 `tabularNumbers`**：数字仍按比例宽度排，表格里的数字列会比浏览器窄 1–5px。
 
-尚未迁移的卡还有一批交接文档 `/home/otae/style_audit/HANDOFF.md`「线上就有的小 bug（迁移时顺手修）」列出的问题（使用率页脚口径、关卡 `Lv.0` 与内部 ID、图鉴取图 404、日历白底白字、配装数值膨胀等），按计划在迁到对应卡时修，不在此重复。
+### 交接文档列出的线上问题（迁到对应卡时修）
+
+来源：`/home/otae/style_audit/HANDOFF.md`「线上就有的小 bug（迁移时顺手修）」与持有率定稿要点。按卡分组；已在迁移中修好的勾选并写提交。
+
+- 使用率
+  - [ ] 全局口径的页脚仍写「统计范围 本群已绑定角色」（`_footer_left` 不看 scope）。
+  - [ ] 历史视图记录次数的单位误写成「人」，应为「次」。
+- 持有率
+  - [ ] 定稿的「6 星收集概况」需要「每人持有几名 6 星 / 非常驻 6 星」分布：后端刷新统计时要按样本多存这份分布（现在只存逐干员计数）。
+- 蚀刻章
+  - [x] 「洗尽浊蓝」条件文本露出原始 `<image=…>` 标记（`02aedbc`，同时修了「再度燃烧」）。
+- 干员 / 武器 / 装备图鉴列表
+  - [ ] 属性徽章 `icon_charattrtype_*.png` 原图 68×68 四周约 45% 透明、图形偏下：裁边居中，图形占徽章约 58%。
+  - [ ] 避免「元素色左条 + 元素色徽章 + 满宽稀有度底边」三重配色：稀有度收进头像 / 图标格底边 3.5px 细线，星级用原版 `rarity-star.png`。
+  - [ ] 当期新增标注改风格 B：只对当前 `major.minor` 与上一版本做 ID diff，细黄框 + 左上角 `NEW` 微标。
+  - [ ] 单手剑「宏愿」有两条同名（`wpn_sword_0021` 与 1.6 新增 `wpn_sword_0021_ink`），`NEW` 须按 `weapon_id` 匹配。
+  - [ ] 装备图鉴 `catalog/akedata.py` 缺 5 个 1.6 新词条的中文名与图标（`Main`、`Sub`、`CrystAndPulseDamageIncrease`、`AllSkillDamageIncrease`、`FireAndNaturalDamageIncrease`），图例与词条格露出英文。
+  - [ ] 单套查询（只有 1 个套组）时表头 KPI 省掉「1 套组」，正文不再重复印套组标题。
+- 关卡目录
+  - [ ] 推荐等级为 0 的条目（挑战活动、教学关）露出 `Lv.0`，只在 `recommended_level > 0` 时显示。
+  - [ ] `StageCatalogItem` 补 `dungeonSeriesId` / 系列名，支撑影拓丰碑按期、其他玩法按系列分组。
+  - [ ] 同名条目（「危机合约」×2、「武陵城」×3、「谷地像差」×2）需加区分后缀或合并。
+- 关卡详情
+  - [ ] `poise.knots` 浮点精度尾数（如 `0.33000001311302185`）直接 `%g` 溢出小数位，先取整再显示。
+  - [ ] 状态条显示「理智消耗 0」和内部关卡 ID（如 `dung01_bossrush01_04`），应隐藏。
+  - [ ] 掉落改用 `StageReward.icon_url` 指向的 AKEData 官方物品图。
+- 图鉴目录
+  - [ ] `encyclopedia/items.py` 的 `_icon()` 先拼 `item_id` 而不是 `iconId`，少量物品取图 404（如 `item_port_travel_pole_nop_1`）。
+  - [ ] `encyclopedia/enemies.py` 的 `DISPLAY_TYPE_NAMES` 为空，敌人目录分组显示「类型0～类型4」。
+  - [ ] `render_catalog_html` 没加载 `CatalogItem.icon_url`；占比低于 1% 应显示 `<1%`；组内全员相同的副标不要逐卡重复；「滑索架」同名×2。
+- 随机图鉴 / 图鉴条目详情
+  - [ ] 工业物品补接 `FactoryMachineCraftTable` + `FactoryBuildingTable`，展示生产配方与下游用途。
+  - [ ] 词条说明里内嵌的 `<image=…>` 元素图标被剥掉后残留「（//）」，应清理或换成元素名。
+  - [ ] 敌人无名能力改行内 `01` / `02` 编号，不印「无名能力」；表头副标隐藏内部 ID（如 `eny_0051_rodin`、`ba.frozen`）。
+- 版本日历（自绘）
+  - [ ] `calendar/draw.py` 在暗底白字条目上叠了白色遮罩（`.entry-art-shade`），十余条标题白底白字看不见。
+  - [ ] `current.json` 的「染赤申领」指向 1.3 武器池 `weponbox_1_3_2`，被 AKEData 覆盖后在 1.4 日历里缩成细缝。
+  - [ ] 起算时间为 00:00 而活动在 11:00 / 12:00 开启：首日 / 末日条目应对齐轨道两端，并做不重叠的区间压缩排泳道。
+- 干员详情
+  - [x] `operator_skills()` 同名覆盖、多形态条件冷却、换行与列表、主副属性、持续时间单位等取数问题（`8f64057`）。
+- 装备详情
+  - [ ] `cards.py:equipment_stat_icon` 只映了 31 张官方属性图标中的 3 张，其余落到菱形兜底；补全一一映射（复合双元素显示两枚，`Main` / `Sub` 用自绘矩阵 SVG）。
+  - [ ] `EquipFormulaTable.unlockType` 2 / 3 显示原始英文 `EquipFormulaChest` / `DomainShop`，应为「装备蓝图宝箱」/「地区商店兑换」。
+  - [ ] `Main` / `Sub` 在 `modifierType == 5` 时查不到 `AttributeFilterTable`，按 `compositeAttr` 兜底取中文名。
+  - [ ] `AllDamageTakenScalar`（全伤害减免）原始值是承伤倍率（如 0.85），展示应取 `1 - val`（+15%）。
+  - [ ] 装备品质用 `I18nTextTable_CN` 官方称谓（金色品质 / 紫色品质 …），不套星标和 T 阶。
+- 配装面板（严重）
+  - [ ] `views/loadout.py:_loadout_effect_target` 把无 `%` 的固定「主能力值+N」误映射到 `MainPercent`，「主能力提升·大」武器按 ×(1+132) 膨胀（佩丽卡智识 64,332）；须区分固定加值与百分比。
+  - [ ] `catalog/akedata.py:loadout()` 漏传 `hero["tags"]` 与 `attrs["skills"]`，AKEData 源下所有干员 `status_effects` 恒为空。
+  - [ ] `_render_loadout_html` 调 `highlight_terms` 时传了空 `term_icons`；套装标按官方 `equipCnt`（3件套）显示，合并独立括号碎句（如「（最多+7秒）」）。
 
 ## 已上线但不在原计划内
 
