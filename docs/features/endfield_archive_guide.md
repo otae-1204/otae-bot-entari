@@ -128,10 +128,10 @@ PrtsPage (3)          三大页签：document=中枢档案 / multi_media=音像�
 | 编排 | `plugins/endfield/catalog/service.py`：`fetch_archive_snapshot_akedata` / `fetch_archive_baseline` / `build_archive_diff` / `build_archive_progress_view` |
 | 命令 | `plugins/endfield/catalog/commands.py`：`ARCHIVE_ALIASES`（注意英文 `archive` 已被挑战历史占用，不可用作别名） |
 | 处理 | `plugins/endfield/handlers.py`：`_handle_archive`（F1）/`_handle_archive_progress`（F2，走个人命令路径） |
-| 渲染 | `plugins/endfield/rendering/archive_stats.py`：统计卡（Afterglow，预览上限 `PREVIEW_LIMIT`；`cards.draw_archive_stats_card` 转调）；`archive_common.py`：页签布局、页签图标与概览三格（两张卡共用）；`cards.py`：`draw_archive_progress_card`（仍是 HTML） |
-| 单测 | `tests/test_endfield_archive.py`（无网络，含分类采样与预览选取）；`tests/test_endfield_archive_stats_card.py`（统计卡文档内容、并排分节、图片内联、缺图降级） |
+| 渲染 | `plugins/endfield/rendering/archive_stats.py`：统计卡（Afterglow，预览上限 `PREVIEW_LIMIT`；`cards.draw_archive_stats_card` 转调）；`archive_progress.py`：个人进度卡（Afterglow；`cards.draw_archive_progress_card` 转调）；`archive_common.py`：页签布局、页签图标与概览三格（两张卡共用） |
+| 单测 | `tests/test_endfield_archive.py`（无网络，含分类采样与预览选取）；`tests/test_endfield_archive_stats_card.py`（统计卡文档内容、并排分节、图片内联、缺图降级）；`tests/test_endfield_archive_progress_card.py`（进度卡文档内容、完成率取整与封顶、口径异常提示、页签图标） |
 | 检查脚本 | `scripts/endfield/inspect_endfield_archive.py`（实拉表结构/计数/版本 diff，缓存在 `output/endfield-archive-inspect/`） |
-| 预览脚本 | `scripts/render/render_endfield_archive_preview.py`（读取缓存表，获取公开图标，输出统计卡与使用演示数字的个人进度卡；不改运行快照）；`scripts/render/render_endfield_archive_stats_preview.py`（统计卡离线预览：定稿同数据 mockup 与边界用例，经 render-server） |
+| 预览脚本 | `scripts/render/render_endfield_archive_preview.py`（读取缓存表，获取公开图标，输出统计卡与使用演示数字的个人进度卡；不改运行快照）；`scripts/render/render_endfield_archive_stats_preview.py`、`render_endfield_archive_progress_preview.py`（两张卡的离线预览：定稿同数据 mockup 与边界用例）。三个脚本都把 `plugins/endfield` 当独立包加载（不执行其 `__init__`，不打开凭据库），经 render-server 出图 |
 
 ## 渲染备注
 
@@ -159,8 +159,13 @@ PrtsPage (3)          三大页签：document=中枢档案 / multi_media=音像�
 - `GRID_COLUMNS = 6`：≥ 6 条的页签占满一行、6 列图格；不足 6 条的页签占 max(2, 条数) 列，
   放得下就与前一节并排（之间一条竖线），放不下另起一行。预览有上限，统计卡总是一张图，不再分页；
   只获取预览范围内的物品图。缺图时图格写「暂无图像」。
-- 个人卡同步显示全库分类，并明确说明分类数量是全库参考、不是个人分类进度。
+- **个人进度卡已改用 Afterglow 出图**（`rendering/archive_progress.py`，定稿
+  `style_audit/out/restyle_A/A_archive_progress_real_r3.png`）：标准表头（小标 `ENDFIELD / SKLAND`，副标题
+  「昵称 · 区服 · UID」，水印 `ARCHIVE`），右侧「完成率」56px 百分数（向下取整，只有收齐才是 100%，超过总数封顶）。
+  第一块面板是已获得 / 全库总数 / 尚缺统计块与「收集进度」深灰进度条（右侧「已获得 / 总数」）；第二块是
+  「全库分类」小节（右侧全库条数）与页签概览三格，标签本身说明是全库数量。页脚左数据来源、右快照版本；
+  docNum 超过快照总数时页脚追加「森空岛档案数超过快照总数，进度仅供参考」。内容量固定，总是一张图。
 - 旧快照不含 `icon_url` 时，执行 `/ef 档案 刷新` 更新一次即可补齐图标。
-- 改版式时递增 `CARD_RENDER_VERSION`（统计卡改 Afterglow 时为 `endfield-card-v66`）。
+- 改版式时递增 `CARD_RENDER_VERSION`（统计卡改 Afterglow 时为 `endfield-card-v66`，进度卡为 `v67`）。
 - 复现当前预览：`.venv\Scripts\python.exe scripts/render/render_endfield_archive_preview.py`。
-  默认读取 1.5 / 1.4 缓存表；可用 `--current` / `--previous` 指定其他已有缓存版本。
+  默认读取 1.6 / 1.5 缓存表；可用 `--current` / `--previous` 指定其他已有缓存版本。

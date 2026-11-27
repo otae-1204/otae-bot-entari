@@ -86,8 +86,6 @@ from ..providers.assets import (
 from ..catalog.skill_metrics import fz_metric_replaces_generic, is_generic_fz_metric
 from ..paths import IMAGE_DIR as ASSET_DIR
 from ..config import endfield_settings
-from .archive_common import PAGE_ICON_BASE as ARCHIVE_PAGE_ICON_BASE
-from .archive_common import PAGE_LAYOUT as ARCHIVE_PAGE_LAYOUT
 
 
 OPERATOR_CARD_WIDTH = 1600
@@ -793,36 +791,7 @@ async def draw_medal_missing_card(view: MedalMissingView) -> tuple[bytes, ...]:
 
 
 # ===== 档案库（三大页签：中枢档案/见闻辑录/音像存档）渲染 =====
-# 统计卡是 Afterglow 版（archive_stats.py），页签与概览格的共用部件在 archive_common.py；进度卡仍是 HTML。
-
-_ARCHIVE_PAGE_LAYOUT = ARCHIVE_PAGE_LAYOUT
-_ARCHIVE_PAGE_ICON_BASE = ARCHIVE_PAGE_ICON_BASE
-
-ARCHIVE_CARD_CSS = """
-.archive-progress-card header{border-bottom:var(--card-header-rule);background-clip:padding-box;padding:24px 26px}
-header p{margin:10px 0 0;font-size:15px;color:#c8c8c8}
-.archive-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:22px}
-.archive-page-tile{position:relative;overflow:hidden;border:1px solid #a6a6a6;background:linear-gradient(125deg,#fff,#e7e7e7);padding:16px 18px}
-.archive-page-top{display:flex;align-items:center;gap:12px;min-height:76px}
-.archive-page-icon{width:78px;height:76px;object-fit:contain;flex:none;filter:brightness(.3)}
-.archive-page-top h2{margin:0;font-size:18px}.archive-page-top strong{font-size:36px;line-height:1.25;font-weight:900}
-.archive-page-top small{margin-left:7px;color:#777;font-size:12px}
-.archive-cat-list{display:flex;flex-wrap:wrap;gap:6px 15px;margin-top:12px;padding-top:10px;border-top:1px solid #bebebe;min-height:28px}
-.archive-cat-list span{font-size:13px;color:#595959}.archive-cat-list b{margin-left:7px;color:#202020;font-variant-numeric:tabular-nums}
-.archive-preview-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin:4px 0 18px;border-bottom:2px solid #282828;padding-bottom:10px}
-.archive-preview-head h2{font-size:23px;margin:0}.archive-preview-head span{color:#666;font-size:13px}
-.archive-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
-.archive-stats .tile{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px;border:1px solid #999;background:#fff}
-.archive-stats .tile span{color:#1f1f1f;font-size:16px;font-weight:700}
-.archive-stats .tile strong{font-size:26px;line-height:1;font-weight:900;color:#222}
-.archive-stats .tile.primary{border:3px solid #222}
-.archive-source{display:flex;justify-content:space-between;gap:16px;margin-top:14px;padding-top:10px;border-top:2px solid #222;color:#777;font-size:12px;font-weight:800}
-.archive-progressbar{margin:14px 0;padding:14px;border:1px solid #999;background:#fff}
-.archive-progressbar .bar{position:relative;height:26px;background:#e2e2e2;border:1px solid #888}
-.archive-progressbar .bar i{position:absolute;inset:0 auto 0 0;display:block;background:#dce748}
-.archive-progressbar .bar span{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;font-weight:900;color:#111}
-.archive-notice{margin:-4px 2px 12px;padding:2px 2px;color:#8a5a00;font-size:12px;font-weight:700}
-"""
+# Afterglow 版：统计卡 archive_stats.py，进度卡 archive_progress.py，页签与概览格的共用部件 archive_common.py。
 
 
 async def draw_archive_stats_card(view: ArchiveDiffView) -> tuple[bytes, ...]:
@@ -832,65 +801,11 @@ async def draw_archive_stats_card(view: ArchiveDiffView) -> tuple[bytes, ...]:
     return await draw(view)
 
 
-def _archive_overview_html(
-    page_counts: dict[str, int], category_counts: dict[str, int], icon_map: dict[str, str],
-) -> str:
-    tiles: list[str] = []
-    for name, icon, categories in _ARCHIVE_PAGE_LAYOUT:
-        url = icon_map.get(f"{_ARCHIVE_PAGE_ICON_BASE}/{icon}.png", "")
-        art = f'<img class="archive-page-icon" src="{esc(url)}" alt="">' if url else ""
-        cats = "".join(
-            f'<span>{esc(cat)}<b>{category_counts.get(cat, 0)}</b></span>' for cat in categories
-        )
-        tiles.append(
-            f'<section class="archive-page-tile"><div class="archive-page-top">{art}'
-            f'<div><h2>{esc(name)}</h2><strong>{page_counts.get(name, 0)}</strong><small>条</small></div></div>'
-            f'<div class="archive-cat-list">{cats}</div></section>'
-        )
-    return f'<div class="archive-overview">{"".join(tiles)}</div>'
-
-
 async def draw_archive_progress_card(view: ArchiveProgressView) -> tuple[bytes, ...]:
-    """个人档案收集进度：森空岛只给 docNum 总数、无逐条明细，仅展示已获得/总数 + 页签参考。"""
-    server_name = server_label(view.server_name) or "默认服务器"
-    percent = (
-        min(view.collected * 100 // view.total_count, 100)
-        if view.total_count > 0 else 0
-    )
-    bar = (
-        f'<div class="bar"><i style="width:{percent}%"></i>'
-        f'<span>{view.collected} / {view.total_count}（{percent}%）</span></div>'
-    )
-    missing_tile = (
-        '<div class="tile"><span>全收集</span><strong>✓</strong></div>'
-        if not view.missing and not view.over_total
-        else f'<div class="tile"><span>尚缺</span><strong>{view.missing}</strong></div>'
-    )
-    notice = (
-        '<div class="archive-notice">森空岛档案数已超过快照总数，口径可能不一致（快照或未含全部计数项），进度仅供参考。</div>'
-        if view.over_total else ""
-    )
-    icon_map = await _image_data_urls(
-        f"{_ARCHIVE_PAGE_ICON_BASE}/{icon}.png" for _, icon, _ in _ARCHIVE_PAGE_LAYOUT
-    )
-    overview = _archive_overview_html(view.page_counts, view.category_counts, icon_map)
-    body = f"""
-    <header><div><small>ENDFIELD / FILE PROGRESS</small><h1>档案收集进度</h1><p>{esc(view.nickname)} · {esc(server_name)} · {esc(view.uid)}</p></div></header>
-    <main>
-      <section class="archive-stats">
-        <div class="tile primary"><span>已获得</span><strong>{view.collected}</strong></div>
-        <div class="tile"><span>全库总数</span><strong>{view.total_count}</strong></div>
-        {missing_tile}
-        <div class="tile"><span>完成率</span><strong>{percent}%</strong></div>
-      </section>
-      <div class="archive-progressbar">{bar}</div>
-      {notice}
-      <div class="archive-preview-head"><h2>全库分类</h2><span>以下为全库数量，非个人分类进度</span></div>
-      {overview}
-      <footer class="archive-source"><span>已获得：森空岛 · 全库参考：AKEData</span><span>快照版本 {esc(view.snapshot_version)}</span></footer>
-    </main>
-    """
-    return (await _draw_neutral_card("archive-progress-card", body, extra_css=ARCHIVE_CARD_CSS),)
+    """个人档案收集进度，Afterglow 版本在 ``archive_progress.py``；内容量固定，总是一张图。"""
+    from .archive_progress import draw_archive_progress_card as draw
+
+    return await draw(view)
 
 
 async def draw_equipment_catalog_card(view: EquipmentCatalogView) -> bytes:
