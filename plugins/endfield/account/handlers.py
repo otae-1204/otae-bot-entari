@@ -21,6 +21,7 @@ from ..catalog.commands import parse_candidate_selection, ParsedEndfieldCommand
 from ..catalog.models import DailyAccountView, DailyDashboardView
 from ..cold_start import cold_start_command, notice_default_ake_public
 from ..gacha.service import format_timestamp, ROLE_TASKS, TaskAlreadyRunning
+from ..rendering.account_base import draw_account_base_card
 from ..rendering.account_detail import draw_account_detail_cards
 from ..rendering.cards import draw_daily_dashboard_card
 from ..rendering.currency import draw_currency_log_cards
@@ -28,7 +29,6 @@ from ..rendering.health import track_render_health
 from ..rendering.investment import draw_account_investment_cards
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
 from ..state import account_store, official_client, ownership_stats_service
-from .base.draw import draw_account_base_card
 from .base.service import build_account_base_view
 from .challenge.i18n import fetch_challenge_locale
 from .client import (
