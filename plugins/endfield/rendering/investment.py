@@ -47,10 +47,19 @@ PAGES = 2
 PANEL_INNER = WIDTH - 2 * PADDING - 2 * 28
 #: ``.x-sect`` margin-bottom.
 SECTION_GAP = 18
-#: ``.inv-stack-seg`` colours of the five categories, in the view's order (the design keyed them by its mock
-#: categories: body, skill, weapon, factory, exp).
-CATEGORY_COLORS = ("#3f454b", "#2c63a8", "#c89a18", "#8d969e", "#cfd5da")
-OTHER_CATEGORY = "#8d969e"
+#: ``.inv-stack-seg`` colours by category, grouped by what is levelled (user's call, 2026-11-27): operator in
+#: greys, skills blue, weapon in golds, the two of a group told apart by shade. The design's five colours were
+#: keyed to its mock categories and put three greys side by side on real data.
+CATEGORY_COLORS = {
+    "character_level": "#3f454b",
+    "character_growth": "#8d969e",
+    "skills": "#2c63a8",
+    "weapon_level": "#c89a18",
+    "weapon_breakthrough": "#e6cd7a",
+}
+#: Categories the view may add later, in order.
+FALLBACK_COLORS = ("#3f454b", "#8d969e", "#2c63a8", "#c89a18", "#e6cd7a")
+OTHER_CATEGORY = "#9aa1a7"
 #: ``.ranking-total``.
 TOTAL_COLOR = "#c47a0e"
 #: ``.resource-groups``: two columns 32 apart, a 1px --line down the middle of the gap, 4 short of each end.
@@ -119,8 +128,11 @@ def footer_left(view: AccountInvestmentView) -> str:
     return f"数据来源 森空岛{revision}"
 
 
-def category_color(index: int) -> str:
-    return CATEGORY_COLORS[index] if index < len(CATEGORY_COLORS) else OTHER_CATEGORY
+def category_color(category: InvestmentCategoryView, index: int) -> str:
+    color = CATEGORY_COLORS.get(category.key)
+    if color:
+        return color
+    return FALLBACK_COLORS[index] if index < len(FALLBACK_COLORS) else OTHER_CATEGORY
 
 
 def category_shares(categories: tuple[InvestmentCategoryView, ...]) -> list[float]:
@@ -278,7 +290,8 @@ def _stats(view: AccountInvestmentView):
     return ef.row(*cells, align="stretch", background="block", radius=14, minHeight=STATS_HEIGHT)
 
 
-def stack_bar_svg(shares: list[float], width: float, *, height: int = 12, gap: int = 3, min_width: int = 8) -> str:
+def stack_bar_svg(shares: list[float], width: float, *, colors: list[str] | None = None, height: int = 12, gap: int = 3,
+                  min_width: int = 8) -> str:
     """``.inv-stack-bar``: the non-zero categories as segments (``flex: <理智> 0 0``, at least 8 wide, radius 2),
     3 apart, the whole bar clipped to a pill. Widths are shared out like Chrome's flexbox."""
     shown = [(index, share) for index, share in enumerate(shares) if share > 0]
@@ -298,7 +311,7 @@ def stack_bar_svg(shares: list[float], width: float, *, height: int = 12, gap: i
     x, rects = 0.0, []
     for index, _share in shown:
         rects.append(f'<rect x="{x:.3f}" width="{widths[index]:.3f}" height="{height}" rx="2" '
-                     f'fill="{category_color(index)}"/>')
+                     f'fill="{(colors or FALLBACK_COLORS)[index] if index < len(colors or FALLBACK_COLORS) else OTHER_CATEGORY}"/>')
         x += widths[index] + gap
     body = "".join(rects) or f'<rect width="{width:g}" height="{height}" fill="#e3e8eb"/>'
     radius = height / 2
@@ -311,7 +324,8 @@ def stack_bar_svg(shares: list[float], width: float, *, height: int = 12, gap: i
 
 def _stack_bar(view: AccountInvestmentView):
     # ``margin: 2px 0 14px``: the 2 collapses into the section title's 18.
-    svg = stack_bar_svg(category_shares(view.categories), PANEL_INNER)
+    svg = stack_bar_svg(category_shares(view.categories), PANEL_INNER,
+                        colors=[category_color(category, index) for index, category in enumerate(view.categories)])
     return b.image(svg_uri(svg), alt="", fit="fill",
                    style={"width": PANEL_INNER, "height": 12, "margin": [0, 0, 14, 0], "shrink": 0})
 
@@ -341,7 +355,7 @@ def _categories(view: AccountInvestmentView):
     shares = category_shares(view.categories)
     count = max(1, len(view.categories))
     width = (PANEL_INNER - 12 * (count - 1)) / count
-    cells = [_category(category, share, category_color(index), width)
+    cells = [_category(category, share, category_color(category, index), width)
              for index, (category, share) in enumerate(zip(view.categories, shares))]
     return ef.row(*cells, gap=12, align="stretch")
 

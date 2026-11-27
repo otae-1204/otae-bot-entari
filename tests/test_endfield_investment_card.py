@@ -110,12 +110,12 @@ class InvestmentSummaryTests(unittest.TestCase):
         self.assertIn('width="8.000"', tiny)  # min-width 8 wins, the rest shares what is left
         self.assertIn("#e3e8eb", card.stack_bar_svg([0.0, 0.0], 500))  # empty: the track
 
-    def test_category_colours_follow_the_design_order(self):
+    def test_category_colours_group_operator_skill_weapon(self):
         doc = summary()
         dots = [node["style"]["background"] for node in walk(doc["root"])
                 if node.get("type") == "Stack" and node.get("style", {}).get("width") == 9
                 and node["style"].get("radius") == 4.5]
-        self.assertEqual(dots[:5], list(card.CATEGORY_COLORS))
+        self.assertEqual(dots[:3], [card.CATEGORY_COLORS[key] for key in ("character_level", "character_growth", "skills")])
         self.assertEqual(dots[5], "accent")  # the status line's dot
 
     def test_complete_account_has_no_status_line(self):

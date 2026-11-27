@@ -67,6 +67,14 @@ CATEGORIES = (
     ("factory", "基建技能", 420.0, "帝江号技能"),
     ("exp", "经验", 0.0, "仅计经验值"),
 )
+#: The five categories production builds (account/investment/service.py), with plausible shares.
+REAL_CATEGORIES = (
+    ("character_level", "干员升级", 13_026.0),
+    ("character_growth", "干员突破 / 成长节点", 6_513.0),
+    ("skills", "技能升级", 10_855.0),
+    ("weapon_level", "武器升级", 8_684.0),
+    ("weapon_breakthrough", "武器突破", 4_342.5),
+)
 
 
 def url(name: str) -> str:
@@ -124,6 +132,7 @@ def edge_cases() -> dict:
                              contributions=(long_op, *base.contributions[:3]), missing=missing),
         "rarities": mockup(contributions=rarities),
         "missing-data": mockup(server_name="", saved_at="", source_revision="", uid=""),
+        "real-categories": mockup(categories=tuple(models.InvestmentCategoryView(*row) for row in REAL_CATEGORIES)),
     }
 
 
