@@ -255,7 +255,7 @@
 
 ## 迁移中发现的线上问题（Afterglow 卡片迁移，2026-11-26 起）
 
-终末地卡片迁到 Afterglow 时顺带发现、**还没修**的线上问题。迁移里已经顺手修掉的不再列（蚀刻章与档案名里的游戏行内标记、蚀刻章 / 档案指令缺 `except ExitState: raise`、档案预览脚本打开凭据库）。修好一项就勾选并写上提交。
+终末地卡片迁到 Afterglow 时顺带发现、**还没修**的线上问题。迁移里已经顺手修掉的不再列（蚀刻章与档案名里的游戏行内标记、蚀刻章 / 档案 / 账号指令缺 `except ExitState: raise`、档案预览脚本打开凭据库）。修好一项就勾选并写上提交。
 
 - [ ] **资源流水：私聊副标题露出完整角色 ID**。规范 §7 要求 UID 打码成 `****1024`；群聊已打码，私聊仍是完整 ID（迁移前就如此）。
 - [ ] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。
@@ -264,6 +264,8 @@
 - [ ] **抽卡预览脚本打开凭据库**。`scripts/render/render_endfield_gacha_preview.py` 顶层 `import plugins.endfield.*`，会触发插件 `__init__` 打开 `data/endfield/endfield.db`；应改成和其他预览脚本一样按独立包加载。
 - [ ] **干员数据：`OperatorView.talents / potentials[].description` 仍是压扁的文本**。新干员卡改读 `detail` 里保留换行的版本，其他调用方仍拿到压扁的旧文本。
 - [ ] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。
+- [ ] **账号详情：私聊副标题露出完整 UID**。`account/handlers.py` 的 `_render_account_detail` 私聊时传 `role.role_id`，群聊才传 `masked_uid`；规范 §7 要求一律打码（与资源流水同一问题，迁移前就如此）。
+- [ ] **账号详情：没有理智数据时统计块写「已回满」**。`account/detail/service.py` 的 `_stamina_note` 在 `dungeon.maxTs` 或 `currentTs` 缺失时也返回「已回满」，于是出现数值「--」配注释「已回满」；缺数据时应留空。
 
 - [ ] **运行状态卡的出图统计只看浏览器**。`/status` 的「平均出图 / P95」与「图片渲染 排队」读的是 `browser.render_timing_snapshot` / `browser_queue_snapshot`；改走 render-server 的卡（help、状态、统计、更新日志、已迁的终末地卡）不计入，迁得越多越失真。需要 `afterglow.render_png` 记耗时，状态卡合并两边或改看 render-server `/health`。
 
@@ -271,7 +273,8 @@
 
 - [ ] **render-server 在 Windows 上实测**。启停与守护脚本只用假服务测过；真实 render-server 需要先在 em 上装 pnpm、按 `vendor/wheels` 里 SDK 的提交构建；开机自启（计划任务）在生产环境未试（按约定暂不在生产试）。
 - [ ] **合并前补 changelog**。`feat/afterglow-phase0` 上的提交都还没收进 `plugins/changelog/changelog.json`，`scripts/generate_changelog.py --check` 不通过。
-- [ ] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽），目前没有卡在用；B 组用到前要改。
+- [x] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽），目前没有卡在用；B 组用到前要改。（ecb6240，账号详情卡起用）
+- [ ] **账号详情卡请求体大、满页出图慢**。图片都以 data URI 内联，12 位干员约 3 MB、37 位约 9 MB、60 位一页约 14.5 MB；开发机上 37 位出图约 6.8 s、60 位约 15 s（多在光栅化），接近 `otae.render.timeout` 30 s 的一半。生产机实测后再定：分页阈值降到 40、图片改走 localRoot 镜像，或宽卡用 1.5 倍。
 
 上游 Afterglow 的问题（本仓库已绕开）：
 
