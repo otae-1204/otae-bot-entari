@@ -6,8 +6,8 @@
 截图参数与干员卡同源（`_prepare_assets` + `_write_temp_html` + `screenshot_web_element`）：
 缺图走 `_prepare_assets` 的 missing 记录，从而进 `_IncompletePages`，不写成品缓存。
 
-分页预算与 `rendering.cards.ARCHIVE_PAGE_BUDGETS` 同数值但**不 import 那个常量**：
-目录分页是渲染侧的自适应回退，改档案预算不该顺手改图鉴。
+分页预算 `(24, 18, 12, 6)` 是目录分页在渲染侧的自适应回退（沿用旧档案统计卡的数值，
+档案统计卡改 Afterglow 后已不再分页），自成一份。
 """
 
 from __future__ import annotations
@@ -51,7 +51,6 @@ from .models import (
 CARD_WIDTH = 1240
 CARD_MIN_WIDTH = 640
 CARD_MAX_HEIGHT = 12000
-# 与 ARCHIVE_PAGE_BUDGETS 同数值，故意不 import。
 CATALOG_PAGE_BUDGETS: tuple[int, ...] = (24, 18, 12, 6)
 CATALOG_COLUMNS = 6
 _PAGE_PADDING = 26

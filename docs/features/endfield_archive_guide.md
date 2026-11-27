@@ -128,10 +128,10 @@ PrtsPage (3)          三大页签：document=中枢档案 / multi_media=音像�
 | 编排 | `plugins/endfield/catalog/service.py`：`fetch_archive_snapshot_akedata` / `fetch_archive_baseline` / `build_archive_diff` / `build_archive_progress_view` |
 | 命令 | `plugins/endfield/catalog/commands.py`：`ARCHIVE_ALIASES`（注意英文 `archive` 已被挑战历史占用，不可用作别名） |
 | 处理 | `plugins/endfield/handlers.py`：`_handle_archive`（F1）/`_handle_archive_progress`（F2，走个人命令路径） |
-| 渲染 | `plugins/endfield/rendering/cards.py`：`draw_archive_stats_card`（预览上限 `ARCHIVE_PREVIEW_LIMIT`）/ `draw_archive_progress_card` |
-| 单测 | `tests/test_endfield_archive.py`（无网络，含分类采样、缺图降级、预览总数与分页回归） |
+| 渲染 | `plugins/endfield/rendering/archive_stats.py`：统计卡（Afterglow，预览上限 `PREVIEW_LIMIT`；`cards.draw_archive_stats_card` 转调）；`archive_common.py`：页签布局、页签图标与概览三格（两张卡共用）；`cards.py`：`draw_archive_progress_card`（仍是 HTML） |
+| 单测 | `tests/test_endfield_archive.py`（无网络，含分类采样与预览选取）；`tests/test_endfield_archive_stats_card.py`（统计卡文档内容、并排分节、图片内联、缺图降级） |
 | 检查脚本 | `scripts/endfield/inspect_endfield_archive.py`（实拉表结构/计数/版本 diff，缓存在 `output/endfield-archive-inspect/`） |
-| 预览脚本 | `scripts/render/render_endfield_archive_preview.py`（读取缓存表，获取公开图标，输出统计卡与使用演示数字的个人进度卡；不改运行快照） |
+| 预览脚本 | `scripts/render/render_endfield_archive_preview.py`（读取缓存表，获取公开图标，输出统计卡与使用演示数字的个人进度卡；不改运行快照）；`scripts/render/render_endfield_archive_stats_preview.py`（统计卡离线预览：定稿同数据 mockup 与边界用例，经 render-server） |
 
 ## 渲染备注
 
@@ -142,21 +142,25 @@ PrtsPage (3)          三大页签：document=中枢档案 / multi_media=音像�
   物品图来源为 `PrtsFirstLv.icon`，CDN 使用 `sprites/prts/icon/<icon>.png`；入口图
   使用 `sprites/prts/<PrtsPage.icon>.png`。路径与本地 `v3-archive.js` 的 `assetUrl`
   规则一致，最终预览所用图标已加载验证。入口白色素材在浅底上用 CSS 调深。
-- 物品卡背景参考游戏截图：上深下浅的垂直灰色渐变、淡测量刻度/大框线与独立名称栏。
-  刻度底纹在 Icon 后方，不叠加贯穿物品的扫描竖线；左上黑色装饰标签已移除。
-- `ARCHIVE_PREVIEW_LIMIT = 24` 控制整张图的新增预览上限；按分类轮流选取再恢复
-  游戏顺序，尽量保留小分类。**完整 diff、全库数量和新增总数不受截取影响**，明确
-  标注已展示/新增总数及未展示数量。设为 0 可关闭预览。预算分配后，被截取且至少
+- **统计卡已改用 Afterglow 出图**（`rendering/archive_stats.py`，定稿
+  `style_audit/out/restyle_A/A_archive_stats_real_r2.png`，设计规范 v0.4）：标准表头（小标
+  `ENDFIELD / AKEDATA`，副标题「游戏版本 X · 相较 Y 版本」，水印 `ARCHIVE`），右侧并排「档案总数」与
+  「本版本新增」（黄色），中间 1px 竖线；无基线时只显示总数、副标题只写游戏版本。页签概览面板三格；
+  「新增档案」面板按页签分节，物品格为浅灰渐变底 + 物品图（按定稿的取景缩放并带投影，Pillow 预合成后
+  内联）+ 名称，同一行的格等高、名称留在图下。页脚左「数据来源 AKEData」、右「档案组 N」。
+  档案名里的游戏行内标记（如 `nar_digital_map02_13003_1` 的 `<@nar.mark>■■</>`）与零宽空格在渲染时去掉。
+- `PREVIEW_LIMIT = 24` 控制整张图的新增预览上限；按分类轮流选取再恢复
+  游戏顺序，尽量保留小分类。**完整 diff、全库数量和新增总数不受截取影响**，面板末尾
+  注明新增总数、预览数与未展示数。设为 0 可关闭预览。预算分配后，被截取且至少
   展示一行的页签向下对齐整行；重新按子分类选取以保留小分类。完整页签和不足一行
-  的小预览不裁减。上限无需用满：1.5 样本为见闻 18 + 音像 1 + 中枢 4 = 23 条。
+  的小预览不裁减。上限无需用满：1.6 样本为见闻 18 + 音像 1 + 中枢 4 = 23 条。
   裁减后若有剩余预算，优先补齐其他页签的短行；1.2 样本可展示见闻 12 + 音像 6 +
   中枢 6 = 24 条。
-- `ARCHIVE_GRID_COLUMNS = 6` 控制每行图标数，少量新增的页签可并排。超高时再按
-  `ARCHIVE_PAGE_BUDGETS = (24, 18, 12, 6)` 分页；只获取预览范围内的物品图，分页
-  复用同一份图片资源。缺图时显示占位与名称。
+- `GRID_COLUMNS = 6`：≥ 6 条的页签占满一行、6 列图格；不足 6 条的页签占 max(2, 条数) 列，
+  放得下就与前一节并排（之间一条竖线），放不下另起一行。预览有上限，统计卡总是一张图，不再分页；
+  只获取预览范围内的物品图。缺图时图格写「暂无图像」。
 - 个人卡同步显示全库分类，并明确说明分类数量是全库参考、不是个人分类进度。
-  无版本基线时，统计卡新增总数显示「—」，与已确认新增 0 条区分。
 - 旧快照不含 `icon_url` 时，执行 `/ef 档案 刷新` 更新一次即可补齐图标。
-- 本次 `CARD_RENDER_VERSION` 已更新为 `endfield-card-v50`；以后改版式继续递增。
+- 改版式时递增 `CARD_RENDER_VERSION`（统计卡改 Afterglow 时为 `endfield-card-v66`）。
 - 复现当前预览：`.venv\Scripts\python.exe scripts/render/render_endfield_archive_preview.py`。
   默认读取 1.5 / 1.4 缓存表；可用 `--current` / `--previous` 指定其他已有缓存版本。

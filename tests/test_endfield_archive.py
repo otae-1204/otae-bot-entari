@@ -13,7 +13,6 @@ from plugins.endfield.archives.store import (
 )
 from plugins.endfield.catalog.models import (
     ArchiveBaselineView,
-    ArchiveDiffView,
     ArchiveItemView,
     ArchiveSnapshotView,
     MedalBaselineView,
@@ -413,9 +412,11 @@ class ArchiveServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(baseline.ids), {"nar_old", "nar_keep", "nar_sm1l1m5_Hans_1"})
 
 
-class ArchivePreviewTest(unittest.IsolatedAsyncioTestCase):
+class ArchivePreviewTest(unittest.TestCase):
+    """新增档案的图片预览选取（渲染见 tests/test_endfield_archive_stats_card.py）。"""
+
     def test_unused_budget_completes_other_page_row(self):
-        from plugins.endfield.rendering import cards
+        from plugins.endfield.rendering import archive_stats
 
         items = []
         for page, category, count in (
@@ -423,16 +424,16 @@ class ArchivePreviewTest(unittest.IsolatedAsyncioTestCase):
             ("音像存档", "media", 6), ("中枢档案", "document", 12), ("中枢档案", "report", 2),
         ):
             items.extend(_make_item(f"{category}_{i}", page_name=page, category_id=category) for i in range(count))
-        with patch.object(cards, "ARCHIVE_GRID_COLUMNS", 6):
-            selected = cards._archive_preview_items(items, 24)
+        with patch.object(archive_stats, "GRID_COLUMNS", 6):
+            selected = archive_stats.preview_items(items, 24)
         self.assertEqual(len(selected), 24)
         self.assertEqual(
             [sum(item.page_name == page for item in selected) for page in ("见闻辑录", "音像存档", "中枢档案")],
             [12, 6, 6],
         )
 
-    async def test_partial_pages_fit_rows_without_losing_small_categories(self):
-        from plugins.endfield.rendering import cards
+    def test_partial_pages_fit_rows_without_losing_small_categories(self):
+        from plugins.endfield.rendering import archive_stats
 
         items = [_make_item(f"paper_{i}", category_id="paper") for i in range(26)]
         items += [_make_item("digital", category_id="digital"), _make_item("collection", category_id="collection")]
@@ -440,90 +441,29 @@ class ArchivePreviewTest(unittest.IsolatedAsyncioTestCase):
         items += [_make_item(f"document_{i}", page_name="中枢档案", category_id="document") for i in range(3)]
         items += [_make_item("report", page_name="中枢档案", category_id="report")]
         for columns, expected in ((4, 16), (6, 18), (8, 16)):
-            with self.subTest(columns=columns), patch.object(cards, "ARCHIVE_GRID_COLUMNS", columns):
-                selected = cards._archive_preview_items(items, 24)
+            with self.subTest(columns=columns), patch.object(archive_stats, "GRID_COLUMNS", columns):
+                selected = archive_stats.preview_items(items, 24)
                 self.assertEqual(sum(item.page_name == "见闻辑录" for item in selected), expected)
                 self.assertEqual(len(selected), expected + 5)
                 self.assertIn(items[26], selected)  # 电子档案
                 self.assertIn(items[27], selected)  # 藏品
                 self.assertEqual(selected, [item for item in items if item in selected])
                 # 全量已能展示时，不为凑整行隐藏真实新增。
-                self.assertEqual(cards._archive_preview_items(items, 40), items)
-
-        renderer = AsyncMock(return_value=b"png")
-        view = ArchiveDiffView(current=_make_snapshot([item.item_id for item in items]), previous_version="1.4", new_items=items)
-        with (
-            patch.object(cards, "ARCHIVE_PREVIEW_LIMIT", 24),
-            patch.object(cards, "ARCHIVE_GRID_COLUMNS", 6),
-            patch.object(cards, "_image_data_urls", AsyncMock(return_value={})),
-            patch.object(cards, "_draw_neutral_card", renderer),
-        ):
-            await cards.draw_archive_stats_card(view)
-        body = renderer.call_args.args[1]
-        self.assertIn("展示 23 / 33 条", body)
-        self.assertIn("其余 10 条未展示", body)
-        self.assertEqual(body.count('class="archive-item"'), 23)
+                self.assertEqual(archive_stats.preview_items(items, 40), items)
+        # 默认预算 24、6 列：见闻辑录 18 + 音像 1 + 中枢 4。
+        self.assertEqual(len(archive_stats.preview_items(items)), 23)
 
     def test_preview_keeps_small_categories_and_original_order(self):
-        from plugins.endfield.rendering.cards import _archive_preview_items
+        from plugins.endfield.rendering.archive_stats import preview_items
 
         items = [_make_item(f"paper_{i}", category_id="paper") for i in range(30)]
         items += [_make_item("audio", page_name="音像存档", category_id="media")]
         items += [_make_item("report", page_name="中枢档案", category_id="report")]
-        selected = _archive_preview_items(items, 6)
+        selected = preview_items(items, 6)
         self.assertEqual([item.item_id for item in selected], ["paper_0", "paper_1", "paper_2", "paper_3", "audio", "report"])
         self.assertEqual(len(items), 32)
-        self.assertEqual(_archive_preview_items(items, 0), [])
-        self.assertEqual(_archive_preview_items(items, 100), items)
-
-    async def test_truncated_preview_keeps_totals_and_handles_missing_icons(self):
-        from plugins.endfield.rendering import cards
-
-        items = [_make_item(f"id_{i}", name=f"档案名称{i}", icon_url=f"https://example.test/{i}.png") for i in range(5)]
-        # 名称即组名：组名不可再次出现在物品卡中。
-        items[0].group_name = items[0].name
-        view = ArchiveDiffView(current=_make_snapshot([f"id_{i}" for i in range(10)]), previous_version="1.4", new_items=items)
-        renderer = AsyncMock(return_value=b"png")
-        with (
-            patch.object(cards, "ARCHIVE_PREVIEW_LIMIT", 2),
-            patch.object(cards, "_image_data_urls", AsyncMock(return_value={items[0].icon_url: "data:image/png;base64,test"})) as assets,
-            patch.object(cards, "_draw_neutral_card", renderer),
-        ):
-            self.assertEqual(await cards.draw_archive_stats_card(view), (b"png",))
-        body = renderer.call_args.args[1]
-        self.assertIn("档案总数</span><strong>10</strong>", body)
-        self.assertIn("本版本新增</span><strong>5</strong>", body)
-        self.assertIn("展示 2 / 5 条", body)
-        self.assertIn("其余 3 条未展示", body)
-        self.assertEqual(body.count(items[0].name), 1)
-        self.assertNotIn(items[2].name, body)
-        self.assertIn("暂无图像", body)
-        self.assertIn("data:image/png;base64,test", body)
-        requested = assets.call_args.args[0]
-        self.assertNotIn(items[2].icon_url, requested)
-
-    async def test_pagination_fetches_icons_once_and_preserves_preview(self):
-        from plugins.endfield.rendering import cards
-
-        items = [_make_item(f"id_{i}") for i in range(5)]
-        view = ArchiveDiffView(new_items=items)
-        failure = RuntimeError("Screenshot element height 999 exceeds limit 100")
-
-        async def render(_view, chunk, page_number, _page_count, _icons, _total):
-            if len(chunk) > 2:  # only two-item pages fit
-                raise failure
-            return str(page_number).encode()
-
-        with (
-            patch.object(cards, "ARCHIVE_PREVIEW_LIMIT", 5),
-            patch.object(cards, "ARCHIVE_PAGE_BUDGETS", (3, 2)),
-            patch.object(cards, "_image_data_urls", AsyncMock(return_value={})) as assets,
-            patch.object(cards, "_draw_archive_stats_page", AsyncMock(side_effect=render)) as draw,
-        ):
-            self.assertEqual(await cards.draw_archive_stats_card(view), (b"1", b"2", b"3"))
-        assets.assert_awaited_once()
-        rendered = [item for call in draw.await_args_list[-3:] for item in call.args[1]]
-        self.assertEqual(rendered, items)
+        self.assertEqual(preview_items(items, 0), [])
+        self.assertEqual(preview_items(items, 100), items)
 
 
 if __name__ == "__main__":
