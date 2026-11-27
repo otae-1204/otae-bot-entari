@@ -74,7 +74,6 @@ account_base_service_module = _load(
 account_base_draw_module = _load(
     f"{PACKAGE}.account.base.draw", "plugins/endfield/account/base/draw.py"
 )
-COMPACT_THRESHOLD = account_detail_models_module.COMPACT_THRESHOLD
 
 
 class EndfieldPersonalCommandTests(unittest.TestCase):
@@ -365,7 +364,6 @@ class EndfieldAccountDetailViewTests(unittest.TestCase):
         view = self.build()
         self.assertEqual([operator.name for operator in view.operators], ["测试老兵", "测试新兵"])
         self.assertEqual(view.operators[0].rarity, 6)
-        self.assertFalse(view.compact)
 
     def test_sorts_equal_rarity_and_level_by_character_number(self):
         detail = account_detail_fixture()
@@ -486,20 +484,6 @@ class EndfieldAccountDetailViewTests(unittest.TestCase):
         self.assertIsNone(sparse.weapon)
         self.assertEqual(sparse.equips, (None, None, None, None))
         self.assertEqual(sparse.skills, ())
-
-    def test_compact_layout_switches_above_threshold(self):
-        detail = account_detail_fixture()
-        template = detail["chars"][0]
-        roster = COMPACT_THRESHOLD + 1
-        detail["chars"] = [dict(template, id=f"char-{index}") for index in range(roster)]
-        view = account_detail_module.build_account_detail_view(detail, uid="x")
-        self.assertTrue(view.compact)
-        self.assertEqual(
-            (view.identity_column, view.portrait_size, view.slot_size, view.skill_icon_size),
-            (300, 68, 54, 44),
-        )
-        detail["chars"] = detail["chars"][:COMPACT_THRESHOLD]
-        self.assertFalse(account_detail_module.build_account_detail_view(detail, uid="x").compact)
 
 
 def account_base_fixture(*, current_ts: int = 1600, money: int = 1600) -> dict:

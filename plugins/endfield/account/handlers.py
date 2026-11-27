@@ -21,6 +21,7 @@ from ..catalog.commands import parse_candidate_selection, ParsedEndfieldCommand
 from ..catalog.models import DailyAccountView, DailyDashboardView
 from ..cold_start import cold_start_command, notice_default_ake_public
 from ..gacha.service import format_timestamp, ROLE_TASKS, TaskAlreadyRunning
+from ..rendering.account_detail import draw_account_detail_cards
 from ..rendering.cards import draw_daily_dashboard_card
 from ..rendering.currency import draw_currency_log_cards
 from ..rendering.health import track_render_health
@@ -47,7 +48,6 @@ from .currency.service import (
     resolve_query_dates,
     split_report,
 )
-from .detail.draw import draw_account_detail_cards
 from .detail.names import fetch_account_detail_name_map
 from .detail.service import build_account_detail_view, build_daily_account_view
 from .exploration.draw import draw_exploration_cards

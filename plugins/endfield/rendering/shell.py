@@ -111,6 +111,8 @@ GLYPH_DROP = {
     (28, None): 0.5, (20, 1.4): 0.5, (17, 1.55): 1, (15, 1.55): 1.5,
     # missing-medal card stage labels (当前档位 / 升级后), measured in context against A_medal_missing_real_r5
     (14, 1.4): 1,
+    # account detail card weapon names, measured in context against B_account_detail_final (12 rows)
+    (18, 1.15): 1,
 }
 
 

@@ -3,13 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-COMPACT_THRESHOLD = 44
 # Tried in order when the roster needs splitting; the first budget that fits wins.
 ACCOUNT_DETAIL_PAGE_BUDGETS = (60, 40, 25)
 ACCOUNT_DETAIL_PAGE_LIMIT = ACCOUNT_DETAIL_PAGE_BUDGETS[0]
-"""Split past this many operators without waiting for the height ceiling. One image
-still renders up to ~105, but by then it is a 12000px, multi-megabyte picture that is
-unreadable on a phone — the ceiling is a crash guard, not a size policy."""
+"""Split past this many operators without waiting for the canvas ceiling. Sixty rows are a
+3200×15300 image already (about 15 s to draw); the render-server's 64-megapixel cap is a
+crash guard, not a size policy."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +99,7 @@ class AccountDetailView:
     page_count: int = 1
     roster_count: int | None = None
     """Whole-roster size. Set only when this view holds one page of several, so every
-    page picks the same row density and still reports the real operator count."""
+    page still reports the real operator count."""
 
     @property
     def operator_count(self) -> int:
@@ -111,24 +110,3 @@ class AccountDetailView:
     @property
     def page_operator_count(self) -> int:
         return len(self.operators)
-
-    @property
-    def compact(self) -> bool:
-        """Tighten every operator row once the roster would outgrow one image."""
-        return self.operator_count > COMPACT_THRESHOLD
-
-    @property
-    def identity_column(self) -> int:
-        return 300 if self.compact else 320
-
-    @property
-    def portrait_size(self) -> int:
-        return 68 if self.compact else 84
-
-    @property
-    def slot_size(self) -> int:
-        return 54 if self.compact else 62
-
-    @property
-    def skill_icon_size(self) -> int:
-        return 44 if self.compact else 54

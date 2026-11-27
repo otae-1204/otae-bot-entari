@@ -13,7 +13,7 @@ import plugins.endfield.account.handlers as account_handlers
 from plugins.endfield import caches, handlers
 from plugins.endfield.account import draw as account_draw
 from plugins.endfield.account import prefetch
-from plugins.endfield.account.detail.draw import _account_detail_icon_urls
+from plugins.endfield.rendering.account_detail import image_urls as _account_detail_icon_urls
 from plugins.endfield.account.detail.service import build_account_detail_view
 from plugins.endfield.cold_start import (
     ACCOUNT_UI_ASSET_NAMESPACE,
