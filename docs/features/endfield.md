@@ -25,7 +25,7 @@
 | 账号 | `/ef 账号 [账号]` | 账号概览图（干员、武器装备、技能与潜能） | — |
 | 账号 | `/ef 账号 基建 [账号]` | 据点产出、票据库存与干员心情 | — |
 | 账号 | `/ef 养成统计 [账号]`（`资源消耗`） | 养成消耗与材料总览 | — |
-| 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型` | — |
+| 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型`。一张 Afterglow 卡（`rendering/currency.py`）：每种资源的余额与获取 / 消耗 / 净变化，下面按原因合计；`-a` 时副标题写「最早日期 ~ 如今」，武库配额最早日期写在页脚；出图失败退回文字 | — |
 | 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时顺带签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
 | 日常 | `/ef 日常 [全部\|账号]`（`每日` `仪表盘`） | 理智、活跃度、每周事务、通行证 | [endfield_daily_dashboard_ui.md](endfield_daily_dashboard_ui.md) |
 | 探索 | `/ef 探索 [账号]`（`/ef 账号 探索`） | 全部地区六类收集进度 | [endfield_exploration.md](endfield_exploration.md) |

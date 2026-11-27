@@ -22,6 +22,7 @@ from ..catalog.models import DailyAccountView, DailyDashboardView
 from ..cold_start import cold_start_command, notice_default_ake_public
 from ..gacha.service import format_timestamp, ROLE_TASKS, TaskAlreadyRunning
 from ..rendering.cards import draw_daily_dashboard_card
+from ..rendering.currency import draw_currency_log_cards
 from ..rendering.health import track_render_health
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
 from ..state import account_store, official_client, ownership_stats_service
@@ -37,7 +38,6 @@ from .client import (
     is_asia_role,
 )
 from .crypto import CredentialCipher, CredentialKeyError
-from .currency.draw import draw_currency_log_cards
 from .currency.service import (
     aggregate_currency_logs,
     date_bounds as currency_date_bounds,
@@ -372,13 +372,14 @@ async def _render_account_currency(
             end_ts=None,
             change_type=0,
         )
-        period_label = format_all_history_period_label(
-            (item for items in backed_up_logs.values() for item in items),
-            end=end,
-            quota_start=earliest_currency_log_date(backed_up_logs.get(3, ())),
-        )
+        history = tuple(item for items in backed_up_logs.values() for item in items)
+        quota_start = earliest_currency_log_date(backed_up_logs.get(3, ()))
+        period_label = format_all_history_period_label(history, end=end, quota_start=quota_start)
+        # The card keeps the subtitle to the period and puts the quota note in its footer.
+        card_period = f"{(earliest_currency_log_date(history) or end).isoformat()} ~ 如今"
     else:
-        period_label = f"{start.isoformat()} ~ {end.isoformat()}"
+        quota_start = None
+        period_label = card_period = f"{start.isoformat()} ~ {end.isoformat()}"
     logs = await asyncio.to_thread(
         account_store.list_currency_logs,
         role,
@@ -392,7 +393,7 @@ async def _render_account_currency(
         for currency_type in currency_types
     )
     role_uid = role.masked_uid if group else role.role_id
-    role_label = f"{role.nickname} / CN / UID {role_uid}"
+    role_label = f"{role.nickname} · CN · UID {role_uid}"
     try:
         cards = await draw_currency_log_cards(
             summaries,
@@ -400,7 +401,8 @@ async def _render_account_currency(
             start=start,
             end=end,
             change_type=command.change_type,
-            period_label=period_label,
+            period_label=card_period,
+            quota_start=quota_start,
         )
         return await _finish_pngs(session, cards)
     except ExitState:
