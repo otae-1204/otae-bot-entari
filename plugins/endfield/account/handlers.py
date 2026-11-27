@@ -107,6 +107,8 @@ def _spawn_background(coroutine) -> None:
 async def _persist_detail_quietly(role: EndfieldRole, detail: dict) -> None:
     try:
         await ownership_stats_service.persist_detail(role, detail)
+    except ExitState:
+        raise
     except Exception:
         # Opportunistic writes must not affect the account-detail response;
         # refresh batches report aggregate failures without logging identities.
@@ -161,6 +163,8 @@ async def _render_account_detail(
         async def load_name_map():
             try:
                 return await fetch_account_detail_name_map()
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning(f"[endfield] account AKE name map unavailable: {exc}")
                 return None
@@ -186,6 +190,8 @@ async def _render_account_detail(
             try:
                 locale = await fetch_challenge_locale()
                 view = replace(view, main_mission=locale.text(view.main_mission))
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning("[endfield] account mission localization unavailable ({})", type(exc).__name__)
         pages = await _render_account_pages(
@@ -252,6 +258,8 @@ async def _render_account_investment(
         async def load_name_map():
             try:
                 return await fetch_account_detail_name_map()
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning(f"[endfield] investment AKE name map unavailable: {exc}")
                 return None
@@ -477,6 +485,8 @@ async def _render_account_base(
         async def load_name_map():
             try:
                 return await fetch_account_detail_name_map()
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning(f"[endfield] account AKE name map unavailable: {exc}")
                 return None
@@ -640,6 +650,8 @@ async def _handle_daily(
         except CredentialKeyError as exc:
             return DailyAccountView(
                 role.nickname, role.masked_uid, role.server_name, status="failed", message=str(exc))
+        except ExitState:
+            raise
         except Exception as exc:
             logger.error(
                 f"[endfield-account] daily dashboard failed: stored_role={role.id} error_type={type(exc).__name__}"
