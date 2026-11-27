@@ -268,9 +268,23 @@ def _half(value: float) -> float:
     return round(value * 2) / 2
 
 
+def header_avatar(src: str | None, *, fallback: str = "", scale: float = 1):
+    """§5 header avatar: 96px, radius 16, --avatar-bg, a 2px ring of white 14 % outside the box (``.x-avatar``);
+    the image covers it. Without an image, ``fallback`` in 18px --head-text-2. ``scale`` is the header's."""
+    size = 96 * scale
+    content = (b.image(src, alt="", fit="cover", style={"width": size, "height": size}) if src
+               else fallback and text(fallback, 18 * scale, weight=700, color="headText2", line=1))
+    # A plain Card clips the image to the radius; its ring is a spread shadow, so it takes no room.
+    return b.card(content or None, style={
+        "width": size, "height": size, "radius": 16 * scale, "background": "avatarBg", "padding": 0, "gap": 0,
+        "shrink": 0, "align": "center", "justify": "center",
+        "shadow": f"0 0 0 {_half(2 * scale)}px rgba(255,255,255,0.14)",
+    })
+
+
 def header(title: str, *, source: Source, watermark: str, subtitle: str | None = None, side: Any = None,
            slim: bool = False, accent: str = "accent", bottom_padding: int | None = None, width: int = WIDTH,
-           align: str = "start", below: Any = None):
+           align: str = "start", below: Any = None, avatar: Any = None):
     """§5 header: dark rounded block, kicker / title / subtitle on the left, one thing on the right,
     a 7px accent line along the bottom (a real ``border-bottom``, so it bends up the rounded corners),
     the watermark in the bottom-right corner under the right-side content.
@@ -281,6 +295,7 @@ def header(title: str, *, source: Source, watermark: str, subtitle: str | None =
 
     ``align`` is the cross-axis alignment of the left block and the right-side content (``center`` for tall art
     on the right, ``.x-head.has-art``); ``below`` goes under the subtitle in the left block (counts, chips).
+    ``avatar`` (a ``header_avatar``) sits left of the text, 24px apart, centred on it.
     """
     s = header_scale(width)
     pad = [24, 32, 22, 32] if slim else [30, 36, 28, 36]
@@ -298,6 +313,8 @@ def header(title: str, *, source: Source, watermark: str, subtitle: str | None =
         below,
         grow=1, minWidth=0,
     )
+    if avatar is not None:
+        left = row(avatar, left, gap=_half(24 * s), align="center", grow=1, minWidth=0)
     right = side is not None and column(side, align="end", shrink=0)
     return b.stack(
         row(left, right, gap=_half(24 * s), align=align),
@@ -336,17 +353,21 @@ def section_title(title: str, count: str | None = None):
     return row(text(title, 28, weight=700), fade, count and text(count, 17, color="text3"), gap=16)
 
 
-def stat_block(items: Iterable[tuple[str, str, str | None]]):
-    """§6 stat block: cells on --block, 1px lines between; label 16, value 42, note 14."""
+def stat_block(items: Iterable[tuple[str, str, str | None]], *, label: float = 16, value: float = 42,
+               padding=(18, 22)):
+    """§6 stat block (``.x-stats``): cells of equal width on --block, 1px --line between; label 16 (600, so
+    Bold), value 42 at line height 1.05, note 14, each 6px under the one above. A card may set smaller
+    ``label`` / ``value`` sizes and ``padding`` (the account detail card: 15 / 30, 14 / 18)."""
     cells: list[Any] = []
-    for index, (label, value, note) in enumerate(items):
+    for index, (caption, number, note) in enumerate(items):
         if index:
             cells.append(vline())
         cells.append(column(
-            text(label, 16, weight=500, color="text2"),
-            text(value, 42, weight=700, line=1.15),
-            note and text(note, 14, color="text3"),
-            gap=4, grow=1, padding=[18, 22],
+            text(caption, label, weight=700, color="text2"),
+            text(number, value, weight=700, line=1.05, margin=[6, 0, 0, 0]),
+            note and text(note, 14, color="text3", margin=[6, 0, 0, 0]),
+            # ``flex: 1``: every cell the same width, whatever its text.
+            width=0, grow=1, minWidth=0, padding=list(padding),
         ))
     return row(*cells, align="stretch", background="block", radius=14)
 
@@ -449,6 +470,7 @@ __all__ = [
     "frame",
     "head_tag",
     "header",
+    "header_avatar",
     "header_scale",
     "hline",
     "lh",
