@@ -253,6 +253,33 @@
 待办：使用条款与署名要求的确认记录；条件请求（ETag / Last-Modified）限频；夏令时、帖子删除、页面改版、
 预告未兑现、10 分钟调度与重启恢复等专项测试（现有测试覆盖解析、去重、相关性、订阅与出图）。
 
+## 迁移中发现的线上问题（Afterglow 卡片迁移，2026-11-26 起）
+
+终末地卡片迁到 Afterglow 时顺带发现、**还没修**的线上问题。迁移里已经顺手修掉的不再列（蚀刻章与档案名里的游戏行内标记、蚀刻章 / 档案指令缺 `except ExitState: raise`、档案预览脚本打开凭据库）。修好一项就勾选并写上提交。
+
+- [ ] **资源流水：私聊副标题露出完整角色 ID**。规范 §7 要求 UID 打码成 `****1024`；群聊已打码，私聊仍是完整 ID（迁移前就如此）。
+- [ ] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。
+- [ ] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。
+- [ ] **档案库：存储快照里的档案名仍是原始文本**。AKEData 部分档案名带 `<@nar.mark>` 标记与零宽字符；新卡出图时已清理，但快照与文字版回退仍是原样，需确认文字版是否会露出。
+- [ ] **抽卡预览脚本打开凭据库**。`scripts/render/render_endfield_gacha_preview.py` 顶层 `import plugins.endfield.*`，会触发插件 `__init__` 打开 `data/endfield/endfield.db`；应改成和其他预览脚本一样按独立包加载。
+- [ ] **干员数据：`OperatorView.talents / potentials[].description` 仍是压扁的文本**。新干员卡改读 `detail` 里保留换行的版本，其他调用方仍拿到压扁的旧文本。
+- [ ] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。
+
+- [ ] **运行状态卡的出图统计只看浏览器**。`/status` 的「平均出图 / P95」与「图片渲染 排队」读的是 `browser.render_timing_snapshot` / `browser_queue_snapshot`；改走 render-server 的卡（help、状态、统计、更新日志、已迁的终末地卡）不计入，迁得越多越失真。需要 `afterglow.render_png` 记耗时，状态卡合并两边或改看 render-server `/health`。
+
+迁移本身还没收尾的事：
+
+- [ ] **render-server 在 Windows 上实测**。启停与守护脚本只用假服务测过；真实 render-server 需要先在 em 上装 pnpm、按 `vendor/wheels` 里 SDK 的提交构建；开机自启（计划任务）在生产环境未试（按约定暂不在生产试）。
+- [ ] **合并前补 changelog**。`feat/afterglow-phase0` 上的提交都还没收进 `plugins/changelog/changelog.json`，`scripts/generate_changelog.py --check` 不通过。
+- [ ] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽），目前没有卡在用；B 组用到前要改。
+
+上游 Afterglow 的问题（本仓库已绕开）：
+
+- [ ] **派生图按扩展名判断格式**：内容是 JPEG、扩展名是 `.png` 的图做 blur / brightness 后变成全透明。本仓库已把两张插画改回 `.jpg`，上游应按内容嗅探。
+- [ ] **takumi 不支持 `tabularNumbers`**：数字仍按比例宽度排，表格里的数字列会比浏览器窄 1–5px。
+
+尚未迁移的卡还有一批交接文档 `/home/otae/style_audit/HANDOFF.md`「线上就有的小 bug（迁移时顺手修）」列出的问题（使用率页脚口径、关卡 `Lv.0` 与内部 ID、图鉴取图 404、日历白底白字、配装数值膨胀等），按计划在迁到对应卡时修，不在此重复。
+
 ## 已上线但不在原计划内
 
 便于核对进度，避免重复开发。版本号见 `/更新日志`。
