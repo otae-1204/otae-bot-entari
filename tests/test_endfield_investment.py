@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from fractions import Fraction
 from hashlib import md5
+import json
 from dataclasses import replace
 import unittest
 
 from plugins.endfield.account.detail.names import AccountDetailNameMap
-from plugins.endfield.account.investment.draw import _render_detail_html, _render_summary_html
 from plugins.endfield.account.investment.models import InvestmentResourceView
 from plugins.endfield.account.investment.service import (
     InvestmentCatalog,
@@ -21,6 +21,7 @@ from plugins.endfield.account.investment.service import (
     build_account_investment_view,
 )
 from plugins.endfield.catalog.commands import format_help, parse_command
+from plugins.endfield.rendering.investment import detail_document, summary_document
 
 
 def _catalog() -> InvestmentCatalog:
@@ -432,7 +433,7 @@ class InvestmentRenderTests(unittest.TestCase):
                 ),
             ),
         )
-        detail = _render_detail_html(view, {})
+        detail = json.dumps(detail_document(view).to_dict(), ensure_ascii=False)
         self.assertIn("13.3 理智/个", detail)
         self.assertNotIn("80.0 理智/份", detail)
 
@@ -440,8 +441,8 @@ class InvestmentRenderTests(unittest.TestCase):
         view = build_account_investment_view(
             {"base": {"name": "账号"}, "chars": []}, uid="****1234", catalog=_catalog()
         )
-        summary = _render_summary_html(view, {})
-        detail = _render_detail_html(view, {})
+        summary = json.dumps(summary_document(view).to_dict(), ensure_ascii=False)
+        detail = json.dumps(detail_document(view).to_dict(), ensure_ascii=False)
         self.assertIn("账号养成统计", summary)
         self.assertIn("材料明细 / 干员排行", detail)
         self.assertIn("当前档案没有可展示的资源投入", detail)
