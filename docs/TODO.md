@@ -257,18 +257,14 @@
 
 终末地卡片迁到 Afterglow 时顺带发现、**还没修**的线上问题。迁移里已经顺手修掉的不再列（蚀刻章与档案名里的游戏行内标记、蚀刻章 / 档案 / 账号指令缺 `except ExitState: raise`、档案预览脚本打开凭据库）。修好一项就勾选并写上提交。
 
-- [ ] **资源流水：私聊副标题露出完整角色 ID**。规范 §7 要求 UID 打码成 `****1024`；群聊已打码，私聊仍是完整 ID（迁移前就如此）。
 - [ ] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。
 - [ ] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。
 - [ ] **档案库：存储快照里的档案名仍是原始文本**。AKEData 部分档案名带 `<@nar.mark>` 标记与零宽字符；新卡出图时已清理，但快照与文字版回退仍是原样，需确认文字版是否会露出。
 - [ ] **抽卡预览脚本打开凭据库**。`scripts/render/render_endfield_gacha_preview.py` 顶层 `import plugins.endfield.*`，会触发插件 `__init__` 打开 `data/endfield/endfield.db`；应改成和其他预览脚本一样按独立包加载。
 - [ ] **干员数据：`OperatorView.talents / potentials[].description` 仍是压扁的文本**。新干员卡改读 `detail` 里保留换行的版本，其他调用方仍拿到压扁的旧文本。
 - [ ] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。
-- [ ] **账号详情：私聊副标题露出完整 UID**。`account/handlers.py` 的 `_render_account_detail` 私聊时传 `role.role_id`，群聊才传 `masked_uid`；规范 §7 要求一律打码（与资源流水同一问题，迁移前就如此）。
 - [ ] **账号详情：没有理智数据时统计块写「已回满」**。`account/detail/service.py` 的 `_stamina_note` 在 `dungeon.maxTs` 或 `currentTs` 缺失时也返回「已回满」，于是出现数值「--」配注释「已回满」；缺数据时应留空。
-- [ ] **养成统计：私聊副标题露出完整 UID**。`account/handlers.py` 的 `_render_account_investment` 私聊时传 `role.role_id`，群聊才传 `masked_uid`；规范 §7 要求一律打码（与账号详情同一问题，迁移前就如此）。
 - [ ] **养成统计：「五类投入」五格注释全是「可折算理智」**。`investment/service.py` 建五类时不给 `note`，卡片只能用兜底词，五格重复同一句（定稿样例数据带「精英化与等级」这类注释）；应按类给出简短口径，或干脆不画注释行。另：折金票既在统计块里，又作为 `item_gold` 出现在材料明细，重复一次。
-- [ ] **基建：私聊副标题露出完整 UID**。`account/handlers.py` 的 `_render_account_base` 私聊时传 `role.role_id`，群聊才传 `masked_uid`；规范 §7 要求一律打码（与账号详情、养成统计同一问题，迁移前就如此）。
 - [ ] **基建：异步指令里同步读写据点快照**。`_render_account_base` 在 async 里直接调用 `build_account_base_view(..., store=account_store)`，其中 `list_settlement_snapshots`（每个据点一次）与 `add_settlement_snapshots` 都是同步 SQLite；应整体放进 `await asyncio.to_thread(...)`。守卫 A1 只查直接调用的 store 方法，没报出来。
 - [ ] **基建：未知地区的色条兜底为黄色**。`account/regions.py` 的 `REGION_FALLBACK_COLOR` 是 `#ffd000`，新地区（不在 domain_1 / domain_2 里）的色条混色后是暗金色，接近规范 §4 只给重点用的黄；地区探索卡共用这张表。新地区上线时补上它的颜色，或兜底改用中性色。
 
