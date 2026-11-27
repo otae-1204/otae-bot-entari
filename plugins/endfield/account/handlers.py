@@ -25,6 +25,7 @@ from ..rendering.account_base import draw_account_base_card
 from ..rendering.account_detail import draw_account_detail_cards
 from ..rendering.cards import draw_daily_dashboard_card
 from ..rendering.currency import draw_currency_log_cards
+from ..rendering.exploration import draw_exploration_cards
 from ..rendering.health import track_render_health
 from ..rendering.investment import draw_account_investment_cards
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
@@ -51,7 +52,6 @@ from .currency.service import (
 )
 from .detail.names import fetch_account_detail_name_map
 from .detail.service import build_account_detail_view, build_daily_account_view
-from .exploration.draw import draw_exploration_cards
 from .exploration.service import build_exploration_view
 from .exploration.version import fetch_exploration_version
 from .i18n import server_label

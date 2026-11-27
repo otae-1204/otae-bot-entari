@@ -28,7 +28,7 @@
 | 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型`。一张 Afterglow 卡（`rendering/currency.py`）：每种资源的余额与获取 / 消耗 / 净变化，下面按原因合计；`-a` 时副标题写「最早日期 ~ 如今」，武库配额最早日期写在页脚；出图失败退回文字 | — |
 | 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时顺带签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
 | 日常 | `/ef 日常 [全部\|账号]`（`每日` `仪表盘`） | 理智、活跃度、每周事务、通行证 | [endfield_daily_dashboard_ui.md](endfield_daily_dashboard_ui.md) |
-| 探索 | `/ef 探索 [账号]`（`/ef 账号 探索`） | 全部地区六类收集进度 | [endfield_exploration.md](endfield_exploration.md) |
+| 探索 | `/ef 探索 [账号]`（`/ef 账号 探索`） | 全部地区六类收集进度。1280 宽 Afterglow 卡（`rendering/exploration.py`）：表头总体收集度、六类合计统计块、按大区分组的地区行（地区色竖条、缩略图、六格已收集 / 总量）；每页 24 个地区，页码写在页脚右侧 | [endfield_exploration.md](endfield_exploration.md) |
 | 抽卡 | `/ef 抽卡 [账号]`、`/ef 抽卡同步 [账号] [--full]` | 同步记录并生成分析卡，超过 `gacha_forward_above` 张合并转发 | [endfield_gacha_card_v3.md](endfield_gacha_card_v3.md) |
 | 抽卡 | `/ef 抽卡记录 [账号] [页码] [--池 名称]` | 分页查看抽卡明细 | — |
 | 抽卡 | `/ef 抽卡导入 [账号]` | 用手机验证码导入小黑盒历史统计；仅私聊 | — |
