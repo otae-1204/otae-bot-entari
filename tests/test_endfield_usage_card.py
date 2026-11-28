@@ -192,6 +192,14 @@ class RankingTests(unittest.TestCase):
         self.assertIn("这关还没有干员使用记录", empty)
         self.assertNotIn("常用队伍", empty)
 
+    def test_full_rates_stay_on_one_line(self):
+        # 「100%」 at 36px is wider than its 92px column: it must overflow, not break before the %.
+        report = stage_report(operators=tuple(op(f"干员{index}", 100, 100) for index in range(4)))
+        nodes = [node for node in walk(card.stage_document(report).to_dict()["root"])
+                 if node.get("type") == "Text" and node.get("content") == "100%"]
+        self.assertEqual(len(nodes), 4)
+        self.assertTrue(all(node["style"].get("wrap") is False for node in nodes))
+
     def test_unknown_rarity_and_profession_have_no_tags(self):
         report = stage_report(operators=(op("未知干员", 50, 100, rarity=0, profession=""),))
         content = texts(card.stage_document(report).to_dict())

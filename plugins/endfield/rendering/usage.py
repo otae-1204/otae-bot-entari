@@ -298,6 +298,16 @@ def prepare_art(contents: dict[str, bytes], size: int) -> UsageArt:
 # --- shared pieces ------------------------------------------------------------------------------------------------
 
 
+def _text(content: str, size: float, **style: Any):
+    """``shell.text`` that keeps ``wrap=False``: the shell drops false style values, and a right-aligned 「100%」
+    wider than its column would otherwise break before the %."""
+    nowrap = style.pop("wrap", None) is False
+    node = ef.text(content, size, **style)
+    if nowrap:
+        node.style.wrap = False
+    return node
+
+
 def _raised(by: float, top: float = 0, right: float = 0, bottom: float = 0, left: float = 0) -> list[float]:
     """A margin that moves a text's glyphs up by ``by`` and keeps its box where it was."""
     return [top - by, right, bottom + by, left]
@@ -310,8 +320,8 @@ def _fade_line():
 
 def _section(title: str, count: str | None = None, *, top: float = 0):
     """``.x-sect``: 28/800, 16, a fading hairline, 16, an optional 17px --text-3 count; 18 below."""
-    return ef.row(ef.text(title, 28, weight=700, wrap=False), _fade_line(),
-                  ef.text(count, 17, color="text3", wrap=False, margin=_raised(COUNT_LIFT)) if count else None,
+    return ef.row(_text(title, 28, weight=700, wrap=False), _fade_line(),
+                  _text(count, 17, color="text3", wrap=False, margin=_raised(COUNT_LIFT)) if count else None,
                   gap=16, margin=[top, 0, SECTION_GAP, 0])
 
 
@@ -320,12 +330,12 @@ def _status(report_ts: int, snapshot_ts: int, colors: Palette):
     10 apart, the times 700 --text, a --line 「|」 between."""
     dot = b.stack(style={"width": 9, "height": 9, "radius": 4.5, "background": colors.accent, "gap": 0,
                          "shrink": 0})
-    parts: list[Any] = [ef.text("最佳记录口径", 17, color="text2", wrap=False)]
+    parts: list[Any] = [_text("最佳记录口径", 17, color="text2", wrap=False)]
     for caption, stamp in (("最新记录", report_ts), ("快照", snapshot_ts)):
         value = clock(stamp)
         if not value:
             continue
-        parts.append(ef.text("|", 17, color="line", wrap=False))
+        parts.append(_text("|", 17, color="line", wrap=False))
         parts.append(b.text(spans=[f"{caption} ", b.span(value, color="text", font_weight=700)],
                             style=ef.lifted(17, None, {"fontSize": 17, "fontWeight": 400, "color": "text2",
                                                        "lineHeight": ef.lh(17), "wrap": False})))
@@ -339,13 +349,13 @@ def _stats(items: Sequence[tuple[str, str, str]]):
     for index, (caption, value, small) in enumerate(items):
         if index:
             cells.append(ef.vline())
-        number = ef.text(value, 42, weight=700, line=1.05, wrap=False)
+        number = _text(value, 42, weight=700, line=1.05, wrap=False)
         if small:
             # Chrome sets the inline 「/ N」 in the value's line, its 30px box 12 below the line's top.
-            number = ef.row(number, ef.text(small, 26, color="text3", wrap=False, margin=[12, 0, 0, 0]),
+            number = ef.row(number, _text(small, 26, color="text3", wrap=False, margin=[12, 0, 0, 0]),
                             gap=4, align="start")
         cells.append(ef.column(
-            ef.text(caption, 16, weight=700, color="text2"),
+            _text(caption, 16, weight=700, color="text2"),
             ef.column(number, margin=[6, 0, 0, 0]),
             width=0, grow=1, minWidth=0, padding=[18, 22],
         ))
@@ -359,7 +369,7 @@ def _avatar(art: UsageArt, url: str, name: str, size: float, radius: float, back
     if src:
         content = b.image(src, alt="", fit="cover", style={"width": size, "height": size})
     else:
-        content = ef.text((name or "?")[:1], 18, weight=700, color="text3", line=1)
+        content = _text((name or "?")[:1], 18, weight=700, color="text3", line=1)
     return b.card(content, style={
         "width": size, "height": size, "radius": radius, "background": background, "padding": 0, "gap": 0,
         "shrink": 0, "align": "center", "justify": "center", "shadow": FRAME_LINE,
@@ -406,7 +416,7 @@ def _bar(rate: float | None, *, color: str, height: float, radius: float, width:
 
 def _more(content: str):
     """``.u-more``: --block, radius 10, padded 10 / 16, 15px --text-3 centred; 8 above."""
-    return ef.row(ef.text(content, 15, color="text3", wrap=False), justify="center", padding=[10, 16], radius=10,
+    return ef.row(_text(content, 15, color="text3", wrap=False), justify="center", padding=[10, 16], radius=10,
                   background="block", margin=[8, 0, 0, 0])
 
 
@@ -427,7 +437,7 @@ BAR_WIDTH = WIDTH - 2 * PADDING - 2 * 28 - ROW_PADDING[1] - ROW_PADDING[3] - sum
 
 def _chip(content: str, background: str, color: str):
     """``.u-chip``: 14/700, line 1.4, padded 1 / 8, radius 6."""
-    return b.stack(ef.text(content, 14, weight=700, color=color, line=1.4, wrap=False),
+    return b.stack(_text(content, 14, weight=700, color=color, line=1.4, wrap=False),
                    style={"padding": [1, 8], "radius": 6, "background": background, "gap": 0, "shrink": 0})
 
 
@@ -442,9 +452,9 @@ def _rank(index: int, size_top: float = 28, size: float = 20, *, width: float = 
           lift: float = RANK_LIFT):
     """The rank: the top three gold / silver / bronze 28/900, the rest 20/800 --text-3, centred."""
     if index <= 3:
-        return ef.text(str(index), size_top, weight=700, color=MEDALS[index - 1], width=width, shrink=0,
+        return _text(str(index), size_top, weight=700, color=MEDALS[index - 1], width=width, shrink=0,
                        textAlign="center", wrap=False, margin=_raised(lift_top))
-    return ef.text(str(index), size, weight=700, color="text3", width=width, shrink=0, textAlign="center",
+    return _text(str(index), size, weight=700, color="text3", width=width, shrink=0, textAlign="center",
                    wrap=False, margin=_raised(lift))
 
 
@@ -456,7 +466,7 @@ def _rank_row(operator: UsageOperator, index: int, unit: str, art: UsageArt, col
     chips = [_rarity_chip(operator.rarity),
              _chip(operator.profession, "panel", "text2") if operator.profession else None]
     identity = ef.column(
-        ef.text(operator.name, 24, weight=700, max_lines=1, margin=_raised(NAME_LIFT)),
+        _text(operator.name, 24, weight=700, max_lines=1, margin=_raised(NAME_LIFT)),
         ef.row(*chips, gap=6) if any(chips) else None,
         gap=6, width=ROW_COLUMNS[2], shrink=0, minWidth=0,
     )
@@ -466,9 +476,9 @@ def _rank_row(operator: UsageOperator, index: int, unit: str, art: UsageArt, col
         identity,
         _bar(operator.usage_rate, color=colors.accent if index == 1 else FILL, height=14, radius=5,
              width=BAR_WIDTH),
-        ef.text(percent(operator.usage_rate), rate_size, weight=700, width=ROW_COLUMNS[3], shrink=0,
+        _text(percent(operator.usage_rate), rate_size, weight=700, width=ROW_COLUMNS[3], shrink=0,
                 textAlign="end", wrap=False, margin=_raised(RATE_LIFT[rate_size])),
-        ef.text(f"{operator.used_count:,} {unit}", 15, color="text3", width=ROW_COLUMNS[4], shrink=0, wrap=False),
+        _text(f"{operator.used_count:,} {unit}", 15, color="text3", width=ROW_COLUMNS[4], shrink=0, wrap=False),
         gap=ROW_GAP, padding=ROW_PADDING, radius=10, background="block",
     )
 
@@ -501,18 +511,18 @@ def _team_row(team: UsageTeam, index: int, art: UsageArt, colors: Palette, *, re
         figure = percent(team.rate)
         detail = " · ".join(part for part in (f"{team.count:,} 次", time_text and f"平均用时 {time_text}") if part)
     meta = ef.column(
-        ef.text(figure, 28, weight=700, wrap=False),
-        ef.text(detail, 14, color="text2" if lead else "text3", wrap=False,
+        _text(figure, 28, weight=700, wrap=False),
+        _text(detail, 14, color="text2" if lead else "text3", wrap=False,
                 margin=_raised(DETAIL_LIFT, top=2)) if detail else None,
         align="end", shrink=0,
     )
-    rank = (ef.text(str(index), 24, weight=700, color=MEDALS[0], width=44, shrink=0, textAlign="center",
+    rank = (_text(str(index), 24, weight=700, color=MEDALS[0], width=44, shrink=0, textAlign="center",
                     wrap=False) if lead else
-            ef.text(str(index), 20, weight=700, color="text3", width=44, shrink=0, textAlign="center", wrap=False,
+            _text(str(index), 20, weight=700, color="text3", width=44, shrink=0, textAlign="center", wrap=False,
                     margin=_raised(RANK_LIFT)))
     return ef.row(
         rank, squad,
-        ef.text(" · ".join(member.name for member in members), 17, weight=700, color="text2", max_lines=1, grow=1,
+        _text(" · ".join(member.name for member in members), 17, weight=700, color="text2", max_lines=1, grow=1,
                 minWidth=0),
         meta,
         gap=16, padding=[12, 20, 12, 14], radius=10, background=colors.team if lead else "block",
@@ -659,9 +669,9 @@ def _matrix_head(stages: Sequence[UsageStageSummary], bound: int, geometry):
         if not wide:
             note += f" · 覆盖 {coverage(stage.sample_count, stage.bound_role_count or bound)}"
         cells.append(ef.column(
-            ef.text(stage.stage_name, 17 if small else 19, weight=700, max_lines=1),
+            _text(stage.stage_name, 17 if small else 19, weight=700, max_lines=1),
             # An inline run in the column's 16px line: a 19px line box.
-            ef.text(note, 14, color="text3", wrap=False, line=19 / 14, margin=_raised(STRUT_LIFT)),
+            _text(note, 14, color="text3", wrap=False, line=19 / 14, margin=_raised(STRUT_LIFT)),
             width=column, shrink=0, minWidth=0,
         ))
     return ef.row(b.stack(style={"width": operator_column, "shrink": 0, "gap": 0}), *cells, gap=gap, align="end",
@@ -677,11 +687,11 @@ def _matrix_cell(operator: UsageOperator | None, lead: bool, counts: bool, colum
     color = colors.cell_text if lead else ("text" if operator is not None else "text3")
     if counts and operator is not None:
         # A baseline row: lifting a text would move its box, not its glyphs; the row moves instead.
-        value = ef.row(ef.text(percent(rate), 22, weight=700, color=color, wrap=False),
-                       ef.text(f"{operator.used_count:,} 人", 14, color="text3", wrap=False), gap=6,
+        value = ef.row(_text(percent(rate), 22, weight=700, color=color, wrap=False),
+                       _text(f"{operator.used_count:,} 人", 14, color="text3", wrap=False), gap=6,
                        align="baseline", margin=_raised(CELL_LIFT))
     else:
-        value = ef.text(percent(rate), 22, weight=700, color=color, wrap=False, margin=_raised(CELL_LIFT))
+        value = _text(percent(rate), 22, weight=700, color=color, wrap=False, margin=_raised(CELL_LIFT))
     return ef.column(
         value,
         ef.column(_bar(rate if operator is not None else None, color=colors.accent if lead else FILL, height=6,
@@ -699,7 +709,7 @@ def _matrix_row(operator: UsageOperator, index: int, plan: MatrixPlan, stages, g
     identity = ef.row(
         _rank(index, 22, 18, width=28, lift_top=CELL_LIFT, lift=0),
         _avatar(art, operator.avatar_url, operator.name, 44, 11, "panel"),
-        ef.text(operator.name, 19, weight=700, max_lines=1, shrink=1, minWidth=0),
+        _text(operator.name, 19, weight=700, max_lines=1, shrink=1, minWidth=0),
         gap=10, width=operator_column, shrink=0, minWidth=0,
     )
     cells = []
