@@ -1163,16 +1163,14 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_catalog_drawer_returns_a_tuple_of_pages(self):
         from plugins.endfield.encyclopedia import draw as encyclopedia_draw
+        from plugins.endfield.rendering import ency_catalog
 
-        with patch.object(
-            encyclopedia_draw, "draw_catalog_card", AsyncMock(return_value=b"page")
-        ):
-            view = encyclopedia_service.build_archive_catalog(
-                catalog_handlers.encyclopedia_archives.build_entries(_archive_snapshot()), "1.5"
-            )
+        view = encyclopedia_service.build_archive_catalog(
+            catalog_handlers.encyclopedia_archives.build_entries(_archive_snapshot()), "1.5"
+        )
+        with patch.object(ency_catalog.sc, "render", AsyncMock(return_value=b"page")):
             pages = await encyclopedia_draw.draw_catalog_cards(view)
         self.assertEqual(pages, (b"page",))
-        self.assertEqual(encyclopedia_draw.CATALOG_PAGE_BUDGETS, (24, 18, 12, 6))
 
     async def test_archive_entry_html_uses_only_snapshot_fields(self):
         from plugins.endfield.encyclopedia import draw as encyclopedia_draw

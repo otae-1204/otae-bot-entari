@@ -15,21 +15,22 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import Mapping, Sequence
-from functools import partial
 from time import perf_counter
 
 from loguru import logger
 
-from otae_bot.infrastructure.rendering.browser import BrowserResource, screenshot_timing, screenshot_web_element
+from otae_bot.infrastructure.rendering.browser import (
+    BrowserResource,
+    screenshot_timing,
+    screenshot_web_element,
+)
 from otae_bot.infrastructure.rendering.executor import run_image_render
-from otae_bot.infrastructure.rendering.pages import render_pages
 from otae_bot.infrastructure.rendering.temp_files import schedule_temp_file_cleanup
 
 from ..cold_start import REMOTE_ASSET_NAMESPACE, note_remote_assets
 from ..rendering.cards import (
     _prepare_assets,
     _write_temp_html,
-    is_height_limit_error,
     optimize_png_container,
 )
 from ..richtext import rich_tag_at, stray_rich_tag_len
@@ -37,30 +38,23 @@ from .models import (
     TERM_SOURCE_ROLE_NAMES,
     TERM_SOURCE_ROLES,
     ArchiveEntryView,
-    CatalogGroup,
     EncyclopediaCatalogView,
     EnemyView,
     ItemView,
     PropView,
     TermSourceView,
-    TermView,
     TermValueRow,
+    TermView,
 )
 
 # 版心不写死：卡片按内容撑开，只留上下限。
 CARD_WIDTH = 1240
 CARD_MIN_WIDTH = 640
 CARD_MAX_HEIGHT = 12000
-CATALOG_PAGE_BUDGETS: tuple[int, ...] = (24, 18, 12, 6)
-CATALOG_COLUMNS = 6
 _PAGE_PADDING = 26
 
-_OVERFLOW_SELECTORS = (".ency-section", ".entry", ".catalog-item", ".ability", ".resist-cell")
-_CATALOG_OVERFLOW_SELECTORS = (".catalog-group", ".catalog-item")
+_OVERFLOW_SELECTORS = (".ency-section", ".entry", ".ability", ".resist-cell")
 
-# 稀有度配色与 `account/detail/draw.py` 的 `_RARITY_COLORS` 同源。
-_RARITY_COLORS = {6: "#ff3c2e", 5: "#e59a18", 4: "#8a56d6", 3: "#2d82c9", 2: "#4f9a52", 1: "#8d9598"}
-_RARITY_FALLBACK = "#c9cec8"
 
 # (强调色, 英文名, 中文名)
 _THEMES: dict[str, tuple[str, str, str]] = {
@@ -109,35 +103,11 @@ async def draw_archive_entry_card(view: ArchiveEntryView) -> bytes:
     )
 
 
-async def draw_catalog_card(view: EncyclopediaCatalogView) -> bytes:
-    return await _render(
-        render_catalog_html(view), _CATALOG_OVERFLOW_SELECTORS, view.kind + "_catalog", None
-    )
-
-
 async def draw_catalog_cards(view: EncyclopediaCatalogView) -> tuple[bytes, ...]:
-    """一张放得下就一张；放不下按预算拆页，用户永远不用自己翻页。"""
-    try:
-        return (await draw_catalog_card(view),)
-    except RuntimeError as exc:
-        if not is_height_limit_error(exc):
-            raise
-        last_error = exc
-    for item_budget in CATALOG_PAGE_BUDGETS:
-        pages = _paginate(view, item_budget)
-        try:
-            rendered = await render_pages([partial(draw_catalog_card, page) for page in pages])
-        except RuntimeError as exc:
-            if not is_height_limit_error(exc):
-                raise
-            last_error = exc
-            continue
-        logger.info(
-            f"[endfield] encyclopedia catalog paginated kind={view.kind} "
-            f"pages={len(rendered)} item_budget={item_budget}"
-        )
-        return tuple(rendered)
-    raise last_error
+    """图鉴目录卡（Afterglow，rendering.ency_catalog）：一组太长时自动分页，用户不用自己翻页。"""
+    from ..rendering.ency_catalog import draw_catalog_cards as draw
+
+    return await draw(view)
 
 
 # ------------------------------------------------------------------ HTML 片段
@@ -366,36 +336,6 @@ def render_archive_entry_html(view: ArchiveEntryView, urls: Mapping[str, str]) -
     )
 
 
-def render_catalog_html(view: EncyclopediaCatalogView) -> str:
-    accent, kind_en, kind_cn = _THEMES.get(view.kind, _THEMES["catalog"])
-    if view.kind == "catalog":
-        kind_en, kind_cn = _THEMES["catalog"][1:]
-    subtitle = f"{len(view.groups)} 个分组 · 共 {view.total} 条"
-    if view.page_count > 1:
-        subtitle += f" · 第 {view.page_number} / {view.page_count} 张"
-    hero = f"""
-    <header class="hero">
-      <div class="hero-main">
-        <div class="hero-kicker"><i class="kicker-mark"></i>ENDFIELD · NOTES<span class="kicker-tag">{_escape(kind_cn)}</span></div>
-        <h1>{_escape(view.title)}</h1>
-        <div class="hero-id">{_escape(subtitle)}</div>
-      </div>
-      <div class="hero-side">
-        <div class="count-block"><b>{view.total}</b><span>总条目</span></div>
-        {f'<div class="page-block"><b>{view.page_number}</b><span>/ {view.page_count}</span></div>' if view.page_count > 1 else ""}
-      </div>
-    </header>
-    <div class="hero-rule"></div>
-    """
-    return _document(
-        "catalog-card",
-        accent,
-        hero,
-        _catalog_groups(view),
-        view.revision,
-    )
-
-
 # ------------------------------------------------------------------ 渲染基础设施
 
 async def _render(
@@ -429,52 +369,6 @@ async def _render(
         return optimized
     finally:
         schedule_temp_file_cleanup(html_path, delay_seconds=30)
-
-
-def _paginate(
-    view: EncyclopediaCatalogView, item_budget: int
-) -> tuple[EncyclopediaCatalogView, ...]:
-    """每组填到 item_budget 条为止，一组放不下就续页。"""
-    pages: list[list] = []
-    current: list = []
-    used = 0
-    for group in view.groups:
-        if not group.items:
-            current.append(group)
-            continue
-        remaining = list(group.items)
-        continued = False
-        while remaining:
-            if used >= item_budget and current:
-                pages.append(current)
-                current, used = [], 0
-            capacity = max(1, item_budget - used)
-            chunk, remaining = remaining[:capacity], remaining[capacity:]
-            current.append(
-                CatalogGroup(
-                    key=group.key,
-                    name=f"{group.name}（续）" if continued else group.name,
-                    count=group.count,
-                    items=tuple(chunk),
-                )
-            )
-            used += len(chunk)
-            continued = True
-    if current or not pages:
-        pages.append(current)
-    return tuple(
-        EncyclopediaCatalogView(
-            kind=view.kind,
-            title=view.title,
-            groups=tuple(page),
-            total=view.total,
-            source=view.source,
-            revision=view.revision,
-            page_number=index + 1,
-            page_count=len(pages),
-        )
-        for index, page in enumerate(pages)
-    )
 
 
 # ------------------------------------------------------------------ HTML 工具
@@ -618,7 +512,6 @@ p.deco{margin-top:12px;padding:11px 14px;border-left:3px solid #d3d7d1;backgroun
 .src-enhance .entry{border-left-color:#1f7a6b}
 .src-trigger .entry{border-left-color:#5d6873}
 .src-consume .entry{border-left-color:#9a8530}
-.catalog-group{display:block}
 .group-head{display:flex;align-items:center;gap:11px;padding-bottom:10px;border-bottom:4px solid #20252a}
 .group-head::before{content:'';flex:none;width:9px;height:20px;background:var(--accent)}
 .group-head h3{margin:0;font-size:21px;font-weight:950;overflow-wrap:anywhere}
@@ -629,17 +522,6 @@ p.deco{margin-top:12px;padding:11px 14px;border-left:3px solid #d3d7d1;backgroun
 .group-bar{height:4px;margin:12px 0 12px;background:#e4e8ea}
 .group-bar i{display:block;height:100%;background:var(--accent)}
 .hint{padding:13px 16px;background:rgba(23,27,31,.055);font-size:14px;font-weight:850;color:#5d6870}
-.catalog-grid{display:grid;grid-template-columns:repeat(var(--cols,6),minmax(176px,1fr));gap:9px}
-.catalog-item{position:relative;min-height:68px;padding:11px 13px 11px 15px;background:rgba(255,255,255,.78);
-  border:1px solid rgba(23,27,31,.18)}
-.catalog-item::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;
-  background:var(--rarity,#c9cec8)}
-.catalog-item .num{position:absolute;right:9px;top:8px;font:900 10.5px/1 Consolas,'SFMono-Regular',monospace;
-  color:#b6bdb7;font-style:normal}
-.catalog-item b{display:block;padding-right:20px;font-size:15px;font-weight:950;line-height:1.28;
-  overflow-wrap:anywhere}
-.catalog-item span{display:block;margin-top:7px;font-size:12px;font-weight:850;color:#7c8480;
-  overflow-wrap:anywhere}
 footer{display:flex;justify-content:space-between;gap:20px;margin:24px 30px 24px;padding:13px 20px;
   background:#20252a;font-size:11px;font-weight:900;letter-spacing:.08em;color:#aeb6ba}
 footer .mono{font-family:Consolas,'SFMono-Regular',monospace;letter-spacing:.04em}
@@ -788,42 +670,6 @@ def _source_row(index: int, item: TermSourceView) -> str:
     )
 
 
-def _catalog_groups(view: EncyclopediaCatalogView) -> str:
-    """一组一段；多组才画占比条，整页没有图标时不逐组重复同一句提示。"""
-    total = max(1, view.total)
-    show_share = len(view.groups) > 1
-    # 列数跟着最大组走，条目少的目录不会被 6 列撑到满宽。
-    columns = min(CATALOG_COLUMNS, max((len(g.items) for g in view.groups), default=0) or 1)
-    counter = 0
-    blocks: list[str] = []
-    for group in view.groups:
-        share = round(group.count * 100 / total)
-        body = ""
-        if group.items:
-            tiles = []
-            for item in group.items:
-                counter += 1
-                tiles.append(_catalog_item(item, counter))
-            body = (
-                f'<div class="catalog-grid" style="--cols:{columns}">'
-                f"{''.join(tiles)}</div>"
-            )
-        meta = f'<span class="group-meta">{share}%</span>' if show_share else ""
-        bar = f'<div class="group-bar"><i style="width:{share}%"></i></div>' if show_share else ""
-        blocks.append(
-            '<section class="ency-section catalog-group">'
-            f'<div class="group-head"><h3>{_escape(group.name)}</h3>{meta}'
-            f'<div class="group-count"><b>{group.count}</b><span>条</span></div></div>'
-            f"{bar}{f'<div class=\"section-body\">{body}</div>' if body else ''}</section>"
-        )
-    if not any(group.items for group in view.groups):
-        blocks.append(
-            "<section class='ency-section'><div class='hint'>"
-            "发送分组名可查看该类型的图标页。</div></section>"
-        )
-    return "".join(blocks) or "<section class='ency-section'><p class='muted'>暂无条目</p></section>"
-
-
 def _paragraph(text: str) -> str:
     return f"<p>{_multiline(text)}</p>" if str(text or "").strip() else "<p class='muted'>暂无</p>"
 
@@ -838,15 +684,6 @@ def _chips(values: Sequence[str], empty: str = "") -> str:
     if not cleaned:
         return f"<p class='muted'>{_escape(empty)}</p>" if empty else "<p class='muted'>暂无</p>"
     return "<div class='chip-grid'>" + "".join(f"<i>{_escape(value)}</i>" for value in cleaned) + "</div>"
-
-
-def _catalog_item(item, number: int) -> str:
-    color = _RARITY_COLORS.get(item.rarity, _RARITY_FALLBACK) if item.rarity else _RARITY_FALLBACK
-    subtitle = f"<span>{_escape(item.subtitle)}</span>" if item.subtitle else ""
-    return (
-        f'<div class="catalog-item" style="--rarity:{color}">'
-        f'<i class="num">{number:02d}</i><b>{_escape(item.name)}</b>{subtitle}</div>'
-    )
 
 
 def _rich(line: str, styles: Mapping) -> str:
