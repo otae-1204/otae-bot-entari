@@ -1299,3 +1299,13 @@ class EncyclopediaIconTests(unittest.TestCase):
             self.assertTrue(module._icon("item_port_travel_pole_nop_1", "item_port_travel_pole_1")
                             .endswith("/itemiconbig/item_port_travel_pole_1.png"))
             self.assertTrue(module._icon("item_x", "").endswith("/itemiconbig/item_x.png"))
+
+
+class TermImageTextTests(unittest.TestCase):
+    def test_element_icons_become_element_names(self):
+        from plugins.endfield.catalog.views.common import _clean_fz_rich_text
+
+        text = ('<@ba.key>冻结</> = 其他法术附着（<image="BuffIcon/icon_energy_fusion_fire" scale=1.25>/'
+                '<image="BuffIcon/icon_energy_fusion_pulse" scale=1.25>/<image="BuffIcon/icon_infliction_nature" '
+                'scale=1.25>）+ 寒冷附着<image="BuffIcon/icon_battle_frozen" scale=1.3>')
+        self.assertEqual(_clean_fz_rich_text(text), "<@ba.key>冻结</> = 其他法术附着（灼热/电磁/自然）+ 寒冷附着")
