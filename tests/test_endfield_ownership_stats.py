@@ -527,6 +527,87 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
         self.assertNotIn(shared_key, {item.operator_key for item in total.operators})
 
 
+    def test_six_star_holding_distribution_counts_samples_by_owned_count(self):
+        male_key = hashlib.md5(b"chr_0002_endminm").hexdigest()
+        self.store.replace_operator_catalog(
+            (
+                OperatorCatalogEntry("op-a", "chr_a", "甲", 6, "先锋", 1),
+                OperatorCatalogEntry("op-b", "chr_b", "乙", 6, "先锋", 2),
+                OperatorCatalogEntry("op-p", "chr_p", "骏卫", 6, "先锋", 3),
+                OperatorCatalogEntry("op-c", "chr_c", "丙", 5, "术师", 4),
+                OperatorCatalogEntry(male_key, "chr_0002_endminm", "管理员·男", 6, "近卫", 5),
+            ),
+            "v3",
+            updated_at=NOW,
+        )
+        rosters = {
+            "r1": [],
+            "r2": ["op-a", male_key],
+            "r3": ["op-a", "op-b", "op-c"],
+            "r4": ["op-a", "op-b", "op-p", male_key],
+            "r5": ["op-a", "op-b", "op-p"],
+        }
+        for index, (role_id, keys) in enumerate(rosters.items()):
+            role = self._bind(f"qq-{index}", role_id, "1")
+            # A roster is never empty: r1 owns only the 5★.
+            members = [OperatorSnapshotMember(key, 1) for key in keys] or [OperatorSnapshotMember("op-c", 0)]
+            self.store.replace_operator_snapshot(role, "cn", members, fetched_at=NOW)
+
+        report = self.service.build_report("global", self.store.list_all_roles(), now=NOW)
+        segment = report.segment("cn")
+        six = segment.holding_distribution("six_star")
+        limited = segment.holding_distribution("limited_six_star")
+
+        # The administrator and 5★ never count; the permanent 骏卫 counts only in 全部 6 星.
+        self.assertEqual(set(six.operator_keys), {"op-a", "op-b", "op-p"})
+        self.assertEqual(set(limited.operator_keys), {"op-a", "op-b"})
+        self.assertEqual((six.label, limited.label), ("全部 6 星", "非常驻 6 星"))
+        self.assertEqual(six.holders, (1, 1, 1, 2))
+        self.assertEqual(limited.holders, (1, 1, 3))
+        self.assertEqual((six.sample_count, six.full_count, six.full_rate), (5, 2, 0.4))
+        self.assertEqual(limited.full_rate, 0.6)
+        self.assertEqual(sum(limited.holders), segment.valid_sample_count)
+        # Regions are counted from their own samples; an empty one keeps zero counts.
+        self.assertEqual(report.segment("all").holding_distribution("six_star").holders, (1, 1, 1, 2))
+        self.assertEqual(report.segment("asia").holding_distribution("six_star").holders, (0, 0, 0, 0))
+
+    def test_total_distribution_measures_each_sample_against_its_own_server(self):
+        from plugins.endfield.account.store import OperatorRosterSnapshot
+        from plugins.endfield.ownership.service import _build_segment
+
+        # An operator only observed on 亚服 (the store marks observed entries per server).
+        catalog = (
+            OperatorCatalogEntry("op-a", "chr_a", "甲", 6, "先锋", 1),
+            OperatorCatalogEntry("op-x", "", "亚服限定", 6, "术师", 2, source="observed", available_cn=False),
+        )
+
+        def snapshot(role_id, region):
+            member = (OperatorSnapshotMember("op-a", 1),)
+            return OperatorRosterSnapshot(role_id, region, region, NOW, NOW, NOW, "", 1, members=member)
+
+        valid = {("1", "cn-role"): snapshot("cn-role", "cn"), ("asia", "asia-role"): snapshot("asia-role", "asia")}
+        holders = {
+            region: _build_segment(region, keys, valid, catalog).holding_distribution("six_star").holders
+            for region, keys in (("cn", {("1", "cn-role")}), ("asia", {("asia", "asia-role")}), ("all", set(valid)))
+        }
+        # 国服 has only 甲: its role is a full collection there and in the total; the 亚服 role misses one.
+        self.assertEqual(holders, {"cn": (0, 1), "asia": (0, 1, 0), "all": (0, 1, 1)})
+
+    def test_holding_distribution_is_optional_for_older_reports(self):
+        from plugins.endfield.ownership.service import OwnershipStatsSegment
+
+        segment = OwnershipStatsSegment("cn", 1, 1, 0, (), (), ())
+        self.assertEqual(segment.holding_distributions, ())
+        self.assertIsNone(segment.holding_distribution("six_star"))
+
+    def test_no_six_star_catalog_means_no_distribution(self):
+        self.store.replace_operator_catalog(
+            (OperatorCatalogEntry("op-c", "chr_c", "丙", 5, "术师", 1),), "v4", updated_at=NOW,
+        )
+        report = self.service.build_report("global", [], now=NOW)
+        self.assertEqual(report.segment("all").holding_distributions, ())
+
+
 class OwnershipRefreshAndGroupTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

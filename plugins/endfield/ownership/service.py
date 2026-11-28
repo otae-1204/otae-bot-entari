@@ -124,6 +124,57 @@ class CollectionSummary:
     collection_rate: float | None
 
 
+# 6 星收集口径（统计层定义，展示层只读）：管理员（男女两条独立条目）开局必得，不计入收集；
+# 常驻名单以外的 6 星都算非常驻。游戏新增常驻 6 星时需同步维护此名单。
+PERMANENT_SIX_STAR_NAMES = frozenset({"别礼", "骏卫", "黎风", "艾尔黛拉", "余烬"})
+ADMINISTRATOR_SOURCE_IDS = frozenset({_ENDMIN_MALE_SOURCE, _ENDMIN_FEMALE_SOURCE, _ENDMIN_ACCOUNT_ALIAS_SOURCE})
+ADMINISTRATOR_NAMES = frozenset({"管理员", "管理员·男", "管理员·女", "男管理员", "女管理员"})
+HOLDING_GROUPS: tuple[tuple[Literal["six_star", "limited_six_star"], str], ...] = (
+    ("six_star", "全部 6 星"),
+    ("limited_six_star", "非常驻 6 星"),
+)
+
+
+def is_administrator(source_id: str, name: str) -> bool:
+    return source_id in ADMINISTRATOR_SOURCE_IDS or name in ADMINISTRATOR_NAMES
+
+
+def holding_group(key: str, rarity: int, source_id: str, name: str) -> bool:
+    """Whether an operator counts in a 6★ collection group (``HOLDING_GROUPS`` key)."""
+    if rarity < 6 or is_administrator(source_id, name):
+        return False
+    return key == "six_star" or (key == "limited_six_star" and name not in PERMANENT_SIX_STAR_NAMES)
+
+
+@dataclass(frozen=True, slots=True)
+class HoldingDistribution:
+    """「每人持有几名」：``holders[k]`` 是恰好持有组内 k 名干员的样本数（k = 0..组内人数）。
+
+    只存计数，不含任何账号或角色标识；``sum(holders)`` 等于本段有效样本数。"""
+
+    key: Literal["six_star", "limited_six_star"]
+    label: str
+    operator_keys: tuple[str, ...]
+    holders: tuple[int, ...]
+
+    @property
+    def operator_count(self) -> int:
+        return len(self.operator_keys)
+
+    @property
+    def sample_count(self) -> int:
+        return sum(self.holders)
+
+    @property
+    def full_count(self) -> int:
+        """持有组内全部干员的样本数。"""
+        return self.holders[-1] if self.holders else 0
+
+    @property
+    def full_rate(self) -> float | None:
+        return _rate(self.full_count, self.sample_count)
+
+
 @dataclass(frozen=True, slots=True)
 class OwnershipStatsSegment:
     region: Literal["all", "cn", "asia"]
@@ -133,6 +184,11 @@ class OwnershipStatsSegment:
     operators: tuple[OperatorOwnership, ...]
     professions: tuple[CollectionSummary, ...]
     rarities: tuple[CollectionSummary, ...]
+    # 6 星收集分布（HOLDING_GROUPS 顺序）；较早构造的报告没有这一项，为空元组。
+    holding_distributions: tuple[HoldingDistribution, ...] = ()
+
+    def holding_distribution(self, key: str) -> HoldingDistribution | None:
+        return next((item for item in self.holding_distributions if item.key == key), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1088,7 +1144,43 @@ def _build_segment(
         operators=tuple(operators),
         professions=professions,
         rarities=rarities,
+        holding_distributions=_holding_distributions(
+            segment_catalog,
+            [(snapshot.region, members) for snapshot, members in zip(snapshots, member_maps)],
+        ),
     )
+
+
+def _holding_distributions(
+    catalog: Sequence[OperatorCatalogEntry],
+    samples: Sequence[tuple[str, Mapping[str, OperatorSnapshotMember]]],
+) -> tuple[HoldingDistribution, ...]:
+    """Per group, how many samples own exactly k of its operators: counts only, from the same samples.
+
+    A sample is measured against the operators its own server has: in the total of both servers, a 国服 role that
+    owns every 6★ 国服 has is a full collection even if 亚服 has one more. Its count is then the group's size less
+    what it misses, so the last column always means 全收集."""
+    distributions: list[HoldingDistribution] = []
+    for key, label in HOLDING_GROUPS:
+        group = [entry for entry in catalog if holding_group(key, entry.rarity, entry.source_id, entry.name)]
+        if not group:
+            continue
+        keys = tuple(entry.operator_key for entry in group)
+        available = {
+            region: tuple(
+                entry.operator_key
+                for entry in group
+                if (entry.available_asia if region == "asia" else entry.available_cn)
+            )
+            for region in ("cn", "asia")
+        }
+        holders = [0] * (len(keys) + 1)
+        for region, members in samples:
+            own = available.get(region, keys)
+            missing = sum(1 for operator_key in own if operator_key not in members)
+            holders[len(keys) - missing] += 1
+        distributions.append(HoldingDistribution(key, label, keys, tuple(holders)))
+    return tuple(distributions)
 
 
 def _collection_summaries(

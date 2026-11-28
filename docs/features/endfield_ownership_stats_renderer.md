@@ -75,6 +75,7 @@ await render_ownership_stats(report)
 | `operators` | `tuple[OperatorOwnership, ...]` | 已按默认规则排序的全目录干员统计 |
 | `professions` | `tuple[CollectionSummary, ...]` | 按职业汇总的平均收集率 |
 | `rarities` | `tuple[CollectionSummary, ...]` | 按稀有度汇总的平均收集率 |
+| `holding_distributions` | `tuple[HoldingDistribution, ...]` | 6 星收集分布（「全部 6 星」「非常驻 6 星」）；目录里没有该组干员时不出现。较早构造的段没有这一项，默认空元组 |
 
 样本按 `(server_id, role_id)` 去重。一个游戏角色即使被多个 QQ 重复绑定，也只计一个样本。`all`、`cn`、`asia` 各自使用自己的 `valid_sample_count` 作为分母。
 
@@ -129,6 +130,23 @@ await render_ownership_stats(report)
 | `owned_slots` | `int` | 该组所有“样本-干员”已持有格数 |
 | `possible_slots` | `int` | `valid_sample_count * operator_count` |
 | `collection_rate` | `float | None` | `owned_slots / possible_slots`；分母为 0 时是 `None` |
+
+### `HoldingDistribution`
+
+「每人持有几名」：与段内其他字段出自同一批有效样本，只有计数，没有样本级列表。
+
+| 字段 | 类型 | 语义 |
+| --- | --- | --- |
+| `key` | `Literal["six_star", "limited_six_star"]` | 分组；`segment.holding_distribution(key)` 取出，缺失时为 `None` |
+| `label` | `str` | `全部 6 星` / `非常驻 6 星` |
+| `operator_keys` | `tuple[str, ...]` | 组内干员（目录顺序） |
+| `holders` | `tuple[int, ...]` | 长度为组内人数 + 1；`holders[k]` 为恰好持有其中 k 名的样本数，总和等于 `valid_sample_count` |
+
+另有派生属性 `operator_count`、`sample_count`、`full_count`（全收集人数，即 `holders[-1]`）与 `full_rate`（空样本时为 `None`）。
+
+每个样本只按自己所在服已有的干员计数：总计段里，国服角色持有国服全部 6 星即算全收集（亚服独有的观测干员不算它缺的），记在「组内人数 − 缺少人数」一格，所以最后一格始终表示全收集。
+
+分组口径在 `service.py`：6 星且不是管理员（男女两条独立条目开局必得）的干员计入「全部 6 星」；其中不在常驻名单 `PERMANENT_SIX_STAR_NAMES` 里的计入「非常驻 6 星」。游戏新增常驻 6 星时需同步维护该名单。
 
 ### `OwnershipRefreshResult`
 
