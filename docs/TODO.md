@@ -278,6 +278,7 @@
 迁移本身还没收尾的事：
 
 - [ ] **render-server 在 Windows 上实测**。启停与守护脚本只用假服务测过；真实 render-server 需要先在 em 上装 pnpm、按 `vendor/wheels` 里 SDK 的提交构建；开机自启（计划任务）在生产环境未试（按约定暂不在生产试）。
+- [ ] **`shell.text` 丢掉 `wrap=False`**。`shell._style` 把值为 `False` 的样式一律删掉，各卡传的 `wrap=False` 都没写进文档，窄列里的数字（如 36px 的「100%」）会在 % 前折行。使用率卡用本地 `_text` 绕开（`6c225a5`）；改 shell 时需重出所有已迁卡的预览核对尺寸。
 - [ ] **合并前补 changelog**。`feat/afterglow-phase0` 上的提交都还没收进 `plugins/changelog/changelog.json`，`scripts/generate_changelog.py --check` 不通过。
 - [x] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽），目前没有卡在用；B 组用到前要改。（ecb6240，账号详情卡起用）
 - [ ] **账号详情卡请求体大、满页出图慢**。图片都以 data URI 内联，12 位干员约 3 MB、37 位约 9 MB、60 位一页约 14.5 MB；开发机上 37 位出图约 6.8 s、60 位约 15 s（多在光栅化），接近 `otae.render.timeout` 30 s 的一半。生产机实测后再定：分页阈值降到 40、图片改走 localRoot 镜像，或宽卡用 1.5 倍。
