@@ -787,6 +787,37 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         item = catalog.groups[0].items[0]
         self.assertEqual((item.name, item.region, item.recommended_level), ("撼山雾火", "山中见犼", 90))
         self.assertEqual((item.stage_key, item.source), ("indie_hard022", "akedata"))
+        self.assertEqual((item.series_id, item.series_name, item.category),
+                         ("indie_group_h06", "山中见犼", "dungeon_highdifficulty"))
+
+    def test_catalog_drops_level_zero_and_numbers_shared_names(self):
+        version, _ = _akedata_fixture()
+        texts = {"1": "危机合约", "2": "生存特训", "3": "城堡准则"}
+        series = {
+            "indie_group_ccdg": {"id": "indie_group_ccdg", "gameCategory": "dungeon_contract", "sortId": 1,
+                                 "name": {"id": 0, "text": ""},
+                                 "includeDungeonIds": ["indie_contract001", "indie_contract002"]},
+            "dung01_group_activity01": {"id": "dung01_group_activity01", "gameCategory": "dungeon_actmonster",
+                                        "sortId": 1, "name": {"id": 2, "text": ""},
+                                        "includeDungeonIds": ["dung01_actmonster06"]},
+        }
+        dungeons = {
+            "indie_contract001": {"dungeonId": "indie_contract001", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "indie_contract002": {"dungeonId": "indie_contract002", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "dung01_actmonster06": {"dungeonId": "dung01_actmonster06", "dungeonCategory": "dungeon_actmonster",
+                                    "dungeonName": {"id": 3}, "recommendLv": 0},
+        }
+        catalog = parse_akedata_catalog(version, series, dungeons, texts)
+        groups = {group.key: group for group in catalog.groups}
+        contracts = groups["crisis_contract"].items
+        self.assertEqual([(item.title, item.name) for item in contracts],
+                         [("indie_contract001", "危机合约 1"), ("indie_contract002", "危机合约 2")])
+        challenge = groups["challenge_activity"].items[0]
+        self.assertEqual((challenge.name, challenge.recommended_level), ("城堡准则", None))
+        self.assertEqual((challenge.series_id, challenge.series_name, challenge.category),
+                         ("dung01_group_activity01", "生存特训", "dungeon_actmonster"))
 
     def test_normal_and_hard_dungeons_become_typed_variants(self):
         version, tables = _akedata_fixture()

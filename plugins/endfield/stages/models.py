@@ -297,6 +297,12 @@ class StageCatalogItem:
     extra_titles: tuple[str, ...] = ()
     """Sibling articles merged into this stage as extra variants."""
     source: str = ""
+    series_id: str = ""
+    """The source's series this stage belongs to (AKEData ``dungeonSeriesId``): one 影拓丰碑 period, say."""
+    series_name: str = ""
+    """That series' own name as the source writes it; may be empty."""
+    category: str = ""
+    """The source's gameplay category (AKEData ``dungeonCategory``), finer than ``family_key``."""
 
     @property
     def stage_key(self) -> str:

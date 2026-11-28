@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 from typing import Any
 
@@ -357,7 +357,8 @@ def parse_akedata_catalog(
 ) -> StageCatalogView:
     grouped: dict[str, list[StageCatalogItem]] = {key: [] for key in _FAMILY_ORDER}
     for series in _stage_series(series_table):
-        series_name = _translated(series.get("name"), text_table) or str(series.get("id") or "")
+        own_name = _translated(series.get("name"), text_table)
+        series_name = own_name or str(series.get("id") or "")
         for stage_key, records in _series_stage_groups(series, dungeon_table):
             if not records:
                 continue
@@ -365,10 +366,11 @@ def parse_akedata_catalog(
             name = _record_group_name(records, series_name, family_name, text_table)
             if not name:
                 continue
+            # Challenge events and tutorials carry recommendLv 0: no recommended level, not Lv.0.
             levels = [
                 level
                 for row in records
-                if (level := _optional_int(row.get("recommendLv"))) is not None
+                if (level := _optional_int(row.get("recommendLv"))) is not None and level > 0
             ]
             description = _translated(series.get("desc"), text_table)
             if not description:
@@ -386,8 +388,12 @@ def parse_akedata_catalog(
                     recommended_level=max(levels) if levels else None,
                     region=region,
                     source="akedata",
+                    series_id=str(series.get("id") or ""),
+                    series_name=own_name,
+                    category=str(records[0].get("dungeonCategory") or series.get("gameCategory") or ""),
                 )
             )
+    _number_duplicate_names(grouped)
     groups = tuple(
         StageCatalogGroup(
             key,
@@ -547,6 +553,24 @@ def _variant(
         reward_sets=reward_sets,
         facts=(StageFact("关卡 ID", dungeon_id),),
     )
+
+
+def _number_duplicate_names(grouped: dict[str, list[StageCatalogItem]]) -> None:
+    """Number stages that share a name (危机合约 ×2, 武陵城 ×3, 谷地像差 and its guided run) in the data's
+    own order — series ``sortId``, then the series' ``includeDungeonIds`` — so each one reads, and can be
+    asked for, on its own (「危机合约 2」). The data names nothing that tells them apart."""
+    ordered = [(key, index) for key in _FAMILY_ORDER for index in range(len(grouped[key]))]
+    counts: dict[str, int] = {}
+    for key, index in ordered:
+        name = grouped[key][index].name
+        counts[name] = counts.get(name, 0) + 1
+    seen: dict[str, int] = {}
+    for key, index in ordered:
+        item = grouped[key][index]
+        if counts[item.name] < 2:
+            continue
+        seen[item.name] = seen.get(item.name, 0) + 1
+        grouped[key][index] = replace(item, name=f"{item.name} {seen[item.name]}")
 
 
 def _stage_series(series_table: dict[str, Any]) -> tuple[dict[str, Any], ...]:
