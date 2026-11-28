@@ -13,6 +13,7 @@ from collections import Counter, OrderedDict
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from ..account.challenge.models import (
@@ -601,6 +602,8 @@ class UsageStatsService:
             return await self._fail(
                 role, family, now, _api_issue_key(family, exc), _api_issue_label(exc)
             )
+        except ExitState:
+            raise
         except Exception as exc:  # pragma: no cover - 兜底,不把异常抛到批次外
             logger.warning(
                 "[endfield-usage] refresh failed "
@@ -1216,6 +1219,8 @@ async def _challenge_locale() -> Any:
     """
     try:
         return await get_challenge_locale(max_wait_seconds=5.0)
+    except ExitState:
+        raise
     except Exception as exc:  # pragma: no cover - 网络或快照异常时只降级
         logger.debug(
             "[endfield-usage] challenge locale unavailable "
@@ -1278,6 +1283,8 @@ def _localized_name(locale: Any, text: str, fallback: Any) -> str:
             resolved = locale.dungeon_text(str(fallback), "name", raw)
         else:
             resolved = locale.text(raw)
+    except ExitState:
+        raise
     except Exception:  # pragma: no cover - 对照表结构变动时保持原文
         return raw
     resolved = str(resolved or "").strip()
