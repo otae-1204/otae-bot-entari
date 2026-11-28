@@ -1010,6 +1010,7 @@ class UsageStatsService:
             regions=_regions(roles),
             latest_record_ts=max((item.record_ts for item in aggregates), default=0),
             snapshot_updated_at=self._snapshot_updated_at(roles, family),
+            subject_label=subject_label,
         )
 
     def has_records(self, roles: Sequence[EndfieldRole], family: str) -> bool:

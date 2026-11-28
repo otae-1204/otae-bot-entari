@@ -846,6 +846,13 @@ def test_overview_lists_each_stage(tmp_path):
     # 对照表要每关全部干员的使用率，不止前 3 名。
     assert [[op.name for op in stage.operators] for stage in overview.stages] == [["安洁莉娜"], ["陈"]]
     assert overview.stages[0].leads == overview.stages[0].operators[:3]
+    # @群友 查总览：表头标签要写「个人统计」，样本少的关卡也不隐藏。
+    personal = service.build_report(
+        "group", [_role("r1")], FAMILY_MONUMENT, subject_label="个人统计"
+    )
+    assert isinstance(personal, UsageOverviewReport)
+    assert personal.subject_label == "个人统计"
+    assert not any(stage.insufficient for stage in personal.stages)
 
 
 class _StubClient:
