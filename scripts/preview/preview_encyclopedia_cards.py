@@ -6,8 +6,8 @@
     .venv/Scripts/python.exe scripts/preview/preview_encyclopedia_cards.py --only item,prop
     .venv/Scripts/python.exe scripts/preview/preview_encyclopedia_cards.py --html
 
-产物在 output/encyclopedia_preview/ 下；加 --html 会把渲染用的 HTML 一并落盘，
-方便对着浏览器调版式。
+产物在 output/encyclopedia_preview/ 下；加 --html 会把条目卡的 Afterglow 文档（JSON）一并落盘。
+出图需要 render-server（otae.render.url，见 docs/operations/render_server.md）。
 """
 
 from __future__ import annotations
@@ -133,13 +133,12 @@ async def _render_one(name: str, view, *, want_html: bool, out_dir: Path) -> lis
     path = out_dir / f"{name}.png"
     path.write_bytes(await renderer(view))
     if want_html:
-        render_html = getattr(ency_draw, f"render_{_html_name(kind)}_html")
-        (out_dir / f"{name}.html").write_text(render_html(view, {}), encoding="utf-8")
+        from plugins.endfield.rendering import ency_entry
+
+        (out_dir / f"{name}.json").write_text(
+            ency_entry.entry_document(view).model_dump_json(by_alias=True, indent=2), encoding="utf-8"
+        )
     return [path]
-
-
-def _html_name(kind: str) -> str:
-    return "archive_entry" if kind == "archive" else kind
 
 
 def _text_of(value, texts: dict) -> str:
@@ -184,16 +183,16 @@ async def _run_live(args, out_dir: Path) -> None:
         path.write_bytes(page)
         print(f"{path.relative_to(ROOT)}  catalog  {len(page)} bytes")
 
-    from otae_bot.infrastructure.rendering.browser import close_browser
+    from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
-    await close_browser()
+    await close_render_client()
 
 
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", default="", help="逗号分隔的 kind：item,prop,enemy,term,archive,catalog")
     parser.add_argument("--out", default=str(OUT_DIR))
-    parser.add_argument("--html", action="store_true", help="同时落盘渲染 HTML")
+    parser.add_argument("--html", action="store_true", help="同时落盘条目卡的 Afterglow 文档（JSON）")
     parser.add_argument("--live", action="store_true", help="改用线上真实快照渲染，不发夹具")
     parser.add_argument("--keys", default="", help="live 模式下逗号分隔的物品 id，留空则自动挑 6 个")
     args = parser.parse_args()
@@ -218,9 +217,9 @@ async def main() -> None:
         for path in written:
             print(f"{path.relative_to(ROOT)}  {path.stat().st_size} bytes")
 
-    from otae_bot.infrastructure.rendering.browser import close_browser
+    from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
-    await close_browser()
+    await close_render_client()
 
 
 if __name__ == "__main__":

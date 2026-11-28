@@ -87,6 +87,13 @@ def _snapshot(*, shared: str = "fixture") -> AkeSnapshot:
     return snapshot
 
 
+def _entry_json(view) -> str:
+    """An entry card's Afterglow document as JSON text (no render-server), for content checks."""
+    from plugins.endfield.rendering import ency_entry
+
+    return ency_entry.entry_document(view).model_dump_json(by_alias=True)
+
+
 def _archive_snapshot() -> ArchiveSnapshotView:
     return ArchiveSnapshotView(
         items=[
@@ -870,9 +877,9 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
 
     def test_mention_only_sources_are_hidden_from_the_card(self):
         view = TermView(term_id="ba.probe", name="测试词条", mention_total=3)
-        html = catalog_handlers.encyclopedia_draw._term_sources(view)
-        self.assertIn("暂无直接来源", html)
-        self.assertIn("3 处技能文本提及", html)
+        document = _entry_json(view)
+        self.assertIn("暂无直接来源", document)
+        self.assertIn("3 处技能文本提及", document)
 
     async def test_equipment_and_talent_references_become_sources(self):
         sources = await encyclopedia_terms.term_sources(self.data)
@@ -939,24 +946,22 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_term_html_has_no_image_tag_level_or_multiplier(self):
         view = await encyclopedia_terms.build_term_view(self.data, "ba.physicalvul")
-        document = catalog_handlers.encyclopedia_draw.render_term_html(view, {})
+        document = _entry_json(view)
         for forbidden in ("<image=", "Lv1", "倍率", "源石技艺"):
             self.assertNotIn(forbidden, document)
         self.assertIn("物理脆弱", document)
-        # 没有确认数值的词条不画数值区（样式表里始终有 .val-table，只看正文）。
-        body = document.split("<body>", 1)[1]
-        self.assertNotIn("val-table", body)
+        # 没有确认数值的词条不画数值区。
+        self.assertNotIn("效果数值", document)
 
     async def test_term_html_draws_level_values_and_grouped_sources(self):
         view = await encyclopedia_terms.build_term_view(self.data, TERM_BURNING)
-        document = catalog_handlers.encyclopedia_draw.render_term_html(view, {})
-        self.assertIn("val-table", document)
+        document = _entry_json(view)
+        self.assertIn("效果数值", document)
         for level in ("Lv1", "Lv2", "Lv3", "Lv4"):
             self.assertIn(level, document)
-        # 数值与单位拆开渲染：24<em>%</em>。
-        self.assertIn("24<em>%</em>", document)
-        self.assertIn("ENDFIELD · NOTES", document)
-        self.assertNotIn("CODEX", document)
+        # 数值与单位拆成两段：「24」与「%」。
+        self.assertIn('"24"', document)
+        self.assertIn("ENDFIELD / AKEDATA", document)
         self.assertNotIn("<image=", document)
 
 
@@ -1143,7 +1148,7 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
         return HttpResource(b"png-bytes", "image/png", 200, url)
 
     async def _render_with_icon(self, *, icon_available: bool):
-        from plugins.endfield.rendering import cards
+        from plugins.endfield.rendering import cards, ency_entry
 
         data = _snapshot()
 
@@ -1154,8 +1159,8 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(repository, "snapshot", AsyncMock(return_value=data)):
             with patch.object(cards, "fetch_many_resilient", fetch_many):
                 with patch.object(
-                    catalog_handlers.encyclopedia_draw,
-                    "screenshot_web_element",
+                    ency_entry.sc,
+                    "render",
                     AsyncMock(return_value=b"png-bytes"),
                 ):
                     await endfield._CARD_CACHE.clear()
@@ -1197,7 +1202,7 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
         from plugins.endfield.encyclopedia import draw as encyclopedia_draw
 
         entry = catalog_handlers.encyclopedia_archives.entry_view(_archive_snapshot(), "nar_1")
-        document = encyclopedia_draw.render_archive_entry_html(entry, {})
+        document = _entry_json(entry)
         self.assertIn("终末地物资", document)
         self.assertIn("中枢档案", document)
         self.assertNotIn("描述", document)
