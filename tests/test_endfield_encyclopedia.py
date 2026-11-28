@@ -75,7 +75,8 @@ def _fixture_pickle() -> bytes:
 def _tables() -> dict:
     tables = pickle.loads(_fixture_pickle())
     # The fixture predates these tables: empty means "missing" (类型{n}, no 阵营 grouping).
-    for name in ("DisplayEnemyTypeTable", "WikiGroupTable", "WikiEntryDataTable"):
+    for name in ("DisplayEnemyTypeTable", "WikiGroupTable", "WikiEntryDataTable", "FactoryMachineCraftTable",
+                 "FactoryBuildingTable"):
         tables.setdefault(name, {})
     return tables
 
@@ -1309,3 +1310,29 @@ class TermImageTextTests(unittest.TestCase):
                 '<image="BuffIcon/icon_energy_fusion_pulse" scale=1.25>/<image="BuffIcon/icon_infliction_nature" '
                 'scale=1.25>）+ 寒冷附着<image="BuffIcon/icon_battle_frozen" scale=1.3>')
         self.assertEqual(_clean_fz_rich_text(text), "<@ba.key>冻结</> = 其他法术附着（灼热/电磁/自然）+ 寒冷附着")
+
+
+class ItemCraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recipes_and_downstream_uses_come_from_machine_crafting(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        encyclopedia_akedata.clear_caches()  # other tests remember the fixture's empty tables as missing
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        data = _snapshot()
+        moss = data._tables["ItemTable"][ITEM_MOSS]
+        data._tables["ItemTable"]["item_moss_powder"] = {**moss, "iconId": "", "rarity": 2}
+        data._tables["FactoryBuildingTable"] = {"grinder_1": {"name": {"id": 0, "text": "粉碎机"}}}
+        data._tables["FactoryMachineCraftTable"] = {
+            "make": {"machineId": "grinder_1", "progressRound": 2, "sortId": 1,
+                     "ingredients": [{"group": [{"id": "item_moss_powder", "count": 2}]}],
+                     "outcomes": [{"group": [{"id": ITEM_MOSS, "count": 1}]}]},
+            "use": {"machineId": "grinder_1", "progressRound": 4, "sortId": 2,
+                    "ingredients": [{"group": [{"id": ITEM_MOSS, "count": 1}]}],
+                    "outcomes": [{"group": [{"id": "item_moss_powder", "count": 3}]}]},
+        }
+        view = await encyclopedia_items.build_item_view(data, ITEM_MOSS)
+        self.assertEqual([(r.machine, r.seconds, [(i.item_id, i.count) for i in r.inputs]) for r in view.recipes],
+                         [("粉碎机", 2.0, [("item_moss_powder", 2)])])
+        self.assertEqual([(u.product.item_id, u.machine) for u in view.uses], [("item_moss_powder", "粉碎机")])
+        self.assertEqual(view.uses[0].product.rarity, 2)

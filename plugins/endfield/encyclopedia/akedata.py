@@ -105,6 +105,16 @@ async def showing_type_names(snapshot: AkeSnapshot) -> dict[int, str]:
     return names
 
 
+async def machine_recipes(snapshot: AkeSnapshot) -> dict:
+    """``FactoryMachineCraftTable``: 设备配方（原料组 → 产物组、``progressRound`` 秒 / 轮、``machineId``）。"""
+    return await optional_table(snapshot, "FactoryMachineCraftTable")
+
+
+async def buildings(snapshot: AkeSnapshot) -> dict:
+    """``FactoryBuildingTable``: 设备 id → 名字等。"""
+    return await optional_table(snapshot, "FactoryBuildingTable")
+
+
 async def enemy_type_names(snapshot: AkeSnapshot) -> dict[int, str]:
     """``DisplayEnemyTypeTable``: ``displayType`` → 普通 / 精英 / 领袖 / 进阶 / 头目敌人 (keyed by the number)."""
     rows = await optional_table(snapshot, "DisplayEnemyTypeTable")

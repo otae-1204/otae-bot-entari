@@ -110,6 +110,35 @@ class EncyclopediaCatalogView:
 
 
 @dataclass(slots=True)
+class RecipeItemView:
+    """配方里的一种物品：名字、数量、图标与稀有度（画卡用）。"""
+
+    item_id: str
+    name: str
+    count: int = 1
+    icon_url: str = ""
+    rarity: int = 0
+
+
+@dataclass(slots=True)
+class RecipeView:
+    """一条设备配方（FactoryMachineCraftTable）：哪台设备、一轮几秒、原料与产物。"""
+
+    machine: str
+    seconds: float | None = None
+    inputs: tuple[RecipeItemView, ...] = ()
+    outputs: tuple[RecipeItemView, ...] = ()
+
+
+@dataclass(slots=True)
+class ItemUseView:
+    """下游用途：用本物品作原料的配方产出的物品，与加工它的设备。"""
+
+    product: RecipeItemView
+    machine: str = ""
+
+
+@dataclass(slots=True)
 class ItemView:
     item_id: str
     name: str
@@ -120,6 +149,8 @@ class ItemView:
     deco_description: str = ""
     obtain_ways: tuple[str, ...] = ()
     no_obtain_hint: str = ""
+    recipes: tuple[RecipeView, ...] = ()
+    uses: tuple[ItemUseView, ...] = ()
     source: str = "akedata"
     revision: str = ""
 

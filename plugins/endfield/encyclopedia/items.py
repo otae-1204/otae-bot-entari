@@ -10,7 +10,7 @@ from __future__ import annotations
 from ..providers.assets import item_icon_urls
 from ..providers.repository import AkeDataIncomplete, AkeSnapshot
 from . import akedata, classify
-from .models import EncyclopediaIndex, IndexEntry, ItemView
+from .models import EncyclopediaIndex, IndexEntry, ItemUseView, ItemView, RecipeItemView, RecipeView
 
 SUMMARY_LIMIT = 42
 
@@ -74,6 +74,7 @@ async def build_item_view(snapshot: AkeSnapshot, item_id: str) -> ItemView:
     ways = await akedata.translate_field(
         snapshot, akedata.OBTAIN_WAY_TABLE, row.get("obtainWayIds"), "desc"
     )
+    recipes, uses = await _crafting(snapshot, str(item_id), rows, texts)
     return ItemView(
         item_id=str(item_id),
         name=akedata.text_of(row.get("name"), texts),
@@ -84,8 +85,64 @@ async def build_item_view(snapshot: AkeSnapshot, item_id: str) -> ItemView:
         deco_description=akedata.text_of(row.get("decoDesc"), texts),
         obtain_ways=tuple(ways),
         no_obtain_hint=akedata.text_of(row.get("noObtainWayHint"), texts),
+        recipes=recipes,
+        uses=uses,
         revision=snapshot.revision,
     )
+
+
+async def _crafting(
+    snapshot: AkeSnapshot, item_id: str, rows: dict, texts: dict
+) -> tuple[tuple[RecipeView, ...], tuple[ItemUseView, ...]]:
+    """设备配方：产出本物品的（生产配方），与用本物品作原料的（下游用途，按产物去重）。
+
+    只看 ``FactoryMachineCraftTable``；手工合成与中枢配方不在这里。表缺失时两项都空。
+    """
+    table = await akedata.machine_recipes(snapshot)
+    if not table:
+        return (), ()
+    buildings = await akedata.buildings(snapshot)
+
+    def machine_name(machine_id: str) -> str:
+        building = buildings.get(machine_id)
+        name = akedata.text_of(building.get("name"), texts) if isinstance(building, dict) else ""
+        return name or machine_id
+
+    def stacks(groups: object) -> tuple[RecipeItemView, ...]:
+        result: list[RecipeItemView] = []
+        for group in groups if isinstance(groups, list) else ():
+            for stack in (group.get("group") if isinstance(group, dict) else None) or ():
+                if not isinstance(stack, dict) or not stack.get("id"):
+                    continue
+                stack_id = str(stack["id"])
+                stack_row = rows.get(stack_id) if isinstance(rows.get(stack_id), dict) else {}
+                result.append(RecipeItemView(
+                    item_id=stack_id,
+                    name=akedata.text_of(stack_row.get("name"), texts) or stack_id,
+                    count=_int(stack.get("count")) or 1,
+                    icon_url=_icon(stack_id, stack_row.get("iconId")),
+                    rarity=_int(stack_row.get("rarity")) or 0,
+                ))
+        return tuple(result)
+
+    ordered = sorted(
+        (recipe for recipe in table.values() if isinstance(recipe, dict)),
+        key=lambda recipe: (_int(recipe.get("sortId")) or 0, str(recipe.get("id") or "")),
+    )
+    recipes: list[RecipeView] = []
+    uses: dict[str, ItemUseView] = {}
+    for recipe in ordered:
+        inputs, outputs = stacks(recipe.get("ingredients")), stacks(recipe.get("outcomes"))
+        machine = machine_name(str(recipe.get("machineId") or ""))
+        if any(stack.item_id == item_id for stack in outputs):
+            seconds = recipe.get("progressRound")
+            recipes.append(RecipeView(machine, float(seconds) if isinstance(seconds, (int, float)) else None,
+                                      inputs, outputs))
+        if any(stack.item_id == item_id for stack in inputs):
+            for product in outputs:
+                if product.item_id != item_id and product.item_id not in uses:
+                    uses[product.item_id] = ItemUseView(product, machine)
+    return tuple(recipes), tuple(uses.values())
 
 
 def _present_types(
