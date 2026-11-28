@@ -255,7 +255,7 @@
 
 ## 迁移中发现的线上问题（Afterglow 卡片迁移，2026-11-26 起）
 
-终末地卡片迁到 Afterglow 时顺带发现、**还没修**的线上问题。迁移里已经顺手修掉的不再列（蚀刻章与档案名里的游戏行内标记、蚀刻章 / 档案 / 账号指令缺 `except ExitState: raise`、档案预览脚本打开凭据库、持有率查看在事件循环里同步读快照表（`53fbfb1`））。修好一项就勾选并写上提交。
+终末地卡片迁到 Afterglow 时顺带发现、**还没修**的线上问题。迁移里已经顺手修掉的不再列（蚀刻章与档案名里的游戏行内标记、蚀刻章 / 档案 / 账号指令缺 `except ExitState: raise`、档案预览脚本打开凭据库、持有率查看在事件循环里同步读快照表（`53fbfb1`）、@群友 查使用率总览时表头标签丢了「个人统计」（`55e44bd`）、使用率指令与统计服务缺 `except ExitState: raise`（`0709c39`））。修好一项就勾选并写上提交。
 
 - [ ] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。
 - [ ] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。
@@ -270,6 +270,7 @@
 - [ ] **地区探索：异步指令里同步读本地素材**。`_handle_exploration` 在 async 里直接调用 `build_exploration_view`（首次读 `assets/image/endfield/exploration/manifest.json`），`fetch_exploration_thumbnails` 里的 `match_official_thumbnails` → `artwork_url` 也同步读地区 PNG 并转 base64（都带 `lru_cache`，每个进程首次查询时阻塞事件循环）；应放进 `asyncio.to_thread` 或启动时预热。守卫 A1 只查直接调用，没报出来。
 - [x] **持有率：`ownership/service.py` 的 `except Exception` 前没有 `except ExitState: raise`**。`refresh_roles` 里包 `refresh_catalog()` 的那处、刷新 worker 里换凭据重试的那处、`is_group_manager` 里等群成员信息的那处都直接接 `except Exception`（`_community_metric_snapshot` 那处是同步调用，不受影响）；按约定应先放行 `ExitState`。（已修）
 - [ ] **持有率：常驻 6 星名单按名字写死**。`PERMANENT_SIX_STAR_NAMES`（`service.py`，原在 `draw.py`）只有 5 个名字，游戏新增常驻 6 星或改名时，「非常驻 6 星」的收集率与分布会算错，没有任何提示；可改从 AKEData 的常驻卡池数据取，或至少在目录刷新时对不上就打日志。
+- [ ] **使用率：@群友 查历史总使用率时比例被截到 100%**。`build_history_report` 个人口径把样本数记成 1（`sample_count=1`），干员使用率 = 使用次数 ÷ 1，合并几期后常大于 1，卡上被截成 100%，前几名全是 100%；应改用这个人的记录条数做分母，或个人口径只写次数不写比例。
 - [ ] **持有率：「按职业平均收集率」的行序是职业名的字符序**。`_collection_summaries` 按 `label` 排序（先锋、术师、突击、近卫、辅助、重装），既不是游戏里的职业顺序，也不是定稿里的顺序；可按 AKEData 的职业 ID 排。
 
 - [ ] **运行状态卡的出图统计只看浏览器**。`/status` 的「平均出图 / P95」与「图片渲染 排队」读的是 `browser.render_timing_snapshot` / `browser_queue_snapshot`；改走 render-server 的卡（help、状态、统计、更新日志、已迁的终末地卡）不计入，迁得越多越失真。需要 `afterglow.render_png` 记耗时，状态卡合并两边或改看 render-server `/health`。
@@ -291,8 +292,8 @@
 来源：`/home/otae/style_audit/HANDOFF.md`「线上就有的小 bug（迁移时顺手修）」与持有率定稿要点。按卡分组；已在迁移中修好的勾选并写提交。
 
 - 使用率
-  - [ ] 全局口径的页脚仍写「统计范围 本群已绑定角色」（`_footer_left` 不看 scope）。
-  - [ ] 历史视图记录次数的单位误写成「人」，应为「次」。
+  - [x] 全局口径的页脚仍写「统计范围 本群已绑定角色」（`_footer_left` 不看 scope）。（`775f617`：页脚只写数据来源与服，口径看表头标签）
+  - [x] 历史视图记录次数的单位误写成「人」，应为「次」。（`775f617`）
 - 持有率
   - [x] 定稿的「6 星收集概况」需要「每人持有几名 6 星 / 非常驻 6 星」分布：统计段随逐干员计数一起按样本算出这份分布（`53fbfb1`）。
 - 蚀刻章
