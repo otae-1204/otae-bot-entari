@@ -151,6 +151,9 @@ class ItemView:
     no_obtain_hint: str = ""
     recipes: tuple[RecipeView, ...] = ()
     uses: tuple[ItemUseView, ...] = ()
+    specs: tuple[tuple[str, str], ...] = ()
+    """看情况才有的数值（电池：供电功率 / 持续时间；设备：耗电 / 占地 / 可加工配方），``(标签, 值)``。"""
+    spec_title: str = ""
     source: str = "akedata"
     revision: str = ""
 

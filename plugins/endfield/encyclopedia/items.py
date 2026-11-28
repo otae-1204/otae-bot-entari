@@ -10,7 +10,14 @@ from __future__ import annotations
 from ..providers.assets import item_icon_urls
 from ..providers.repository import AkeDataIncomplete, AkeSnapshot
 from . import akedata, classify
-from .models import EncyclopediaIndex, IndexEntry, ItemUseView, ItemView, RecipeItemView, RecipeView
+from .models import (
+    EncyclopediaIndex,
+    IndexEntry,
+    ItemUseView,
+    ItemView,
+    RecipeItemView,
+    RecipeView,
+)
 
 SUMMARY_LIMIT = 42
 
@@ -75,6 +82,7 @@ async def build_item_view(snapshot: AkeSnapshot, item_id: str) -> ItemView:
         snapshot, akedata.OBTAIN_WAY_TABLE, row.get("obtainWayIds"), "desc"
     )
     recipes, uses = await _crafting(snapshot, str(item_id), rows, texts)
+    spec_title, specs = await _specs(snapshot, str(item_id))
     return ItemView(
         item_id=str(item_id),
         name=akedata.text_of(row.get("name"), texts),
@@ -87,8 +95,41 @@ async def build_item_view(snapshot: AkeSnapshot, item_id: str) -> ItemView:
         no_obtain_hint=akedata.text_of(row.get("noObtainWayHint"), texts),
         recipes=recipes,
         uses=uses,
+        specs=specs,
+        spec_title=spec_title,
         revision=snapshot.revision,
     )
+
+
+async def _specs(snapshot: AkeSnapshot, item_id: str) -> tuple[str, tuple[tuple[str, str], ...]]:
+    """看情况才有的数值：燃料（电池、源石矿）的供电功率与一份的持续时间；设备的耗电、占地与能加工的
+    配方数。都没有时返回空。"""
+    fuel = (await akedata.fuel_items(snapshot)).get(item_id)
+    if isinstance(fuel, dict):
+        power, seconds = _int(fuel.get("powerProvide")), _int(fuel.get("progressRound"))
+        specs = (("供电功率", str(power) if power else ""), ("持续时间", f"{seconds} 秒" if seconds else ""))
+        specs = tuple(spec for spec in specs if spec[1])
+        if specs:
+            return "供电参数", specs
+    link = (await akedata.building_items(snapshot)).get(item_id)
+    building_id = str(link.get("buildingId") or "") if isinstance(link, dict) else ""
+    building = (await akedata.buildings(snapshot)).get(building_id) if building_id else None
+    if not isinstance(building, dict):
+        return "", ()
+    consume = _int(building.get("powerConsume"))
+    area = building.get("range") if isinstance(building.get("range"), dict) else {}
+    width, depth = _int(area.get("width")), _int(area.get("depth"))
+    recipes = sum(
+        1 for recipe in (await akedata.machine_recipes(snapshot)).values()
+        if isinstance(recipe, dict) and str(recipe.get("machineId") or "") == building_id
+    )
+    specs = (
+        ("耗电", str(consume) if consume and building.get("needPower") else ""),
+        ("占地", f"{width}×{depth}" if width and depth else ""),
+        ("可加工配方", f"{recipes} 条" if recipes else ""),
+    )
+    specs = tuple(spec for spec in specs if spec[1])
+    return ("设备参数", specs) if specs else ("", ())
 
 
 async def _crafting(
@@ -96,11 +137,10 @@ async def _crafting(
 ) -> tuple[tuple[RecipeView, ...], tuple[ItemUseView, ...]]:
     """设备配方：产出本物品的（生产配方），与用本物品作原料的（下游用途，按产物去重）。
 
-    只看 ``FactoryMachineCraftTable``；手工合成与中枢配方不在这里。表缺失时两项都空。
+    ``FactoryMachineCraftTable`` 两项都看；``FactoryHubCraftTable``（设备在中枢制作）只补生产配方；
+    手工合成不在这里。表缺失时按空表。
     """
     table = await akedata.machine_recipes(snapshot)
-    if not table:
-        return (), ()
     buildings = await akedata.buildings(snapshot)
 
     def machine_name(machine_id: str) -> str:
@@ -109,9 +149,14 @@ async def _crafting(
         return name or machine_id
 
     def stacks(groups: object) -> tuple[RecipeItemView, ...]:
+        """Machine recipes nest stacks in ``[{"group": [...]}]``; hub recipes list them flat."""
         result: list[RecipeItemView] = []
-        for group in groups if isinstance(groups, list) else ():
-            for stack in (group.get("group") if isinstance(group, dict) else None) or ():
+        flat = [entry for entry in groups if isinstance(entry, dict) and "group" not in entry] \
+            if isinstance(groups, list) else []
+        nested = [entry.get("group") for entry in groups if isinstance(entry, dict) and "group" in entry] \
+            if isinstance(groups, list) else []
+        for group in (flat, *nested):
+            for stack in group or ():
                 if not isinstance(stack, dict) or not stack.get("id"):
                     continue
                 stack_id = str(stack["id"])
@@ -142,6 +187,14 @@ async def _crafting(
             for product in outputs:
                 if product.item_id != item_id and product.item_id not in uses:
                     uses[product.item_id] = ItemUseView(product, machine)
+    # 设备本身在中枢制作：只补「生产配方」（下游用途仍只看设备配方，与定稿的口径一致）。
+    for recipe in sorted(
+        (row for row in (await akedata.hub_recipes(snapshot)).values() if isinstance(row, dict)),
+        key=lambda row: (_int(row.get("sortId")) or 0, str(row.get("id") or "")),
+    ):
+        outputs = stacks(recipe.get("outcomes"))
+        if any(stack.item_id == item_id for stack in outputs):
+            recipes.append(RecipeView("中枢制作", None, stacks(recipe.get("ingredients")), outputs))
     return tuple(recipes), tuple(uses.values())
 
 

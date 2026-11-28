@@ -381,9 +381,9 @@ def recipe_row(recipe, art: cc.ChallengeArt):
     """``.rcp-row``: --block, radius 14, padded 12 / 16: the machine (138 wide, a 1px --line on its right, padded
     16 on that side: the name 15/700, 2 above 「Ns / 轮」 14/500 --text-3), 16, then the ingredients joined by
     「+」, the arrow in a 40px column and the products right-aligned in 210, 14 apart."""
-    cycle = f"{recipe.seconds:g}s / 轮" if recipe.seconds else "工业合成"
     machine = ef.column(text(recipe.machine, 15, weight=700, max_lines=1, lift=lift("mach_name")),
-                        text(cycle, 14, weight=MEDIUM, color="text3", wrap=False, lift=lift("mach_cycle")),
+                        text(f"{recipe.seconds:g}s / 轮", 14, weight=MEDIUM, color="text3", wrap=False,
+                             lift=lift("mach_cycle")) if recipe.seconds else None,
                         gap=2, width=138, shrink=0, padding=[0, 16, 0, 0], border={"right": {"width": 1,
                                                                                               "color": "line"}})
     ingredients = b.stack(*_joined([stack_chip(stack, art) for stack in recipe.inputs]), direction="row",
@@ -422,9 +422,11 @@ def item_document(view: ItemView, art: cc.ChallengeArt) -> PortableDocument:
         facts.append(("下游用途", f"{len(view.uses)} 项"))
     if view.obtain_ways:
         facts.append(("获取途径", f"{len(view.obtain_ways)} 条"))
-    elif not view.recipes:
+    elif not view.recipes and not view.no_obtain_hint:
         facts.append(("获取途径", "暂无"))
     panels: list[Any] = [panel(stat_bar(facts), prose(view.description), deco_box(view.deco_description))]
+    if view.specs:
+        panels.append(panel(section_head(view.spec_title or "参数"), stat_bar(view.specs)))
     if view.recipes:
         panels.append(panel(section_head("生产配方", f"{len(view.recipes)} 条配方"),
                             ef.column(*(recipe_row(recipe, art) for recipe in view.recipes), gap=10)))

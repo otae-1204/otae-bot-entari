@@ -76,7 +76,8 @@ def _tables() -> dict:
     tables = pickle.loads(_fixture_pickle())
     # The fixture predates these tables: empty means "missing" (类型{n}, no 阵营 grouping).
     for name in ("DisplayEnemyTypeTable", "WikiGroupTable", "WikiEntryDataTable", "FactoryMachineCraftTable",
-                 "FactoryBuildingTable"):
+                 "FactoryBuildingTable", "FactoryFuelItemTable", "FactoryBuildingItemTable",
+                 "FactoryHubCraftTable"):
         tables.setdefault(name, {})
     return tables
 
@@ -1341,3 +1342,36 @@ class ItemCraftingTests(unittest.IsolatedAsyncioTestCase):
                          [("粉碎机", 2.0, [("item_moss_powder", 2)])])
         self.assertEqual([(u.product.item_id, u.machine) for u in view.uses], [("item_moss_powder", "粉碎机")])
         self.assertEqual(view.uses[0].product.rarity, 2)
+
+
+class ItemSpecTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+
+        encyclopedia_akedata.clear_caches()
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        self.data = _snapshot()
+
+    async def test_fuel_items_show_power_and_duration(self):
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        self.data._tables["FactoryFuelItemTable"] = {ITEM_MOSS: {"powerProvide": 1100, "progressRound": 40}}
+        view = await encyclopedia_items.build_item_view(self.data, ITEM_MOSS)
+        self.assertEqual((view.spec_title, view.specs), ("供电参数", (("供电功率", "1100"), ("持续时间", "40 秒"))))
+
+    async def test_machines_show_power_area_recipes_and_hub_cost(self):
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        self.data._tables["FactoryBuildingItemTable"] = {ITEM_MOSS: {"buildingId": "furnance_1"}}
+        self.data._tables["FactoryBuildingTable"] = {"furnance_1": {
+            "name": {"id": 0, "text": "精炼炉"}, "needPower": True, "powerConsume": 5,
+            "range": {"width": 3, "depth": 3}}}
+        self.data._tables["FactoryMachineCraftTable"] = {
+            f"r{n}": {"machineId": "furnance_1", "ingredients": [], "outcomes": []} for n in range(2)}
+        self.data._tables["FactoryHubCraftTable"] = {"furnance": {
+            "ingredients": [{"id": ITEM_PROBE_MATERIAL, "count": 5}], "outcomes": [{"id": ITEM_MOSS, "count": 1}]}}
+        view = await encyclopedia_items.build_item_view(self.data, ITEM_MOSS)
+        self.assertEqual((view.spec_title, view.specs),
+                         ("设备参数", (("耗电", "5"), ("占地", "3×3"), ("可加工配方", "2 条"))))
+        self.assertEqual([(r.machine, r.seconds, [(i.item_id, i.count) for i in r.inputs]) for r in view.recipes],
+                         [("中枢制作", None, [(ITEM_PROBE_MATERIAL, 5)])])

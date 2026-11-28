@@ -110,6 +110,21 @@ async def machine_recipes(snapshot: AkeSnapshot) -> dict:
     return await optional_table(snapshot, "FactoryMachineCraftTable")
 
 
+async def hub_recipes(snapshot: AkeSnapshot) -> dict:
+    """``FactoryHubCraftTable``: 在中枢制作设备的配方（原料平铺在 ``ingredients``、``outcomes``）。"""
+    return await optional_table(snapshot, "FactoryHubCraftTable")
+
+
+async def fuel_items(snapshot: AkeSnapshot) -> dict:
+    """``FactoryFuelItemTable``: 可放进热能池的燃料（电池、源石）→ ``powerProvide`` / ``progressRound`` 秒。"""
+    return await optional_table(snapshot, "FactoryFuelItemTable")
+
+
+async def building_items(snapshot: AkeSnapshot) -> dict:
+    """``FactoryBuildingItemTable``: 设备物品 id → ``buildingId``。"""
+    return await optional_table(snapshot, "FactoryBuildingItemTable")
+
+
 async def buildings(snapshot: AkeSnapshot) -> dict:
     """``FactoryBuildingTable``: 设备 id → 名字等。"""
     return await optional_table(snapshot, "FactoryBuildingTable")
