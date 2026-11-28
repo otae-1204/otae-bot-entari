@@ -20,6 +20,12 @@ from ...caches import _CHALLENGE_DATA_CACHE, _CHALLENGE_RENDER_CACHE, CARD_RENDE
 from ...catalog.commands import ParsedEndfieldCommand
 from ...cold_start import cold_start_command, notice_default_ake_public
 from ...rendering.health import track_render_health
+from ...rendering.monument import (
+    draw_monument_detail,
+    draw_monument_history,
+    draw_monument_history_pages,
+    draw_monument_overview,
+)
 from ...replies import _finish_pngs, _IncompletePages, _one_page, _send_forward_pngs
 from ...state import account_store, official_client
 from ...usage.handlers import _challenge_mention_targets, _handle_usage_stats, _piggyback_usage_snapshot
@@ -34,10 +40,6 @@ from ..store import EndfieldRole
 from .draw import (
     ChallengeIdentity,
     draw_challenge_empty,
-    draw_monument_detail,
-    draw_monument_history,
-    draw_monument_history_pages,
-    draw_monument_overview,
     draw_war_detail,
     draw_war_history,
     draw_war_history_pages,
@@ -216,7 +218,7 @@ async def _render_challenge_cards(
                 lambda: _one_page(
                     draw_challenge_empty(identity, "影拓丰碑", variant=variant)
                     if not payload.has_records
-                    else draw_monument_overview(identity, payload, variant=variant)
+                    else draw_monument_overview(identity, payload)
                 ),
             )
             return await _finish_pngs(session, pngs)
@@ -231,7 +233,7 @@ async def _render_challenge_cards(
             if command.all_history:
                 rendered = await cached_pages(
                     "monument", "history", "all", "", 0,
-                    lambda: draw_monument_history_pages(identity, pages, variant=variant),
+                    lambda: draw_monument_history_pages(identity, pages),
                 )
                 return await _finish_challenge_pages(session, event, bot, rendered, "/ef 影拓 历史 第N页")
             if command.page > len(pages):
@@ -239,13 +241,13 @@ async def _render_challenge_cards(
                 return
             rendered = await cached_pages(
                 "monument", "history", "", "", command.page,
-                lambda: _one_page(draw_monument_history(identity, pages[command.page - 1], page=command.page, page_count=len(pages), variant=variant)),
+                lambda: _one_page(draw_monument_history(identity, pages[command.page - 1], page=command.page, page_count=len(pages))),
             )
             return await _finish_pngs(session, rendered)
         group, dungeon = resolve_monument_detail(payload, command.challenge_terms, command.challenge_difficulty or "hard")
         rendered = await cached_pages(
             "monument", "detail", " ".join(command.challenge_terms), command.challenge_difficulty or "hard", 0,
-            lambda: _one_page(draw_monument_detail(identity, group, dungeon, variant=variant)),
+            lambda: _one_page(draw_monument_detail(identity, group, dungeon)),
         )
         return await _finish_pngs(session, rendered)
 

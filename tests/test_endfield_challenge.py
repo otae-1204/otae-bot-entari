@@ -27,10 +27,7 @@ from plugins.endfield.account.challenge.draw import (
     _feature_entries,
     _feature_items,
     _feature_list_html,
-    _monument_detail_html,
     _monument_difficulty_label,
-    _monument_history_block,
-    _monument_stage_card,
     _war_stage_card,
     _war_week_block,
     parse_monument,
@@ -685,19 +682,8 @@ class EndfieldChallengeTests(unittest.TestCase):
 
         asyncio.run(run())
 
-    def test_history_cards_show_best_tier_and_pad_empty_slots(self):
-        monument = parse_monument(_monument_fixture()).current()
-        history = _monument_history_block(monument, {})
-        # 列头与总览同一套中文难度名，压在用时轨上
-        self.assertIn('<span class="head-tier">普通</span>', history)
-        self.assertIn('<span class="head-tier head-hard">苦难</span>', history)
-        self.assertIn("history-team", history)
-        self.assertIn("2027-01-15", history)
-        # 历史页同样不画通关勾：24 个方块曾经是全页最响的东西，却零信息
-        self.assertNotIn("✓", history)
-        self.assertNotIn("status-chip", history)
-        # 没打过的档由「未通关」回答，不铺空话
-        self.assertIn("未通关", history)
+    def test_war_history_cards_show_best_tier_and_pad_empty_slots(self):
+        # 影拓丰碑的历史 / 总览 / 详情卡已改用 Afterglow，见 tests/test_endfield_monument_card.py。
         war = parse_war_echoes(_war_fixture()).current().current_week()
         history = _war_week_block(war, {})
         self.assertIn("战争简史", history)
@@ -707,64 +693,6 @@ class EndfieldChallengeTests(unittest.TestCase):
             self.assertNotIn(absent, history)
         # 队伍缺员时补满 4 个空框
         self.assertIn("team-avatar is-empty", history)
-
-    def test_monument_overview_lists_both_difficulties(self):
-        monument_group = parse_monument(_monument_fixture()).current()
-        monument_card = _monument_stage_card(monument_group.stages[0], {}, 1)
-        # 难度由列头表达，通关与否不画勾：有用时本身就是通关的证据
-        self.assertEqual(monument_card.count('<div class="ladder-cell'), 2)
-        self.assertNotIn("difficulty-label", monument_card)
-        self.assertNotIn("✓", monument_card)
-        self.assertNotIn("tier-mark", monument_card)
-        self.assertIn("01:05", monument_card)
-        # 整档没有任何记录时只写一句结论，不铺三条空话
-        self.assertIn("未通关", monument_card)
-        self.assertEqual(monument_card.count('<div class="ladder-cell is-blank">'), 1)
-        self.assertNotIn("用时未返回", monument_card)
-        overview = challenge._monument_overview_html(
-            ChallengeIdentity("脱敏账号", "国服", "****1234"),
-            parse_monument(_monument_fixture()),
-            monument_group,
-            "b",
-            {},
-        )
-        # 列头用中文难度名，与详情页的难度字面一致
-        self.assertIn(
-            '<div class="ladder-head"><span>#</span><span>关卡</span><span class="head-tier">普通</span>'
-            '<span class="head-tier head-hard">苦难</span></div>',
-            overview,
-        )
-        self.assertNotIn("NORMAL", overview)
-        self.assertNotIn(">HARD<", overview)
-        # 关卡数直接决定行数：主题加关不塌版
-        self.assertEqual(overview.count('<div class="ladder-row'), 1)
-        # 主题图整张供在海报位上，不裁切也不压暗幕
-        self.assertIn("theme-poster", overview)
-        self.assertIn("theme-figure", overview)
-        self.assertNotIn("✓", overview)
-        # 历届主题里当前主题必须被标出来，其余保持静默
-        self.assertEqual(overview.count("history-chip is-current"), 1)
-
-    def test_monument_detail_pairs_both_tiers_and_marks_current(self):
-        group = parse_monument(_monument_fixture()).current()
-        normal = group.stages[0][0]
-        identity = ChallengeIdentity("脱敏账号", "国服", "****1234")
-        html = _monument_detail_html(identity, group, normal, "b", {})
-        # 页眉讲主题、题头讲关卡：同一页不再把关卡名与难度各说三遍
-        self.assertIn("影拓丰碑 · 当前主题", html)
-        self.assertIn("MONUMENT / STAGE 01 OF 01", html)
-        self.assertIn("清波访客</h1>", html)
-        self.assertNotIn("PERSONAL CHALLENGE / MONUMENT DETAIL", html)
-        # 同关两档并置，正在查看的档位反相；档位身份色由行内 --tier-* 给出
-        self.assertEqual(html.count('<div class="duo-row'), 2)
-        self.assertIn('<div class="duo-row is-current" style=', html)
-        self.assertIn("--tier-bar:#d64035", html)
-        self.assertIn("推荐 Lv.60", html)
-        self.assertIn("推荐 Lv.90", html)
-        self.assertIn("未记录", html)
-        # 头像取不到时留空框，不把 charId 片段印给用户
-        self.assertIn("team-avatar is-empty", html)
-        self.assertNotIn("char-a", html)
 
     def test_war_detail_marks_only_the_viewed_tier(self):
         """三档的 name 完全相同，只能按身份+难度判定当前档。"""
