@@ -29,7 +29,7 @@
 | 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时顺带签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
 | 日常 | `/ef 日常 [全部\|账号]`（`每日` `仪表盘`） | 理智、活跃度、每周事务、通行证 | [endfield_daily_dashboard_ui.md](endfield_daily_dashboard_ui.md) |
 | 探索 | `/ef 探索 [账号]`（`/ef 账号 探索`） | 全部地区六类收集进度。1280 宽 Afterglow 卡（`rendering/exploration.py`）：表头总体收集度、六类合计统计块、按大区分组的地区行（地区色竖条、缩略图、六格已收集 / 总量）；每页 24 个地区，页码写在页脚右侧 | [endfield_exploration.md](endfield_exploration.md) |
-| 抽卡 | `/ef 抽卡 [账号]`、`/ef 抽卡同步 [账号] [--full]` | 同步记录并生成分析卡，超过 `gacha_forward_above` 张合并转发 | [endfield_gacha_card_v3.md](endfield_gacha_card_v3.md) |
+| 抽卡 | `/ef 抽卡 [账号]`、`/ef 抽卡同步 [账号] [--full]` | 同步记录并生成分析卡，超过 `gacha_forward_above` 张合并转发。1920 宽 Afterglow 卡（`rendering/gacha_analysis.py`，版面模型在 `gacha/draw.py`）：总览四格、特许 \| 武器 \| 重构（+ 其他寻访）三栏（无重构两栏），每个池一张白卡（角色池半幅立绘淡出、武器池小图标、CURRENT、保底格、54 高出货行、「歪」红标、免费十连单列）；按版面高度分页，页码写在页脚右侧；出图服务不可用时回退 v1 | [endfield_gacha_card_v3.md](endfield_gacha_card_v3.md) |
 | 抽卡 | `/ef 抽卡记录 [账号] [页码] [--池 名称]` | 分页查看抽卡明细 | — |
 | 抽卡 | `/ef 抽卡导入 [账号]` | 用手机验证码导入小黑盒历史统计；仅私聊 | — |
 | 挑战 | `/ef 影拓 …`、`/ef 回响 …` | 影拓丰碑 / 战争回响的当期进度、历史、指定关卡记录；群聊末尾 @群友 查对方主账号 | — |
@@ -57,7 +57,7 @@
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `credential_key` | 空 | 账号凭据加密密钥（密钥，`.env` 的 `ENDFIELD_CREDENTIAL_KEY`，Base64 编码的 32 字节）；留空时禁用绑定与凭据读取 |
-| `gacha_layout` | `v3` | 抽卡分析版式：`v3` 或 `v1`（回滚用） |
+| `gacha_layout` | `v3` | 抽卡分析版式：`v3`（Afterglow）或 `v1`（旧版 Playwright 两栏，回滚用） |
 | `gacha_forward_above` | 3 | 抽卡分析图超过几张改为合并转发（0 = 关闭） |
 | `gacha_show_standard` | true | 是否展示基础寻访卡片 |
 | `gacha_rerun_side` | `right` | 重构侧栏位置：`right` 或 `left` |

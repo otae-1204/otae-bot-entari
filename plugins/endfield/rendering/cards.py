@@ -238,14 +238,25 @@ async def draw_daily_dashboard_card(view: DailyDashboardView) -> bytes:
 
 
 async def draw_gacha_analysis_cards(view: GachaAnalysis, *, uid: str) -> tuple[bytes, ...]:
-    """抽卡分析图入口：默认 v3（1600 宽、重构侧栏三栏 / 无重构两栏、按实测高度分页，见 gacha/draw.py）；
-    plugins.endfield.gacha_layout: v1 回到旧版两栏（v3 失败时也会自动回退到它）。"""
+    """抽卡分析图入口：默认 v3（Afterglow，1920 宽、重构侧栏三栏 / 无重构两栏、按版面模型分页，见
+    ``gacha_analysis.py`` 与 ``gacha/draw.py``）；plugins.endfield.gacha_layout: v1 回到旧版两栏（Playwright）。
+    出图服务不可用或拒绝文档时回退到 v1，用户仍能拿到图。"""
     if endfield_settings().gacha_layout.strip().casefold() == "v1":
         return await _draw_gacha_analysis_cards_v1(view, uid=uid)
-    # 延迟导入：gacha.draw 依赖本模块的工具函数与 v1 回退，放在模块顶层会循环导入。
-    from ..gacha.draw import draw_gacha_analysis_cards as draw_gacha_analysis_cards_v3
+    from otae_bot.infrastructure.rendering.afterglow import (
+        RenderError,
+        RenderUnavailable,
+    )
 
-    return await draw_gacha_analysis_cards_v3(view, uid=uid)
+    from . import gacha_analysis
+
+    try:
+        return await gacha_analysis.draw_gacha_analysis_cards(view, uid=uid)
+    except RenderUnavailable as exc:
+        logger.warning(f"[endfield-gacha] v3 render-server unavailable, fallback=v1: {exc}")
+    except RenderError as exc:
+        logger.error(f"[endfield-gacha] v3 render failed, fallback=v1: {exc}")
+    return await _draw_gacha_analysis_cards_v1(view, uid=uid)
 
 
 async def _draw_gacha_analysis_cards_v1(view: GachaAnalysis, *, uid: str) -> tuple[bytes, ...]:
