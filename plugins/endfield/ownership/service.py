@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 
@@ -642,6 +643,8 @@ class OwnershipStatsService:
                 try:
                     catalog_updated = await self.refresh_catalog()
                     catalog_checked = True
+                except ExitState:
+                    raise
                 except Exception as exc:
                     catalog_checked = True
                     catalog_error = _safe_catalog_error(exc)
@@ -919,6 +922,8 @@ class OwnershipStatsService:
                         ):
                             continue
                         break
+                    except ExitState:
+                        raise
                     except Exception as exc:
                         last_error = exc
                         break
@@ -1221,6 +1226,8 @@ async def collect_group_member_ids(bot: Any, guild_id: str) -> set[str]:
         raise GroupMemberListError("当前适配器不支持获取群成员列表")
     try:
         members = await _standard_group_members(getter, str(guild_id))
+    except ExitState:
+        raise
     except Exception as exc:
         raise GroupMemberListError("获取当前群成员列表失败", standard_error=exc) from exc
     return _group_member_ids(members)
@@ -1298,6 +1305,8 @@ async def is_group_manager(bot: Any, event: Any, guild_id: str, user_id: str) ->
         member = getter(guild_id=str(guild_id), user_id=str(user_id))
         if inspect.isawaitable(member):
             member = await member
+    except ExitState:
+        raise
     except Exception:
         return False
     return member_has_group_admin_role(member)
@@ -1399,6 +1408,8 @@ def _community_metric_snapshot(client: Any) -> dict[str, int]:
         return {key: 0 for key in _COMMUNITY_METRIC_KEYS}
     try:
         values = getter()
+    except ExitState:
+        raise
     except Exception:
         return {key: 0 for key in _COMMUNITY_METRIC_KEYS}
     if not isinstance(values, Mapping):

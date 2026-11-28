@@ -268,7 +268,7 @@
 - [ ] **基建：异步指令里同步读写据点快照**。`_render_account_base` 在 async 里直接调用 `build_account_base_view(..., store=account_store)`，其中 `list_settlement_snapshots`（每个据点一次）与 `add_settlement_snapshots` 都是同步 SQLite；应整体放进 `await asyncio.to_thread(...)`。守卫 A1 只查直接调用的 store 方法，没报出来。
 - [ ] **基建：未知地区的色条兜底为黄色**。`account/regions.py` 的 `REGION_FALLBACK_COLOR` 是 `#ffd000`，新地区（不在 domain_1 / domain_2 里）的色条混色后是暗金色，接近规范 §4 只给重点用的黄；地区探索卡共用这张表。新地区上线时补上它的颜色，或兜底改用中性色。
 - [ ] **地区探索：异步指令里同步读本地素材**。`_handle_exploration` 在 async 里直接调用 `build_exploration_view`（首次读 `assets/image/endfield/exploration/manifest.json`），`fetch_exploration_thumbnails` 里的 `match_official_thumbnails` → `artwork_url` 也同步读地区 PNG 并转 base64（都带 `lru_cache`，每个进程首次查询时阻塞事件循环）；应放进 `asyncio.to_thread` 或启动时预热。守卫 A1 只查直接调用，没报出来。
-- [ ] **持有率：`ownership/service.py` 的 `except Exception` 前没有 `except ExitState: raise`**。`refresh_roles` 里包 `refresh_catalog()` 的那处、刷新 worker 里换凭据重试的那处、`is_group_manager` 里等群成员信息的那处都直接接 `except Exception`（`_community_metric_snapshot` 那处是同步调用，不受影响）；按约定应先放行 `ExitState`。
+- [x] **持有率：`ownership/service.py` 的 `except Exception` 前没有 `except ExitState: raise`**。`refresh_roles` 里包 `refresh_catalog()` 的那处、刷新 worker 里换凭据重试的那处、`is_group_manager` 里等群成员信息的那处都直接接 `except Exception`（`_community_metric_snapshot` 那处是同步调用，不受影响）；按约定应先放行 `ExitState`。（已修）
 - [ ] **持有率：常驻 6 星名单按名字写死**。`PERMANENT_SIX_STAR_NAMES`（`service.py`，原在 `draw.py`）只有 5 个名字，游戏新增常驻 6 星或改名时，「非常驻 6 星」的收集率与分布会算错，没有任何提示；可改从 AKEData 的常驻卡池数据取，或至少在目录刷新时对不上就打日志。
 - [ ] **持有率：「按职业平均收集率」的行序是职业名的字符序**。`_collection_summaries` 按 `label` 排序（先锋、术师、突击、近卫、辅助、重装），既不是游戏里的职业顺序，也不是定稿里的顺序；可按 AKEData 的职业 ID 排。
 
