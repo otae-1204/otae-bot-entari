@@ -224,15 +224,6 @@ class ArtTests(unittest.TestCase):
         self.assertEqual(cc.avatar_src(art, f"{URL}/bad.png", size=74, radius=10, pip=24, potential=3),
                          cc.avatar_src(art, "", size=74, radius=10, pip=24, potential=None))
 
-    def test_star_marks(self):
-        self.assertIsNotNone(cc.star_marks(2, size=24))
-        with mock.patch.object(cc, "WAR_STAR_DIR", cc.WAR_STAR_DIR / "missing"):
-            cc._star.cache_clear()
-            try:
-                self.assertIsNone(cc.star_marks(2, size=24))
-            finally:
-                cc._star.cache_clear()
-
 
 class WiringTests(unittest.TestCase):
     def test_handler_uses_the_afterglow_cards(self):

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import tempfile
 import unittest
 from datetime import datetime
 from dataclasses import replace
@@ -23,13 +22,9 @@ from plugins.endfield.account.challenge.draw import (
     ChallengeRecord,
     ChallengeResolutionError,
     _best_cleared_html,
-    _css,
     _feature_entries,
     _feature_items,
-    _feature_list_html,
     _monument_difficulty_label,
-    _war_stage_card,
-    _war_week_block,
     parse_monument,
     parse_war_echoes,
     resolve_monument_detail,
@@ -628,7 +623,7 @@ class EndfieldChallengeTests(unittest.TestCase):
                 await challenge_handlers._render_challenge_cards(
                     SimpleNamespace(), SimpleNamespace(), commands.parse_command(text), None,
                     SimpleNamespace(role_id=f"echo-season-route {text}", server_id="1"), "test-only",
-                    ChallengeIdentity("测试", "官服", "1"), False, "b",
+                    ChallengeIdentity("测试", "官服", "1"), False,
                 )
             return {name: mock.await_args for name, mock in drawn.items() if mock.await_count}
 
@@ -682,31 +677,6 @@ class EndfieldChallengeTests(unittest.TestCase):
 
         asyncio.run(run())
 
-    def test_war_history_cards_show_best_tier_and_pad_empty_slots(self):
-        # 影拓丰碑的历史 / 总览 / 详情卡已改用 Afterglow，见 tests/test_endfield_monument_card.py。
-        war = parse_war_echoes(_war_fixture()).current().current_week()
-        history = _war_week_block(war, {})
-        self.assertIn("战争简史", history)
-        # 只取最高通关档：残酷未通关 → 困难，且不再罗列低档或冗余注释
-        self.assertIn("困难", history)
-        for absent in ("普通", "残酷", "追加目标", "仅显示最高通关难度"):
-            self.assertNotIn(absent, history)
-        # 队伍缺员时补满 4 个空框
-        self.assertIn("team-avatar is-empty", history)
-
-    def test_war_detail_marks_only_the_viewed_tier(self):
-        """三档的 name 完全相同，只能按身份+难度判定当前档。"""
-        season = parse_war_echoes(_war_fixture()).current()
-        week = season.weeks[0]
-        group = week.groups[0]
-        identity = ChallengeIdentity("脱敏账号", "国服", "****1234")
-        for tier, bar in ((group.cruel, "#d64035"), (group.hard, "#2c63a8"), (group.normal, "rgba(255,255,255,.34)")):
-            html = challenge._war_detail_html(identity, season, week, group, tier, "b", {})
-            self.assertEqual(html.count("duo-row is-current"), 1, tier.difficulty)
-            self.assertIn(f"--tier-bar:{bar}", html)
-            self.assertIn("GROUP 01 OF 01", html)
-            self.assertNotIn("✓", html)
-
     def test_best_cleared_reports_the_highest_cleared_tier(self):
         """题头大字答「最高通关档」，不是「正在查看的那一档」。"""
         group = parse_monument(_monument_fixture()).current()
@@ -752,9 +722,6 @@ class EndfieldChallengeTests(unittest.TestCase):
             entries,
             (("击败敌人时，恢复15点技力", False), ("敌人属性提升", True)),
         )
-        html = _feature_list_html(entries, ())
-        self.assertIn('<li>击败敌人时，恢复15点技力</li>', html)
-        self.assertIn('<li class="is-note">敌人属性提升</li>', html)
 
     def test_feature_diff_tells_same_named_war_tiers_apart(self):
         """回响三档常常同名：按名字排除兄弟档会把三档全排除，独有条目永远为空。"""
@@ -819,129 +786,6 @@ class EndfieldChallengeTests(unittest.TestCase):
         )
         self.assertEqual(locale.dungeons[dungeon_id].feature, "- 恢复{sp_val:0}点技力。")
 
-    def test_war_overview_shows_best_cleared_tier_only(self):
-        raw = _war_fixture()
-        dungeon_group = raw["seasons"][0]["weeks"][0]["dungeonGroups"][0]
-        for key, duration, char_id in (
-            ("normalDungeon", "61", "unit-normal"),
-            ("hardDungeon", "72", "unit-hard"),
-            ("cruelDungeon", "83", "unit-cruel"),
-        ):
-            dungeon_group[key]["bestRecord"] = {
-                "chars": [{"charId": char_id}],
-                "passTs": duration,
-                "ts": "1800000000",
-            }
-        war_group = parse_war_echoes(raw).current().current_week().groups[0]
-        # 残酷未通关 → 只显示最高的已通关档（困难），低档不再出现
-        card = _war_stage_card(war_group, {}, 1)
-        self.assertIn("困难", card)
-        self.assertIn("01:12", card)
-        for absent in ("普通", "残酷", "01:01", "01:23"):
-            self.assertNotIn(absent, card)
-        # 残酷通关后自动切换到最高档
-        dungeon_group["cruelDungeon"]["isPass"] = True
-        cleared = parse_war_echoes(raw).current().current_week().groups[0]
-        cruel_card = _war_stage_card(cleared, {}, 1)
-        self.assertIn("残酷", cruel_card)
-        self.assertIn("01:23", cruel_card)
-        self.assertNotIn("01:12", cruel_card)
-
-    def test_war_history_assets_match_highest_cleared_tier_only(self):
-        raw = _war_fixture()
-        group = raw["seasons"][0]["weeks"][0]["dungeonGroups"][0]
-        for key, avatar, enemy in (
-            ("normalDungeon", "https://assets.invalid/normal.png", "https://assets.invalid/normal-enemy.png"),
-            ("hardDungeon", "https://assets.invalid/hard.png", "https://assets.invalid/hard-enemy.png"),
-            ("cruelDungeon", "https://assets.invalid/cruel.png", "https://assets.invalid/cruel-enemy.png"),
-        ):
-            group[key]["bestRecord"] = {
-                "chars": [{"charId": key, "avatarUrl": avatar}],
-                "passTs": "60",
-            }
-            group[key]["enemies"] = [{"name": "敌人", "imageUrl": enemy}]
-
-        season = parse_war_echoes(raw).current()
-        urls = challenge._asset_urls_war_history((season,))
-
-        self.assertIn("https://assets.invalid/war.png", urls)
-        self.assertIn("https://assets.invalid/hard.png", urls)
-        for absent in (
-            "https://assets.invalid/normal.png",
-            "https://assets.invalid/cruel.png",
-            "https://assets.invalid/normal-enemy.png",
-            "https://assets.invalid/hard-enemy.png",
-            "https://assets.invalid/cruel-enemy.png",
-        ):
-            self.assertNotIn(absent, urls)
-
-    def test_war_history_batch_prepares_once_and_renders_pages_in_parallel(self):
-        payload = parse_war_echoes(_war_fixture())
-        identity = ChallengeIdentity("脱敏账号", "国服", "****1234")
-        hero = "https://endfield.local/assets/war-header"
-        prepared = SimpleNamespace(
-            urls={payload.seasons[0].header_url: hero},
-            resources={hero: object()},
-        )
-        active = 0
-        max_active = 0
-        pages: list[int] = []
-        documents: list[str] = []
-
-        async def fake_render(document, resources, *, kind, page=0, page_count=0):
-            nonlocal active, max_active
-            active += 1
-            max_active = max(max_active, active)
-            pages.append(page)
-            documents.append(document)
-            await asyncio.sleep(0)  # 让出事件循环：并发调度时另一页在此期间开始渲染
-            active -= 1
-            return f"png-{page}".encode()
-
-        async def run():
-            with patch.object(
-                challenge,
-                "_prepare_challenge_assets",
-                AsyncMock(return_value=prepared),
-            ) as prepare:
-                with patch.object(challenge, "_render_challenge", side_effect=fake_render):
-                    result = await challenge.draw_war_history_pages(
-                        identity,
-                        (payload.seasons[0], payload.seasons[0]),
-                        achievements=payload.achievements,
-                    )
-                self.assertEqual(prepare.await_count, 1)
-                return result
-
-        result = asyncio.run(run())
-        self.assertEqual(result, (b"png-1", b"png-2"))
-        self.assertEqual(sorted(pages), [1, 2])
-        self.assertEqual(max_active, 2)
-        self.assertTrue(all(hero in document for document in documents))
-
-    def test_challenge_renderer_uses_bounded_cdp_export(self):
-        screenshot = AsyncMock(return_value=b"raw-png")
-        optimize = AsyncMock(return_value=b"optimized-png")
-
-        async def run():
-            with patch.object(challenge, "screenshot_web_element", screenshot):
-                with patch.object(challenge, "run_image_render", optimize):
-                    return await challenge._render_challenge(
-                        "<main class='challenge-card'></main>",
-                        {},
-                        kind="war_history",
-                        page=1,
-                        page_count=2,
-                    )
-
-        self.assertEqual(asyncio.run(run()), b"optimized-png")
-        kwargs = screenshot.await_args.kwargs
-        self.assertTrue(kwargs["wait_for_images"])
-        self.assertTrue(kwargs["wait_for_fonts"])
-        self.assertEqual(kwargs["resource_wait_timeout_ms"], 5000)
-        self.assertEqual(kwargs["screenshot_timeout_ms"], 60000)
-        self.assertEqual(kwargs["screenshot_backend"], "cdp")
-
     def test_war_rating_key_follows_stars_and_plus_tasks(self):
         def season(stars, plus):
             raw = _war_fixture()
@@ -959,42 +803,11 @@ class EndfieldChallengeTests(unittest.TestCase):
         self.assertEqual(challenge._war_rating_key(season(9, False)), "s")
         self.assertEqual(challenge._war_rating_key(season(9, True)), "s_plus")
 
-    def test_war_overview_prefers_rating_image_with_star_fallback(self):
-        payload = parse_war_echoes(_war_fixture())
-        season = payload.current()
-        identity = ChallengeIdentity("脱敏账号", "国服", "****1234")
-        with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(challenge, "WAR_RATING_ASSET_DIR", Path(tmp)):
-                # 缺图：回退星标刻度
-                self.assertEqual(challenge._war_rating_html(season), "")
-                fallback = challenge._war_overview_html(identity, payload, season, "b", {})
-                self.assertIn('class="stars"', fallback)
-                # 图就位：按当前评级选章并替换星标
-                name = challenge.WAR_RATING_FILES[challenge._war_rating_key(season)]
-                (Path(tmp) / name).write_bytes(b"png")
-                self.assertIn('class="seal-rating"', challenge._war_rating_html(season))
-                replaced = challenge._war_overview_html(identity, payload, season, "b", {})
-                self.assertIn('class="seal-rating"', replaced)
-                self.assertNotIn('class="stars"', replaced)
-
     def test_empty_payload_has_no_personal_records(self):
         monument = parse_monument({"indieHardGroups": [{"name": "空主题", "dungeonGroups": [{"normalDungeon": {"name": "N", "isPass": False}, "hardDungeon": {"name": "H", "isPass": False}}]}]})
         war = parse_war_echoes({"seasons": [{"name": "空赛季", "weeks": [{"name": "空轮换", "dungeonGroups": [{"name": "空关卡", "normalDungeon": {"name": "N", "isPass": False}}]}]}]})
         self.assertFalse(monument.has_records)
         self.assertFalse(war.has_records)
-
-    def test_challenge_css_uses_adaptive_canvas_and_variants(self):
-        css = _css("b", "#286cd6", "")
-        # 宽度可被 --card-width 收窄，高度随内容生长（不再写死 1080）。
-        self.assertIn("width:var(--card-width,1920px)", css)
-        self.assertIn("height:auto", css)
-        self.assertIn("min-height:640px", css)
-        self.assertIn("--hero-width:20%", _css("a", "#a9ef45", ""))
-        self.assertIn("--hero-width:55%", _css("c", "#286cd6", ""))
-
-
-class EndfieldForwardSendTests(unittest.TestCase):
-    """合并转发：优先 Satori 原生 <message forward>，失败则逐张发普通图片消息。"""
 
     def test_make_forward_nests_pages_with_one_author(self):
         from otae_bot.messaging.forward import make_forward

@@ -20,11 +20,18 @@ from ...caches import _CHALLENGE_DATA_CACHE, _CHALLENGE_RENDER_CACHE, CARD_RENDE
 from ...catalog.commands import ParsedEndfieldCommand
 from ...cold_start import cold_start_command, notice_default_ake_public
 from ...rendering.health import track_render_health
+from ...rendering.challenge_common import draw_challenge_empty
 from ...rendering.monument import (
     draw_monument_detail,
     draw_monument_history,
     draw_monument_history_pages,
     draw_monument_overview,
+)
+from ...rendering.war_echoes import (
+    draw_war_detail,
+    draw_war_history,
+    draw_war_history_pages,
+    draw_war_overview,
 )
 from ...replies import _finish_pngs, _IncompletePages, _one_page, _send_forward_pngs
 from ...state import account_store, official_client
@@ -39,11 +46,6 @@ from ..i18n import server_label
 from ..store import EndfieldRole
 from .draw import (
     ChallengeIdentity,
-    draw_challenge_empty,
-    draw_war_detail,
-    draw_war_history,
-    draw_war_history_pages,
-    draw_war_overview,
     parse_monument,
     parse_war_echoes,
     resolve_monument_detail,
@@ -120,7 +122,6 @@ async def _handle_challenge(
         uid=role.masked_uid if group_chat else role.role_id,
         updated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
     )
-    variant = "b"
     with cold_start_command(session):
         await notice_default_ake_public()
         return await _render_challenge_cards(
@@ -132,7 +133,6 @@ async def _handle_challenge(
             token,
             identity,
             group_chat,
-            variant,
         )
 
 
@@ -145,7 +145,6 @@ async def _render_challenge_cards(
     token,
     identity,
     group_chat: bool,
-    variant: str,
 ) -> None:
     async def load_data(kind: str) -> dict:
         key = (str(role.role_id), str(role.server_id), kind)
@@ -189,7 +188,6 @@ async def _render_challenge_cards(
             difficulty,
             int(page),
             group_chat,
-            variant,
             locale.version if locale is not None else "api-copy",
             CARD_RENDER_VERSION,
             caches._ASSET_GENERATION,
@@ -218,7 +216,7 @@ async def _render_challenge_cards(
             pngs = await cached_pages(
                 "monument", "overview", "", "", 0,
                 lambda: _one_page(
-                    draw_challenge_empty(identity, "影拓丰碑", variant=variant)
+                    draw_challenge_empty(identity, "影拓丰碑")
                     if not payload.has_records
                     else draw_monument_overview(identity, payload)
                 ),
@@ -229,7 +227,7 @@ async def _render_challenge_cards(
             if not pages:
                 pngs = await cached_pages(
                     "monument", "history", "all", "", 0,
-                    lambda: _one_page(draw_challenge_empty(identity, "影拓丰碑", query="暂无历史主题", variant=variant)),
+                    lambda: _one_page(draw_challenge_empty(identity, "影拓丰碑", query="暂无历史主题")),
                 )
                 return await _finish_pngs(session, pngs)
             if command.all_history:
@@ -269,8 +267,8 @@ async def _render_challenge_cards(
         pngs = await cached_pages(
             "war_echo", "overview", "", "", 0,
             lambda: _one_page(
-                draw_challenge_empty(identity, "战争回响", variant=variant)
-                if not payload.has_records else draw_war_overview(identity, payload, variant=variant)
+                draw_challenge_empty(identity, "战争回响")
+                if not payload.has_records else draw_war_overview(identity, payload)
             ),
         )
         return await _finish_pngs(session, pngs)
@@ -279,7 +277,7 @@ async def _render_challenge_cards(
         if not pages:
             rendered = await cached_pages(
                 "war_echo", "history", "all", "", 0,
-                lambda: _one_page(draw_challenge_empty(identity, "战争回响", query="暂无历史赛季", variant=variant)),
+                lambda: _one_page(draw_challenge_empty(identity, "战争回响", query="暂无历史赛季")),
             )
             return await _finish_pngs(session, rendered)
         if command.all_history:
@@ -289,7 +287,6 @@ async def _render_challenge_cards(
                     identity,
                     tuple(season for (season,) in pages),
                     achievements=payload.achievements,
-                    variant=variant,
                 ),
             )
             return await _finish_challenge_pages(session, event, bot, rendered, "/ef 回响 历史 第N页")
@@ -299,13 +296,13 @@ async def _render_challenge_cards(
         season = pages[command.page - 1][0]
         rendered = await cached_pages(
             "war_echo", "history", "", "", command.page,
-            lambda: _one_page(draw_war_history(identity, season, page=command.page, page_count=len(pages), achievements=payload.achievements, variant=variant)),
+            lambda: _one_page(draw_war_history(identity, season, page=command.page, page_count=len(pages), achievements=payload.achievements)),
         )
         return await _finish_pngs(session, rendered)
     season, week, war_group, dungeon = resolve_war_detail(payload, command.challenge_terms, command.challenge_difficulty or "cruel")
     rendered = await cached_pages(
         "war_echo", "detail", " ".join(command.challenge_terms), command.challenge_difficulty or "cruel", 0,
-        lambda: _one_page(draw_war_detail(identity, season, week, war_group, dungeon, variant=variant)),
+        lambda: _one_page(draw_war_detail(identity, season, week, war_group, dungeon)),
     )
     return await _finish_pngs(session, rendered)
 

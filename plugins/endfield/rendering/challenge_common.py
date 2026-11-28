@@ -14,14 +14,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
+from time import perf_counter
 from typing import Any
 
+from afterglow_frame import PortableDocument
 from afterglow_frame import builders as b
 from loguru import logger
 
@@ -98,6 +101,8 @@ class SectionStyle:
     count: float = 15
     title_lift: float = 0
     count_lift: float = 0
+    #: The count's weight: 600 (Bold) on 影拓丰碑, 500 (Regular) on 战争回响.
+    count_weight: int = 700
 
 
 def section_head(title: str, count: str | None = None, style: SectionStyle = SectionStyle(), **extra: Any):
@@ -106,15 +111,17 @@ def section_head(title: str, count: str | None = None, style: SectionStyle = Sec
     return ef.row(
         text(title, style.title, weight=700, wrap=False, lift=style.title_lift),
         fade_line(),
-        count and text(count, style.count, weight=700, color="text3", wrap=False, lift=style.count_lift),
+        count and text(count, style.count, weight=style.count_weight, color="text3", wrap=False,
+                       lift=style.count_lift),
         gap=14, **extra,
     )
 
 
 def pill(content: str, *, background: str, color: str = PILL_INK, padding: Sequence[float] = (3, 9, 4, 9),
-         lift: float = 0):
-    """``.cur-pill`` / ``.cur-tag``: 14/800 at line height 1, radius 6, the accent's ground."""
-    return b.stack(text(content, 14, weight=700, color=color, line=1, wrap=False, lift=lift),
+         lift: float = 0, weight: int = 700):
+    """``.cur-pill`` / ``.cur-tag``: 14/800 at line height 1 (战争回响's 500, so Regular), radius 6, the
+    accent's ground."""
+    return b.stack(text(content, 14, weight=weight, color=color, line=1, wrap=False, lift=lift),
                    style={"padding": list(padding), "radius": 6, "background": background, "gap": 0, "shrink": 0})
 
 
@@ -128,10 +135,12 @@ def footer(right: str, *, left: str = FOOTER_LEFT, lift: float = 0):
 # --- header -------------------------------------------------------------------------------------------------------
 
 
-def header(title: str, subtitle: str, *, family: str, width: int, side: Any = None, watermark: str):
-    """§5 header (``.x-head``: right side centred on the left block)."""
+def header(title: str, subtitle: str, *, family: str, width: int, side: Any = None, watermark: str,
+           align: str = "center"):
+    """§5 header (``.x-head``: right side centred on the left block; ``align="start"`` for a right side laid out
+    against the left block's rows)."""
     return ef.header(title, source="SKLAND", watermark=watermark, subtitle=subtitle or None, side=side,
-                     accent=HEAD_LINES.get(family, HEAD_LINES["monument"]), width=width, align="center")
+                     accent=HEAD_LINES.get(family, HEAD_LINES["monument"]), width=width, align=align)
 
 
 def record_side(label: str, figure: str, note: Any, *, note_color: str, lifts: Sequence[float] = (0, 0, 0)):
@@ -172,6 +181,27 @@ def day(stamp: int) -> str:
         return datetime.fromtimestamp(value).strftime("%Y-%m-%d")
     except (OverflowError, OSError, ValueError):
         return ""
+
+
+def short_day(stamp: int, *, year: int | None = None) -> str:
+    """``10-28``: §6 drops the year inside ``year`` (the current one by default); other years keep it."""
+    full = day(stamp)
+    if not full:
+        return ""
+    current = year if year is not None else datetime.now().year
+    return full[5:] if full[:4] == str(current) else full
+
+
+def period_short(start: int, end: int, *, year: int | None = None) -> str:
+    """``10-19 — 11-02`` (``short_day`` on both ends)."""
+    first, last = short_day(start, year=year), short_day(end, year=year)
+    if first and last:
+        return f"{first} — {last}"
+    if first:
+        return f"{first} 起"
+    if last:
+        return f"截至 {last}"
+    return "时间未公开"
 
 
 def period_days(start: int, end: int) -> str:
@@ -325,13 +355,15 @@ def _pip(level: int, size: float):
 
 
 @lru_cache(maxsize=256)
-def _avatar(content: bytes | None, size: float, radius: float, pip: float, potential: int | None) -> str:
-    """``.op-av``: ``size`` square (border-box), radius ``radius``, --block ground (under the border too), the
-    avatar covering the inside, clipped with the pip to the inner radius (``overflow:hidden``), then the 1px
-    rgba(23,27,31,.14) border; the potential pip ``pip`` px square, 3 from the inner bottom-left corner."""
+def _avatar(content: bytes | None, size: float, radius: float, pip: float, potential: int | None,
+            ground: tuple[int, ...] = BLOCK, line: tuple[int, ...] = AVATAR_LINE) -> str:
+    """``.op-av``: ``size`` square (border-box), radius ``radius``, ``ground`` (--block; under the border too),
+    the avatar covering the inside, clipped with the pip to the inner radius (``overflow:hidden``), then the 1px
+    ``line`` border (rgba(23,27,31,.14)); the potential pip ``pip`` px square, 3 from the inner bottom-left
+    corner."""
     k = PIXEL_RATIO
     side = round(size * k)
-    return _encode(_framed(content, side, radius * k, BLOCK, AVATAR_LINE,
+    return _encode(_framed(content, side, radius * k, ground, line,
                         None if potential is None else (potential, pip)))
 
 
@@ -363,24 +395,25 @@ def _framed(content: bytes | None, side: int, radius: float, ground: tuple[int, 
 
 
 def avatar_src(art: ChallengeArt, url: str, *, size: float, radius: float, pip: float,
-               potential: int | None) -> str:
+               potential: int | None, ground: tuple[int, ...] = BLOCK, line: tuple[int, ...] = AVATAR_LINE) -> str:
     """A baked team avatar; without an image the empty frame (no pip: a pip on nothing reads as a broken card)."""
     content = art.get(url)
     try:
-        return _avatar(content, size, radius, pip, potential if content is not None else None)
+        return _avatar(content, size, radius, pip, potential if content is not None else None, ground, line)
     except _art_errors():
         logger.debug("[endfield-challenge] avatar skipped: {}", url, exc_info=True)
-        return _avatar(None, size, radius, pip, None)
+        return _avatar(None, size, radius, pip, None, ground, line)
 
 
 def avatar(src: str, size: float):
     return b.image(src, alt="", fit="fill", style={"width": size, "height": size, "shrink": 0})
 
 
-def team_row(art: ChallengeArt, members: Sequence[Any], *, size: float, radius: float, pip: float, gap: float):
+def team_row(art: ChallengeArt, members: Sequence[Any], *, size: float, radius: float, pip: float, gap: float,
+             ground: tuple[int, ...] = BLOCK, line: tuple[int, ...] = AVATAR_LINE):
     """``.team-row``: up to four members, ``gap`` apart."""
     return ef.row(*(avatar(avatar_src(art, member.avatar_url, size=size, radius=radius, pip=pip,
-                                      potential=member.potential), size)
+                                      potential=member.potential, ground=ground, line=line), size)
                     for member in members[:4]), gap=gap, shrink=0)
 
 
@@ -515,41 +548,63 @@ def tier_card(record: TierRecord, art: ChallengeArt, lifts: DetailLifts = Detail
     )
 
 
-def feature_item(content: str, *, diff: bool, note: bool, lifts: DetailLifts):
+@dataclass(frozen=True, slots=True)
+class DiffMarks:
+    """How the rules only the viewed tier has are marked (``.is-diff`` and ``.diff-legend``): the bar / legend
+    colour, the item's ground and ink, a grey note's ground, ink and weight, the legend's weight. The defaults
+    are 影拓丰碑's (苦难 red, 600 legend and note); 战争回响 passes the viewed tier's identity colour."""
+
+    color: str = HARD
+    ground: str = "rgba(214,69,58,0.06)"
+    ink: str = "#3a1a18"
+    note_ground: str = "rgba(214,69,58,0.05)"
+    note_ink: str = HARD
+    note_weight: int = 700
+    legend_weight: int = 700
+
+
+#: 影拓丰碑's marks.
+HARD_MARKS = DiffMarks()
+
+
+def feature_item(content: str, *, diff: bool, note: bool, lifts: DetailLifts, marks: DiffMarks = HARD_MARKS):
     """``.feat-list li``: --block, radius 10, padded 10 / 15 / 10 / 18, a 5px #c5cdd4 left bar, 15/500 at
     1.56 --text. ``.is-diff``: the bar --hard, ground rgba(214,69,58,.06), ink #3a1a18. ``.is-note`` (the
     official grey notes): padded 8 / 15 / 8 / 18, no ground, a 4px #dce2e7 bar, 14px --text-3; a note only this
-    tier has: the bar --hard, ground rgba(214,69,58,.05), ink --hard at 600."""
+    tier has: the bar --hard, ground rgba(214,69,58,.05), ink --hard at 600 (``marks``)."""
     if note:
-        color = HARD if diff else "text3"
+        color = marks.note_ink if diff else "text3"
         style = {"padding": [8, 15, 8, 18], "radius": 10, "gap": 0,
-                 "background": "rgba(214,69,58,0.05)" if diff else "transparent",
-                 "border": {"left": {"width": 4, "color": HARD if diff else "#dce2e7"}}}
-        body = text(content, 14, weight=700 if diff else 400, color=color, line=1.56, lift=lifts.note)
+                 "background": marks.note_ground if diff else "transparent",
+                 "border": {"left": {"width": 4, "color": marks.color if diff else "#dce2e7"}}}
+        body = text(content, 14, weight=marks.note_weight if diff else 400, color=color, line=1.56,
+                    lift=lifts.note)
     else:
         style = {"padding": [10, 15, 10, 18], "radius": 10, "gap": 0,
-                 "background": "rgba(214,69,58,0.06)" if diff else "block",
-                 "border": {"left": {"width": 5, "color": HARD if diff else "#c5cdd4"}}}
-        body = text(content, 15, color="#3a1a18" if diff else "text", line=1.56, lift=lifts.feature)
+                 "background": marks.ground if diff else "block",
+                 "border": {"left": {"width": 5, "color": marks.color if diff else "#c5cdd4"}}}
+        body = text(content, 15, color=marks.ink if diff else "text", line=1.56, lift=lifts.feature)
     return b.stack(body, style=style)
 
 
 def intel_panel(*, count: str, description: str, entries: Sequence[tuple[str, bool]], diff: Iterable[str],
-                diff_label: str, section: SectionStyle, lifts: DetailLifts, **extra: Any):
+                diff_label: str, section: SectionStyle, lifts: DetailLifts, marks: DiffMarks = HARD_MARKS,
+                **extra: Any):
     """``.intel-panel``: 「关卡档案」 with the mode on the right; 「关卡描述」 over the description box (--block,
     radius 12, padded 13 / 16, 15/500 at 1.6 --text-2); 「机制特性」 (with 「● x独有」 in --hard on the right
     when this tier has its own rules) over the feature list, 8 apart. Each block 9 between its title and body,
     the blocks 14 apart."""
     marked = set(diff)
     legend = marked and ef.row(
-        b.stack(style={"width": 9, "height": 9, "radius": 3, "background": HARD, "gap": 0, "shrink": 0}),
-        text(f"{diff_label}独有", 14, weight=700, color=HARD, wrap=False, lift=lifts.legend),
+        b.stack(style={"width": 9, "height": 9, "radius": 3, "background": marks.color, "gap": 0, "shrink": 0}),
+        text(f"{diff_label}独有", 14, weight=marks.legend_weight, color=marks.color, wrap=False, lift=lifts.legend),
         gap=7,
     )
     lines = [line.strip() for line in description.splitlines() if line.strip()] or ["暂无公开描述"]
     desc = b.stack(*(text(line, 15, color="text2", line=1.6, lift=lifts.desc) for line in lines),
                    style={"padding": [13, 16], "radius": 12, "background": "block", "gap": 0})
-    items = [feature_item(content, diff=content in marked, note=is_note, lifts=lifts) for content, is_note in entries]
+    items = [feature_item(content, diff=content in marked, note=is_note, lifts=lifts, marks=marks)
+             for content, is_note in entries]
     if not items:
         items = [feature_item("暂无公开机制说明", diff=False, note=True, lifts=lifts)]
     return b.stack(
@@ -570,11 +625,19 @@ def enemy_columns(count: int) -> int:
     return 3 if count in (3, 5, 6) else 2
 
 
+def _level_pill(level: Any, lift: float):
+    """战争回响's ``.enemy-lv``: padded 2 / 7 / 3, radius 6, --block-2, 14/500 (Regular) --text-2."""
+    return b.stack(text(f"Lv.{level or '--'}", 14, color="text2", wrap=False, lift=lift),
+                   style={"padding": [2, 7, 3, 7], "radius": 6, "background": "block2", "gap": 0, "shrink": 0})
+
+
 def enemy_panel(enemies: Sequence[Any], art: ChallengeArt, *, note, section: SectionStyle, lifts: DetailLifts,
-                width: float):
+                width: float, gap: float = 14, level_pill: bool = False):
     """``.enemy-panel``: full width, 「敌方情报」 with 「N 个单位」; a grid of enemy cards 14 apart: --block,
     radius 14, padded 14 / 16, the 78px portrait, 14, the name 18/800 and 「Lv.90」 14/700 --text-3 on one
-    baseline 9 apart, 5 above the ability's first sentence 14/500 at 1.5 --text-2. ``width`` is the panel's."""
+    baseline 9 apart, 5 above the ability's first sentence 14/500 at 1.5 --text-2. ``width`` is the panel's.
+    战争回响 (``level_pill``): the level a pill 8 after the name, centred on it; the panel's parts ``gap``
+    (16) apart."""
     shown = list(enemies[:6])
     if not shown:
         body: Any = ef.row(text("暂无敌方情报", 15, color="text3", wrap=False), justify="center", padding=[28, 24],
@@ -585,11 +648,18 @@ def enemy_panel(enemies: Sequence[Any], art: ChallengeArt, *, note, section: Sec
         cell = (inner - 14 * (columns - 1)) / columns
         cards = []
         for enemy in shown:
-            name = ef.row(b.text(enemy.name or "未命名敌人", max_lines=1, style={
-                              "fontSize": 18, "fontWeight": 700, "color": "text", "lineHeight": ef.lh(18),
-                              "shrink": 1, "minWidth": 0}),
-                          plain(f"Lv.{enemy.level or '--'}", 14, weight=700, color="text3", wrap=False, shrink=0),
-                          gap=9, align="baseline", margin=raised(lifts.enemy_name + ef.GLYPH_DROP.get((18, None), 0)))
+            if level_pill:
+                name = ef.row(text(enemy.name or "未命名敌人", 18, weight=700, max_lines=1, shrink=1, minWidth=0,
+                                   lift=lifts.enemy_name),
+                              _level_pill(enemy.level, lifts.enemy_level), gap=8)
+            else:
+                name = ef.row(b.text(enemy.name or "未命名敌人", max_lines=1, style={
+                                  "fontSize": 18, "fontWeight": 700, "color": "text", "lineHeight": ef.lh(18),
+                                  "shrink": 1, "minWidth": 0}),
+                              plain(f"Lv.{enemy.level or '--'}", 14, weight=700, color="text3", wrap=False,
+                                    shrink=0),
+                              gap=9, align="baseline",
+                              margin=raised(lifts.enemy_name + ef.GLYPH_DROP.get((18, None), 0)))
             cards.append(ef.row(
                 b.image(enemy_src(art, enemy.image_url), alt="", fit="fill",
                         style={"width": 78, "height": 78, "shrink": 0}),
@@ -600,32 +670,206 @@ def enemy_panel(enemies: Sequence[Any], art: ChallengeArt, *, note, section: Sec
         rows = [ef.row(*cards[index:index + columns], gap=14, align="stretch")
                 for index in range(0, len(cards), columns)]
         body = ef.column(*rows, gap=14)
-    return ef.panel(section_head("敌方情报", f"{len(enemies)} 个单位", section), body, padding=(22, 24), gap=14)
+    return ef.panel(section_head("敌方情报", f"{len(enemies)} 个单位", section), body, padding=(22, 24), gap=gap)
 
 
 # --- war echoes: official star marks --------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=8)
-def _star(kind: str, size: float) -> str | None:
+def _deframe(image, *, empty: bool):
+    """The official star art is drawn on a black plate: inverse compositing over black recovers the mark alone
+    (``deshadow_official_for_dark`` of the designs): per pixel the premultiplied colour's largest channel is the
+    new alpha, the colour divided by it; the unlit star's alpha ×1.15."""
+    import numpy as np
+    from PIL import Image
+
+    pixels = np.asarray(image, dtype=np.float64)
+    alpha = pixels[..., 3] / 255.0
+    premultiplied = pixels[..., :3] * alpha[..., None]
+    peak = premultiplied.max(axis=2)
+    keep = (pixels[..., 3] > 0) & (peak >= 1.0)
+    new_alpha = np.minimum(1.0, peak / 255.0)
+    safe = np.where(keep, new_alpha, 1.0)
+    colour = np.minimum(255.0, premultiplied / safe[..., None])
+    if empty:
+        new_alpha = np.minimum(1.0, new_alpha * 1.15)
+    out = np.zeros_like(pixels)
+    out[..., :3] = np.round(colour)
+    out[..., 3] = np.round(new_alpha * 255)
+    out[~keep] = 0
+    return Image.fromarray(out.astype(np.uint8))
+
+
+@lru_cache(maxsize=4)
+def _star_art(kind: str):
     path = WAR_STAR_DIR / WAR_STAR_FILES.get(kind, "")
     if not path.is_file():
         return None
-    pixels = round(size * PIXEL_RATIO)
     with open(path, "rb") as handle:
-        return _encode(_contain(_open(handle.read()), pixels, pixels))
+        return _deframe(_open(handle.read()), empty=kind == "empty")
 
 
-def star_marks(star: int, *, size: float, gap: float = 2, plus: bool = False, total: int = 3):
-    """A rotation group's official stars: ``star`` lit of ``total`` (the gold variant when every extra target
-    is done); ``None`` when the star art is missing."""
-    lit = _star("lit_plus" if plus else "lit", size)
-    empty = _star("empty", size)
-    if lit is None or empty is None:
+def _point_sampled(image, side: int):
+    """``object-fit: contain`` in a ``side`` square the way Chromium draws a small image near its own size:
+    bilinear point sampling, no area filter. Pillow's resize averages the star's thin outline away (the unlit
+    star's ink peaks at 100 instead of the design's 164 on the dark ground)."""
+    from PIL import Image
+
+    scale = min(side / image.width, side / image.height)
+    left = (side - image.width * scale) / 2
+    top = (side - image.height * scale) / 2
+    step = 1 / scale
+    return image.transform((side, side), Image.AFFINE, (step, 0, -left * step, 0, step, -top * step),
+                           resample=Image.BILINEAR)
+
+
+#: A star's box: (size, horizontal margin), the designs' ``.os`` classes (``width``, ``margin: 0 m``).
+StarBox = tuple[float, float]
+
+
+@lru_cache(maxsize=32)
+def _star_row(kinds: tuple[str, ...], boxes: tuple[StarBox, ...]) -> tuple[str, float, float, float, float] | None:
+    """The stars side by side as the browser lays them out (negative margins overlap them), centred on the row's
+    height; one baked image. Returns (src, row width, row height, left overhang, right overhang)."""
+    from PIL import Image
+
+    k = PIXEL_RATIO
+    arts = [_star_art(kind) for kind in kinds]
+    if any(art is None for art in arts):
         return None
+    height = max(size for size, _ in boxes)
+    cursor, placed = 0.0, []
+    for size, margin in boxes:
+        cursor += margin
+        placed.append((cursor, size))
+        cursor += size + margin
+    width = cursor
+    low = min(0.0, min(x for x, _ in placed))
+    high = max(width, max(x + size for x, size in placed))
+    canvas = Image.new("RGBA", (round((high - low) * k), round(height * k)), (0, 0, 0, 0))
+    for art, (x, size) in zip(arts, placed):
+        pixels = round(size * k)
+        canvas.alpha_composite(_point_sampled(art, pixels),
+                               (round((x - low) * k), round((height - size) / 2 * k)))
+    return _encode(canvas), width, height, -low, high - width
+
+
+def star_marks(star: int, *, plus: bool = False, lit: StarBox, empty: StarBox, total: int = 3):
+    """A rotation group's official stars (``.os-row``): ``star`` lit of ``total`` in the ``lit`` box (the gold
+    variant when every extra target is done, the designs' ``.os.sun``), the rest in the ``empty`` box; the art
+    de-framed (``_deframe``). ``None`` when the star art is missing."""
     value = max(0, min(total, int(star or 0)))
-    return ef.row(*(b.image(lit if index < value else empty, alt="", fit="fill",
-                            style={"width": size, "height": size, "shrink": 0}) for index in range(total)), gap=gap)
+    kinds = tuple(("lit_plus" if plus else "lit") if index < value else "empty" for index in range(total))
+    boxes = tuple(lit if index < value else empty for index in range(total))
+    baked = _star_row(kinds, boxes)
+    if baked is None:
+        return None
+    src, width, height, left, right = baked
+    image = b.image(src, alt="", fit="fill", style={"width": width + left + right, "height": height, "shrink": 0})
+    # A negative margin on an image shrinks it: the overhang is taken by a wrapper.
+    inner = b.stack(image, style={"margin": [0, -right, 0, -left], "gap": 0, "shrink": 0})
+    return b.stack(inner, style={"width": width, "height": height, "gap": 0, "shrink": 0})
+
+
+# --- baked badges ---------------------------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=16)
+def _shadowed_box(content: bytes, width: float, height: float, dy: float, blur: float, alpha: float,
+                  pad: int) -> str:
+    """``object-fit: contain`` in ``width`` × ``height`` with ``filter: drop-shadow(0 dy blur rgba(0,0,0,alpha))``,
+    ``pad`` px of room on every side."""
+    from PIL import Image, ImageFilter
+
+    k = PIXEL_RATIO
+    w, h = round(width * k), round(height * k)
+    image = _contain(_open(content), w, h)
+    mask = Image.new("L", (w + 2 * pad * k, h + 2 * pad * k), 0)
+    mask.paste(image.getchannel("A"), (pad * k, round((pad + dy) * k)))
+    mask = mask.filter(ImageFilter.GaussianBlur(blur / 2 * k)).point(lambda value: round(value * alpha))
+    result = Image.new("RGBA", mask.size, (0, 0, 0, 0))
+    result.putalpha(mask)
+    result.alpha_composite(image, (pad * k, pad * k))
+    return _encode(result)
+
+
+def shadowed_box(content: bytes | None, *, width: float, height: float, dy: float, blur: float, alpha: float):
+    """A ``width`` × ``height`` box holding a local image with its baked drop shadow spilling out of the box;
+    ``None`` without the image."""
+    if content is None:
+        return None
+    pad = math.ceil(abs(dy) + 1.5 * blur)
+    try:
+        src = _shadowed_box(content, width, height, dy, blur, alpha, pad)
+    except _art_errors():
+        logger.debug("[endfield-challenge] badge skipped", exc_info=True)
+        return None
+    inner = b.stack(b.image(src, alt="", fit="fill", style={"width": width + 2 * pad, "height": height + 2 * pad,
+                                                             "shrink": 0}),
+                    style={"margin": [-pad] * 4, "gap": 0, "shrink": 0})
+    return b.stack(inner, style={"width": width, "height": height, "gap": 0, "shrink": 0})
+
+
+# --- empty-state receipt (both modes; no dedicated design) ------------------------------------------------------
+
+#: With code 0 and the account located, what is missing is the clear records or the display switch, either may be
+#: (docs/reference/skland_endfield_public_query.md).
+EMPTY_LEAD = "接口返回成功（code 0），账号定位正常，只是这个玩法没有返回可见数据。"
+EMPTY_REASONS = ("这个账号还没有该玩法的通关记录", "森空岛未开启终末地个人数据的展示开关")
+NEXT_STEP_HINT = "如果你确实打过，请在森空岛开启个人数据展示后回来重新查询。"
+WATERMARKS = {"monument": "MONUMENT", "war": "ECHOES"}
+#: The next step's ground (the accent at 12–13 %, like the usage cards' lead cell) and its label's ink (the
+#: accent dark enough for text on a light ground: 影拓丰碑's percent amber, 回响 blue itself).
+NEXT_GROUND = {"monument": "rgba(255,179,0,0.13)", "war": "rgba(44,99,168,0.12)"}
+NEXT_INK = {"monument": "#c88900", "war": ACCENTS["war"]}
+EMPTY_SECTION = SectionStyle(title=24, count=15, count_weight=400)
+
+
+def family_of(kind: str) -> str:
+    return "monument" if "影拓" in kind else "war"
+
+
+def _receipt_row(mark: str, content: str, *, bar: str = "#c5cdd4", ground: str = "block", ink: str = "text3"):
+    """One reason: the mark centred in a 64px column, the text 16/400 at 1.5; --block, radius 10, a 5px left bar
+    (the feature list's)."""
+    return ef.row(
+        ef.row(text(mark, 14, weight=700, color=ink, wrap=False), width=64, shrink=0, justify="center"),
+        text(content, 16, line=1.5, grow=1, minWidth=0),
+        padding=[11, 16, 11, 8], radius=10, background=ground, border={"left": {"width": 5, "color": bar}},
+    )
+
+
+def empty_document(identity, kind: str, *, query: str = "") -> PortableDocument:
+    """「没有记录」的查询回执, 影拓丰碑 / 战争回响 alike in that mode's header: the shell's empty block with the
+    query's result, the two possible reasons and the next step (in the mode's accent)."""
+    family = family_of(kind)
+    body = ef.panel(
+        section_head("没有可展示的记录", query or None, EMPTY_SECTION),
+        ef.empty_block(EMPTY_LEAD),
+        ef.column(
+            *(_receipt_row(f"{index:02d}", reason) for index, reason in enumerate(EMPTY_REASONS, 1)),
+            _receipt_row("下一步", NEXT_STEP_HINT, bar=ACCENTS[family], ground=NEXT_GROUND[family],
+                         ink=NEXT_INK[family]),
+            gap=10,
+        ),
+        padding=(22, 24), gap=16,
+    )
+    return ef.page(
+        b.stack(body, style={"margin": [PAGE_GAP - 16, 0, 0, 0], "gap": 0}),
+        footer(updated_text(identity)),
+        header=header(f"{kind} · 查询回执", " · ".join(identity_parts(identity)), family=family, width=ef.WIDTH,
+                      side=ef.head_tag("无记录"), watermark=WATERMARKS[family]),
+        title=f"{kind}查询回执",
+    )
+
+
+async def draw_challenge_empty(identity, kind: str, *, query: str = "") -> bytes:
+    """The receipt of a query that came back without any visible record."""
+    started = perf_counter()
+    document = await asyncio.to_thread(empty_document, identity, kind, query=query)
+    png = await ef.render(document, width=ef.WIDTH, padding=30, label="challenge-empty")
+    logger.debug(f"[endfield-challenge] empty receipt rendered in {perf_counter() - started:.2f}s")
+    return png
 
 
 __all__ = [
@@ -636,12 +880,15 @@ __all__ = [
     "PAGE_GAP",
     "ChallengeArt",
     "DetailLifts",
+    "DiffMarks",
     "SectionStyle",
     "TierRecord",
     "avatar",
     "avatar_src",
     "clock",
     "day",
+    "draw_challenge_empty",
+    "empty_document",
     "enemy_columns",
     "enemy_panel",
     "enemy_src",
@@ -653,12 +900,15 @@ __all__ = [
     "intel_panel",
     "load_art",
     "period_days",
+    "period_short",
     "pill",
     "plain",
     "raised",
     "record_side",
     "section_head",
+    "shadowed_box",
     "shadowed_image",
+    "short_day",
     "star_marks",
     "team_row",
     "text",

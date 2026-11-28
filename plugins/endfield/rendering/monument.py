@@ -41,12 +41,11 @@ from ..account.challenge.draw import (
     _feature_entries,
     _monument_difficulty_label,
     _monument_stage_context,
-    draw_challenge_empty,
 )
 from ..account.challenge.models import ChallengeIdentity, MonumentDungeon, MonumentGroup, MonumentPayload
 from . import challenge_common as cc
 from . import shell as ef
-from .challenge_common import ChallengeArt, DetailLifts, SectionStyle, TierRecord, text
+from .challenge_common import ChallengeArt, DetailLifts, SectionStyle, TierRecord, draw_challenge_empty, text
 
 OVERVIEW_WIDTH = 1600
 WIDTH = 1280
