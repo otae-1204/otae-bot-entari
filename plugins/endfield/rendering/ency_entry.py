@@ -42,7 +42,7 @@ from ..richtext import (
 from . import challenge_common as cc
 from . import shell as ef
 from . import stage_common as sc
-from .operator import light_ground_color
+from .operator import BLUE, NOTE, light_ground_color
 from .stage_common import MEDIUM, text
 
 WIDTH = 1280
@@ -97,6 +97,14 @@ ARCHIVE_LOOKS: dict[str, dict[str, Any]] = {
 }
 
 
+#: The common tags when the view has no style for them, as the operator and stage cards draw them: ``ba.vup`` (the
+#: figures: 回复量 / 增伤 / 持续秒数) blue Bold, ``ba.info`` the quiet note grey.
+DEFAULT_LOOKS: dict[str, dict[str, Any]] = {
+    "ba.vup": {"color": BLUE, "bold": True},
+    "ba.info": {"color": NOTE, "bold": False},
+}
+
+
 def rich_spans(content: str, styles: Mapping[str, Any] | None = None,
                looks: Mapping[str, Mapping[str, Any]] | None = None) -> list[Any]:
     """``<@id>…</>`` / ``<#id>…</>`` as Bold runs (the tag's colour, darkened for the light ground, when the view
@@ -120,6 +128,10 @@ def rich_spans(content: str, styles: Mapping[str, Any] | None = None,
                 style = styles.get(tag_id)
                 raw = str(getattr(style, "color", "") or "").strip()
                 tag_color = light_ground_color(raw if raw.startswith("#") else f"#{raw}") if raw else None
+                if tag_color is None and tag_id in DEFAULT_LOOKS:
+                    default = DEFAULT_LOOKS[tag_id]
+                    walk(inner, default["color"], default["bold"], strike)
+                    continue
                 walk(inner, tag_color or color, True, strike)
                 continue
             stray = stray_rich_tag_len(value, index)

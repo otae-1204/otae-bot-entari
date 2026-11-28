@@ -102,3 +102,10 @@ class ArchiveBodyCardTests(unittest.TestCase):
         self.assertIn("协定全文", document)
         self.assertIn("■■保护协定", document)
         self.assertNotIn("<@nar.mark>", document)
+
+
+class DefaultLookTests(unittest.TestCase):
+    def test_figures_are_blue_and_notes_grey_without_term_styles(self):
+        spans = card.rich_spans("伤害增加<@ba.vup>13%</>，<@ba.info>重新定义你的双眼</>")
+        self.assertEqual((spans[1].text, spans[1].color, spans[1].font_weight), ("13%", card.BLUE, 700))
+        self.assertEqual((spans[3].color, spans[3].font_weight), (card.NOTE, None))
