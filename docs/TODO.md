@@ -255,7 +255,26 @@
 
 ## 迁移中发现的线上问题（Afterglow 卡片迁移，2026-11-26 起）
 
-终末地卡片迁到 Afterglow 时顺带发现、**还没修**的线上问题。迁移里已经顺手修掉的不再列（蚀刻章与档案名里的游戏行内标记、蚀刻章 / 档案 / 账号指令缺 `except ExitState: raise`、档案预览脚本打开凭据库、持有率查看在事件循环里同步读快照表（`53fbfb1`）、@群友 查使用率总览时表头标签丢了「个人统计」（`55e44bd`）、使用率指令与统计服务缺 `except ExitState: raise`（`0709c39`））。修好一项就勾选并写上提交。
+终末地卡片迁到 Afterglow 时顺带发现的线上问题。修好一项就勾选并写上提交。
+
+已在迁移中顺手修掉的：
+
+- [x] **蚀刻章：条件文本露出游戏行内标记**（「洗尽浊蓝」「再度燃烧」的 `<image=…>`）。快照构建时清理，读取旧快照时也清理，缺章卡一并受益（`02aedbc`）。
+- [x] **档案库：部分档案名带 `<@nar.mark>` 标记与零宽字符**，旧卡原样印出；新卡出图时清理，保留打码用的 ■（`dfbe28f`；快照本身仍是原文，见下方未修项）。
+- [x] **蚀刻章指令缺 `except ExitState: raise`**（4 处，`8829c12`）。
+- [x] **档案指令缺 `except ExitState: raise`**（4 处，`d93a254`）。
+- [x] **账号指令缺 `except ExitState: raise`**（6 处，`4250c77`）。
+- [x] **使用率指令与统计服务缺 `except ExitState: raise`**（6 处，`0709c39`）。
+- [x] **持有率统计服务缺 `except ExitState: raise`**（5 处，`f7d234f`）。
+- [x] **持有率：查看时在事件循环里同步读快照表**，改为 `asyncio.to_thread`（`53fbfb1`）。
+- [x] **使用率：@群友 查总览时报告丢了 `subject_label`**，表头写成「群内统计」，表格还会把所有关卡都隐藏（`55e44bd`）。
+- [x] **使用率：全局口径页脚仍写「统计范围 本群已绑定角色」、历史视图次数单位写成「人」**（`775f617`，见下方交接文档一节）。
+- [x] **干员详情：取数同名覆盖、形态冷却、换行与列表、主副属性、持续时间单位**（`8f64057`，见下方交接文档一节）。
+- [x] **档案预览脚本顶层导入插件包，会打开凭据库**；改为独立加载（`2df7d55`）。账号详情预览脚本同样改为独立加载（`1327beb`）。
+- [x] **帮助插画 `school.png` / `wedding.png` 实为 JPEG**，扩展名改回 `.jpg`，重出预渲染帮助图（`5d10ec8`）。
+- [x] **`stop.bat` 直接强杀 bot，Entari 的 Cleanup 从不执行**（客户端不关闭、磁盘缓存写队列丢失）；改为先发 Ctrl+C、20 秒后再强杀，bot 启动时恢复对 Ctrl+C 的响应（`54c4532`）。
+
+还没修的：
 
 - [ ] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。
 - [ ] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。
@@ -268,7 +287,6 @@
 - [ ] **基建：异步指令里同步读写据点快照**。`_render_account_base` 在 async 里直接调用 `build_account_base_view(..., store=account_store)`，其中 `list_settlement_snapshots`（每个据点一次）与 `add_settlement_snapshots` 都是同步 SQLite；应整体放进 `await asyncio.to_thread(...)`。守卫 A1 只查直接调用的 store 方法，没报出来。
 - [ ] **基建：未知地区的色条兜底为黄色**。`account/regions.py` 的 `REGION_FALLBACK_COLOR` 是 `#ffd000`，新地区（不在 domain_1 / domain_2 里）的色条混色后是暗金色，接近规范 §4 只给重点用的黄；地区探索卡共用这张表。新地区上线时补上它的颜色，或兜底改用中性色。
 - [ ] **地区探索：异步指令里同步读本地素材**。`_handle_exploration` 在 async 里直接调用 `build_exploration_view`（首次读 `assets/image/endfield/exploration/manifest.json`），`fetch_exploration_thumbnails` 里的 `match_official_thumbnails` → `artwork_url` 也同步读地区 PNG 并转 base64（都带 `lru_cache`，每个进程首次查询时阻塞事件循环）；应放进 `asyncio.to_thread` 或启动时预热。守卫 A1 只查直接调用，没报出来。
-- [x] **持有率：`ownership/service.py` 的 `except Exception` 前没有 `except ExitState: raise`**。`refresh_roles` 里包 `refresh_catalog()` 的那处、刷新 worker 里换凭据重试的那处、`is_group_manager` 里等群成员信息的那处都直接接 `except Exception`（`_community_metric_snapshot` 那处是同步调用，不受影响）；按约定应先放行 `ExitState`。（已修）
 - [ ] **持有率：常驻 6 星名单按名字写死**。`PERMANENT_SIX_STAR_NAMES`（`service.py`，原在 `draw.py`）只有 5 个名字，游戏新增常驻 6 星或改名时，「非常驻 6 星」的收集率与分布会算错，没有任何提示；可改从 AKEData 的常驻卡池数据取，或至少在目录刷新时对不上就打日志。
 - [ ] **使用率：@群友 查历史总使用率时比例被截到 100%**。`build_history_report` 个人口径把样本数记成 1（`sample_count=1`），干员使用率 = 使用次数 ÷ 1，合并几期后常大于 1，卡上被截成 100%，前几名全是 100%；应改用这个人的记录条数做分母，或个人口径只写次数不写比例。
 - [ ] **持有率：「按职业平均收集率」的行序是职业名的字符序**。`_collection_summaries` 按 `label` 排序（先锋、术师、突击、近卫、辅助、重装），既不是游戏里的职业顺序，也不是定稿里的顺序；可按 AKEData 的职业 ID 排。
