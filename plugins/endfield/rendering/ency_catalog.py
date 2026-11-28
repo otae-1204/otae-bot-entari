@@ -50,6 +50,8 @@ KIND_COMMANDS = {"item": "/ef 物品", "prop": "/ef 道具", "enemy": "/ef 敌�
 RARITY_COLORS = {6: "#e07b1a", 5: "#d49b1a", 4: "#7b56b3", 3: "#3b7dd4", 2: "#4f9a52", 1: "#cfd6dc"}
 RARITY_NONE = "#cfd6dc"
 TEXT_KINDS = frozenset({"term", "archive_entry"})
+#: Panel titles for the named groupings (the labels themselves stay short in the header figures and footer).
+GROUPING_TITLES = {"强度": "强度分级", "阵营": "所属阵营"}
 ICON_GROUND = (0x2B, 0x2F, 0x35, 255)
 HEAD_LABEL = "rgba(255,255,255,0.62)"
 BAR_TRACK = "#e1e6ea"
@@ -348,7 +350,7 @@ def others_panel(view: EncyclopediaCatalogView):
         return None
     opened = any(group.items for group in view.groups)
     if view.group_label:  # 「强度」 / 「阵营」: the opened group sits in its own panel above
-        title = view.group_label
+        title = GROUPING_TITLES.get(view.group_label, view.group_label)
     else:
         title = "其他分组" if opened else "全部分组"
     count = f"{len(rest)} 个分组 · 共 {sum(g.count for g in rest)} 条" if opened else f"{len(rest)} 个分组"
@@ -359,7 +361,8 @@ def facet_panel(view: EncyclopediaCatalogView):
     """The other grouping (敌人: 阵营 next to 强度) as count cells, in its own order."""
     if not view.facet_groups:
         return None
-    return panel(section_head(view.facet_label, f"{len(view.facet_groups)} 个分组"),
+    return panel(section_head(GROUPING_TITLES.get(view.facet_label, view.facet_label),
+                              f"{len(view.facet_groups)} 个分组"),
                  grid([group_card(g, view.total) for g in view.facet_groups], group_columns(len(view.facet_groups))))
 
 
