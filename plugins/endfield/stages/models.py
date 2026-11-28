@@ -267,6 +267,9 @@ class Stage:
     template_name: str = ""
     facts: tuple[StageFact, ...] = ()
     blocks: tuple[StageBlock, ...] = ()
+    text_styles: tuple[tuple[str, str], ...] = ()
+    """``summary`` and the variants' ``mechanics`` may keep the game's rich-text tags (``<@ba.vup>…</>``);
+    these are the colours (dark-ground, as the game defines them) of the tags they use, by tag id."""
 
 
 STAGE_KEY_SEPARATOR = "#"

@@ -117,7 +117,7 @@ def _normalize_color(color: object) -> str:
     return f"#{match.group(1).lower()}" if match else text
 
 
-def _darken_for_light_ground(color: str) -> str:
+def light_ground_color(color: str) -> str:
     """Game colours are made for a dark ground; bright ones are pulled darker (yellows more)."""
     value = (color or "").strip().lstrip("#")
     if not re.fullmatch(r"[0-9a-fA-F]{6}", value):
@@ -143,7 +143,7 @@ def term_styles(view: OperatorView) -> dict[str, TermStyleView]:
         elif key == "ba.key":
             color = TEXT
         else:
-            color = _darken_for_light_ground(style.color) if style.color else ""
+            color = light_ground_color(style.color) if style.color else ""
         calm[key] = TermStyleView(style.term, color, style.icon_url)
     return calm
 

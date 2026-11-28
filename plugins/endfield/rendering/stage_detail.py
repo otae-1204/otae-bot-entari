@@ -36,6 +36,7 @@ from loguru import logger
 from otae_bot.infrastructure.rendering.afterglow import data_uri, svg_uri
 
 from ..paths import IMAGE_DIR
+from ..richtext import rich_tag_at, split_rich_lines, stray_rich_tag_len, strip_rich_tags
 from ..stages.models import (
     BossRushStageDetails,
     EnergyDepositStageDetails,
@@ -54,6 +55,7 @@ from ..stages.models import (
 from . import challenge_common as cc
 from . import shell as ef
 from . import stage_common as sc
+from .operator import BLUE, NOTE, TERM_DEFAULT, light_ground_color
 from .stage_common import MEDIUM, text
 
 WIDTH = 1280
@@ -273,14 +275,18 @@ def levels_agree(rows: Sequence[tuple[StageVariant, StageEnemy | None]]) -> bool
 
 
 def mechanics(variant: StageVariant, summary: str) -> tuple[str, ...]:
-    """The variant's mechanic lines without the stage description it repeats."""
-    shared = str(summary or "").strip()
-    lines = [line.strip() for line in variant.mechanics or () if line and line.strip()]
+    """The variant's mechanic lines without the stage description it repeats (compared without tags; a line
+    that only starts with it keeps its plain remainder)."""
+    shared = strip_rich_tags(summary).strip()
+    lines = [line.strip() for line in variant.mechanics or () if line and strip_rich_tags(line).strip()]
     result = []
     for line in lines:
-        if shared and line.startswith(shared):
-            line = line[len(shared):].strip()
-        if line and line != shared:
+        plain = strip_rich_tags(line).strip()
+        if shared and plain == shared:
+            continue
+        if shared and plain.startswith(shared):
+            line = plain[len(shared):].strip()
+        if line:
             result.append(line)
     return tuple(result)
 
@@ -509,21 +515,87 @@ def variant_rail(variants: Sequence[StageVariant], selected: StageVariant | None
 
 
 def lines_of(content: str) -> list[str]:
-    """The source's own line breaks (危机合约's 「- 」 list): one text per line, the renderer draws "\n" as a space."""
-    return [line.strip() for line in str(content or "").replace("\r", "").split("\n") if line.strip()]
+    """The source's own line breaks (危机合约's 「- 」 list): one text per line, the renderer draws "\n" as a space.
+    A rich-text tag spanning lines is closed and reopened, so each line keeps its colours."""
+    return [line.strip() for line in split_rich_lines(content) if strip_rich_tags(line).strip()]
 
 
-def desc_box(content: str):
+# --- rich text ----------------------------------------------------------------------------------------------------
+
+#: Tags drawn as plain text: ``ct.key`` wraps whole 干员教学 introductions in a near-white meant for a dark ground.
+PLAIN_TAGS = {"ct.key"}
+
+
+def tag_look(kind: str, tag_id: str, styles: dict[str, str]) -> tuple[str | None, int | None]:
+    """A tag's (colour, weight) on the card, as the operator card draws the same tags: ``ba.vup`` blue,
+    ``ba.key`` the text colour in Bold, ``ba.info`` the quiet note grey; other tags (elements, 「<#…>」 terms)
+    their game colour pulled darker for the light ground, in Bold."""
+    if tag_id in PLAIN_TAGS:
+        return None, None
+    if tag_id == "ba.info":
+        return NOTE, None
+    if tag_id == "ba.vup":
+        return BLUE, 700
+    if tag_id == "ba.key":
+        return "text", 700
+    color = styles.get(tag_id)
+    if color:
+        return light_ground_color(color), 700
+    return (TERM_DEFAULT, 700) if kind == "#" else (None, 700)
+
+
+def rich_runs(content: str, styles: dict[str, str], look: tuple[str | None, int | None] = (None, None)
+              ) -> list[tuple[str, tuple[str | None, int | None]]]:
+    """``<@id>…</>`` / ``<#id>…</>`` (nested by depth) as runs of a look; an inner tag only overrides what it
+    sets, stray marks are dropped."""
+    runs: list[tuple[str, tuple[str | None, int | None]]] = []
+    index = 0
+    while index < len(content):
+        tag = rich_tag_at(content, index)
+        if tag:
+            kind, tag_id, inner, index = tag
+            color, weight = tag_look(kind, tag_id, styles)
+            runs += rich_runs(inner, styles, (color or look[0], weight or look[1]))
+            continue
+        stray = stray_rich_tag_len(content, index)
+        if stray:
+            index += stray
+            continue
+        if runs and runs[-1][1] == look:
+            runs[-1] = (runs[-1][0] + content[index], look)
+        else:
+            runs.append((content[index], look))
+        index += 1
+    return runs
+
+
+def rich_line(content: str, size: float, styles: dict[str, str], *, weight: int = MEDIUM, color: str = "text",
+              line: float | None = None, lift: float = 0, **style: Any):
+    """``text`` for a line that may carry rich-text tags: plain lines stay plain text nodes."""
+    runs = rich_runs(content, styles)
+    if all(look == (None, None) for _value, look in runs):
+        return text("".join(value for value, _look in runs), size, weight=weight, color=color, line=line,
+                    lift=lift, **style)
+    spans = [value if look == (None, None) else b.span(value, color=look[0], font_weight=look[1])
+             for value, look in runs]
+    values = ef.lifted(size, line, ef._style({"fontSize": size, "fontWeight": weight, "color": color,
+                                              "lineHeight": ef.lh(size, line), **style}))
+    if lift:
+        values["margin"] = sc.raised(lift, ef._sides(values.get("margin")))
+    return b.text(spans=spans, style=values)
+
+
+def desc_box(content: str, styles: dict[str, str] | None = None):
     """``.desc-box``: --block, radius 12, padded 13 / 16, 15/500 at 1.62, --text-2."""
-    return ef.column(*(text(line, 15, weight=MEDIUM, color="text2", line=1.62, lift=lift("desc"))
+    return ef.column(*(rich_line(line, 15, styles or {}, color="text2", line=1.62, lift=lift("desc"))
                        for line in lines_of(content)),
                      padding=[13, 16], radius=12, background="block")
 
 
-def mech_list(lines: Sequence[str]):
+def mech_list(lines: Sequence[str], styles: dict[str, str] | None = None):
     """``.mech-list``: rows 8 apart on --block, radius 10, a 5px #c5cdd4 left line, padded 10 / 15 / 10 / 18,
     15/500 at 1.56."""
-    return ef.column(*(ef.column(*(text(part, 15, weight=MEDIUM, line=1.56, lift=lift("mech"))
+    return ef.column(*(ef.column(*(rich_line(part, 15, styles or {}, line=1.56, lift=lift("mech"))
                                    for part in lines_of(line)),
                                  padding=[10, 15, 10, 18], radius=10, background="block",
                                  border={"left": {"width": 5, "color": MECH_LINE}})
@@ -1102,11 +1174,13 @@ def stage_document(view: StageCardView, art: cc.ChallengeArt | None = None) -> P
     if not overview and selected is None:
         raise ValueError("详情卡缺少选中的关卡变体")
     unreachable = len(view.unreachable_enemies)
+    styles = dict(stage.text_styles)
 
     first = [
         variant_rail(variants, selected) if not overview and len(variants) > 1 else None,
         stat_bar(stat_cells(stage, selected, variants)),
-        desc_box(stage.summary) if stage.summary and stage.summary != stage.family_name else None,
+        desc_box(stage.summary, styles)
+        if stage.summary and strip_rich_tags(stage.summary).strip() != stage.family_name else None,
     ]
     blocks: list[Any] = []
     if overview:
@@ -1116,7 +1190,7 @@ def stage_document(view: StageCardView, art: cc.ChallengeArt | None = None) -> P
         blocks.append(compare_panel(variants, None))
         if notes:
             blocks.append(panel(section_head("各变体机制", f"{len(notes)} 个变体"),
-                                *(sub_block(f"{variant.label} · 机制特性", mech_list(lines))
+                                *(sub_block(f"{variant.label} · 机制特性", mech_list(lines, styles))
                                   for variant, lines in notes)))
         if shown is not None:
             blocks.append(enemy_panel(shown, art, unreachable,
@@ -1125,7 +1199,7 @@ def stage_document(view: StageCardView, art: cc.ChallengeArt | None = None) -> P
         lines = mechanics(selected, stage.summary)
         if lines:
             label = selected.label if variant_named(selected, stage, len(variants)) else ""
-            first.append(sub_block(f"{label} · 机制特性" if label else "机制特性", mech_list(lines)))
+            first.append(sub_block(f"{label} · 机制特性" if label else "机制特性", mech_list(lines, styles)))
         blocks.extend(block_panel(block) for block in selected.blocks if not block.is_empty)
         blocks.append(enemy_panel(selected, art, unreachable))
         blocks.append(reward_panel(selected, art))

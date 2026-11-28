@@ -14,6 +14,7 @@ from ..catalog.views.common import (
     _substitute_placeholders,
 )
 from ..providers.warfarin import WarfarinAPIError, WarfarinClient
+from ..richtext import iter_rich_tags, split_rich_lines
 from .models import (
     BossRushStageDetails,
     MonumentStageDetails,
@@ -77,6 +78,9 @@ AKEDATA_ASSET_BASE_URL = (
     "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites"
 )
 _RICH_TAG_RE = re.compile(r"<[@#][^>]+>|</>")
+#: A mechanic line's own bullet (「- 」), after any opening tags: ``<@ba.info>- 敌人属性提升。</>``.
+_BULLET_RE = re.compile(r"^((?:<[@#][^>]+>)*)\s*[-•]\s*")
+_STYLE_COLOR_RE = re.compile(r"color=#([0-9a-fA-F]{6})")
 _DIFFICULTY_SUFFIX_RE = re.compile(r"[·・\s]*(?:普通|困难|困難|苦难|残酷|全限)$")
 _POISE_REC_TIME_SCALAR = "PoiseRecTimeScalar"
 _ATTRIBUTE_TYPES: dict[str, int | str] = {
@@ -188,6 +192,7 @@ class AkeDataStageSource:
             scripts_by_scene=scripts_by_scene,
             buff_table=buff_table,
             activity_names=await self._activity_names(tables[2]),
+            style_table=await self._load_optional_table("RichTextStyleTable"),
         )
         return stage, ()
 
@@ -450,6 +455,7 @@ def parse_akedata_stage(
     scripts_by_scene: dict[str, tuple[dict[str, Any], ...]] | None = None,
     buff_table: dict[str, dict[str, Any]] | None = None,
     activity_names: dict[str, str] | None = None,
+    style_table: dict[str, Any] | None = None,
 ) -> Stage:
     records, series = _resolve_stage_records(key, series_table, dungeon_table)
     if not records or series is None:
@@ -466,7 +472,7 @@ def parse_akedata_stage(
     stage_key = next((group_key for group_key, group in _series_stage_groups(series, dungeon_table)
                       if _record_ids(group) == ids), str(key))
     name = resolved.get(stage_key) or base_name or str(key)
-    summary = _translated(series.get("desc"), text_table) or _translated(
+    summary = _rich_translated(series.get("desc"), text_table) or _rich_translated(
         representative.get("dungeonDesc"), text_table
     )
     variants = tuple(
@@ -537,6 +543,10 @@ def parse_akedata_stage(
         template_name=str(representative.get("dungeonCategory") or "DungeonTable"),
         # Only a name the series really has: an unnamed series would print its internal id (indie_group_ccdg).
         facts=(StageFact("关卡系列", own_series_name),) if own_series_name else (),
+        text_styles=_text_styles(
+            (summary, *(line for variant in variants for line in variant.mechanics or ())),
+            style_table or {},
+        ),
     )
 
 
@@ -572,7 +582,7 @@ def _variant(
         stamina_cost=_optional_int(row.get("costStamina")),
         mechanics=_mechanics(
             _substitute_placeholders(
-                _translated(row.get("featureDesc"), text_table),
+                _rich_translated(row.get("featureDesc"), text_table),
                 _param_list_values(row.get("paramList")),
             )
         ),
@@ -818,18 +828,35 @@ def _stage_name(row: dict[str, Any], text_table: dict[str, Any]) -> str:
 
 
 def _translated(reference: Any, text_table: dict[str, Any]) -> str:
-    """Localized text with the game's rich-text tags (``<@ct.key>…</>``) removed: the stage cards draw
-    plain text, and descriptions such as the 干员教学 introductions carry them."""
+    """Localized text with the game's rich-text tags (``<@ct.key>…</>``) removed: names, catalog lines."""
     return _RICH_TAG_RE.sub("", localized_text(reference, translations=text_table))
 
 
+def _rich_translated(reference: Any, text_table: dict[str, Any]) -> str:
+    """Localized text with its rich-text tags kept, for the detail card to draw (``Stage.text_styles``)."""
+    return localized_text(reference, translations=text_table)
+
+
 def _mechanics(value: str) -> tuple[str, ...]:
-    cleaned = _RICH_TAG_RE.sub("", str(value or "")).replace("\r", "")
+    """One entry per source line, its 「- 」 bullet dropped; a tag spanning lines is closed and reopened."""
     return tuple(
         line
-        for raw in cleaned.split("\n")
-        if (line := raw.strip().lstrip("-• ").strip())
+        for raw in split_rich_lines(str(value or ""))
+        if _RICH_TAG_RE.sub("", line := _BULLET_RE.sub(r"\1", raw.strip()).strip()).strip()
     )
+
+
+def _text_styles(texts: tuple[str, ...], style_table: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    """``(tag id, #rrggbb)`` for the tags these texts use, from ``RichTextStyleTable`` (the first, dark-ground
+    ``preDef`` colour, as the catalog reads it); tags without a colour are left out."""
+    used = dict.fromkeys(tag_id for text in texts for _kind, tag_id, _inner in iter_rich_tags(text or ""))
+    styles: list[tuple[str, str]] = []
+    for tag_id in used:
+        entry = style_table.get(tag_id)
+        pre = (entry.get("preDef") or [""])[0] if isinstance(entry, dict) else ""
+        if match := _STYLE_COLOR_RE.search(str(pre or "")):
+            styles.append((tag_id, f"#{match.group(1).lower()}"))
+    return tuple(styles)
 
 
 def _rewards(

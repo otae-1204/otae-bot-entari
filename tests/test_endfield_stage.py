@@ -985,7 +985,8 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         )
         self.assertEqual(
             stage.variants[0].mechanics,
-            ("击败敌人时，恢复15点技力。", "战技伤害+60%。"),
+            # The tag stays for the card to colour; only the 「- 」 bullets go.
+            ("击败敌人时，恢复15点技力。", "战技伤害<@ba.vup>+60%</>。"),
         )
 
     def test_mechanics_keep_placeholders_the_row_cannot_resolve(self):
@@ -2081,8 +2082,8 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
         catalog = await source.catalog()
         stage, unreachable = await source.stage(catalog.groups[0].items[0].stage_key)
         self.assertEqual((stage.name, unreachable), ("撼山雾火", ()))
-        # The three activity tables (same-named stages) are fetched once too.
-        self.assertEqual(client.akedata_table.await_count, len(names) + len(ACTIVITY_TABLES))
+        # The three activity tables (same-named stages) and RichTextStyleTable are fetched once too.
+        self.assertEqual(client.akedata_table.await_count, len(names) + len(ACTIVITY_TABLES) + 1)
         self.assertTrue(
             all(call.args[0] == version.table_cfg_path for call in client.akedata_table.await_args_list)
         )

@@ -87,11 +87,18 @@ def spawners() -> tuple[dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]]]:
     return configs, scripts
 
 
+def style_table() -> dict[str, Any]:
+    """RichTextStyleTable (the tag colours) from the style audit's encyclopedia tables, if there."""
+    path = AK / "ency_real" / "RichTextStyleTable.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
 def stage(key: str):
     version, loaded, activities = tables()
     configs, scripts = spawners()
     return akedata.parse_akedata_stage(version, key, *loaded, activity_names=activities,
-                                       spawners_by_scene=configs, scripts_by_scene=scripts)
+                                       spawners_by_scene=configs, scripts_by_scene=scripts,
+                                       style_table=style_table())
 
 
 def view(key: str, label: str | None = None, *, mode: str = "detail"):
@@ -281,6 +288,9 @@ CASES: dict[str, tuple[str, Callable[[], Any]]] = {
                             real("indie_hard006", "苦难")),
     "real-endless": ("真实分类 · 影拓丰碑 毒雾求生 普通（持续刷新的牙兽：主配置 + 只有重复波次的增援配置）",
                      real("indie_hard006", "普通")),
+    "real-rich-elements": ("富文本 · 影拓丰碑 indie_hard024 苦难（ba.info / ba.key / 五种元素色）",
+                           real("indie_hard024", "苦难")),
+    "real-rich-vup": ("富文本 · 战争回响 indie_battletower018（ba.vup 数值）", real("indie_battletower018")),
     "real-resource": ("真实分类 · 资源副本 干员经验 五级（理智消耗 80、5 个变体、多敌人、无首通奖励）", zero_stamina),
     "real-war-echo": ("真实分类 · 战争回响 战争简史 残酷（3 个变体、4 个敌人）", real("indie_battletower008", "残酷")),
     "real-crisis-1": ("真实分类 · 危机合约 重燃测试作战（活动名、12 个敌人）", real("indie_contract001")),

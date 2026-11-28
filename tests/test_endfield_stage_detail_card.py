@@ -361,6 +361,28 @@ class StageRichTextTests(unittest.TestCase):
         )
 
 
+class StageRichTextRenderTests(unittest.TestCase):
+    def test_tag_spanning_lines_is_reopened(self):
+        from plugins.endfield.richtext import split_rich_lines
+
+        self.assertEqual(split_rich_lines("<@ba.info>- 甲\n- 乙</>\n丙"),
+                         ["<@ba.info>- 甲</>", "<@ba.info>- 乙</>", "丙"])
+
+    def test_mechanics_keep_tags_and_drop_bullets(self):
+        from plugins.endfield.stages import akedata as stage_akedata
+
+        self.assertEqual(stage_akedata._mechanics("<@ba.info>- 敌人属性提升。</>\n - 恢复<@ba.vup>+25</>技力"),
+                         ("<@ba.info>敌人属性提升。</>", "恢复<@ba.vup>+25</>技力"))
+
+    def test_runs_follow_the_operator_card_colours(self):
+        from plugins.endfield.rendering import stage_detail as sd
+
+        runs = sd.rich_runs("<@ct.key>甲<@ba.vup>+1</></><@ba.fire>燃烧</><#ba.zz>术语</>", {"ba.fire": "#ff8e59"})
+        self.assertEqual(runs[0], ("甲", (None, None)))
+        self.assertEqual(runs[1], ("+1", (sd.BLUE, 700)))
+        self.assertEqual(runs[2], ("燃烧", (sd.light_ground_color("#ff8e59"), 700)))
+        self.assertEqual(runs[3], ("术语", (sd.TERM_DEFAULT, 700)))
+
 class StageSpawnCountTests(unittest.TestCase):
     SPAWN = "SpawnerActions+SpawnMonsterFromTemplateV2"
 
