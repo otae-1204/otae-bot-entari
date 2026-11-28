@@ -220,8 +220,9 @@ def head_tag(content: str, *, scale: float = 1):
 
 
 def header_scale(width: int) -> float:
-    """§5 宽卡等比放大: a 1600 or 1920 card draws its whole header at width / 1280."""
-    return width / WIDTH
+    """§5 宽卡等比放大: a 1600 or 1920 card draws its whole header at width / 1280. Narrower cards (the
+    1080-wide usage cards) keep the 1280 header: the rule only grows headers."""
+    return max(1.0, width / WIDTH)
 
 
 #: §5 watermark letter-spacing: -4px at 96px, -3px at 72px (the slim header), i.e. -1/24 em.
