@@ -166,6 +166,8 @@ async def _render_challenge_cards(
             if locale is None:
                 logger.info("[endfield-challenge] i18n is warming up; using API copy for this request")
             return locale
+        except ExitState:
+            raise
         except Exception as exc:
             logger.warning(f"[endfield-challenge] AKEData i18n unavailable, using API copy: {exc}")
             return None

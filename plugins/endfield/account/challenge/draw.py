@@ -12,6 +12,7 @@ from functools import partial
 from time import perf_counter, time
 from typing import Any, Sequence
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from ...cold_start import REMOTE_ASSET_NAMESPACE, note_remote_assets
@@ -302,6 +303,8 @@ async def _render_challenge(
                     screenshot_backend="cdp",
                     strict_max_height=True,
                 )
+        except ExitState:
+            raise
         except Exception as exc:
             logger.opt(exception=exc).error(
                 "[endfield-challenge] render failed "
@@ -312,6 +315,8 @@ async def _render_challenge(
         optimize_started = perf_counter()
         try:
             optimized = await run_image_render(optimize_png_container, output)
+        except ExitState:
+            raise
         except Exception as exc:
             logger.opt(exception=exc).error(
                 "[endfield-challenge] render failed "
@@ -343,6 +348,8 @@ async def _prepare_challenge_assets(
     started = perf_counter()
     try:
         assets = await _noted_challenge_assets(unique_urls, inline=False)
+    except ExitState:
+        raise
     except Exception as exc:
         logger.opt(exception=exc).error(
             "[endfield-challenge] render failed "

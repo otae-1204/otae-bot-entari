@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from arclet.letoderea import ExitState
+
 from ..i18n import localized_text
 from ...catalog.views.common import (
     _param_list_values,
@@ -147,6 +149,8 @@ def _log_warmup_result(task: asyncio.Task[ChallengeLocale]) -> None:
         locale = task.result()
     except asyncio.CancelledError:
         return
+    except ExitState:
+        raise
     except Exception as exc:
         logger.warning("challenge i18n warmup failed: %s", exc)
     else:
