@@ -350,9 +350,10 @@
   - [x] 状态条显示「理智消耗 0」和内部关卡 ID（如 `dung01_bossrush01_04`），应隐藏。（`b7b50f3`：数据不再带「关卡 ID」；`9baeafb`：理智消耗只在大于 0 时写）
   - [x] 掉落改用 `StageReward.icon_url` 指向的 AKEData 官方物品图。（`9baeafb`：经素材通道取图，缩小后内联）
 - 图鉴目录
-  - [ ] `encyclopedia/items.py` 的 `_icon()` 先拼 `item_id` 而不是 `iconId`，少量物品取图 404（如 `item_port_travel_pole_nop_1`）。
-  - [ ] `encyclopedia/enemies.py` 的 `DISPLAY_TYPE_NAMES` 为空，敌人目录分组显示「类型0～类型4」。
-  - [ ] `render_catalog_html` 没加载 `CatalogItem.icon_url`；占比低于 1% 应显示 `<1%`；组内全员相同的副标不要逐卡重复；「滑索架」同名×2。
+  - [x] `encyclopedia/items.py` 的 `_icon()` 先拼 `item_id` 而不是 `iconId`，少量物品取图 404（如 `item_port_travel_pole_nop_1`）。（`75239c8`：物品与道具都改为优先 iconId）
+  - [ ] `encyclopedia/enemies.py` 的 `DISPLAY_TYPE_NAMES` 为空，敌人目录分组显示「类型0～类型4」。文本表里有「普通 / 进阶 / 精英 / 头目 / 领袖敌人」等字样，但没有表把它们和 displayType 对上，先不猜。
+  - [x] `render_catalog_html` 没加载 `CatalogItem.icon_url`；占比低于 1% 应显示 `<1%`；组内全员相同的副标不要逐卡重复。（`0d05419`：新卡接上真图标、写 `<1%`、副标全组相同时不印）
+  - [ ] 「功能设备」里「滑索架」同名两条，新卡照数据画两张，没有区分。
 - 随机图鉴 / 图鉴条目详情
   - [ ] 工业物品补接 `FactoryMachineCraftTable` + `FactoryBuildingTable`，展示生产配方与下游用途。
   - [ ] 词条说明里内嵌的 `<image=…>` 元素图标被剥掉后残留「（//）」，应清理或换成元素名。
