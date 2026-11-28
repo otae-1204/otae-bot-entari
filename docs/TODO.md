@@ -274,6 +274,8 @@
 - [x] **帮助插画 `school.png` / `wedding.png` 实为 JPEG**，扩展名改回 `.jpg`，重出预渲染帮助图（`5d10ec8`）。
 - [x] **`stop.bat` 直接强杀 bot，Entari 的 Cleanup 从不执行**（客户端不关闭、磁盘缓存写队列丢失）；改为先发 Ctrl+C、20 秒后再强杀，bot 启动时恢复对 Ctrl+C 的响应（`54c4532`）。
 - [x] **抽卡预览脚本顶层导入插件包，会打开凭据库**；改写为新抽卡分析卡的预览并按独立包加载（`47f8962`）。
+- [x] **挑战指令与出图缺 `except ExitState: raise`**（5 处：取 AKEData 文案、截图 / PNG 优化 / 取素材、i18n 预热回调，`4adefe0`）。
+- [x] **影拓总览取了用不上的图**：旧版总览为每关两档都下载敌人图、同时下载镀层与未镀层两张奖章，总览上一张都不画；新卡只取海报、当前奖章与配队头像（`f1edc67`）。
 
 还没修的：
 
@@ -297,6 +299,7 @@
 
 - [ ] **render-server 在 Windows 上实测**。启停与守护脚本只用假服务测过；真实 render-server 需要先在 em 上装 pnpm、按 `vendor/wheels` 里 SDK 的提交构建；开机自启（计划任务）在生产环境未试（按约定暂不在生产试）。
 - [x] **`shell.text` 丢掉 `wrap=False`**。`shell._style` 把值为 `False` 的样式一律删掉，各卡传的 `wrap=False` 都没写进文档，窄列里的数字（如 36px 的「100%」）会在 % 前折行。使用率卡用本地 `_text` 绕开（`6c225a5`）；改 shell 时需重出所有已迁卡的预览核对尺寸。（`60cea8e`：已迁卡 167 张预览前后逐像素比对，只有资源流水 long-names 的一行不再折行；使用率卡的本地绕行已删）
+- [ ] **挑战卡的空态回执仍是 Playwright**。影拓丰碑已迁（`f1edc67`），但「没有记录」的查询回执（`draw_challenge_empty`，影拓 / 回响共用，没有定稿）与战争回响三张卡仍走浏览器；回响迁移时一起处理。回响现用的苦难 / 残酷红 `#d64035` 与定稿 `--hard #d6453a` 不同，迁移时按定稿。
 - [ ] **合并前补 changelog**。`feat/afterglow-phase0` 上的提交都还没收进 `plugins/changelog/changelog.json`，`scripts/generate_changelog.py --check` 不通过。
 - [x] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽），目前没有卡在用；B 组用到前要改。（ecb6240，账号详情卡起用）
 - [ ] **账号详情卡请求体大、满页出图慢**。图片都以 data URI 内联，12 位干员约 3 MB、37 位约 9 MB、60 位一页约 14.5 MB；开发机上 37 位出图约 6.8 s、60 位约 15 s（多在光栅化），接近 `otae.render.timeout` 30 s 的一半。生产机实测后再定：分页阈值降到 40、图片改走 localRoot 镜像，或宽卡用 1.5 倍。
