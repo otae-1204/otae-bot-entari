@@ -843,6 +843,9 @@ def test_overview_lists_each_stage(tmp_path):
     overview = service.build_overview_report("group", [_role("r1")], FAMILY_MONUMENT)
     assert [stage.stage_name for stage in overview.stages] == ["关卡一", "关卡二"]
     assert all(stage.insufficient for stage in overview.stages)
+    # 对照表要每关全部干员的使用率，不止前 3 名。
+    assert [[op.name for op in stage.operators] for stage in overview.stages] == [["安洁莉娜"], ["陈"]]
+    assert overview.stages[0].leads == overview.stages[0].operators[:3]
 
 
 class _StubClient:

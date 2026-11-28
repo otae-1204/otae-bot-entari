@@ -961,6 +961,7 @@ class UsageStatsService:
                 and item.difficulty == difficulty
             ]
             sample_roles = {key for item in matching for key in item.role_keys}
+            operators = _aggregate_operators(matching, catalog)
             summaries.append(
                 UsageStageSummary(
                     stage_name=matching[0].stage_name,
@@ -970,8 +971,9 @@ class UsageStatsService:
                     insufficient=(
                         len(sample_roles) < MIN_SAMPLE_COUNT and not subject_label
                     ),
-                    leads=_aggregate_operators(matching, catalog)[:3],
+                    leads=operators[:3],
                     bound_role_count=bound_roles,
+                    operators=operators,
                 )
             )
         if not summaries:

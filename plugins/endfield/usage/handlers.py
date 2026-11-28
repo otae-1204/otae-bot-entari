@@ -16,7 +16,7 @@ from ..cold_start import cold_start_command
 from ..ownership.service import collect_group_member_ids, GroupMemberListError, is_group_manager
 from ..replies import _finish_pngs, _is_endfield_superuser
 from ..state import account_store, usage_stats_service
-from .draw import draw_usage_history, draw_usage_overview, draw_usage_stage
+from ..rendering.usage import draw_usage_history, draw_usage_overview, draw_usage_stage
 from .models import FAMILY_LABELS as USAGE_FAMILY_LABELS, UsageStageReport
 from .service import (
     FAMILY_MONUMENT as USAGE_FAMILY_MONUMENT,
