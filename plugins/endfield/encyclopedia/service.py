@@ -71,7 +71,9 @@ def candidates(index: EncyclopediaIndex, kind: str, query: str) -> list[Endfield
             )
         )
     for type_key, type_name in index.types:
-        if normalized and normalize_alias_text(type_name) == normalized:
+        # 敌人分组「精英敌人」也认「精英」：命令里已经写了「敌人」。
+        short = type_name[:-2] if kind == "enemy" and type_name.endswith("敌人") else type_name
+        if normalized and normalized in {normalize_alias_text(type_name), normalize_alias_text(short)}:
             result.append(
                 EndfieldCandidate(
                     kind=f"{kind}_catalog",

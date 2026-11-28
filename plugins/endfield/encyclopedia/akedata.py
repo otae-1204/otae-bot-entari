@@ -105,6 +105,23 @@ async def showing_type_names(snapshot: AkeSnapshot) -> dict[int, str]:
     return names
 
 
+async def enemy_type_names(snapshot: AkeSnapshot) -> dict[int, str]:
+    """``DisplayEnemyTypeTable``: ``displayType`` → 普通 / 精英 / 领袖 / 进阶 / 头目敌人 (keyed by the number)."""
+    rows = await optional_table(snapshot, "DisplayEnemyTypeTable")
+    if not rows:
+        return {}
+    text = await texts(snapshot)
+    names: dict[int, str] = {}
+    for key, row in rows.items():
+        type_id = _to_int(key)
+        if type_id is None or not isinstance(row, dict):
+            continue
+        name = text_of(row.get("name"), text)
+        if name:
+            names[type_id] = name
+    return names
+
+
 async def enemies(snapshot: AkeSnapshot) -> dict:
     return await optional_table(snapshot, "EnemyTable")
 

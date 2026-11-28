@@ -32,7 +32,7 @@ from plugins.endfield.encyclopedia import (
     terms as encyclopedia_terms,
 )
 from plugins.endfield.encyclopedia import term_values
-from plugins.endfield.encyclopedia.models import TermView
+from plugins.endfield.encyclopedia.models import IndexEntry, TermView
 from plugins.endfield.providers import repository
 from plugins.endfield.providers.repository import AkeDataIncomplete, AkeSnapshot
 from plugins.endfield.providers.warfarin import WarfarinAPIError
@@ -73,7 +73,10 @@ def _fixture_pickle() -> bytes:
 
 
 def _tables() -> dict:
-    return pickle.loads(_fixture_pickle())
+    tables = pickle.loads(_fixture_pickle())
+    # The fixture predates DisplayEnemyTypeTable: an empty table is the "missing" fallback (类型{n}).
+    tables.setdefault("DisplayEnemyTypeTable", {})
+    return tables
 
 
 def _snapshot(*, shared: str = "fixture") -> AkeSnapshot:
@@ -704,11 +707,27 @@ class EndfieldEncyclopediaEnemyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.abilities[0].description, "周期性发射探测波。")
 
     async def test_display_type_falls_back_to_type_number(self):
-        self.assertEqual(encyclopedia_enemies.DISPLAY_TYPE_NAMES, {})
         self.assertEqual(encyclopedia_enemies.display_type_name(0), "类型0")
         self.assertEqual(encyclopedia_enemies.display_type_name(None), "类型未知")
         view = await encyclopedia_enemies.build_enemy_view(self.data, ENEMY_PROBE)
         self.assertEqual((view.display_type, view.display_type_name), (0, "类型0"))
+
+    async def test_display_type_names_come_from_display_enemy_type_table(self):
+        self.data._tables["DisplayEnemyTypeTable"] = {
+            str(number): {"name": {"id": 0, "text": name}}
+            for number, name in enumerate(("普通敌人", "精英敌人", "领袖敌人", "进阶敌人", "头目敌人"))
+        }
+        view = await encyclopedia_enemies.build_enemy_view(self.data, ENEMY_PROBE)
+        self.assertEqual(view.display_type_name, "普通敌人")
+        index = await encyclopedia_enemies.build_enemy_index(self.data)
+        self.assertEqual(index.types[0], ("0", "普通敌人"))
+        entries = [IndexEntry(kind="enemy", key=str(n), display_name=str(n), group=str(n)) for n in range(5)]
+        names = {0: "普通敌人", 1: "精英敌人", 2: "领袖敌人", 3: "进阶敌人", 4: "头目敌人"}
+        self.assertEqual([name for _key, name in encyclopedia_enemies._present_types(entries, names)],
+                         ["普通敌人", "进阶敌人", "精英敌人", "头目敌人", "领袖敌人"])
+        for query in ("普通敌人", "普通"):
+            catalog = [c for c in encyclopedia_service.candidates(index, "enemy", query) if c.reason == "type"]
+            self.assertEqual([(c.kind, c.key) for c in catalog], [("enemy_catalog", "0")])
 
     async def test_distributions_are_localized_and_counted_by_raw_ids(self):
         view = await encyclopedia_enemies.build_enemy_view(self.data, ENEMY_PROBE)

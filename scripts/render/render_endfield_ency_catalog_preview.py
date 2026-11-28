@@ -44,6 +44,8 @@ AK = Path("/home/otae/style_audit/akedata")
 STAGES = AK / "stages_real"
 ENCY = AK / "ency_real"
 LOCAL_ICONS = ENCY / "icons"
+#: Tables the style audit did not keep (DisplayEnemyTypeTable), fetched once from AKEData; gitignored.
+EXTRA = ROOT / "output/ency-akedata-extra"
 OUTPUT = ROOT / "output/ency-catalog-card"
 ICON_CACHE = OUTPUT / "icons"
 REVISION = "1.6.4@11775769-12"
@@ -60,7 +62,7 @@ class Snapshot:
 
     async def table(self, name: str) -> Any:
         if name not in self._tables:
-            for folder in (STAGES, ENCY, AK):
+            for folder in (STAGES, ENCY, AK, EXTRA):
                 path = folder / f"{name}.json"
                 if path.is_file():
                     self._tables[name] = json.loads(path.read_text(encoding="utf-8"))
@@ -121,7 +123,8 @@ CASES: dict[str, tuple[str, Callable[[], Any]]] = {
     "item-overview": ("物品 · 总览（after_item_overview_r1：9 组 3×3、「<1%」）", catalog("item")),
     "term-group": ("词条 · 关键词（after_term_group_r1：无图标的文字格、紫色强调、其他 7 组）", catalog("term", "ba.key")),
     "item-materials": ("物品 · 材料（315 条：分页，续页标题加「（续）」，其他分组在最后一张）", catalog("item", "8")),
-    "enemy-overview": ("敌人 · 总览（分组名沿用数据：类型0～4）", catalog("enemy")),
+    "enemy-overview": ("敌人 · 总览（DisplayEnemyTypeTable 的普通 / 进阶 / 精英 / 头目 / 领袖敌人）", catalog("enemy")),
+    "enemy-group": ("敌人 · 精英敌人（真图标、无稀有度）", catalog("enemy", "1")),
     "missing-icons": ("物品 · 功能设备，图标全部取不到：整组改用文字格（只缺个别图标时深底框里写名字首字）", catalog("item", "54", missing=True)),
 }
 
