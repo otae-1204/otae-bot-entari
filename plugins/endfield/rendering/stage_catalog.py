@@ -141,7 +141,7 @@ def _meta(parts: list[str], items: Sequence[StageCatalogItem], level: int | None
 
 
 _NUMERAL = re.compile(r"\s*[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫIVX]+$")
-_NUMBERED = re.compile(r" \d+$")
+_NUMBERED = re.compile(r"(?: \d+|（[^（）]*）)$")
 
 
 def series_label(item: StageCatalogItem) -> str:

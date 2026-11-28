@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
@@ -13,7 +13,7 @@ from ..catalog.views.common import (
     _param_list_values,
     _substitute_placeholders,
 )
-from ..providers.warfarin import WarfarinClient
+from ..providers.warfarin import WarfarinAPIError, WarfarinClient
 from .models import (
     BossRushStageDetails,
     MonumentStageDetails,
@@ -67,6 +67,12 @@ _FAMILY_NAMES = {
     "challenge_activity": "挑战活动",
     "other": "其他玩法",
 }
+#: Tables naming the activities a dungeon belongs to (危机合约 重燃测试作战 …): only used to tell same-named
+#: stages apart, so a version without them still loads (the names fall back to numbers).
+ACTIVITY_TABLES = ("ActivityContingencyContractTable", "ActivityTable", "ActivityDungeonTable")
+#: A dungeon id with this suffix is the guided run of another (谷地像差 and dung01_wrdg001_guide).
+GUIDE_SUFFIX = "_guide"
+GUIDE_LABEL = "（引导）"
 AKEDATA_ASSET_BASE_URL = (
     "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites"
 )
@@ -152,7 +158,8 @@ class AkeDataStageSource:
         series, dungeons, texts = await self._load_tables(
             "DungeonSeriesTable", "DungeonTable", "I18nTextTable_CN"
         )
-        return parse_akedata_catalog(version, series, dungeons, texts)
+        activities = await self._activity_names(texts)
+        return parse_akedata_catalog(version, series, dungeons, texts, activity_names=activities)
 
     async def stage(self, key: str) -> tuple[Stage, tuple[str, ...]]:
         version = await self._latest_version()
@@ -180,8 +187,27 @@ class AkeDataStageSource:
             spawners_by_scene=spawners_by_scene,
             scripts_by_scene=scripts_by_scene,
             buff_table=buff_table,
+            activity_names=await self._activity_names(tables[2]),
         )
         return stage, ()
+
+    async def _activity_names(self, text_table: dict[str, Any]) -> dict[str, str]:
+        """Dungeon id → activity name, from ``ACTIVITY_TABLES`` (cached with the other tables)."""
+        tables = await asyncio.gather(*(self._load_optional_table(name) for name in ACTIVITY_TABLES))
+        return akedata_activity_names(*tables, text_table)
+
+    async def _load_optional_table(self, name: str) -> dict[str, Any]:
+        """A table the stage data can do without: a failed fetch is logged and cached as empty for this
+        version (``clear_caches`` or a new version retries it)."""
+        generation = self._generation
+        try:
+            (table,) = await self._load_tables(name)
+        except WarfarinAPIError as exc:
+            logger.warning(f"[endfield] AkeData optional table unavailable name={name} error={exc}")
+            if generation == self._generation:
+                self._tables[name] = {}
+            return {}
+        return table if isinstance(table, dict) else {}
 
     async def _latest_version(self) -> AkeDataVersion:
         generation = self._generation
@@ -354,8 +380,11 @@ def parse_akedata_catalog(
     series_table: dict[str, Any],
     dungeon_table: dict[str, Any],
     text_table: dict[str, Any],
+    *,
+    activity_names: dict[str, str] | None = None,
 ) -> StageCatalogView:
     grouped: dict[str, list[StageCatalogItem]] = {key: [] for key in _FAMILY_ORDER}
+    names = stage_display_names(series_table, dungeon_table, text_table, activity_names)
     for series in _stage_series(series_table):
         own_name = _translated(series.get("name"), text_table)
         series_name = own_name or str(series.get("id") or "")
@@ -363,7 +392,7 @@ def parse_akedata_catalog(
             if not records:
                 continue
             family_key, family_name = _akedata_family(records[0], series)
-            name = _record_group_name(records, series_name, family_name, text_table)
+            name = names.get(stage_key) or _record_group_name(records, series_name, family_name, text_table)
             if not name:
                 continue
             # Challenge events and tutorials carry recommendLv 0: no recommended level, not Lv.0.
@@ -393,7 +422,6 @@ def parse_akedata_catalog(
                     category=str(records[0].get("dungeonCategory") or series.get("gameCategory") or ""),
                 )
             )
-    _number_duplicate_names(grouped)
     groups = tuple(
         StageCatalogGroup(
             key,
@@ -421,6 +449,7 @@ def parse_akedata_stage(
     spawners_by_scene: dict[str, tuple[dict[str, Any], ...]] | None = None,
     scripts_by_scene: dict[str, tuple[dict[str, Any], ...]] | None = None,
     buff_table: dict[str, dict[str, Any]] | None = None,
+    activity_names: dict[str, str] | None = None,
 ) -> Stage:
     records, series = _resolve_stage_records(key, series_table, dungeon_table)
     if not records or series is None:
@@ -429,7 +458,13 @@ def parse_akedata_stage(
     series_name = _translated(series.get("name"), text_table) or series_id
     representative = records[0]
     family_key, family_name = _akedata_family(representative, series)
-    name = _record_group_name(records, series_name, family_name, text_table) or str(key)
+    base_name = _record_group_name(records, series_name, family_name, text_table)
+    # The catalog's name: same-named stages are told apart the same way there and here.
+    resolved = stage_display_names(series_table, dungeon_table, text_table, activity_names)
+    ids = _record_ids(records)
+    stage_key = next((group_key for group_key, group in _series_stage_groups(series, dungeon_table)
+                      if _record_ids(group) == ids), str(key))
+    name = resolved.get(stage_key) or base_name or str(key)
     summary = _translated(series.get("desc"), text_table) or _translated(
         representative.get("dungeonDesc"), text_table
     )
@@ -555,22 +590,87 @@ def _variant(
     )
 
 
-def _number_duplicate_names(grouped: dict[str, list[StageCatalogItem]]) -> None:
-    """Number stages that share a name (危机合约 ×2, 武陵城 ×3, 谷地像差 and its guided run) in the data's
-    own order — series ``sortId``, then the series' ``includeDungeonIds`` — so each one reads, and can be
-    asked for, on its own (「危机合约 2」). The data names nothing that tells them apart."""
-    ordered = [(key, index) for key in _FAMILY_ORDER for index in range(len(grouped[key]))]
+def akedata_activity_names(
+    contract_table: dict[str, Any],
+    activity_table: dict[str, Any],
+    activity_dungeon_table: dict[str, Any],
+    text_table: dict[str, Any],
+) -> dict[str, str]:
+    """Dungeon id → the name of the activity it is played in: ``ActivityContingencyContractTable`` (``gameId``)
+    first, then ``ActivityDungeonTable`` (``gameMap``); the name is ``ActivityTable``'s, through the i18n table
+    (indie_contract001 → 「危机合约 重燃测试作战」)."""
+    links: dict[str, str] = {}
+    for row in (contract_table or {}).values():
+        if isinstance(row, dict) and (game := str(row.get("gameId") or "")):
+            links.setdefault(game, str(row.get("activityId") or ""))
+    for activity_id, row in (activity_dungeon_table or {}).items():
+        games = row.get("gameMap") if isinstance(row, dict) else None
+        for game in games if isinstance(games, dict) else ():
+            links.setdefault(str(game), str(row.get("activityId") or activity_id))
+    names: dict[str, str] = {}
+    for game, activity_id in links.items():
+        activity = (activity_table or {}).get(activity_id)
+        name = _translated(activity.get("name"), text_table).strip() if isinstance(activity, dict) else ""
+        if name:
+            names[game] = name
+    return names
+
+
+def stage_display_names(
+    series_table: dict[str, Any],
+    dungeon_table: dict[str, Any],
+    text_table: dict[str, Any],
+    activity_names: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Stage key → its name, for the stages whose name another stage shares.
+
+    A stage played in an activity takes the activity's name (危机合约 → 「危机合约 浸蓝测试作战」); a dungeon whose id
+    ends with ``_guide`` adds 「（引导）」 (谷地像差 and 「谷地像差（引导）」). Whatever still collides is numbered in
+    the data's own order — family, series ``sortId``, the series' ``includeDungeonIds`` — 「武陵城 1 / 2 / 3」.
+    The catalog, the stage card and the query matching all use these names."""
+    activity_names = activity_names or {}
+    entries: list[tuple[int, int, str, str, tuple[str, ...]]] = []
+    for series in _stage_series(series_table):
+        own_name = _translated(series.get("name"), text_table)
+        series_name = own_name or str(series.get("id") or "")
+        for stage_key, records in _series_stage_groups(series, dungeon_table):
+            if not records:
+                continue
+            family_key, family_name = _akedata_family(records[0], series)
+            name = _record_group_name(records, series_name, family_name, text_table)
+            if name:
+                entries.append((_FAMILY_ORDER.index(family_key), len(entries), stage_key, name,
+                                _record_ids(records)))
+    entries.sort(key=lambda entry: entry[:2])
     counts: dict[str, int] = {}
-    for key, index in ordered:
-        name = grouped[key][index].name
-        counts[name] = counts.get(name, 0) + 1
-    seen: dict[str, int] = {}
-    for key, index in ordered:
-        item = grouped[key][index]
-        if counts[item.name] < 2:
+    for entry in entries:
+        counts[entry[3]] = counts.get(entry[3], 0) + 1
+    resolved: dict[str, str] = {}
+    for _family, _order, stage_key, name, ids in entries:
+        if counts[name] < 2:
             continue
-        seen[item.name] = seen.get(item.name, 0) + 1
-        grouped[key][index] = replace(item, name=f"{item.name} {seen[item.name]}")
+        activity = next((activity_names[dungeon_id] for dungeon_id in ids if activity_names.get(dungeon_id)), "")
+        if activity and activity != name:
+            resolved[stage_key] = activity
+        elif any(dungeon_id.endswith(GUIDE_SUFFIX) for dungeon_id in ids):
+            resolved[stage_key] = f"{name}{GUIDE_LABEL}"
+        else:
+            resolved[stage_key] = name
+    final = {entry[2]: resolved.get(entry[2], entry[3]) for entry in entries}
+    totals: dict[str, int] = {}
+    for value in final.values():
+        totals[value] = totals.get(value, 0) + 1
+    seen: dict[str, int] = {}
+    for _family, _order, stage_key, _name, _ids in entries:
+        value = final[stage_key]
+        if totals[value] > 1:
+            seen[value] = seen.get(value, 0) + 1
+            resolved[stage_key] = f"{value} {seen[value]}"
+    return resolved
+
+
+def _record_ids(records: tuple[dict[str, Any], ...]) -> tuple[str, ...]:
+    return tuple(dungeon_id for row in records if (dungeon_id := str(row.get("dungeonId") or "")))
 
 
 def _stage_series(series_table: dict[str, Any]) -> tuple[dict[str, Any], ...]:

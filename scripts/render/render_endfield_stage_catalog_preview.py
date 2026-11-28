@@ -9,8 +9,13 @@ stand-alone package (its __init__ would open the account store), and the AKEData
 ``parse_akedata_catalog`` → ``rendering.stage_catalog`` path.
 
 "mockup" is the approved design's data (style_audit render_c_stage_catalog.py: the AKEData 1.6.4@11775769-12 tables
-under /home/otae/style_audit/akedata, names as they were before same-named stages got numbered); "real-categories"
-is the same tables through today's parser (numbered names, no Lv.0); the others are edge cases.
+under /home/otae/style_audit/akedata, names as they were before same-named stages were told apart); "real-categories"
+is the same tables through today's parser (activity names for the two 危机合约, 「谷地像差（引导）」, 武陵城 numbered,
+no Lv.0); the others are edge cases.
+
+The style_audit copy lacks the activity tables (``ACTIVITY_TABLES``); they are read from the gitignored
+``output/stage-akedata-extra/`` (downloaded once from data.akedata.wiki for 1.6.4@11775769-12). Without them the
+two 危机合约 fall back to 「危机合约 1 / 2」.
 """
 
 from __future__ import annotations
@@ -42,6 +47,16 @@ from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
 AK = Path("/home/otae/style_audit/akedata")
 TABLES = AK / "stages_real"
+EXTRA = ROOT / "output/stage-akedata-extra"
+
+
+def activity_names(texts: dict) -> dict[str, str]:
+    """Dungeon id → activity name from the downloaded activity tables (empty when they are not there)."""
+    paths = [EXTRA / f"{name}.json" for name in akedata.ACTIVITY_TABLES]
+    if not all(path.is_file() for path in paths):
+        print(f"note: {EXTRA} lacks the activity tables; same-named contracts fall back to numbers")
+        return {}
+    return akedata.akedata_activity_names(*(json.loads(path.read_text(encoding="utf-8")) for path in paths), texts)
 
 
 def _tables() -> tuple[Any, ...]:
@@ -53,11 +68,12 @@ def _tables() -> tuple[Any, ...]:
 
 
 def real_catalog():
-    return akedata.parse_akedata_catalog(*_tables())
+    version, series, dungeons, texts = _tables()
+    return akedata.parse_akedata_catalog(version, series, dungeons, texts, activity_names=activity_names(texts))
 
 
 def design_catalog():
-    """The design's data: same tables, same-named stages not numbered yet."""
+    """The design's data: same tables, same-named stages not told apart yet."""
     view = real_catalog()
     groups = tuple(replace(group, items=tuple(replace(item, name=_unnumbered(item.name)) for item in group.items))
                    for group in view.groups)
@@ -65,8 +81,10 @@ def design_catalog():
 
 
 def _unnumbered(name: str) -> str:
-    base, _, tail = name.rpartition(" ")
-    return base if base in {"危机合约", "武陵城", "谷地像差"} and tail.isdigit() else name
+    for base in ("危机合约", "武陵城", "谷地像差"):
+        if name.startswith(base):
+            return base
+    return name
 
 
 def _item(title: str, name: str, family: str, family_name: str, **fields):
@@ -176,7 +194,8 @@ def edge_single():
 
 CASES: dict[str, tuple[str, Callable[[], Any]]] = {
     "mockup": ("定稿数据 · after_catalog_r2 同一份 AKEData 1.6.4（同名条目未编号）", design_catalog),
-    "real-categories": ("真实分类 · 当前 AKEData 全部 8 个玩法（同名编号、不写 Lv.0、按期 / 按系列分行）", real_catalog),
+    "real-categories": ("真实分类 · 当前 AKEData 全部 8 个玩法（危机合约用活动名、谷地像差（引导）、武陵城编号；不写 Lv.0；"
+                        "按期 / 按系列分行）", real_catalog),
     "levels": ("推荐等级 · 同族等级不一时逐格写，Lv.0 与无等级不写；整族同级只写在计数里", edge_levels),
     "pending": ("资料待完善 · 虚线格「待完善」，小节计数与表头并列灰色待完善数", edge_pending),
     "many": ("条目很多 · 干员教学 58 关（十行）、战争回响 40 关", edge_many),

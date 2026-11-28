@@ -18,6 +18,9 @@ from .models import (
 )
 from .fz import StageDataIncomplete
 
+#: 「/ef 副本 罗丹 总览」 compares every variant.
+OVERVIEW_WORD = "总览"
+
 
 @dataclass(frozen=True, slots=True)
 class StageMatch:
@@ -32,6 +35,8 @@ class StageMatch:
     updated_at: str
     queryable: bool
     source: str
+    exact: bool = False
+    """The query is one of the stage's names, nothing more."""
 
 
 class StageVariantNotFound(ValueError):
@@ -82,7 +87,9 @@ class EndfieldStageService:
                 match = _match_item(query, item, source or item.source)
                 if match is not None:
                     matches.append(match)
-        return tuple(matches)
+        # 「谷地像差（引导）」 names a stage outright; 谷地像差 + variant 「（引导）」 must not tie with it.
+        exact = [match for match in matches if match.exact]
+        return tuple(exact or matches)
 
     async def get_stage_view(
         self,
@@ -133,8 +140,9 @@ def _match_item(query: str, item: StageCatalogItem, source: str = "") -> StageMa
                 *shared,
                 f"{item.region} {item.name}" if item.region else "",
                 f"{item.region}·{item.name}" if item.region else "",
-                f"{item.family_name} {item.name}",
-                f"{item.family_name}·{item.name}",
+                # 「危机合约 浸蓝测试作战」 already starts with its family's name.
+                *((f"{item.family_name} {item.name}", f"{item.family_name}·{item.name}")
+                  if not item.name.startswith(item.family_name) else ()),
             )
             if value
         )
@@ -144,13 +152,17 @@ def _match_item(query: str, item: StageCatalogItem, source: str = "") -> StageMa
     for alias in exact_aliases:
         normalized_alias = _normalize(alias)
         if normalized_query == normalized_alias:
-            return _stage_match(item, item.name, "", "detail", source)
+            return _stage_match(item, item.name, "", "detail", source, exact=True)
         if normalized_query.startswith(normalized_alias):
             remainder = _selector_remainder(raw_query, alias)
             if remainder and len(remainder.split()) == 1:
-                mode = "overview" if remainder == "总览" else "detail"
+                mode = "overview" if remainder == OVERVIEW_WORD else "detail"
                 selector = "" if mode == "overview" else remainder
                 return _stage_match(item, item.name, selector, mode, source)
+    # A short form scored by the resolver (「危机合约 浸蓝」 for 「危机合约 浸蓝测试作战」) may still ask for 总览.
+    head, _, tail = raw_query.rpartition(" ")
+    if tail == OVERVIEW_WORD and head.strip():
+        return _stage_match(item, head.strip(), "", "overview", source)
     return _stage_match(item, raw_query, "", "detail", source)
 
 
@@ -160,6 +172,8 @@ def _stage_match(
     selector: str,
     mode: str,
     source: str,
+    *,
+    exact: bool = False,
 ) -> StageMatch:
     return StageMatch(
         key=item.stage_key,
@@ -172,6 +186,7 @@ def _stage_match(
         updated_at=item.updated_at,
         queryable=item.queryable,
         source=source or item.source,
+        exact=exact,
     )
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
@@ -18,7 +19,9 @@ from plugins.endfield.stages.models import (
     MonumentStageDetails,
     Stage,
     StageCardView,
+    StageCatalogGroup,
     StageCatalogItem,
+    StageCatalogView,
     StageEnemyPoise,
     StageEnemyResistance,
     StageSourceRef,
@@ -26,6 +29,7 @@ from plugins.endfield.stages.models import (
     WarEchoStageDetails,
 )
 from plugins.endfield.stages.akedata import (
+    ACTIVITY_TABLES,
     AkeDataStageSource,
     AkeDataVersion,
     _applicable_spawner_configs,
@@ -42,8 +46,10 @@ from plugins.endfield.stages.akedata import (
     _stage_buff_ids,
     _translated,
     _wave_library_entries,
+    akedata_activity_names,
     parse_akedata_catalog,
     parse_akedata_stage,
+    stage_display_names,
 )
 from plugins.endfield.stages.service import (
     EndfieldStageService,
@@ -815,6 +821,117 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         self.assertEqual((challenge.name, challenge.recommended_level), ("城堡准则", None))
         self.assertEqual((challenge.series_id, challenge.series_name, challenge.category),
                          ("dung01_group_activity01", "生存特训", "dungeon_actmonster"))
+
+    @staticmethod
+    def _same_named_tables():
+        texts = {"1": "危机合约", "4": "谷地像差", "5": "武陵城", "6": "危机合约 重燃测试作战",
+                 "7": "危机合约 浸蓝测试作战"}
+        series = {
+            "indie_group_ccdg": {"id": "indie_group_ccdg", "gameCategory": "dungeon_contract", "sortId": 1,
+                                 "name": {"id": 0, "text": ""},
+                                 "includeDungeonIds": ["indie_contract001", "indie_contract002"]},
+            "dung01_group_wrdg001": {"id": "dung01_group_wrdg001", "gameCategory": "dungeon_weeklyraid",
+                                     "sortId": 2, "name": {"id": 4, "text": ""},
+                                     "includeDungeonIds": ["dung01_wrdg001", "dung01_wrdg001_guide"]},
+            **{f"dung_group_wuling0{index}": {"id": f"dung_group_wuling0{index}", "gameCategory": "dungeon_wuling_A",
+                                              "sortId": 3 + index, "name": {"id": 0, "text": ""},
+                                              "includeDungeonIds": [f"dung_wuling_0{index}"]}
+               for index in (1, 2, 3)},
+        }
+        dungeons = {
+            "indie_contract001": {"dungeonId": "indie_contract001", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "indie_contract002": {"dungeonId": "indie_contract002", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "dung01_wrdg001": {"dungeonId": "dung01_wrdg001", "dungeonCategory": "dungeon_weeklyraid",
+                               "dungeonName": {"id": 4}},
+            "dung01_wrdg001_guide": {"dungeonId": "dung01_wrdg001_guide", "dungeonCategory": "dungeon_weeklyraid",
+                                     "dungeonName": {"id": 4}},
+            **{f"dung_wuling_0{index}": {"dungeonId": f"dung_wuling_0{index}", "dungeonCategory": "dungeon_wuling_A",
+                                         "dungeonName": {"id": 5}} for index in (1, 2, 3)},
+        }
+        contracts = {
+            "activity_contingency_contract_0": {"activityId": "activity_contingency_contract_0",
+                                                "gameId": "indie_contract001"},
+            "activity_contingency_contract_1": {"activityId": "activity_contingency_contract_1",
+                                                "gameId": "indie_contract002"},
+        }
+        activities = {
+            "activity_contingency_contract_0": {"id": "activity_contingency_contract_0", "name": {"id": 6}},
+            "activity_contingency_contract_1": {"id": "activity_contingency_contract_1", "name": {"id": 7}},
+        }
+        activity_dungeons = {
+            "activity_contingency_contract_1": {"activityId": "activity_contingency_contract_1",
+                                                "gameMap": {"indie_contract002": {"gameId": "indie_contract002"}}},
+        }
+        return series, dungeons, texts, akedata_activity_names(contracts, activities, activity_dungeons, texts)
+
+    def test_same_named_stages_take_activity_names_guide_suffix_or_numbers(self):
+        version, _ = _akedata_fixture()
+        series, dungeons, texts, activities = self._same_named_tables()
+        self.assertEqual(activities, {"indie_contract001": "危机合约 重燃测试作战",
+                                      "indie_contract002": "危机合约 浸蓝测试作战"})
+        catalog = parse_akedata_catalog(version, series, dungeons, texts, activity_names=activities)
+        names = {item.title: item.name for group in catalog.groups for item in group.items}
+        self.assertEqual(names, {
+            "indie_contract001": "危机合约 重燃测试作战",
+            "indie_contract002": "危机合约 浸蓝测试作战",
+            "dung01_wrdg001": "谷地像差",
+            "dung01_wrdg001_guide": "谷地像差（引导）",
+            "dung_wuling_01": "武陵城 1",
+            "dung_wuling_02": "武陵城 2",
+            "dung_wuling_03": "武陵城 3",
+        })
+        # Without the activity tables the contracts fall back to numbers; the rest is unchanged.
+        fallback = stage_display_names(series, dungeons, texts)
+        self.assertEqual((fallback["indie_contract001"], fallback["indie_contract002"]), ("危机合约 1", "危机合约 2"))
+        self.assertEqual(fallback["dung01_wrdg001_guide"], "谷地像差（引导）")
+
+    def test_stage_detail_uses_the_catalog_name(self):
+        version, tables = _akedata_fixture()
+        series, dungeons, texts, activities = self._same_named_tables()
+        rest = tables[3:]
+        for key, name in (("indie_contract002", "危机合约 浸蓝测试作战"), ("dung01_wrdg001_guide", "谷地像差（引导）"),
+                          ("dung01_wrdg001", "谷地像差"), ("dung_wuling_02", "武陵城 2")):
+            stage = parse_akedata_stage(version, key, series, dungeons, texts, *rest, activity_names=activities)
+            self.assertEqual(stage.name, name)
+            self.assertIn(name, stage.aliases)
+
+    def test_short_forms_and_exact_names_pick_one_same_named_stage(self):
+        def item(title, name, family="other", family_name="其他玩法"):
+            return StageCatalogItem(title, name, family, family_name, "r", "u", source="akedata")
+
+        items = (item("indie_contract001", "危机合约 重燃测试作战", "crisis_contract", "危机合约"),
+                 item("indie_contract002", "危机合约 浸蓝测试作战", "crisis_contract", "危机合约"),
+                 item("dung01_wrdg001", "谷地像差"), item("dung01_wrdg001_guide", "谷地像差（引导）"))
+
+        service = EndfieldStageService(AsyncMock())
+        source = AsyncMock()
+        source.catalog.return_value = StageCatalogView(
+            (StageCatalogGroup("all", "全部", items),), "AkeData", "r", "u")
+        service.sources = {"akedata": source}
+
+        def resolve(query):
+            matches = asyncio.run(service.discover_matches(query))
+            return commands.choose_candidate([
+                commands.EndfieldCandidate("stage", match.key, match.display_name, score, match.source,
+                                           mode=match.mode)
+                for match in matches
+                if (score := commands.score_candidate(match.query_text, match.display_name, match.title))
+                >= commands.CANDIDATE_SCORE_THRESHOLD])
+
+        for query, title, mode in (("危机合约 浸蓝", "indie_contract002", "detail"),
+                                   ("危机合约 重燃 总览", "indie_contract001", "overview"),
+                                   ("谷地像差", "dung01_wrdg001", "detail"),
+                                   ("谷地像差（引导）", "dung01_wrdg001_guide", "detail"),
+                                   ("谷地像差 引导", "dung01_wrdg001_guide", "detail")):
+            best, _ = resolve(query)
+            self.assertIsNotNone(best, query)
+            self.assertEqual((best.key, best.mode), (title, mode), query)
+        # The family alone still lists both contracts.
+        best, listed = resolve("危机合约")
+        self.assertIsNone(best)
+        self.assertEqual(len(listed), 2)
 
     def test_normal_and_hard_dungeons_become_typed_variants(self):
         version, tables = _akedata_fixture()
@@ -1887,7 +2004,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         client.akedata_asset_index.return_value = {
             "schemaVersion": 2,
             "datasets": {
@@ -1944,12 +2061,13 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         source = AkeDataStageSource(client)
         catalog = await source.catalog()
         stage, unreachable = await source.stage(catalog.groups[0].items[0].stage_key)
         self.assertEqual((stage.name, unreachable), ("撼山雾火", ()))
-        self.assertEqual(client.akedata_table.await_count, len(names))
+        # The three activity tables (same-named stages) are fetched once too.
+        self.assertEqual(client.akedata_table.await_count, len(names) + len(ACTIVITY_TABLES))
         self.assertTrue(
             all(call.args[0] == version.table_cfg_path for call in client.akedata_table.await_args_list)
         )
@@ -2062,7 +2180,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         client.akedata_asset_index.return_value = {
             "schemaVersion": 2,
             "datasets": {
@@ -2109,7 +2227,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         client.akedata_asset_index.return_value = {
             "schemaVersion": 2,
             "datasets": {"json": {"files": {}}},

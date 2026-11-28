@@ -51,7 +51,7 @@ def _other() -> StageCatalogGroup:
               category="dungeon_ss", recommended_level=80),
         _item("dung02_rcdg001", "登楼阁", series_id="dung02_group_rcdg01", series_name="登楼阁",
               category="dungeon_wuling_racing"),
-        _item("dung01_wrdg001", "谷地像差 1", series_id="dung01_group_wrdg001", series_name="谷地像差",
+        _item("dung01_wrdg001", "谷地像差", series_id="dung01_group_wrdg001", series_name="谷地像差",
               category="dungeon_weeklyraid"),
         _item("dung_wuling_01", "武陵城 1", series_id="dung_group_wuling01", category="dungeon_wuling_A"),
         _item("dung_train01", "攻势截断", series_id="dung_group_train01", series_name="基础训练",
@@ -77,13 +77,15 @@ class StageCatalogLayoutTests(unittest.TestCase):
                          ["协议空间 · 高阶培养", "密境初显", "行探险窟", "基础训练", "活动与剧情"])
         # 协议空间 keeps the stage-ID order; the catch-all row keeps the catalog's.
         self.assertEqual([item.title for item in rows[0].items], ["dung_ss01", "dung_ss02"])
-        self.assertEqual([item.name for item in rows[-1].items], ["登楼阁", "谷地像差 1", "武陵城 1"])
+        self.assertEqual([item.name for item in rows[-1].items], ["登楼阁", "谷地像差", "武陵城 1"])
         self.assertEqual(sections[0].meta, "8 关 · 5 个系列")
 
     def test_series_label(self):
         self.assertEqual(card.series_label(_item("a", "高危材料研究所", series_name="协议空间·高阶培养VI")),
                          "协议空间 · 高阶培养")
         self.assertEqual(card.series_label(_item("b", "谷地像差 2", series_name="谷地像差")), "活动与剧情")
+        # The guided run keeps the series' row (its name only adds 「（引导）」).
+        self.assertEqual(card.series_label(_item("b", "谷地像差（引导）", series_name="谷地像差")), "活动与剧情")
         self.assertEqual(card.series_label(_item("c", "破阵")), "活动与剧情")
         self.assertEqual(card.series_label(_item("d", "干员教学·伊冯", series_name="干员教学")), "干员教学")
 
