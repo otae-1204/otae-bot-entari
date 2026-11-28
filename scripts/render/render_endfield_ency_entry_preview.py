@@ -33,6 +33,7 @@ ency_items = importlib.import_module(f"{PACKAGE}.encyclopedia.items")
 ency_props = importlib.import_module(f"{PACKAGE}.encyclopedia.props")
 ency_terms = importlib.import_module(f"{PACKAGE}.encyclopedia.terms")
 ency_enemies = importlib.import_module(f"{PACKAGE}.encyclopedia.enemies")
+ency_archives = importlib.import_module(f"{PACKAGE}.encyclopedia.archives")
 models = importlib.import_module(f"{PACKAGE}.encyclopedia.models")
 models_catalog = importlib.import_module(f"{PACKAGE}.catalog.models")
 card = importlib.import_module(f"{PACKAGE}.rendering.ency_entry")
@@ -52,12 +53,14 @@ OFFLINE = False
 class Snapshot:
     revision = REVISION
 
-    def __init__(self) -> None:
+    def __init__(self, folders: tuple[Path, ...] = FOLDERS) -> None:
         self._tables: dict[str, Any] = {}
+        self.folders = folders
 
     async def table(self, name: str) -> Any:
         if name not in self._tables:
-            path = next((folder / f"{name}.json" for folder in FOLDERS if (folder / f"{name}.json").is_file()), None)
+            path = next((folder / f"{name}.json" for folder in self.folders if (folder / f"{name}.json").is_file()),
+                        None)
             self._tables[name] = json.loads(path.read_text(encoding="utf-8")) if path else {}
         return self._tables[name]
 
@@ -66,6 +69,9 @@ class Snapshot:
 
 
 SNAPSHOT = Snapshot()
+#: The archive body tables (PrtsAllItem, RichContentTable and their I18nTextTable_CN) of one later version,
+#: fetched once into output/ency-akedata-extra/1.7.2/.
+ARCHIVE_SNAPSHOT = Snapshot((ROOT / "output/ency-akedata-extra/1.7.2", *FOLDERS))
 
 
 def art_for(view, *, missing: bool = False):
@@ -116,11 +122,14 @@ def prop() -> Callable[[], Any]:
     return build
 
 
-def archive() -> Callable[[], Any]:
+def archive(item_id: str = "", name: str = "终末地物资", page: str = "中枢档案", category: str = "调查报告",
+            group: str = "萨米维格") -> Callable[[], Any]:
     async def build():
-        view = models.ArchiveEntryView(item_id="nar_1", name="终末地物资", page_name="中枢档案",
-                                       category_name="调查报告", group_name="萨米维格", version="1.6")
-        return view, cc.ChallengeArt()
+        view = models.ArchiveEntryView(item_id=item_id or "nar_1", name=name, page_name=page, category_name=category,
+                                       group_name=group, version="1.7")
+        if item_id:
+            view = await ency_archives.with_content(ARCHIVE_SNAPSHOT, view)
+        return view, art_for(view)
     return build
 
 
@@ -138,7 +147,15 @@ CASES: dict[str, tuple[str, Callable[[], Any]]] = {
     "machine": ("物品 · 精炼炉（设备参数：耗电、占地、可加工配方；无定稿）", built(ency_items.build_item_view,
                                                                          "item_port_furnance_1")),
     "prop": ("道具 · 使用效果与施放参数（无定稿，用同一外壳；数据手写：道具数值表不在本地）", prop()),
-    "archive": ("档案条目（无定稿：只有目录信息）", archive()),
+    "archive": ("档案条目（无定稿：没有正文时只有目录信息）", archive()),
+    "archive-document": ("档案条目 · 枢纽区基地（插图 + 三段正文）",
+                         archive("nar_document_v0d8_10_1", "枢纽区基地", "中枢档案", "中枢档案", "枢纽区基地")),
+    "archive-diary": ("档案条目 · 阿吉的日记（涂黑、删除线）",
+                      archive("nar_paper_map01_58_1", "阿吉的日记", "见闻辑录", "纸质记录", "四号谷地")),
+    "archive-quote": ("档案条目 · 情绪激动的留言（引用）",
+                      archive("nar_paper_map01_37_1", "情绪激动的留言", "见闻辑录", "纸质记录", "四号谷地")),
+    "archive-poem": ("档案条目 · 石碑上的铭文（居中）",
+                     archive("nar_digital_map02_13002_1", "石碑上的铭文", "见闻辑录", "电子档案", "武陵")),
     "missing-icons": ("物品 · 息壤，图标全部取不到：深底空框", built(ency_items.build_item_view, "item_xiranite_powder",
                                                                 missing=True)),
 }

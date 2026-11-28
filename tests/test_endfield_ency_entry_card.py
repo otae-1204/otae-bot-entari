@@ -83,3 +83,22 @@ class EncyclopediaEntryCardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArchiveBodyCardTests(unittest.TestCase):
+    def test_archive_looks(self):
+        spans = card.rich_spans("<@nar.mark>■■</>月<@strike>胡</><@nar.key>庄方宜</>", looks=card.ARCHIVE_LOOKS)
+        self.assertEqual((spans[0].text, spans[0].color, spans[0].font_weight), ("■■", "#444444", None))
+        self.assertEqual(spans[1], "月")
+        self.assertTrue(spans[2].strikethrough)
+        self.assertEqual((spans[3].color, spans[3].font_weight), ("#a67c00", 700))
+
+    def test_archive_body_panel_and_plain_title(self):
+        from plugins.endfield.encyclopedia.models import ArchiveContentBlock
+
+        view = ArchiveEntryView("nar_1", "<@nar.mark>■■</>保护协定", content_title="协定全文",
+                                content=(ArchiveContentBlock("text", "第一条", "center"), ArchiveContentBlock("break")))
+        document = _json(view)
+        self.assertIn("协定全文", document)
+        self.assertIn("■■保护协定", document)
+        self.assertNotIn("<@nar.mark>", document)

@@ -277,6 +277,17 @@ class TermView:
 
 
 @dataclass(slots=True)
+class ArchiveContentBlock:
+    """档案正文的一段：``text``（保留 ``<@nar.*>`` / ``<@qu.key>`` / ``<@strike>`` 标签，``align`` 为
+    center / right / 空）、``image``（插图地址）或 ``break``（空行）。"""
+
+    kind: str
+    text: str = ""
+    align: str = ""
+    image_url: str = ""
+
+
+@dataclass(slots=True)
 class ArchiveEntryView:
     item_id: str
     name: str = ""
@@ -286,4 +297,6 @@ class ArchiveEntryView:
     group_sub_name: str = ""
     icon_url: str = ""
     version: str = ""
+    content_title: str = ""
+    content: tuple[ArchiveContentBlock, ...] = ()
     source: str = "akedata"

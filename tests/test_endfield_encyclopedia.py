@@ -77,7 +77,7 @@ def _tables() -> dict:
     # The fixture predates these tables: empty means "missing" (类型{n}, no 阵营 grouping).
     for name in ("DisplayEnemyTypeTable", "WikiGroupTable", "WikiEntryDataTable", "FactoryMachineCraftTable",
                  "FactoryBuildingTable", "FactoryFuelItemTable", "FactoryBuildingItemTable",
-                 "FactoryHubCraftTable"):
+                 "FactoryHubCraftTable", "PrtsAllItem", "RichContentTable"):
         tables.setdefault(name, {})
     return tables
 
@@ -1016,12 +1016,13 @@ class EndfieldEncyclopediaArchiveTests(unittest.IsolatedAsyncioTestCase):
         session.send.assert_awaited_once_with(commands.format_not_found("all", "zzz"))
         self.assertNotIn("/ef 档案 刷新", session.send.await_args.args[0])
 
-    async def test_archive_card_renders_without_opening_an_ake_snapshot(self):
+    async def test_archive_card_still_renders_when_the_body_is_unavailable(self):
+        """目录信息只取 archive_store；正文要开 AkeSnapshot，取不到时照样出卡。"""
         drawer = AsyncMock(return_value=b"png")
         candidate = commands.EndfieldCandidate(
             "archive_entry", "nar_1", "终末地物资", 100, "akedata", revision="1.5"
         )
-        with patch.object(repository, "snapshot", side_effect=AssertionError("must not open AkeSnapshot")):
+        with patch.object(repository, "snapshot", side_effect=AkeDataIncomplete("AKE manifest unavailable")):
             with patch.object(catalog_handlers.encyclopedia_draw, "draw_archive_entry_card", drawer):
                 pages = await catalog_handlers._render_candidate(candidate, "")
         self.assertEqual(pages, (b"png",))
@@ -1375,3 +1376,41 @@ class ItemSpecTests(unittest.IsolatedAsyncioTestCase):
                          ("设备参数", (("耗电", "5"), ("占地", "3×3"), ("可加工配方", "2 条"))))
         self.assertEqual([(r.machine, r.seconds, [(i.item_id, i.count) for i in r.inputs]) for r in view.recipes],
                          [("中枢制作", None, [(ITEM_PROBE_MATERIAL, 5)])])
+
+
+class ArchiveContentTests(unittest.IsolatedAsyncioTestCase):
+    def test_blocks_keep_images_alignment_breaks_and_strikes(self):
+        from plugins.endfield.encyclopedia.archives import content_blocks
+
+        blocks = content_blocks([
+            "<image>Reading/document_hubBase_intro</image>",
+            '<image frameCount="18" frameRate="3">Reading/reading_c40_gif01</image>',
+            "<@nar.center><@nar.key>三光归位</></>\n<@nar.left>-10/23-</>",
+            "<@nar.enter></>",
+            "来了一位叫<s>胡</s>孤光的姐姐",
+            "<@nar.enter></>",
+        ])
+        self.assertEqual([(b.kind, b.align) for b in blocks],
+                         [("image", ""), ("image", ""), ("text", "center"), ("text", ""), ("break", ""), ("text", "")])
+        self.assertTrue(blocks[0].image_url.endswith("/reading/document_hubBase_intro.png"))
+        self.assertTrue(blocks[1].image_url.endswith("/reading/reading_c40_gif01_001.png"))
+        self.assertEqual(blocks[2].text, "<@nar.key>三光归位</>")
+        self.assertEqual(blocks[5].text, "来了一位叫<@strike>胡</>孤光的姐姐")
+
+    async def test_with_content_reads_rich_content_through_prts_all_item(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+        from plugins.endfield.encyclopedia import archives
+        from plugins.endfield.encyclopedia.models import ArchiveEntryView
+
+        encyclopedia_akedata.clear_caches()
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        data = _snapshot()
+        data._tables["PrtsAllItem"] = {"nar_1": {"contentId": "text_1"}}
+        data._tables["RichContentTable"] = {"text_1": {
+            "title": {"id": 0, "text": "终末地物资"},
+            "contentList": [{"content": {"id": 0, "text": "日期：<@nar.mark>■■</>月"}}]}}
+        view = await archives.with_content(data, ArchiveEntryView("nar_1", "终末地物资"))
+        self.assertEqual(view.content_title, "")  # same as the name
+        self.assertEqual([(b.kind, b.text) for b in view.content], [("text", "日期：<@nar.mark>■■</>月")])
+        missing = await archives.with_content(data, ArchiveEntryView("nar_2", "别的"))
+        self.assertEqual(missing.content, ())

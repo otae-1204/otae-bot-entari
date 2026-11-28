@@ -84,41 +84,64 @@ def lift(name: str) -> float:
 # --- text -----------------------------------------------------------------------------------------------------------
 
 
-def rich_spans(content: str, styles: Mapping[str, Any] | None = None) -> list[Any]:
-    """``<@id>…</>`` / ``<#id>…</>`` as Bold runs (the tag's colour, darkened for the light ground, when the view
-    has term styles); nested by depth, stray marks dropped."""
-    styles = styles or {}
-    runs: list[tuple[str, str | None, bool]] = []
+#: Archive text tags (RichTextStyleTable's nar.* / qu.key, on a light ground): ``nar.mark`` is the redaction
+#: block (■■, drawn in its dark mark colour), ``nar.quote`` the italic hand-written quote (no italic face here: the
+#: secondary text colour), ``nar.key`` / ``qu.key`` the amber names, ``strike`` the archives' ``<s>``.
+ARCHIVE_LOOKS: dict[str, dict[str, Any]] = {
+    "nar.mark": {"color": "#444444", "bold": False},
+    "nar.quote": {"color": "text2", "bold": False},
+    "nar.key": {"color": "#a67c00", "bold": True},
+    "qu.key": {"color": "#a67c00", "bold": True},
+    "strike": {"strike": True, "bold": False},
+    "nar.center": {"bold": False}, "nar.left": {"bold": False}, "nar.right": {"bold": False},
+}
 
-    def walk(value: str, color: str | None, bold: bool) -> None:
+
+def rich_spans(content: str, styles: Mapping[str, Any] | None = None,
+               looks: Mapping[str, Mapping[str, Any]] | None = None) -> list[Any]:
+    """``<@id>…</>`` / ``<#id>…</>`` as Bold runs (the tag's colour, darkened for the light ground, when the view
+    has term styles); ``looks`` overrides a tag's colour / weight / strikethrough. Nested by depth, stray marks
+    dropped."""
+    styles = styles or {}
+    looks = looks or {}
+    runs: list[tuple[str, str | None, bool, bool]] = []
+
+    def walk(value: str, color: str | None, bold: bool, strike: bool) -> None:
         index = 0
         while index < len(value):
             tag = rich_tag_at(value, index)
             if tag is not None:
                 _kind, tag_id, inner, index = tag
+                look = looks.get(tag_id)
+                if look is not None:
+                    walk(inner, look.get("color", color), bool(look.get("bold", bold)) or bold,
+                         bool(look.get("strike")) or strike)
+                    continue
                 style = styles.get(tag_id)
                 raw = str(getattr(style, "color", "") or "").strip()
                 tag_color = light_ground_color(raw if raw.startswith("#") else f"#{raw}") if raw else None
-                walk(inner, tag_color or color, True)
+                walk(inner, tag_color or color, True, strike)
                 continue
             stray = stray_rich_tag_len(value, index)
             if stray:
                 index += stray
                 continue
-            if runs and runs[-1][1:] == (color, bold):
-                runs[-1] = (runs[-1][0] + value[index], color, bold)
+            if runs and runs[-1][1:] == (color, bold, strike):
+                runs[-1] = (runs[-1][0] + value[index], color, bold, strike)
             else:
-                runs.append((value[index], color, bold))
+                runs.append((value[index], color, bold, strike))
             index += 1
 
-    walk(content, None, False)
-    return [value if (color, bold) == (None, False) else b.span(value, color=color, font_weight=700 if bold else None)
-            for value, color, bold in runs]
+    walk(content, None, False, False)
+    return [value if (color, bold, strike) == (None, False, False)
+            else b.span(value, color=color, font_weight=700 if bold else None, strikethrough=strike or None)
+            for value, color, bold, strike in runs]
 
 
 def rich_text(content: str, size: float, *, weight: int = MEDIUM, color: str = "text", line: float | None = None,
-              styles: Mapping[str, Any] | None = None, lift: float = 0, **style: Any):
-    spans = rich_spans(content, styles)
+              styles: Mapping[str, Any] | None = None, looks: Mapping[str, Mapping[str, Any]] | None = None,
+              lift: float = 0, **style: Any):
+    spans = rich_spans(content, styles, looks)
     if all(isinstance(span, str) for span in spans):
         return text("".join(spans), size, weight=weight, color=color, line=line, lift=lift, **style)
     values = ef.lifted(size, line, ef._style({"fontSize": size, "fontWeight": weight, "color": color,
@@ -148,6 +171,8 @@ def image_urls(view: Any) -> list[str]:
     if isinstance(view, ItemView):
         urls += [stack.icon_url for recipe in view.recipes for stack in (*recipe.inputs, *recipe.outputs)]
         urls += [use.product.icon_url for use in view.uses[:USES_SHOWN]]
+    if isinstance(view, ArchiveEntryView):
+        urls += [block.image_url for block in view.content if block.kind == "image"]
     return [url for url in dict.fromkeys(urls) if url]
 
 
@@ -636,12 +661,59 @@ def term_document(view: TermView, art: cc.ChallengeArt) -> PortableDocument:
 # --- archive entries ------------------------------------------------------------------------------------------------
 
 
+@lru_cache(maxsize=32)
+def _illustration(content: bytes) -> tuple[str, int, int]:
+    """An archive illustration at most the panel's inner width (at the render's pixel ratio), corners radius 12;
+    ``(src, logical width, logical height)``."""
+    from PIL import Image, ImageChops
+
+    k = ef.PIXEL_RATIO
+    image = cc._open(content)
+    width = min(INNER, image.width)
+    height = max(1, round(image.height * width / image.width))
+    scaled = image.resize((width * k, height * k), Image.LANCZOS)
+    scaled.putalpha(ImageChops.multiply(scaled.getchannel("A"), cc._rounded_mask(scaled.size, 12 * k)))
+    return cc._encode(scaled), width, height
+
+
+def illustration(art: cc.ChallengeArt, url: str):
+    content = art.get(url)
+    if content is None:
+        return None
+    try:
+        src, width, height = _illustration(content)
+    except cc._art_errors():
+        logger.debug("[endfield-ency] archive illustration skipped: {}", url, exc_info=True)
+        return None
+    return ef.row(b.image(src, alt="", fit="fill", style={"width": width, "height": height, "shrink": 0}),
+                  justify="center")
+
+
+def archive_body(view: ArchiveEntryView, art: cc.ChallengeArt):
+    """正文: paragraphs 16/500 at 1.75 (centred / right-aligned as the archive sets them), 10 apart; a blank line
+    for ``nar.enter``; illustrations centred at most the panel's width."""
+    parts: list[Any] = []
+    for block in view.content:
+        if block.kind == "image":
+            parts.append(illustration(art, block.image_url))
+        elif block.kind == "break":
+            parts.append(b.stack(style={"height": 12, "gap": 0}))
+        else:
+            parts.append(rich_text(block.text, 16, line=1.75, looks=ARCHIVE_LOOKS, lift=lift("archive"),
+                                   textAlign={"center": "center", "right": "end"}.get(block.align)))
+    return ef.column(*parts, gap=10)
+
+
 def archive_document(view: ArchiveEntryView, art: cc.ChallengeArt) -> PortableDocument:
     accent, kind = KIND_ACCENTS["archive_entry"]
     group = " · ".join(part for part in (view.group_name, view.group_sub_name) if part)
     facts = [("档案页", view.page_name), ("分类", view.category_name), ("分组", group), ("版本", view.version)]
-    return document(view, title=view.name or view.item_id, subtitle=kind, accent=accent, icon_mode="contain",
-                    art=art, panels=[panel(stat_bar(facts) or muted("暂无目录信息"))])
+    panels: list[Any] = [panel(stat_bar(facts) or muted("暂无目录信息"))]
+    if view.content:
+        panels.append(panel(section_head(view.content_title or "正文"), archive_body(view, art)))
+    # Names may carry the redaction tag too (「<@nar.mark>■■■</>文明…协定」): the header draws them plain.
+    return document(view, title=strip_rich_tags(view.name).strip() or view.item_id, subtitle=kind, accent=accent,
+                    icon_mode="contain", art=art, panels=panels)
 
 
 # --- drawing --------------------------------------------------------------------------------------------------------
