@@ -756,6 +756,20 @@ class EndfieldChallengeTests(unittest.TestCase):
         self.assertIn('<li>击败敌人时，恢复15点技力</li>', html)
         self.assertIn('<li class="is-note">敌人属性提升</li>', html)
 
+    def test_feature_diff_tells_same_named_war_tiers_apart(self):
+        """回响三档常常同名：按名字排除兄弟档会把三档全排除，独有条目永远为空。"""
+        raw = _war_fixture()
+        tiers = raw["seasons"][0]["weeks"][0]["dungeonGroups"][0]
+        tiers["normalDungeon"]["feature"] = " - 共同规则。"
+        tiers["hardDungeon"]["feature"] = " - 共同规则。\n - 困难规则。"
+        tiers["cruelDungeon"]["feature"] = " - 共同规则。\n - 残酷规则。"
+        group = parse_war_echoes(raw).current().weeks[0].groups[0]
+        three = (group.normal, group.hard, group.cruel)
+        self.assertEqual({item.name for item in three}, {"战争简史"})
+        self.assertEqual(challenge._feature_diff(group.hard, three), ("困难规则",))
+        self.assertEqual(challenge._feature_diff(group.cruel, three), ("残酷规则",))
+        self.assertEqual(challenge._feature_diff(group.normal, three), ())
+
     def test_feature_entries_treat_plain_text_as_regular_items(self):
         # 不带哨兵的文本（例如快照直接喂进渲染层）不应被误判成灰字提示
         entries = _feature_entries(" - 第一句。\n - 第二句。")

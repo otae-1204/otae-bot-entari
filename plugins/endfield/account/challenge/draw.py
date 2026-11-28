@@ -472,9 +472,11 @@ def _feature_diff(dungeon, tiers):
     """本档独有、其余各档都没有的规则条目。
 
     战争回响传进来的是三档，所以取「不在任何兄弟档里出现」的并集；
-    丰碑传进来只有一对，结果与两档相减一致。
+    丰碑传进来只有一对，结果与两档相减一致。回响三档的 name 往往完全相同，
+    兄弟档只能按对象身份或「id + 难度」排除，不能按名字（按名字会把三档全排除，独有条目永远为空）。
     """
-    others = [item for item in tiers if item.id != dungeon.id and item.name != dungeon.name]
+    others = [item for item in tiers if item is not dungeon
+              and not (item.id and item.id == dungeon.id and item.difficulty == dungeon.difficulty)]
     if not others:
         return ()
     mine = _feature_items(dungeon.feature, limit=12)
