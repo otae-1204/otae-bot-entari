@@ -76,7 +76,10 @@ async def render(document: PortableDocument, *, width: int = WIDTH, padding: int
 
 
 def _style(values: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in values.items() if value is not None and value is not False}
+    """Drop unset values: ``None``, and ``False`` from ``cond and value`` expressions; ``wrap=False`` is a
+    real value (keep the text on one line) and stays."""
+    return {key: value for key, value in values.items()
+            if value is not None and (value is not False or key == "wrap")}
 
 
 def lh(size: float, line: float | None = None) -> float:
