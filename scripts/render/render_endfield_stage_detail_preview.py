@@ -74,9 +74,24 @@ def tables() -> tuple[Any, list[Any], dict[str, str]]:
     return _cache["version"], _cache["tables"], _cache["activities"]
 
 
+def spawners() -> tuple[dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]]]:
+    """Scene spawner configs / level scripts cached in output/stage-akedata-extra/spawners/<scene>.json
+    (``{"configs": [...], "scripts": [...]}``, fetched once from AKEData): they give the enemy counts. Without
+    them the cases render as before, without counts."""
+    configs: dict[str, tuple[Any, ...]] = {}
+    scripts: dict[str, tuple[Any, ...]] = {}
+    for path in sorted((EXTRA / "spawners").glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        configs[path.stem] = tuple(data.get("configs") or ())
+        scripts[path.stem] = tuple(data.get("scripts") or ())
+    return configs, scripts
+
+
 def stage(key: str):
     version, loaded, activities = tables()
-    return akedata.parse_akedata_stage(version, key, *loaded, activity_names=activities)
+    configs, scripts = spawners()
+    return akedata.parse_akedata_stage(version, key, *loaded, activity_names=activities,
+                                       spawners_by_scene=configs, scripts_by_scene=scripts)
 
 
 def view(key: str, label: str | None = None, *, mode: str = "detail"):

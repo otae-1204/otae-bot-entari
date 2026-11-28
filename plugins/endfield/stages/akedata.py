@@ -900,6 +900,7 @@ def _enemies(
                 defense=defense,
                 resistances=_enemy_resistances(attributes, modifiers),
                 poise=_enemy_poise(attributes, modifiers),
+                count=spawned.count,
             )
         )
     return tuple(result)
@@ -913,6 +914,7 @@ class _SpawnedEnemy:
     row: dict[str, Any]
     level: int | None
     library_buffs: tuple[dict[str, Any], ...]
+    count: int | None = None
 
 
 def _spawned_enemies(
@@ -931,6 +933,7 @@ def _spawned_enemies(
     Only when nothing is placed does the base row stand in, as before.
     """
     configs = _applicable_spawner_configs(spawner_configs, dungeon)
+    counts = _spawn_counts(configs)
     levels = dungeon.get("enemyLevels") or ()
     spawned: list[_SpawnedEnemy] = []
     seen: set[tuple[str, int | None]] = set()
@@ -952,8 +955,9 @@ def _spawned_enemies(
             library_buffs = _matching_spawner_buffs(
                 configs, enemy_id, enemy_table, exact_id=bool(placed)
             ) + _matching_script_buffs(level_script_enemies, enemy_id, level, enemy_table)
+            count = counts.get(enemy_id) if placed and counts is not None else None
             spawned.append(
-                _SpawnedEnemy(enemy_id, enemy_table[enemy_id], level, library_buffs)
+                _SpawnedEnemy(enemy_id, enemy_table[enemy_id], level, library_buffs, count)
             )
     return tuple(spawned)
 
@@ -1095,9 +1099,42 @@ def _wave_library_entries(config: dict[str, Any]) -> tuple[dict[str, Any], ...]:
     skipped — a library may list monsters the waves never place, and those must not
     contribute their ``bornBuffList``.
     """
+    return tuple(entry for entry, _action in _wave_spawn_actions(config))
+
+
+def _spawn_counts(configs: tuple[dict[str, Any], ...]) -> dict[str, int] | None:
+    """How many of each ``enemyId`` the stage's waves spawn, or ``None`` when unknowable.
+
+    Only a stage with exactly one applicable config gets counts: several configs of a
+    scene are alternatives (difficulties, contract variants) or belong to other stages
+    sharing the scene (模拟训练, 塔层), so summing them would overstate; a repeatable
+    wave spawns without end.  Within the one config, each spawn action's ``spawnCount``
+    adds up.
+    """
+    if len(configs) != 1:
+        return None
+    config = configs[0]
+    if any(
+        isinstance(wave, dict) and wave.get("repeatable")
+        for wave in (config.get("waveMap") or {}).values()
+    ):
+        return None
+    counts: dict[str, int] = {}
+    for entry, action in _wave_spawn_actions(config):
+        enemy_id = str(entry.get("enemyId") or "")
+        spawn_count = _optional_int(action.get("spawnCount"))
+        if enemy_id and spawn_count and spawn_count > 0:
+            counts[enemy_id] = counts.get(enemy_id, 0) + spawn_count
+    return counts
+
+
+def _wave_spawn_actions(
+    config: dict[str, Any],
+) -> tuple[tuple[dict[str, Any], dict[str, Any]], ...]:
+    """``(library entry, action)`` for every non-paused wave action that places an entry."""
     library = [row for row in config.get("enemyLibrary") or () if isinstance(row, dict)]
     by_key = {row.get("key"): row for row in library}
-    entries: list[dict[str, Any]] = []
+    entries: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for wave in (config.get("waveMap") or {}).values():
         if not isinstance(wave, dict):
             continue
@@ -1111,7 +1148,7 @@ def _wave_library_entries(config: dict[str, Any]) -> tuple[dict[str, Any], ...]:
                     continue
                 library_enemy = by_key.get(action.get("libraryKey"))
                 if library_enemy is not None:
-                    entries.append(library_enemy)
+                    entries.append((library_enemy, action))
     return tuple(entries)
 
 

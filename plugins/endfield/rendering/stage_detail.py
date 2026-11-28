@@ -542,7 +542,7 @@ def enemy_tags(enemy: StageEnemy) -> list[str]:
     tags = []
     if enemy.level is not None:
         tags.append(f"Lv.{enemy.level}")
-    if enemy.count is not None and enemy.count > 1:
+    if enemy.count:
         tags.append(f"{enemy.count} 只")
     return tags
 
@@ -878,6 +878,8 @@ def enemy_panel(variant: StageVariant, art: cc.ChallengeArt, unreachable: int, *
         return None
     solo = is_solo_boss(enemies) and not waves
     count = "首领单位" if solo else f"{len(enemies)} 种敌人"
+    if not solo and enemies and all(enemy.count for enemy in enemies):
+        count = f"{count} · 共 {sum(enemy.count or 0 for enemy in enemies)} 只"
     if count_prefix:
         count = f"{count_prefix} · {count}"
     parts: list[Any] = [section_head("敌人资料", count)]
