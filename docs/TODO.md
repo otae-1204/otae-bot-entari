@@ -273,13 +273,13 @@
 - [x] **档案预览脚本顶层导入插件包，会打开凭据库**；改为独立加载（`2df7d55`）。账号详情预览脚本同样改为独立加载（`1327beb`）。
 - [x] **帮助插画 `school.png` / `wedding.png` 实为 JPEG**，扩展名改回 `.jpg`，重出预渲染帮助图（`5d10ec8`）。
 - [x] **`stop.bat` 直接强杀 bot，Entari 的 Cleanup 从不执行**（客户端不关闭、磁盘缓存写队列丢失）；改为先发 Ctrl+C、20 秒后再强杀，bot 启动时恢复对 Ctrl+C 的响应（`54c4532`）。
+- [x] **抽卡预览脚本顶层导入插件包，会打开凭据库**；改写为新抽卡分析卡的预览并按独立包加载（`47f8962`）。
 
 还没修的：
 
 - [ ] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。
 - [ ] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。
 - [ ] **档案库：存储快照里的档案名仍是原始文本**。AKEData 部分档案名带 `<@nar.mark>` 标记与零宽字符；新卡出图时已清理，但快照与文字版回退仍是原样，需确认文字版是否会露出。
-- [ ] **抽卡预览脚本打开凭据库**。`scripts/render/render_endfield_gacha_preview.py` 顶层 `import plugins.endfield.*`，会触发插件 `__init__` 打开 `data/endfield/endfield.db`；应改成和其他预览脚本一样按独立包加载。
 - [ ] **干员数据：`OperatorView.talents / potentials[].description` 仍是压扁的文本**。新干员卡改读 `detail` 里保留换行的版本，其他调用方仍拿到压扁的旧文本。
 - [ ] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。
 - [ ] **账号详情：没有理智数据时统计块写「已回满」**。`account/detail/service.py` 的 `_stamina_note` 在 `dungeon.maxTs` 或 `currentTs` 缺失时也返回「已回满」，于是出现数值「--」配注释「已回满」；缺数据时应留空。
@@ -296,10 +296,11 @@
 迁移本身还没收尾的事：
 
 - [ ] **render-server 在 Windows 上实测**。启停与守护脚本只用假服务测过；真实 render-server 需要先在 em 上装 pnpm、按 `vendor/wheels` 里 SDK 的提交构建；开机自启（计划任务）在生产环境未试（按约定暂不在生产试）。
-- [ ] **`shell.text` 丢掉 `wrap=False`**。`shell._style` 把值为 `False` 的样式一律删掉，各卡传的 `wrap=False` 都没写进文档，窄列里的数字（如 36px 的「100%」）会在 % 前折行。使用率卡用本地 `_text` 绕开（`6c225a5`）；改 shell 时需重出所有已迁卡的预览核对尺寸。
+- [x] **`shell.text` 丢掉 `wrap=False`**。`shell._style` 把值为 `False` 的样式一律删掉，各卡传的 `wrap=False` 都没写进文档，窄列里的数字（如 36px 的「100%」）会在 % 前折行。使用率卡用本地 `_text` 绕开（`6c225a5`）；改 shell 时需重出所有已迁卡的预览核对尺寸。（`60cea8e`：已迁卡 167 张预览前后逐像素比对，只有资源流水 long-names 的一行不再折行；使用率卡的本地绕行已删）
 - [ ] **合并前补 changelog**。`feat/afterglow-phase0` 上的提交都还没收进 `plugins/changelog/changelog.json`，`scripts/generate_changelog.py --check` 不通过。
 - [x] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽），目前没有卡在用；B 组用到前要改。（ecb6240，账号详情卡起用）
 - [ ] **账号详情卡请求体大、满页出图慢**。图片都以 data URI 内联，12 位干员约 3 MB、37 位约 9 MB、60 位一页约 14.5 MB；开发机上 37 位出图约 6.8 s、60 位约 15 s（多在光栅化），接近 `otae.render.timeout` 30 s 的一半。生产机实测后再定：分页阈值降到 40、图片改走 localRoot 镜像，或宽卡用 1.5 倍。
+- [ ] **抽卡分析重度账号出图慢**。1920 宽、每页约 3840×7300 的满页在开发机上单页 6–9 s（多在光栅化），预览里 5 页的重度账号同时出图约 16.5 s；定稿同数据的普通账号一页约 3.8 s、请求体 870 KiB，重度账号每页 1.5–3 MB。生产机实测后再定：满页用 1.5 倍像素比，或把 `GACHA_PAGE_MAX_HEIGHT` 调低。
 
 上游 Afterglow 的问题（本仓库已绕开）：
 
