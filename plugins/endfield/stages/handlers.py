@@ -12,8 +12,8 @@ from ..catalog.commands import (
     score_candidate,
 )
 from ..rendering.stage_catalog import draw_stage_catalog_cards
+from ..rendering.stage_detail import draw_stage_card
 from ..state import stage_service
-from .draw import draw_stage_card
 
 
 async def _resolve_stage_candidates_akedata(query: str) -> list[EndfieldCandidate]:

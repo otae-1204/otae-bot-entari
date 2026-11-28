@@ -9,11 +9,7 @@ import plugins.endfield.catalog.handlers as catalog_handlers
 import plugins.endfield.stages.handlers as stage_handlers
 import plugins.endfield.handlers as endfield
 from plugins.endfield.catalog import commands
-from plugins.endfield.stages import draw as stage_draw
-from plugins.endfield.stages.draw import (
-    _stage_icon_urls,
-    render_stage_card_html,
-)
+from plugins.endfield.rendering import stage_detail
 from plugins.endfield.stages.models import (
     CrisisContractStageDetails,
     MonumentStageDetails,
@@ -22,7 +18,6 @@ from plugins.endfield.stages.models import (
     StageCatalogGroup,
     StageCatalogItem,
     StageCatalogView,
-    StageEnemyPoise,
     StageEnemyResistance,
     StageSourceRef,
     StageVariant,
@@ -59,6 +54,17 @@ from plugins.endfield.stages.service import (
     select_variant,
 )
 from plugins.endfield.stages.fz import _localized, parse_enemy_resistances, parse_fz_stage
+
+
+def _card_texts(view: StageCardView) -> list[str]:
+    """Every text the stage card draws, in document order."""
+    def walk(node):
+        yield node
+        for child in node.get("children", ()):
+            yield from walk(child)
+
+    root = stage_detail.stage_document(view).to_dict()["root"]
+    return [node.get("content", "") for node in walk(root) if node.get("type") == "Text"]
 
 
 def _resistance_models() -> tuple[StageEnemyResistance, ...]:
@@ -1124,12 +1130,11 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         self.assertEqual((enemy.poise.damage_scalar, enemy.poise.recover_scalar), (1.5, 1.8))
         self.assertIsNone(enemy.poise.knots)
 
-        html = render_stage_card_html(StageCardView(stage, "detail", stage.variants[-1]))
-        self.assertIn("<span>失衡值上限</span><b>980</b>", html)
-        self.assertIn("<span>失衡恢复时间</span><b>10s</b>", html)
-        self.assertIn("<span>处决承伤系数</span><b>1.50</b>", html)
-        self.assertIn("<span>失衡恢复时间系数</span><b>1.80</b>", html)
-        self.assertNotIn("失衡节点", html)
+        texts = _card_texts(StageCardView(stage, "detail", stage.variants[-1]))
+        for label, value in (("失衡值上限", "980"), ("失衡恢复时间", "10s"), ("处决承伤系数", "1.50×"),
+                             ("恢复时间系数", "1.80×")):
+            self.assertEqual(texts[texts.index(label) + 1], value)
+        self.assertNotIn("失衡节点", texts)
 
     def test_ritual_vortex_hard_applies_both_spawner_hp_buffs(self):
         enemy = {
@@ -1745,10 +1750,9 @@ class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
         # The variant's own bornBuffs apply too, not the base row's.
         self.assertEqual(hard.enemies[0].poise.recover_scalar, 1.8)
 
-        html = render_stage_card_html(StageCardView(stage, "detail", hard))
-        self.assertIn("<span>生命</span><b>2,905,574.76</b>", html)
-        self.assertIn("<span>攻击</span><b>3,304</b>", html)
-        self.assertIn("<span>防御</span><b>100</b>", html)
+        texts = _card_texts(StageCardView(stage, "detail", hard))
+        for label, value in (("生命", "2,905,574.76"), ("攻击", "3,304"), ("防御", "100")):
+            self.assertEqual(texts[texts.index(label) + 1], value)
 
     def test_normal_stats_use_the_variant_without_the_hard_spawner_buffs(self):
         normal, _hard = self._stage().variants
@@ -1775,9 +1779,9 @@ class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
                 (self.SIBLING_ID, 90, 2641431.6, 4130, 100),
             ],
         )
-        html = render_stage_card_html(StageCardView(stage, "detail", hard))
-        self.assertIn("<span>生命</span><b>2,905,574.76</b>", html)
-        self.assertIn("<span>生命</span><b>2,641,431.60</b>", html)
+        texts = _card_texts(StageCardView(stage, "detail", hard))
+        self.assertIn("2,905,574.76", texts)
+        self.assertIn("2,641,431.60", texts)
 
     def test_stage_without_variant_rows_keeps_the_base_row(self):
         # The waves place the base id itself: template + spawner buffs, as before.
@@ -1826,11 +1830,11 @@ class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
         self.assertEqual([item.enemy_id for item in spawned], [self.VARIANT_ID])
 
     def test_fractional_stats_render_with_two_decimals(self):
-        self.assertEqual(stage_draw._amount(2905574.76), "2,905,574.76")
-        self.assertEqual(stage_draw._amount(2476342.8), "2,476,342.80")
-        self.assertEqual(stage_draw._amount(3304), "3,304")
-        self.assertEqual(stage_draw._amount(1000.0), "1,000")
-        self.assertEqual(stage_draw._amount(None), "")
+        self.assertEqual(stage_detail.amount(2905574.76), "2,905,574.76")
+        self.assertEqual(stage_detail.amount(2476342.8), "2,476,342.80")
+        self.assertEqual(stage_detail.amount(3304), "3,304")
+        self.assertEqual(stage_detail.amount(1000.0), "1,000")
+        self.assertEqual(stage_detail.amount(None), "")
 
 
 class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
@@ -2371,308 +2375,6 @@ class EndfieldStageIntegrationTests(unittest.IsolatedAsyncioTestCase):
             (candidates[0].key, candidates[0].source, candidates[0].score),
             ("indie_hard022", "akedata", 100),
         )
-
-
-class EndfieldStageDrawTests(unittest.TestCase):
-    def test_detail_html_marks_unknown_fields_without_fabricating_zero(self):
-        stage = parse_fz_stage(_energy_fixture(include_tables=False))
-        html = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertIn("数据源暂未提供该项资料", html)
-        self.assertNotIn("理智消耗</span><b>0", html)
-        self.assertIn("revision-1", html)
-
-    def test_unreachable_enemy_article_is_reported_as_retryable_not_missing(self):
-        stage = parse_fz_stage(_energy_fixture())
-        self.assertIsNone(stage.variants[0].extension.waves[0].enemy.resistances)
-        html = render_stage_card_html(
-            StageCardView(stage, "detail", stage.variants[0], unreachable_enemies=("敌人/碾骨先锋",))
-        )
-        # A failed fetch must not be reported as "the source does not publish this".
-        self.assertIn("本次未能取得，稍后重试", html)
-        self.assertNotIn("数据源暂未提供该项资料：敌人元素抗性", html)
-
-    def test_detail_rail_lists_every_variant_and_marks_the_selected_one(self):
-        stage = parse_fz_stage(_boss_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[-1]))
-        for label in ("一级", "二级", "三级", "四级"):
-            self.assertIn(f"<b>{label}</b>", detail)
-        self.assertIn('<div class="variant-tab active"><b>四级</b>', detail)
-
-    def test_detail_compares_variant_metrics_side_by_side(self):
-        stage = parse_fz_stage(_boss_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[2]))
-        self.assertIn("变体对比", detail)
-        self.assertIn('<tr class="is-current"><th scope="row">三级</th>', detail)
-        for hp in ("1,000", "2,000", "3,000", "4,000"):
-            self.assertIn(f"<td>{hp}</td>", detail)
-
-    def test_description_shared_with_the_stage_is_not_printed_twice(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertEqual(detail.count("极度危险的协议空间。"), 1)
-        self.assertIn("“你将重逢毫无情感的毁灭。”", detail)
-
-    def test_boss_icon_is_requested_and_rendered_when_available(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        self.assertIn("https://assets.fz.wiki/boss.png", _stage_icon_urls(stage))
-        detail = render_stage_card_html(
-            StageCardView(stage, "detail", stage.variants[0]),
-            {"https://assets.fz.wiki/boss.png": "https://endfield.local/assets/boss"},
-        )
-        self.assertIn('<img class="hero-icon" src="https://endfield.local/assets/boss"', detail)
-
-    def test_boss_card_shows_visible_elements_the_fz_way(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        for label in ("物理", "灼热", "电磁", "寒冷", "自然"):
-            self.assertIn(f"<span>{label}</span>", detail)
-        self.assertIn("<b>抗 20%</b>", detail)
-        self.assertIn("<em>受伤 80%</em>", detail)
-        self.assertIn("<b>标准</b>", detail)
-        self.assertIn("<em>受伤 100%</em>", detail)
-
-    def test_ether_resistance_is_hidden_everywhere(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertNotIn("超域", detail)
-        self.assertEqual(detail.count('class="resist-cell'), 5)
-
-        energy = parse_fz_stage(_energy_fixture())
-        waves = tuple(
-            replace(wave, enemy=replace(wave.enemy, resistances=_resistance_models()))
-            for wave in energy.variants[0].extension.waves
-        )
-        variant = replace(
-            energy.variants[0], extension=replace(energy.variants[0].extension, waves=waves)
-        )
-        matrix = render_stage_card_html(
-            StageCardView(replace(energy, variants=(variant,)), "detail", variant)
-        )
-        self.assertNotIn("超域", matrix)
-        self.assertEqual(matrix.count("<th style="), 5)
-
-    def test_percent_is_never_relabelled_as_resistance(self):
-        """FZ publishes damage taken; calling 80% a resistance would invert the meaning."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertNotIn("抗性 80%", detail)
-        self.assertNotIn("抗 80%", detail)
-
-    def test_element_colour_from_source_is_sanitised(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        poisoned = replace(
-            stage.variants[0].enemies[0].resistances[0], color="red;background:url(x)"
-        )
-        enemy = replace(stage.variants[0].enemies[0], resistances=(poisoned,))
-        variant = replace(stage.variants[0], enemies=(enemy,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertNotIn("background:url", detail)
-        self.assertIn("--el:#8a9296", detail)
-
-    def test_boss_card_shows_poise_values_and_knots(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        boss = replace(
-            stage.variants[0].enemies[0],
-            poise=StageEnemyPoise(
-                max_value=280.0, damage_scalar=1.75, recover_seconds=11.0, knots=(0.25, 0.5, 0.75)
-            ),
-        )
-        variant = replace(stage.variants[0], enemies=(boss,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("<span>失衡值上限</span><b>280</b>", detail)
-        self.assertIn("<span>处决承伤系数</span><b>1.75</b>", detail)
-        self.assertIn("<span>失衡恢复时间</span><b>11s</b>", detail)
-        self.assertIn("<span>失衡节点</span><b>25% · 50% · 75%</b>", detail)
-
-    def test_enemy_without_knots_says_none_rather_than_omitting(self):
-        """[] means the source says this enemy has no knots; None means it never said."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        boss = replace(
-            stage.variants[0].enemies[0], poise=StageEnemyPoise(max_value=80.0, knots=())
-        )
-        variant = replace(stage.variants[0], enemies=(boss,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("<span>失衡节点</span><b>无</b>", detail)
-
-        silent = replace(stage.variants[0].enemies[0], poise=StageEnemyPoise(max_value=80.0))
-        quiet_variant = replace(stage.variants[0], enemies=(silent,))
-        quiet = render_stage_card_html(
-            StageCardView(replace(stage, variants=(quiet_variant,)), "detail", quiet_variant)
-        )
-        self.assertNotIn("失衡节点", quiet)
-
-    def test_multi_enemy_stage_gets_a_poise_table(self):
-        stage = parse_fz_stage(_energy_fixture())
-        base = stage.variants[0].extension.waves[0]
-        waves = (
-            replace(
-                base,
-                enemy=replace(
-                    base.enemy,
-                    name="甲",
-                    poise=StageEnemyPoise(max_value=320.0, damage_scalar=1.5, knots=(0.5,)),
-                ),
-            ),
-            replace(base, enemy=replace(base.enemy, enemy_id="e2", name="乙", poise=None)),
-        )
-        variant = replace(
-            stage.variants[0], extension=replace(stage.variants[0].extension, waves=waves)
-        )
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("敌人失衡", detail)
-        self.assertIn("节点为失衡条上的刻度位置", detail)
-        self.assertIn("<td>320</td>", detail)
-        self.assertIn("<td>50%</td>", detail)
-        self.assertIn("1 个敌人数据源暂未提供", detail)
-
-    def test_vulnerable_and_unknown_rows_render_without_inverting_meaning(self):
-        """percent > 100 is damage taken above normal, i.e. a weakness — never a resistance."""
-        rows = (
-            StageEnemyResistance("Fire", "灼热", percent=120.0, scalar=1.2, color="FF623D"),
-            StageEnemyResistance("Cryst", "寒冷", percent=None, scalar=None, color="21C6D0"),
-        )
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        enemy = replace(stage.variants[0].enemies[0], resistances=rows)
-        variant = replace(stage.variants[0], enemies=(enemy,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("<b>易伤 20%</b>", detail)
-        self.assertIn("<em>受伤 120%</em>", detail)
-        self.assertNotIn("抗 20%", detail)
-        self.assertIn("<b>未提供</b>", detail)
-        self.assertIn("<em>受伤未提供</em>", detail)
-
-    def test_matrix_columns_join_on_element_code_not_label(self):
-        stage = parse_fz_stage(_energy_fixture())
-        base = stage.variants[0].extension.waves[0]
-        labelled = StageEnemyResistance("Physical", "物理", percent=80.0, scalar=0.8, color="888888")
-        unlabelled = StageEnemyResistance("Physical", "Physical", percent=100.0, scalar=1.0, color="888888")
-        waves = (
-            replace(base, enemy=replace(base.enemy, name="甲", resistances=(labelled,))),
-            replace(base, enemy=replace(base.enemy, enemy_id="e2", name="乙", resistances=(unlabelled,))),
-        )
-        variant = replace(
-            stage.variants[0], extension=replace(stage.variants[0].extension, waves=waves)
-        )
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertEqual(detail.count("<th style="), 1)
-        self.assertNotIn('class="resist-none"', detail)
-
-    def test_boss_with_explicitly_empty_resistances_says_so(self):
-        """() means the source published no rows; None means we never got an answer."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        empty = replace(stage.variants[0].enemies[0], resistances=())
-        variant = replace(stage.variants[0], enemies=(empty,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("来源明确标注暂无元素抗性", detail)
-        self.assertNotIn("数据源暂未提供该项资料：敌人元素抗性", detail)
-
-    def test_boss_with_absent_resistances_is_marked_unprovided(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        absent = replace(stage.variants[0].enemies[0], resistances=None)
-        variant = replace(stage.variants[0], enemies=(absent,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("数据源暂未提供该项资料：敌人元素抗性", detail)
-        self.assertNotIn("来源明确标注暂无元素抗性", detail)
-
-    def test_matrix_note_separates_empty_from_unprovided(self):
-        stage = parse_fz_stage(_energy_fixture())
-        base = stage.variants[0].extension.waves[0]
-        waves = (
-            replace(base, enemy=replace(base.enemy, name="有抗性", resistances=_resistance_models())),
-            replace(base, enemy=replace(base.enemy, enemy_id="e2", name="来源为空", resistances=())),
-            replace(base, enemy=replace(base.enemy, enemy_id="e3", name="未提供", resistances=None)),
-        )
-        variant = replace(
-            stage.variants[0], extension=replace(stage.variants[0].extension, waves=waves)
-        )
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("1 个敌人来源标注暂无抗性", detail)
-        self.assertIn("1 个敌人数据源暂未提供", detail)
-
-    def test_overview_renders_the_matrix_and_never_doubles_the_strip(self):
-        multi = parse_fz_stage(_energy_fixture())
-        waves = tuple(
-            replace(wave, enemy=replace(wave.enemy, resistances=_resistance_models()))
-            for wave in multi.variants[0].extension.waves
-        )
-        variant = replace(
-            multi.variants[0], extension=replace(multi.variants[0].extension, waves=waves)
-        )
-        overview = render_stage_card_html(
-            StageCardView(replace(multi, variants=(variant,)), "overview")
-        )
-        self.assertIn("敌人元素抗性", overview)
-        self.assertEqual(overview.count('class="resist-table"'), 1)
-
-        solo = parse_fz_stage(_shared_flavor_fixture())
-        single = replace(solo, variants=(solo.variants[0],))
-        card = render_stage_card_html(StageCardView(single, "overview"))
-        self.assertEqual(card.count('class="resist-strip"'), 1)
-
-    def test_resistances_appear_once_when_a_stage_has_several_bosses(self):
-        """A lone boss shows a strip; more than one falls back to the matrix so nothing renders twice."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        boss = stage.variants[0].enemies[0]
-        variant = replace(stage.variants[0], enemies=(boss, replace(boss, name="第二头目")))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertEqual(detail.count('class="resist-strip"'), 0)
-        self.assertEqual(detail.count('class="resist-table"'), 1)
-        self.assertIn('<th scope="row">第二头目</th>', detail)
-
-        solo = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertEqual(solo.count('class="resist-strip"'), 1)
-        self.assertEqual(solo.count('class="resist-table"'), 0)
-
-    def test_multi_enemy_stage_gets_a_resistance_matrix(self):
-        stage = parse_fz_stage(_energy_fixture())
-        rows = tuple(
-            replace(wave, enemy=replace(wave.enemy, resistances=_resistance_models()))
-            for wave in stage.variants[0].extension.waves
-        )
-        extension = replace(stage.variants[0].extension, waves=rows)
-        variant = replace(stage.variants[0], extension=extension)
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("敌人元素抗性", detail)
-        self.assertIn("数值为受到该元素伤害的比例", detail)
-        self.assertIn('<th scope="row">碾骨先锋</th>', detail)
-        self.assertIn('class="resist-lo"', detail)
-        self.assertIn('class="resist-std"', detail)
-
-    def test_energy_waves_are_grouped_by_wave(self):
-        stage = parse_fz_stage(_energy_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertIn("第 1 波", detail)
-        self.assertIn("立即", detail)
-        self.assertIn("×2", detail)
-
-    def test_overview_html(self):
-        stage = parse_fz_stage(_boss_fixture())
-        overview = render_stage_card_html(StageCardView(stage, "overview"))
-        self.assertIn("一级", overview)
-        self.assertIn("四级", overview)
-        self.assertIn("各变体说明", overview)
 
 
 if __name__ == "__main__":

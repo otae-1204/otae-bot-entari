@@ -3,7 +3,7 @@ stage_detail/。
 
 两张关卡卡的定稿共用一层外观：小标 ``ENDFIELD / AKEDATA``、水印 STAGES（§8）、页面间距 20、24px 小节标题
 （标题 + 淡出细线 + 右侧计数）、页脚「数据来源 AKEData · 发送 ``/ef 副本 …`` …」（指令用 ``<code>`` 加粗、
---text-2）与右侧「更新 2026-11-14 10:02」。这里放这些部件；目录版面在 ``stage_catalog.py``，详情卡迁移时复用。
+--text-2）与右侧「更新 2026-11-14 10:02」。这里放这些部件；目录版面在 ``stage_catalog.py``，详情版面在 ``stage_detail.py``。
 
 定稿的 @font-face 把 500–600 映射到 HarmonyOS Sans SC Medium（不是 Regular），这两张卡的 500 字重照用 Medium。
 注释里的 ``.xxx`` 是定稿的 CSS 类。
