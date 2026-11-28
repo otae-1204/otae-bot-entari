@@ -355,9 +355,9 @@
   - [x] `render_catalog_html` 没加载 `CatalogItem.icon_url`；占比低于 1% 应显示 `<1%`；组内全员相同的副标不要逐卡重复。（`0d05419`：新卡接上真图标、写 `<1%`、副标全组相同时不印）
   - [ ] 「功能设备」里「滑索架」同名两条，新卡照数据画两张，没有区分。
 - 随机图鉴 / 图鉴条目详情
-  - [ ] 工业物品补接 `FactoryMachineCraftTable` + `FactoryBuildingTable`，展示生产配方与下游用途。
-  - [ ] 词条说明里内嵌的 `<image=…>` 元素图标被剥掉后残留「（//）」，应清理或换成元素名。
-  - [ ] 敌人无名能力改行内 `01` / `02` 编号，不印「无名能力」；表头副标隐藏内部 ID（如 `eny_0051_rodin`、`ba.frozen`）。
+  - [x] 工业物品补接 `FactoryMachineCraftTable` + `FactoryBuildingTable`，展示生产配方与下游用途。（`d0dfeb4` 数据，`fb745f9` 卡片）
+  - [x] 词条说明里内嵌的 `<image=…>` 元素图标被剥掉后残留「（//）」，应清理或换成元素名。（`00cb8a3`：换成元素名）
+  - [x] 敌人无名能力改行内 `01` / `02` 编号，不印「无名能力」；表头副标隐藏内部 ID（如 `eny_0051_rodin`、`ba.frozen`）。（`fb745f9`）
 - 版本日历（自绘）
   - [ ] `calendar/draw.py` 在暗底白字条目上叠了白色遮罩（`.entry-art-shade`），十余条标题白底白字看不见。
   - [ ] `current.json` 的「染赤申领」指向 1.3 武器池 `weponbox_1_3_2`，被 AKEData 覆盖后在 1.4 日历里缩成细缝。
