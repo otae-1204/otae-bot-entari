@@ -897,6 +897,17 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
             self.assertEqual(stage.name, name)
             self.assertIn(name, stage.aliases)
 
+    def test_stage_facts_carry_no_internal_ids(self):
+        version, tables = _akedata_fixture()
+        series, dungeons, texts, activities = self._same_named_tables()
+        contract = parse_akedata_stage(version, "indie_contract001", series, dungeons, texts, *tables[3:],
+                                       activity_names=activities)
+        # An unnamed series (indie_group_ccdg) gets no 关卡系列 fact; no variant carries its dungeon id.
+        self.assertEqual(contract.facts, ())
+        self.assertEqual([variant.facts for variant in contract.variants], [()])
+        guided = parse_akedata_stage(version, "dung01_wrdg001_guide", series, dungeons, texts, *tables[3:])
+        self.assertEqual([(fact.label, fact.value) for fact in guided.facts], [("关卡系列", "谷地像差")])
+
     def test_short_forms_and_exact_names_pick_one_same_named_stage(self):
         def item(title, name, family="other", family_name="其他玩法"):
             return StageCatalogItem(title, name, family, family_name, "r", "u", source="akedata")

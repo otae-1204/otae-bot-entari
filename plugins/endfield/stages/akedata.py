@@ -455,7 +455,8 @@ def parse_akedata_stage(
     if not records or series is None:
         raise StageDataIncomplete(f"AkeData 数据源中未包含关卡“{key}”的详细数据。")
     series_id = str(series.get("id") or "")
-    series_name = _translated(series.get("name"), text_table) or series_id
+    own_series_name = _translated(series.get("name"), text_table)
+    series_name = own_series_name or series_id
     representative = records[0]
     family_key, family_name = _akedata_family(representative, series)
     base_name = _record_group_name(records, series_name, family_name, text_table)
@@ -534,7 +535,8 @@ def parse_akedata_stage(
         extension=extension,
         icon_url=_first_enemy_icon(variants),
         template_name=str(representative.get("dungeonCategory") or "DungeonTable"),
-        facts=(StageFact("关卡系列", series_name),) if series_name else (),
+        # Only a name the series really has: an unnamed series would print its internal id (indie_group_ccdg).
+        facts=(StageFact("关卡系列", own_series_name),) if own_series_name else (),
     )
 
 
@@ -586,7 +588,6 @@ def _variant(
         ),
         rewards=rewards,
         reward_sets=reward_sets,
-        facts=(StageFact("关卡 ID", dungeon_id),),
     )
 
 
