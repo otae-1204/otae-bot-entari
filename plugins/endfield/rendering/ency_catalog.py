@@ -347,8 +347,8 @@ def others_panel(view: EncyclopediaCatalogView):
     if not rest:
         return None
     opened = any(group.items for group in view.groups)
-    if view.group_label:
-        title = f"其他{view.group_label}" if opened else f"按{view.group_label}"
+    if view.group_label:  # 「强度」 / 「阵营」: the opened group sits in its own panel above
+        title = view.group_label
     else:
         title = "其他分组" if opened else "全部分组"
     count = f"{len(rest)} 个分组 · 共 {sum(g.count for g in rest)} 条" if opened else f"{len(rest)} 个分组"
@@ -359,7 +359,7 @@ def facet_panel(view: EncyclopediaCatalogView):
     """The other grouping (敌人: 阵营 next to 强度) as count cells, in its own order."""
     if not view.facet_groups:
         return None
-    return panel(section_head(f"按{view.facet_label}", f"{len(view.facet_groups)} 个分组"),
+    return panel(section_head(view.facet_label, f"{len(view.facet_groups)} 个分组"),
                  grid([group_card(g, view.total) for g in view.facet_groups], group_columns(len(view.facet_groups))))
 
 
