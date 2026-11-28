@@ -384,6 +384,8 @@ async def _resolve_candidates_from_sources(
             errors.append(exc)
             logger.warning(f"[endfield] {source_label(source)} resolver failed for {kind} {query}: {exc}")
             continue
+        except ExitState:
+            raise
         except Exception as exc:
             logger.warning(f"[endfield] {source_label(source)} resolver failed for {kind} {query}: {exc}")
             continue
@@ -701,6 +703,8 @@ async def _resolve_operator_candidates_fz(query: str) -> list[EndfieldCandidate]
     professions: dict[str, str] = {}
     try:
         catalog = build_fz_operator_catalog_view(await client.fz_article_by_title("干员"))
+    except ExitState:
+        raise
     except Exception:
         catalog = None
     if catalog is not None:

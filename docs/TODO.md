@@ -299,7 +299,7 @@
 - [ ] **使用率：@群友 查历史总使用率时比例被截到 100%**。`build_history_report` 个人口径把样本数记成 1（`sample_count=1`），干员使用率 = 使用次数 ÷ 1，合并几期后常大于 1，卡上被截成 100%，前几名全是 100%；应改用这个人的记录条数做分母，或个人口径只写次数不写比例。
 - [ ] **持有率：「按职业平均收集率」的行序是职业名的字符序**。`_collection_summaries` 按 `label` 排序（先锋、术师、突击、近卫、辅助、重装），既不是游戏里的职业顺序，也不是定稿里的顺序；可按 AKEData 的职业 ID 排。
 
-- [ ] **图鉴 / 关卡候选解析缺 `except ExitState: raise`**。`catalog/handlers.py` 的 `_resolve_candidates_from_sources`（约第 387 行，`/ef 副本` 带来源时也走这里）与 FZ 干员目录候选（约第 704 行）直接 `except Exception`，按约定前面要先放过 `ExitState`。
+- [x] **图鉴 / 关卡候选解析缺 `except ExitState: raise`**。`catalog/handlers.py` 的 `_resolve_candidates_from_sources`（约第 387 行，`/ef 副本` 带来源时也走这里）与 FZ 干员目录候选（约第 704 行）直接 `except Exception`，按约定前面要先放过 `ExitState`。（已修）
 
 - [ ] **运行状态卡的出图统计只看浏览器**。`/status` 的「平均出图 / P95」与「图片渲染 排队」读的是 `browser.render_timing_snapshot` / `browser_queue_snapshot`；改走 render-server 的卡（help、状态、统计、更新日志、已迁的终末地卡）不计入，迁得越多越失真。需要 `afterglow.render_png` 记耗时，状态卡合并两边或改看 render-server `/health`。
 
