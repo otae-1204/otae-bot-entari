@@ -184,6 +184,12 @@ def real_categories(reports: dict):
     return monument, echo
 
 
+def rescaled(operator, sample: int):
+    """The operator in a smaller pool: its count scaled down, the rate recomputed from it."""
+    used = max(1, round(operator.usage_rate * sample))
+    return replace(operator, used_count=used, sample_count=sample, usage_rate=used / sample)
+
+
 def cases() -> dict:
     reports = load_reports()
     stage, history = reports["stage"], reports["history"]
@@ -193,8 +199,7 @@ def cases() -> dict:
     out["real-categories-echoes"] = echo
     out["echoes-history"] = replace(history, family="war_echo", difficulty="cruel")
     out["group-scope"] = replace(stage, scope="group", sample_count=14, bound_role_count=19, coverage=14 / 19,
-                                 operators=tuple(replace(op, sample_count=14, used_count=max(1, round(op.usage_rate * 14)))
-                                                 for op in stage.operators[:6]),
+                                 operators=tuple(rescaled(op, 14) for op in stage.operators[:6]),
                                  teams=stage.teams[:2], team_combo_total=9, regions=("cn", "asia"))
     out["personal-history"] = replace(history, scope="group", subject_label="个人统计", sample_count=1,
                                       recorded_role_count=1, bound_role_count=1, period_count=6,
@@ -223,8 +228,7 @@ def cases() -> dict:
     out["overview-5"] = overview("monument", "死寂争鸣", "hard", m6[:5], 403)
     out["overview-group"] = overview("monument", "丰碑留名·魇林", "hard", tuple(
         replace(s, sample_count=max(1, s.sample_count // 30), bound_role_count=19,
-                operators=tuple(replace(op, used_count=round(op.usage_rate * max(1, s.sample_count // 30)),
-                                        sample_count=max(1, s.sample_count // 30)) for op in s.operators))
+                operators=tuple(rescaled(op, max(1, s.sample_count // 30)) for op in s.operators))
         for s in matrix_stages(MATRICES["m4"], 19, "hard")) + (
         Summary("受缚之影·残", "x-low", "hard", 2, True, (), 19, ()),), 14, bound=19, scope="group",
         regions=("cn", "asia"))
