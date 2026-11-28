@@ -11,9 +11,11 @@ sys.path.insert(0, str(ROOT))
 
 from plugins.endfield.providers.warfarin import WarfarinClient
 from plugins.endfield.catalog.commands import score_candidate
-from plugins.endfield.stages.draw import draw_stage_card, draw_stage_catalog_cards
+from plugins.endfield.rendering.stage_catalog import draw_stage_catalog_cards
+from plugins.endfield.stages.draw import draw_stage_card
 from plugins.endfield.stages.service import EndfieldStageService
 from otae_bot.infrastructure.http.client import close_http_client
+from otae_bot.infrastructure.rendering.afterglow import close_render_client
 from otae_bot.infrastructure.rendering.browser import close_browser
 
 
@@ -81,6 +83,7 @@ async def async_main() -> None:
     finally:
         await close_http_client()
         await close_browser()
+        await close_render_client()
 
 
 if __name__ == "__main__":

@@ -2,21 +2,22 @@ from __future__ import annotations
 
 import html
 from collections.abc import Mapping
-from functools import partial
 from time import perf_counter
 
 from loguru import logger
 
+from otae_bot.infrastructure.rendering.browser import (
+    BrowserResource,
+    screenshot_timing,
+    screenshot_web_element,
+)
 from otae_bot.infrastructure.rendering.executor import run_image_render
-from otae_bot.infrastructure.rendering.browser import BrowserResource, screenshot_timing, screenshot_web_element
-from otae_bot.infrastructure.rendering.pages import render_pages
 from otae_bot.infrastructure.rendering.temp_files import schedule_temp_file_cleanup
 
 from ..cold_start import REMOTE_ASSET_NAMESPACE, note_remote_assets
 from ..rendering.cards import (
     _prepare_assets,
     _write_temp_html,
-    is_height_limit_error,
     optimize_png_container,
 )
 from .models import (
@@ -26,8 +27,6 @@ from .models import (
     StageBlock,
     StageBlockEntry,
     StageCardView,
-    StageCatalogGroup,
-    StageCatalogView,
     StageEnemy,
     StageEnemyPoise,
     StageEnemyResistance,
@@ -38,11 +37,8 @@ from .models import (
     StageWave,
 )
 
-
 STAGE_CARD_WIDTH = 1500
 STAGE_CARD_MAX_HEIGHT = 12000
-# Tried in order once a single catalog image overflows; the first budget that fits wins.
-STAGE_CATALOG_PAGE_BUDGETS = (120, 80, 50)
 
 # Ether is deliberately not shown; matched on the stable code with the label as a fallback.
 HIDDEN_RESIST_ELEMENTS = frozenset({"Ether"})
@@ -65,7 +61,6 @@ _CARD_OVERFLOW_SELECTORS = (
 # A block that would dominate the card is trimmed rather than allowed to push it over
 # the height limit; the note always states how many rows were left out.
 BLOCK_ENTRY_BUDGET = 24
-_CATALOG_OVERFLOW_SELECTORS = (".stage-family", ".catalog-item")
 
 
 async def draw_stage_card(view: StageCardView) -> bytes:
@@ -77,88 +72,6 @@ async def draw_stage_card(view: StageCardView) -> bytes:
         _CARD_OVERFLOW_SELECTORS,
         "stage",
         prepared.resources,
-    )
-
-
-async def draw_stage_catalog_card(view: StageCatalogView) -> bytes:
-    return await _draw_stage_html(
-        render_stage_catalog_html(view),
-        _CATALOG_OVERFLOW_SELECTORS,
-        "stage_catalog",
-        None,
-    )
-
-
-async def draw_stage_catalog_cards(view: StageCatalogView) -> tuple[bytes, ...]:
-    """One image while the catalog fits; otherwise split it across as few images as possible.
-
-    Splitting is a render-side fallback on purpose: the user never asks for a page,
-    so a catalog that outgrows one image must not turn into a failed query.
-    """
-    try:
-        return (await draw_stage_catalog_card(view),)
-    except RuntimeError as exc:
-        if not is_height_limit_error(exc):
-            raise
-        last_error = exc
-
-    for item_budget in STAGE_CATALOG_PAGE_BUDGETS:
-        pages = _paginate_catalog(view, item_budget)
-        try:
-            rendered = await render_pages([partial(draw_stage_catalog_card, page) for page in pages])
-        except RuntimeError as exc:
-            if not is_height_limit_error(exc):
-                raise
-            last_error = exc
-            continue
-        logger.info(
-            f"[endfield] stage catalog paginated pages={len(rendered)} item_budget={item_budget}"
-        )
-        return tuple(rendered)
-    raise last_error
-
-
-def _paginate_catalog(view: StageCatalogView, item_budget: int) -> tuple[StageCatalogView, ...]:
-    """Fill each page up to ``item_budget`` entries, splitting a family across pages if needed."""
-    pages: list[list[StageCatalogGroup]] = []
-    current: list[StageCatalogGroup] = []
-    used = 0
-    for group in view.groups:
-        if not group.items:
-            current.append(group)
-            continue
-        remaining = list(group.items)
-        continued = False
-        while remaining:
-            if used >= item_budget and current:
-                pages.append(current)
-                current, used = [], 0
-            capacity = max(1, item_budget - used)
-            chunk, remaining = remaining[:capacity], remaining[capacity:]
-            current.append(
-                StageCatalogGroup(
-                    key=group.key,
-                    name=f"{group.name}（续）" if continued else group.name,
-                    items=tuple(chunk),
-                )
-            )
-            used += len(chunk)
-            continued = True
-    if current or not pages:
-        pages.append(current)
-    return tuple(
-        StageCatalogView(
-            groups=tuple(page),
-            source=view.source,
-            revision=view.revision,
-            updated_at=view.updated_at,
-            page_number=index + 1,
-            page_count=len(pages),
-            catalog_family_count=len(view.groups),
-            catalog_queryable_count=view.queryable_count,
-            catalog_pending_count=view.pending_count,
-        )
-        for index, page in enumerate(pages)
     )
 
 
@@ -209,58 +122,6 @@ async def _draw_stage_html(
         return optimized
     finally:
         schedule_temp_file_cleanup(html_path, delay_seconds=30)
-
-
-# ---------------------------------------------------------------- catalog card
-
-
-def render_stage_catalog_html(view: StageCatalogView) -> str:
-    groups = "".join(
-        f"""
-        <section class="stage-family">
-          <div class="section-head"><h2>{_escape(group.name)}</h2><span>{_catalog_group_meta(group)}</span></div>
-          <div class="catalog-grid">{''.join(_catalog_item(item) for item in group.items)}</div>
-        </section>
-        """
-        for group in view.groups
-    )
-    subtitle = f"{view.family_count} 个玩法 · 按玩法分组"
-    if view.page_count > 1:
-        subtitle += f" · 第 {view.page_number} / {view.page_count} 张"
-    body = f"""
-    <header class="hero">
-      <div class="hero-copy"><small>ENDFIELD / STAGE ARCHIVE</small><h1>关卡资料目录</h1><p>{_escape(subtitle)}</p></div>
-      <div class="hero-counts">
-        <div class="hero-count"><b>{view.queryable_count}</b><span>可查询</span></div>
-        {f'<div class="hero-count muted"><b>{view.pending_count}</b><span>待完善</span></div>' if view.pending_count else ''}
-      </div>
-    </header>
-    <div class="notice">发送 <b>/ef 副本 关卡名</b> 查询详情，默认展示排序最高的变体；<b>/ef 副本 关卡名 总览</b> 对比全部变体。</div>
-    {groups or '<div class="empty">数据源暂未提供关卡资料目录。</div>'}
-    <footer><span>来源 · {_escape(view.source)}</span><span>目录版本 · {_escape(view.revision)}{_updated_suffix(view.updated_at)}</span></footer>
-    """
-    return _document(body)
-
-
-def _catalog_group_meta(group) -> str:
-    pending = sum(not item.queryable for item in group.items)
-    text = f"{len(group.items)} 个关卡"
-    return f"{text} · {pending} 个资料待完善" if pending else text
-
-
-def _catalog_item(item) -> str:
-    if not item.queryable:
-        return f'<div class="catalog-item pending"><b>{_escape(item.name)}</b><span>资料待完善</span></div>'
-    hints = []
-    if item.recommended_level is not None:
-        hints.append(f"Lv.{item.recommended_level}")
-    if item.region:
-        hints.append(item.region)
-    meta = " · ".join(hints)
-    return (
-        f'<div class="catalog-item"><b>{_escape(item.name)}</b>'
-        f'{f"<span>{_escape(meta)}</span>" if meta else ""}</div>'
-    )
 
 
 # ------------------------------------------------------------------ stage card
@@ -1028,8 +889,6 @@ def _document(body: str) -> str:
     .hero-copy{{min-width:0}}.hero small{{color:#f2c500;font-size:14px;font-weight:900;letter-spacing:.22em}}.hero h1{{margin:9px 0 0;font-size:50px;line-height:1;font-weight:950;overflow-wrap:anywhere}}.hero p{{margin:10px 0 0;color:#cfd5d8;font-size:19px;font-weight:850}}
     .hero-side{{flex:none;display:flex;align-items:center;gap:18px}}.hero-mark{{font-size:22px;font-weight:950;letter-spacing:.28em;color:#f2c500}}
     .hero-icon{{width:110px;height:110px;object-fit:contain;border:1px solid rgba(242,197,0,.55);background:rgba(255,255,255,.06);padding:6px}}
-    .hero-counts{{flex:none;display:flex;gap:26px;text-align:right}}.hero-count b{{display:block;font-size:52px;line-height:1;font-weight:950}}.hero-count span{{color:#cfd5d8;font-size:15px;font-weight:850}}.hero-count.muted b{{color:#98a2a8}}
-    .notice{{margin-top:16px;padding:14px 18px;border-left:8px solid #f2c500;background:#fff;font-size:17px;font-weight:700}}.notice b{{color:#8b6d00}}
     .variant-rail{{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:10px;margin-top:16px}}
     .variant-tab{{padding:10px 16px;border:1px solid #abb2b5;border-bottom:5px solid #b9c0c2;background:rgba(255,255,255,.9)}}
     .variant-tab b{{display:block;font-size:21px;font-weight:950}}.variant-tab span{{display:block;margin-top:3px;color:#6b7479;font-size:13px;font-weight:850}}
@@ -1039,7 +898,7 @@ def _document(body: str) -> str:
     .stat-cell span{{display:block;color:#6b7479;font-size:13px;font-weight:900}}.stat-cell b{{display:block;margin-top:6px;font-size:21px;overflow-wrap:anywhere}}
     .variant-note{{margin-top:16px;padding:14px 18px;border:1px solid #abb2b5;border-left:8px solid #f2c500;background:#fff}}
     .variant-note span{{display:block;color:#8b6d00;font-size:13px;font-weight:900;letter-spacing:.05em}}.variant-note p{{margin:7px 0 0;font-size:17px;line-height:1.5;font-weight:750}}
-    .stage-section,.stage-family{{margin-top:16px;padding:17px;border:1px solid #9aa2a5;background:rgba(248,249,247,.96)}}
+    .stage-section{{margin-top:16px;padding:17px;border:1px solid #9aa2a5;background:rgba(248,249,247,.96)}}
     .section-head{{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:12px;padding-bottom:9px;border-bottom:4px solid #20262a}}
     .section-head h2{{margin:0;font-size:25px}}.section-head span{{color:#697277;font-size:14px;font-weight:850}}
     .summary{{margin:0;font-size:17px;line-height:1.55;font-weight:700;overflow-wrap:anywhere}}.muted{{margin:0;color:#7b8288;font-size:15px;font-weight:750}}
@@ -1116,11 +975,6 @@ def _document(body: str) -> str:
     .variant-card{{padding:15px;border:1px solid #9ba2a5;border-top:6px solid #f2c500;background:#fff}}
     .variant-top{{display:flex;justify-content:space-between;gap:16px;align-items:baseline;margin-bottom:9px}}
     .variant-top b{{font-size:23px;font-weight:950}}.variant-top span{{color:#626c72;font-size:14px;font-weight:850}}
-    .catalog-grid{{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}}
-    .catalog-item{{min-height:66px;padding:11px 13px;border:1px solid #9ba2a5;border-bottom:5px solid #f2c500;background:#fff}}
-    .catalog-item b{{display:block;font-size:17px;font-weight:900;overflow-wrap:anywhere}}
-    .catalog-item span{{display:block;margin-top:5px;color:#657076;font-size:12px;font-weight:850}}
-    .catalog-item.pending{{border-bottom-color:#8a9296;background:#eceeee}}
     footer{{display:flex;justify-content:space-between;gap:20px;margin-top:16px;padding-top:12px;border-top:3px solid #20262a;color:#697277;font-size:13px;font-weight:850;overflow-wrap:anywhere}}
     </style></head><body><main class="stage-card">{body}</main></body></html>"""
 

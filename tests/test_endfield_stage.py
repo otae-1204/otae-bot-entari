@@ -12,16 +12,13 @@ from plugins.endfield.stages import draw as stage_draw
 from plugins.endfield.stages.draw import (
     _stage_icon_urls,
     render_stage_card_html,
-    render_stage_catalog_html,
 )
 from plugins.endfield.stages.models import (
     CrisisContractStageDetails,
     MonumentStageDetails,
     Stage,
     StageCardView,
-    StageCatalogGroup,
     StageCatalogItem,
-    StageCatalogView,
     StageEnemyPoise,
     StageEnemyResistance,
     StageSourceRef,
@@ -2541,150 +2538,12 @@ class EndfieldStageDrawTests(unittest.TestCase):
         self.assertIn("立即", detail)
         self.assertIn("×2", detail)
 
-    def test_overview_and_catalog_html(self):
+    def test_overview_html(self):
         stage = parse_fz_stage(_boss_fixture())
         overview = render_stage_card_html(StageCardView(stage, "overview"))
         self.assertIn("一级", overview)
         self.assertIn("四级", overview)
         self.assertIn("各变体说明", overview)
-        catalog = StageCatalogView(
-            (
-                StageCatalogGroup(
-                    "resource",
-                    "资源副本",
-                    (
-                        StageCatalogItem(
-                            "副本/资源",
-                            "资源副本",
-                            "resource",
-                            "资源副本",
-                            "r1",
-                            "2026-07-24",
-                            queryable=False,
-                        ),
-                    ),
-                ),
-            ),
-            "FZ Wiki",
-            "catalog-r1",
-            "2026-07-24",
-        )
-        catalog_html = render_stage_catalog_html(catalog)
-        self.assertIn("资料待完善", catalog_html)
-        self.assertIn("catalog-r1", catalog_html)
-
-
-def _big_catalog(groups: int, per_group: int) -> StageCatalogView:
-    return StageCatalogView(
-        groups=tuple(
-            StageCatalogGroup(
-                f"family-{group}",
-                f"玩法族 {group}",
-                tuple(
-                    StageCatalogItem(
-                        f"副本/关卡 {group}-{index}",
-                        f"关卡 {group}-{index}",
-                        f"family-{group}",
-                        f"玩法族 {group}",
-                        "r1",
-                        "2026-07-27",
-                        queryable=index % 5 != 0,
-                    )
-                    for index in range(per_group)
-                ),
-            )
-            for group in range(groups)
-        ),
-        source="FZ Wiki",
-        revision="catalog-r1",
-        updated_at="2026-07-27",
-    )
-
-
-class EndfieldStageCatalogPaginationTests(unittest.IsolatedAsyncioTestCase):
-    def test_pages_stay_within_budget_and_keep_every_item(self):
-        catalog = _big_catalog(4, 30)
-
-        pages = stage_draw._paginate_catalog(catalog, 25)
-
-        self.assertGreater(len(pages), 1)
-        for page in pages:
-            self.assertLessEqual(sum(len(group.items) for group in page.groups), 25)
-        names = [item.name for page in pages for group in page.groups for item in group.items]
-        self.assertEqual(names, [item.name for group in catalog.groups for item in group.items])
-
-    def test_every_page_reports_whole_catalog_totals(self):
-        catalog = _big_catalog(4, 30)
-
-        pages = stage_draw._paginate_catalog(catalog, 25)
-
-        for index, page in enumerate(pages, start=1):
-            self.assertEqual(page.family_count, 4)
-            self.assertEqual(page.queryable_count, catalog.queryable_count)
-            self.assertEqual(page.pending_count, catalog.pending_count)
-            self.assertEqual((page.page_number, page.page_count), (index, len(pages)))
-
-    def test_a_family_split_across_pages_is_marked_continued(self):
-        pages = stage_draw._paginate_catalog(_big_catalog(1, 60), 25)
-
-        self.assertEqual(pages[0].groups[0].name, "玩法族 0")
-        self.assertTrue(all(group.name.endswith("（续）") for group in pages[1].groups))
-
-    def test_page_marker_only_appears_once_paginated(self):
-        single = render_stage_catalog_html(_big_catalog(1, 4))
-        self.assertNotIn("第 1 / ", single)
-
-        pages = stage_draw._paginate_catalog(_big_catalog(1, 60), 25)
-        self.assertIn(f"第 1 / {len(pages)} 张", render_stage_catalog_html(pages[0]))
-
-    async def test_one_image_while_the_catalog_fits(self):
-        renderer = AsyncMock(return_value=b"single")
-
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            pages = await stage_draw.draw_stage_catalog_cards(_big_catalog(2, 5))
-
-        self.assertEqual(pages, (b"single",))
-        self.assertEqual(renderer.await_count, 1)
-
-    async def test_splits_only_after_a_height_overflow(self):
-        renderer = AsyncMock(side_effect=[
-            RuntimeError("Screenshot element height 14007px exceeds limit 12000px"),
-            b"page-1",
-            b"page-2",
-        ])
-
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            pages = await stage_draw.draw_stage_catalog_cards(_big_catalog(2, 120))
-
-        self.assertEqual(pages, (b"page-1", b"page-2"))
-        self.assertEqual(renderer.await_args_list[1].args[0].page_count, 2)
-
-    async def test_a_non_height_render_error_is_not_swallowed(self):
-        renderer = AsyncMock(side_effect=RuntimeError("browser crashed"))
-
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            with self.assertRaisesRegex(RuntimeError, "browser crashed"):
-                await stage_draw.draw_stage_catalog_cards(_big_catalog(2, 5))
-
-        self.assertEqual(renderer.await_count, 1)
-
-    async def test_a_budget_that_still_overflows_falls_through_to_a_smaller_one(self):
-        overflow = RuntimeError("Screenshot element height 14007px exceeds limit 12000px")
-
-        async def render(page):
-            # Only pages of at most 50 entries fit; pages of one budget render in parallel.
-            if sum(len(group.items) for group in page.groups) > 50:
-                raise overflow
-            return f"{page.page_number}/{page.page_count}".encode()
-
-        renderer = AsyncMock(side_effect=render)
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            pages = await stage_draw.draw_stage_catalog_cards(_big_catalog(1, 160))
-
-        self.assertEqual(pages, (b"1/4", b"2/4", b"3/4", b"4/4"))
-        budgets = [call.args[0].page_count for call in renderer.await_args_list]
-        self.assertEqual(budgets[0], 1)  # the single image is tried first
-        self.assertEqual(budgets[-4:], [4, 4, 4, 4])  # 120 and 80 overflowed, 50 fits
 
 
 if __name__ == "__main__":

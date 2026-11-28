@@ -6,7 +6,6 @@ import io
 import json
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -25,9 +24,6 @@ from plugins.endfield.stages.models import (
     BossRushStageDetails,
     Stage,
     StageCardView,
-    StageCatalogGroup,
-    StageCatalogItem,
-    StageCatalogView,
     StageEnemy,
     StageEnemyPoise,
     StageEnemyResistance,
@@ -63,11 +59,6 @@ EXPECTED_STAGE_VISUALS: dict[str, tuple[str, str]] = {
     "stage_overview": (
         "0f7a602c3b6b691d",
         "hYiDbG5nbnBpaGplYmZkRkpIPkJAQERCQERCQERCPkNBPkJBP0NBPUJBTlBEeHt10tLN19fR19fQzc3G2djRx8fAysrDzMvFwMG6zMvFzc7Gzc3FzM3FzM3Fzc3D1tfQ5ufn7O3u+fr68/X1+/z98/T19Pb29PX17vDw8/X19/n4+Pr5+Pr69vj4+vz8+Pr6z9HQrrGxwMLCv8HBw8XEwcPCv8HAw8bFwMPBv8LAvsC/vcC/v8HAv8HAvb+/19nY3+Hh19rb6evr8PHx7u7v7e7u8fLy5+jp8PHx7e7v4OHi8fLy5ebn7e7v7O3t5ufn5ebh3t7X8fDo8PDo7Ozk7u7n7ezl7+/n8O/o7e3l7ezm7Ozk7+/n8O/o7ezk7u/r3+DgtLa4uru9t7i6xsfJ3t7fs7S1uru8uLm6xcbG3t/fs7S1uru8ubm6wcLD6+3s4+TgycnFz8/Lzc3J2djU5+flyMrKzM3OysvM19jZ6OnpycrKzM3Oy8zM1dbW7/Hw4OHexMTCy8zJysrIzs7M8vPw+vv5+fn3+fr4+Pn39/j2+fr4+fr4+fr4+vv48vTz4+TkvsDCwsTGwcLFzs/S+fv6/f/8/P78/f79/v78/v78/f78/f78/f78/v/99ff21NbTs7WxxcbCx8jEyMnGzM3My83Ly8rHzMvIx8vKx8zMyMrKycnJwsbFwsbF1tnY0tTTvL683t/d2tzZ3d/d6Ono6Ofn59zG4dvD0NvTzNfR3drN4dnB6enj5efn6+3s3uDg19na8vT17/Hy8fP0+/z8+vr6+fLi9PLg6fHq5u7o8vDl9fHc/f349/j58/X1zM7Kra6pwcK9v8G7xsfBx8jDxMS/ysvHyMnExsbCycnExMXBw8TAwcK+vL241NbT2NrZyszM7vDv7e7u+fj48vLx///++fj4/Pz8/f389fX1///+9vb15ubm/f389/j43uDg1djY5ejo6Ovr7e/v6uzs7/Hx7e7v7vDw7vDw6+zt7/Dx6+3t4uTl6uzt6Ovs",
-    ),
-    # 1875x1409
-    "stage_catalog": (
-        "0a7a7a7a7883c587",
-        "m52Zc3Vte3x0dnl1c3d4c3d4c3d4c3d4cnZ3cnZ3cnZ3cnZ3cXV3c3d4bHBykZWWbHFyWV1fV1tbUFRYCRAZChEZChEZChEaChEZChEZChEZChIaCBAYExoiKTA4U1lfiop8bm5db29eYGBOWFhGWFhGWFhGWFhGWFhGWFhGWFhGWFhGWFhGWVlHWVlHhIR39fLe9vLg8O3d6+rh5+bd9PHl/Pfj8e7f8O/m///4///3///3///3///4///3+/r0293dwsTG2tzd7/Hy6+7w6+7v6+7v6+7w6+3v6+3v6+3v6u3v6+7v6evs4ePk5Obo3d/eys3O4+Xm3+Dd2tnT9vXu6Ofh2djS9vXu6Ojh2NjS9vXu4eLeyczN4ePj5uno5+jl3t7b9vbz9vbu9/fq+fjs+Pfs9/bq+vjs+Pfs9/bq+vjs9PXu8PLx8/Xz8PLw7u7m6efa8/Hj9/jx9fj38/X09Pb29ff38/X09Pb19ff38vT09Pb19vj28/Xz7vHv19nZu76/2Nvb5+np4uTk6+3t5+jp4uTl6+3t5+np4uTk6+3t5ujn3d/e3N/e4uTj3+Hh0tXX6ezv5eXg4+HV+/nt7uzh4uDV+/ns7+3i4uDV/Pns5ubg0dTV6Orp6evr6+zl5+bc/Prw+Pjw+frz9/fw+Pjy+fnz9/fw+Pjy+fnz9/fw9/fz9/j39/j28fLy5ebh2NnQ5eXd9PXx8vT07/Hx8fPy8vT07/Hx8PLy8vTz7vDw8fPy8vTy6uzr6Orq19nZvsHC293e4eLi2tvb7/Dv5ebl2tvb7+/u5ebl2tva7+/u4uPi0NLS3d/e4uTk4uTk2Nvc8PL07u7n7+3e/fvs9vPm7uzd/fvs9vTm7uzd/vvs7+7n4OLj7/Dv7e/u6enh5ePW9fLl8/Ps8vTz8PHv8fPx8/Tz7/Hv8fLx8vTy7/Hv8fPx8/Xz8fLx7O7t5Obl5ejl5ejl5Ofm5Ofm5Ofm4+bm4uXl4eXl4OTk3+Pj4OPk3eHi1trb1drb2d3e",
     ),
 }
 
@@ -196,35 +187,6 @@ def _stage_sample(*, dense: bool) -> Stage:
     )
 
 
-def _stage_catalog_sample() -> StageCatalogView:
-    return StageCatalogView(
-        groups=tuple(
-            StageCatalogGroup(
-                f"family-{group}",
-                f"视觉测试玩法族 {group}",
-                tuple(
-                    StageCatalogItem(
-                        f"副本/关卡 {group}-{index}",
-                        f"视觉测试关卡 {group}-{index}",
-                        f"family-{group}",
-                        f"视觉测试玩法族 {group}",
-                        "visual-r1",
-                        "2026-07-27",
-                        queryable=index % 4 != 0,
-                        recommended_level=60 + index,
-                        region="测试地区",
-                    )
-                    for index in range(6)
-                ),
-            )
-            for group in range(3)
-        ),
-        source="FZ Wiki",
-        revision="visual-catalog-r1",
-        updated_at="2026-07-27",
-    )
-
-
 def _visual_signature(content: bytes) -> tuple[str, str]:
     image = Image.open(io.BytesIO(content)).convert("RGB")
     snapshot = image.resize((16, 16), Image.Resampling.LANCZOS).tobytes()
@@ -299,7 +261,6 @@ class EndfieldVisualRegressionTests(unittest.IsolatedAsyncioTestCase):
                 StageCardView(sparse, "detail", selected_variant=sparse.variants[0])
             ),
             "stage_overview": await stage_draw.draw_stage_card(StageCardView(dense, "overview")),
-            "stage_catalog": await stage_draw.draw_stage_catalog_card(_stage_catalog_sample()),
         }
         self.assertEqual(set(EXPECTED_STAGE_VISUALS), set(cases))
         for name, content in cases.items():
@@ -312,24 +273,6 @@ class EndfieldVisualRegressionTests(unittest.IsolatedAsyncioTestCase):
             expected_hash, expected_snapshot = EXPECTED_STAGE_VISUALS[name]
             self.assertLessEqual(_hash_distance(current_hash, expected_hash), 12)
             self.assertLessEqual(_normalized_pixel_error(current_snapshot, expected_snapshot), 6.0)
-
-    async def test_every_paginated_catalog_page_renders_inside_the_ceiling(self):
-        base = _stage_catalog_sample()
-        # 810 entries: well past the ~650 that still fit a single 12000px image.
-        huge = replace(
-            base,
-            groups=tuple(
-                replace(group, items=group.items * 45) for group in base.groups
-            ),
-        )
-
-        pages = await stage_draw.draw_stage_catalog_cards(huge)
-
-        self.assertGreater(len(pages), 1)
-        for page in pages:
-            image = Image.open(io.BytesIO(page)).convert("RGB")
-            self.assertEqual(image.width, 1875)
-            self.assertLessEqual(image.height, stage_draw.STAGE_CARD_MAX_HEIGHT * 1.25)
 
     async def test_strict_height_rejects_oversized_element(self):
         with tempfile.TemporaryDirectory() as directory:
