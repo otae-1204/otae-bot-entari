@@ -279,6 +279,8 @@ CASES: dict[str, tuple[str, Callable[[], Any]]] = {
     "real-monument": ("真实分类 · 影拓丰碑 相引之骸 苦难（单首领、元素抗性有抗、机制列表）", real("indie_hard031", "苦难")),
     "real-monument-multi": ("真实分类 · 影拓丰碑 毒雾求生 苦难（5 个敌人：两列敌人卡 + 抗性 / 失衡表）",
                             real("indie_hard006", "苦难")),
+    "real-endless": ("真实分类 · 影拓丰碑 毒雾求生 普通（持续刷新的牙兽：主配置 + 只有重复波次的增援配置）",
+                     real("indie_hard006", "普通")),
     "real-resource": ("真实分类 · 资源副本 干员经验 五级（理智消耗 80、5 个变体、多敌人、无首通奖励）", zero_stamina),
     "real-war-echo": ("真实分类 · 战争回响 战争简史 残酷（3 个变体、4 个敌人）", real("indie_battletower008", "残酷")),
     "real-crisis-1": ("真实分类 · 危机合约 重燃测试作战（活动名、12 个敌人）", real("indie_contract001")),

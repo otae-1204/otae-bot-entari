@@ -362,28 +362,39 @@ class StageRichTextTests(unittest.TestCase):
 
 
 class StageSpawnCountTests(unittest.TestCase):
+    SPAWN = "SpawnerActions+SpawnMonsterFromTemplateV2"
+
     @staticmethod
-    def _config(*actions, repeatable=False):
+    def _config(*waves):
+        """``waves``: (repeatable, actions) pairs."""
         library = [{"key": "A", "enemyId": "eny_a", "enemyLevel": 60},
                    {"key": "B", "enemyId": "eny_b", "enemyLevel": 60}]
-        action_map = {str(i): action for i, action in enumerate(actions)}
         return {"enemyLibrary": library,
-                "waveMap": {"1": {"repeatable": repeatable, "groupMap": {"1": {"actionMap": action_map}}}}}
+                "waveMap": {str(w): {"repeatable": repeatable,
+                                     "groupMap": {"1": {"actionMap": {str(i): a for i, a in enumerate(actions)}}}}
+                            for w, (repeatable, actions) in enumerate(waves)}}
+
+    def _spawn(self, key, count=1):
+        return {"$type": self.SPAWN, "libraryKey": key, "spawnCount": count}
 
     def test_one_config_sums_spawn_counts_and_skips_pauses(self):
         from plugins.endfield.stages import akedata as stage_akedata
 
-        spawn = "SpawnerActions+SpawnMonsterFromTemplateV2"
-        config = self._config({"$type": spawn, "libraryKey": "A", "spawnCount": 1},
-                              {"$type": spawn, "libraryKey": "A", "spawnCount": 2},
-                              {"$type": spawn, "libraryKey": "B", "spawnCount": 1},
-                              {"$type": "SpawnerActions+Pause"})
-        self.assertEqual(stage_akedata._spawn_counts((config,)), {"eny_a": 3, "eny_b": 1})
+        config = self._config((False, [self._spawn("A"), self._spawn("A", 2), self._spawn("B"),
+                                       {"$type": "SpawnerActions+Pause"}]))
+        self.assertEqual(stage_akedata._spawn_counts((config,)), ({"eny_a": 3, "eny_b": 1}, frozenset()))
 
-    def test_counts_unknown_for_several_configs_or_repeatable_waves(self):
+    def test_repeating_waves_mark_enemies_endless(self):
         from plugins.endfield.stages import akedata as stage_akedata
 
-        action = {"$type": "SpawnerActions+SpawnMonsterFromTemplateV2", "libraryKey": "A", "spawnCount": 1}
-        self.assertIsNone(stage_akedata._spawn_counts((self._config(action), self._config(action))))
-        self.assertIsNone(stage_akedata._spawn_counts((self._config(action, repeatable=True),)))
-        self.assertIsNone(stage_akedata._spawn_counts(()))
+        main = self._config((False, [self._spawn("A", 2)]), (True, [self._spawn("B")]))
+        reinforcements = self._config((True, [self._spawn("A")]))
+        self.assertEqual(stage_akedata._spawn_counts((main, reinforcements)),
+                         ({"eny_a": 2}, frozenset({"eny_a", "eny_b"})))
+
+    def test_counts_unknown_for_several_fixed_configs(self):
+        from plugins.endfield.stages import akedata as stage_akedata
+
+        config = self._config((False, [self._spawn("A")]))
+        self.assertIsNone(stage_akedata._spawn_counts((config, config)))
+        self.assertEqual(stage_akedata._spawn_counts(()), ({}, frozenset()))

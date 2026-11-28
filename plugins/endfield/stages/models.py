@@ -59,6 +59,8 @@ class StageEnemy:
     icon_url: str = ""
     level: int | None = None
     count: int | None = None
+    endless: bool = False
+    """Spawned by a repeating wave as well: no fixed number (``count`` then only counts the fixed waves)."""
     hp: int | float | None = None
     attack: int | float | None = None
     defense: int | float | None = None
