@@ -12,9 +12,9 @@ from .catalog.refresh import CollectionSnapshotRefresher
 from .catalog.service import EndfieldService
 from .gacha.assets import EndfieldGachaAssetCache
 from .medals.store import MedalSnapshotStore
-from .ownership.draw import draw_ownership_stats
 from .ownership.service import OwnershipStatsService, register_ownership_stats_renderer
 from .providers.warfarin import WarfarinClient
+from .rendering.ownership import draw_ownership_stats
 from .stages.service import EndfieldStageService
 from .usage.service import UsageStatsService
 

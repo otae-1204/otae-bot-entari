@@ -34,7 +34,7 @@
 | 抽卡 | `/ef 抽卡导入 [账号]` | 用手机验证码导入小黑盒历史统计；仅私聊 | — |
 | 挑战 | `/ef 影拓 …`、`/ef 回响 …` | 影拓丰碑 / 战争回响的当期进度、历史、指定关卡记录；群聊末尾 @群友 查对方主账号 | — |
 | 使用率 | `/ef 影拓 使用率 …`、`/ef 回响 使用率 …`、`/ef 使用率 刷新 [群内\|全局]` | 本群已绑定成员最佳记录阵容的干员使用率（`plugins/endfield/usage`）；刷新需群管或机器人管理员 | — |
-| 持有率 | `/ef 持有率 [群内\|全局]`、`/ef 持有率 刷新 [群内\|全局]` | 匿名干员持有率；群聊默认本群，私聊默认全局 | [endfield_ownership_stats_renderer.md](endfield_ownership_stats_renderer.md) |
+| 持有率 | `/ef 持有率 [群内\|全局]`、`/ef 持有率 刷新 [群内\|全局]` | 匿名干员持有率；群聊默认本群，私聊默认全局。1600 宽 Afterglow 卡（`rendering/ownership.py`），拆成几张：总览（样本概况、6 星收集概况与「每人持有几名」分布、平均收集率），之后每个有样本的服一张列表（6 星单栏排行带潜能条，4 / 5 星折叠成头像格）；只有一个服时不显示总计与空服，页码写在页脚右侧 | [endfield_ownership_stats_renderer.md](endfield_ownership_stats_renderer.md) |
 | 奖章 | `/ef 奖章`、`/ef 奖章 刷新`、`/ef 奖章 缺章 [账号]` | 蚀刻章总数与新增、同步 AKEData、个人缺章检查 | [endfield_medal_guide.md](endfield_medal_guide.md) |
 | 档案 | `/ef 档案`、`/ef 档案 刷新`、`/ef 档案 收集 [账号]`、`/ef 档案 <名称>` | 档案总数与新增、个人收集进度、条目详情 | [endfield_archive_guide.md](endfield_archive_guide.md) |
 | 资料 | `/ef <关键词>`、`/ef 干员\|武器\|装备 [名称]`、`/ef 搜索 <关键词>` | 资料卡与目录；`--source fz\|akedata\|warfarin` 指定数据源，`--rarity` 筛品阶 | — |

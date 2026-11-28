@@ -36,7 +36,7 @@
   - [x] 处理重复绑定、隐私展示、失效凭证和数据更新时间
   - [x] 设计按干员、职业、稀有度等维度的汇总与排序
   - [x] 实现统计命令及 `render_ownership_stats(report)` 渲染数据接口
-  - [x] 接入表格或图片展示（`ownership/draw.py` 的 `draw_ownership_stats`，已在 `handlers.py` 注册）
+  - [x] 接入表格或图片展示（`rendering/ownership.py` 的 `draw_ownership_stats`，在 `state.py` 注册）
   - [x] 增加空样本、部分查询失败、重复账号和新干员数据测试
 
 ### 4. 材料查询、合成树与养成规划器

@@ -33,6 +33,8 @@ await render_ownership_stats(report)
 - 多张 PNG 的 `list[bytes]` 或 `tuple[bytes, ...]`；
 - Entari 可直接发送的消息对象或文本。
 
+现在注册的是 `plugins/endfield/rendering/ownership.py` 的 `draw_ownership_stats`（Afterglow，经 render-server 出图，返回多张 PNG）；预览脚本 `scripts/render/render_endfield_ownership_preview.py`。
+
 未注册渲染器时，命令会提示“统计数据已生成，但展示组件尚未接入”，不会使用临时视觉实现。
 
 刷新命令只返回文字批次结果，不构建 `OwnershipStatsReport`，也不会调用渲染器。展示层无需处理刷新结果图片。
