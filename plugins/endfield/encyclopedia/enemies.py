@@ -23,6 +23,9 @@ from .models import (
 # akedata.enemy_type_names）；表缺失时兜底「类型{n}」。分组按强度排：普通、进阶、精英、头目、领袖
 # （AKEData 站点给的稀有度顺序）。
 DISPLAY_TYPE_ORDER: tuple[int, ...] = (0, 3, 1, 4, 2)
+# 第二种分组是游戏图鉴自己的阵营（WikiGroupTable / WikiEntryDataTable）；图鉴没收录的（靶标、护盾等）
+# 归到最后的「图鉴未收录」。
+UNLISTED_FACTION = ("faction_unlisted", "图鉴未收录")
 
 # 等级节点最多画几个；真实属性模板可能给几十个等级，卡上只取等距节点。
 STAT_NODE_LIMIT = 6
@@ -47,6 +50,7 @@ async def build_enemy_index(snapshot: AkeSnapshot) -> EncyclopediaIndex:
     display_rows = await akedata.enemy_display_rows(snapshot)
     texts = await akedata.texts(snapshot)
     type_names = await akedata.enemy_type_names(snapshot)
+    factions, faction_of = await akedata.enemy_factions(snapshot)
     entries: list[IndexEntry] = []
     for template_id, row in display_rows.items():
         if not isinstance(row, dict):
@@ -65,14 +69,21 @@ async def build_enemy_index(snapshot: AkeSnapshot) -> EncyclopediaIndex:
                 group=str(display_type) if display_type is not None else "",
                 icon_url=sprite_png("monstericonbig", str(template_id)),
                 subtitle=display_type_name(display_type, type_names),
+                facet=(faction_of.get(str(template_id)) or UNLISTED_FACTION[0]) if factions else "",
             )
         )
     entries.sort(key=lambda entry: entry.display_name)
+    facets = tuple(
+        (key, name) for key, name in (*factions, UNLISTED_FACTION) if any(e.facet == key for e in entries)
+    ) if factions else ()
     return EncyclopediaIndex(
         kind="enemy",
         revision=snapshot.revision,
         entries=tuple(entries),
         types=_present_types(entries, type_names),
+        facets=facets,
+        type_label="强度" if facets else "",
+        facet_label="阵营" if facets else "",
     )
 
 

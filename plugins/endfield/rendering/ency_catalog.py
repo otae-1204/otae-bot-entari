@@ -10,6 +10,7 @@ Long groups continue on further pages, the group panels last.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -59,6 +60,8 @@ TEXT_CARD_SUB = 11 + ef.lh(16, 1.25) * 16 + 3 + ef.normal_px(14) + 11
 GROUP_CARD = 13 + 22 + 10 + 6 + 14               # .grp-card: the name / figures row, 10, the 6px bar
 #: Expanded-grid rows a page holds: 36 icon rows (144 items) keep a page under ~3600 logical px.
 PAGE_ROWS = 36
+#: A sub-section heading (17/700, 10 above its grid, 18 between sections) as a share of a grid row.
+SECTION_ROWS = 0.5
 
 
 def lift(name: str) -> float:
@@ -86,8 +89,11 @@ def group_columns(count: int) -> int:
 
 
 def sorted_items(items: Sequence[CatalogItem]) -> list[CatalogItem]:
-    """Rarity first (6★ → 1★), then the name: the design's order."""
-    return sorted(items, key=lambda item: (-(item.rarity or 0), item.name))
+    """Sub-sections in the order given, then rarity (6★ → 1★), then the name: the design's order."""
+    order: dict[str, int] = {}
+    for item in items:
+        order.setdefault(item.section, len(order))
+    return sorted(items, key=lambda item: (order[item.section], -(item.rarity or 0), item.name))
 
 
 def shows_subtitles(group: CatalogGroup) -> bool:
@@ -98,7 +104,7 @@ def shows_subtitles(group: CatalogGroup) -> bool:
 
 def item_meta(item: CatalogItem, show_subtitle: bool) -> str:
     parts = [f"{item.rarity}★"] if item.rarity else []
-    if show_subtitle and item.subtitle:
+    if show_subtitle and item.subtitle and item.subtitle != item.section:
         parts.append(item.subtitle)
     return " · ".join(parts)
 
@@ -117,22 +123,33 @@ def paginate(view: EncyclopediaCatalogView, rows: int = PAGE_ROWS) -> list[Page]
     """Opened groups fill pages ``rows`` grid rows at a time (a continued group keeps its title, 「（续）」 added);
     the other groups' panel ends the last page."""
     pages: list[list[CatalogGroup]] = [[]]
-    used = 0
+    used = 0.0
     for group in (g for g in view.groups if g.items):
-        items = sorted_items(group.items)
+        taken: list[CatalogItem] = []
         continued = False
-        while items:
-            free = rows - used
-            if free <= 0:
-                pages.append([])
-                used, free = 0, rows
-            chunk, items = items[: free * COLUMNS], items[free * COLUMNS:]
-            pages[-1].append(replace(group, name=f"{group.name}（续）" if continued else group.name,
-                                     items=tuple(chunk)))
-            used += math.ceil(len(chunk) / COLUMNS)
-            continued = True
+        for section, members in itertools.groupby(sorted_items(group.items), key=lambda item: item.section):
+            members = list(members)
+            while members:
+                head = SECTION_ROWS if section else 0
+                free = math.floor(rows - used - head)
+                if free < 1:
+                    if taken:
+                        pages[-1].append(_slice(group, taken, continued))
+                        taken, continued = [], True
+                    pages.append([])
+                    used = 0.0
+                    continue
+                chunk, members = members[: free * COLUMNS], members[free * COLUMNS:]
+                taken += chunk
+                used += head + math.ceil(len(chunk) / COLUMNS)
+        if taken:
+            pages[-1].append(_slice(group, taken, continued))
     count = len(pages)
     return [Page(tuple(groups), number == count, number, count) for number, groups in enumerate(pages, start=1)]
+
+
+def _slice(group: CatalogGroup, items: Sequence[CatalogItem], continued: bool) -> CatalogGroup:
+    return replace(group, name=f"{group.name}（续）" if continued else group.name, items=tuple(items))
 
 
 def original(view: EncyclopediaCatalogView, group: CatalogGroup) -> CatalogGroup:
@@ -188,17 +205,26 @@ def head_side(view: EncyclopediaCatalogView, highlight: str):
     """Two figures, a 1 × 44 white-16 % rule between them: 总条目 / the opened group, or 分类 / 总条目."""
     opened = [group for group in view.groups if group.items]
     if len(opened) == 1:
-        first, second = (str(view.total), "总条目"), (str(opened[0].count), opened[0].name)
+        figures = [(str(view.total), "总条目"), (str(opened[0].count), opened[0].name)]
+    elif view.facet_groups:
+        figures = [(str(len(view.groups)), view.group_label or "分类"),
+                   (str(len(view.facet_groups)), view.facet_label or "分类"), (str(view.total), "总条目")]
     else:
-        first, second = (str(len(view.groups)), "分类"), (str(view.total), "总条目")
-    rule = b.stack(style={"width": 1, "height": 44, "background": "rgba(255,255,255,0.16)", "shrink": 0})
-    return ef.row(kpi(*first, "#ffffff"), rule, kpi(*second, highlight), gap=24)
+        figures = [(str(len(view.groups)), "分类"), (str(view.total), "总条目")]
+    parts: list[Any] = []
+    for index, (value, label) in enumerate(figures):
+        if index:
+            parts.append(b.stack(style={"width": 1, "height": 44, "background": "rgba(255,255,255,0.16)",
+                                        "shrink": 0}))
+        parts.append(kpi(value, label, highlight if index == len(figures) - 1 else "#ffffff"))
+    return ef.row(*parts, gap=24)
 
 
 def subtitle(view: EncyclopediaCatalogView, page: Page) -> str:
     parts = [f"{KIND_ACCENTS.get(view.kind, KIND_ACCENTS['catalog'])[2]}图鉴索引"]
     if sum(1 for group in view.groups if group.items) == 1:
-        parts.append(f"共 {len(view.groups)} 个分类")
+        parts.append(f"按{view.group_label} · 共 {len(view.groups)} 个分组" if view.group_label
+                     else f"共 {len(view.groups)} 个分类")
     if page.count > 1:
         parts.append(f"第 {page.number} / {page.count} 张")
     return " · ".join(parts)
@@ -290,27 +316,58 @@ def group_panel(view: EncyclopediaCatalogView, group: CatalogGroup, art: cc.Chal
     show_subtitle = shows_subtitles(whole)
     multi = len(view.groups) > 1
     count = f"{whole.count} 条 · 占 {share_text(whole.count, view.total)}" if multi else f"{whole.count} 条"
-    if uses_icons(view, whole, art):
-        cells = [icon_card(item, art, show_subtitle) for item in group.items]
-    else:
-        cells = [text_card(item, show_subtitle) for item in group.items]
-    return panel(section_head(group.name, count), grid(cells, COLUMNS))
+    icons = uses_icons(view, whole, art)
+
+    def cells(items: Sequence[CatalogItem]) -> list[Any]:
+        return [icon_card(item, art, show_subtitle) if icons else text_card(item, show_subtitle) for item in items]
+
+    items = sorted_items(group.items)
+    if not any(item.section for item in items):
+        return panel(section_head(group.name, count), grid(cells(items), COLUMNS))
+    totals: dict[str, int] = {}
+    for item in whole.items:
+        totals[item.section] = totals.get(item.section, 0) + 1
+    blocks = [ef.column(sub_head(section or "其他", totals.get(section, 0)), grid(cells(list(members)), COLUMNS),
+                        gap=10)
+              for section, members in itertools.groupby(items, key=lambda item: item.section)]
+    return panel(section_head(group.name, count), ef.column(*blocks, gap=18))
+
+
+def sub_head(title: str, count: int):
+    """A sub-section inside an opened group (the other grouping): the name 17/700, its count 14/500 --text-3."""
+    return ef.row(text(title, 17, weight=700, wrap=False, lift=lift("sub_title")),
+                  text(f"{count} 条", 14, weight=MEDIUM, color="text3", wrap=False, lift=lift("sub_count")),
+                  gap=10, align="baseline")
 
 
 def others_panel(view: EncyclopediaCatalogView):
-    rest = sorted((g for g in view.groups if not g.items), key=lambda g: (-g.count, g.name))
+    rest = [g for g in view.groups if not g.items]
+    if not view.group_label:  # named groupings (强度 / 阵营) keep their own order; plain ones go by size
+        rest.sort(key=lambda g: (-g.count, g.name))
     if not rest:
         return None
     opened = any(group.items for group in view.groups)
-    title = "其他分组" if opened else "全部分组"
+    if view.group_label:
+        title = f"其他{view.group_label}" if opened else f"按{view.group_label}"
+    else:
+        title = "其他分组" if opened else "全部分组"
     count = f"{len(rest)} 个分组 · 共 {sum(g.count for g in rest)} 条" if opened else f"{len(rest)} 个分组"
     return panel(section_head(title, count), grid([group_card(g, view.total) for g in rest], group_columns(len(rest))))
+
+
+def facet_panel(view: EncyclopediaCatalogView):
+    """The other grouping (敌人: 阵营 next to 强度) as count cells, in its own order."""
+    if not view.facet_groups:
+        return None
+    return panel(section_head(f"按{view.facet_label}", f"{len(view.facet_groups)} 个分组"),
+                 grid([group_card(g, view.total) for g in view.facet_groups], group_columns(len(view.facet_groups))))
 
 
 def footer(view: EncyclopediaCatalogView):
     command = KIND_COMMANDS.get(view.kind, "/ef 图鉴")
     revision = str(view.revision or "").split("|", 1)[0]
-    return sc.footer(["数据来源 AKEData · 发送 ", (f"{command} <分组名>", "code"), " 查看该分组条目"], revision,
+    target = (f"<{view.group_label}或{view.facet_label}>" if view.group_label and view.facet_label else "<分组名>")
+    return sc.footer(["数据来源 AKEData · 发送 ", (f"{command} {target}", "code"), " 查看该分组条目"], revision,
                      size=14, lift=lift("footer"))
 
 
@@ -320,6 +377,7 @@ def catalog_document(view: EncyclopediaCatalogView, art: cc.ChallengeArt, page: 
     return sc.page(
         *(group_panel(view, group, art) for group in page.expanded),
         others_panel(view) if page.collapsed else None,
+        facet_panel(view) if page.collapsed else None,
         footer(view),
         header=header(view, page),
         title=view.title,

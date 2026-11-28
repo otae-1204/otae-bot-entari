@@ -44,7 +44,8 @@ AK = Path("/home/otae/style_audit/akedata")
 STAGES = AK / "stages_real"
 ENCY = AK / "ency_real"
 LOCAL_ICONS = ENCY / "icons"
-#: Tables the style audit did not keep (DisplayEnemyTypeTable), fetched once from AKEData; gitignored.
+#: Tables the style audit did not keep (DisplayEnemyTypeTable, WikiGroupTable, WikiEntryDataTable), fetched once
+#: from AKEData; gitignored.
 EXTRA = ROOT / "output/ency-akedata-extra"
 OUTPUT = ROOT / "output/ency-catalog-card"
 ICON_CACHE = OUTPUT / "icons"
@@ -124,7 +125,8 @@ CASES: dict[str, tuple[str, Callable[[], Any]]] = {
     "term-group": ("词条 · 关键词（after_term_group_r1：无图标的文字格、紫色强调、其他 7 组）", catalog("term", "ba.key")),
     "item-materials": ("物品 · 材料（315 条：分页，续页标题加「（续）」，其他分组在最后一张）", catalog("item", "8")),
     "enemy-overview": ("敌人 · 总览（DisplayEnemyTypeTable 的普通 / 进阶 / 精英 / 头目 / 领袖敌人）", catalog("enemy")),
-    "enemy-group": ("敌人 · 精英敌人（真图标、无稀有度）", catalog("enemy", "1")),
+    "enemy-group": ("敌人 · 精英敌人（按阵营分小节，其他强度 + 按阵营两块）", catalog("enemy", "1")),
+    "enemy-faction": ("敌人 · 天使阵营（按强度分小节）", catalog("enemy", "wiki_group_monster_angel")),
     "missing-icons": ("物品 · 功能设备，图标全部取不到：整组改用文字格（只缺个别图标时深底框里写名字首字）", catalog("item", "54", missing=True)),
 }
 

@@ -2,7 +2,11 @@
 
 import unittest
 
-from plugins.endfield.encyclopedia.models import CatalogGroup, CatalogItem, EncyclopediaCatalogView
+from plugins.endfield.encyclopedia.models import (
+    CatalogGroup,
+    CatalogItem,
+    EncyclopediaCatalogView,
+)
 from plugins.endfield.rendering import challenge_common as cc
 from plugins.endfield.rendering import ency_catalog as card
 
@@ -61,3 +65,53 @@ class EncyclopediaCatalogCardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EncyclopediaFacetCatalogTests(unittest.TestCase):
+    """敌人：强度（types）与阵营（facets）两种分组，任一种都能打开，展开的组按另一种分小节。"""
+
+    def setUp(self):
+        from plugins.endfield.encyclopedia.models import EncyclopediaIndex, IndexEntry
+
+        rows = [("a", "大角天使", "0", "angel"), ("b", "岗哨天使", "1", "angel"), ("c", "碾骨射手", "1", "lb"),
+                ("d", "靶标", "0", "faction_unlisted")]
+        self.index = EncyclopediaIndex(
+            kind="enemy", revision="r",
+            entries=tuple(IndexEntry(kind="enemy", key=k, display_name=n, group=g, facet=f) for k, n, g, f in rows),
+            types=(("0", "普通敌人"), ("1", "精英敌人")),
+            facets=(("angel", "天使"), ("lb", "裂地者"), ("faction_unlisted", "图鉴未收录")),
+            type_label="强度", facet_label="阵营",
+        )
+
+    def test_strength_group_is_sectioned_by_faction(self):
+        from plugins.endfield.encyclopedia import service
+
+        view = service.build_catalog_from_index(self.index, "1")
+        opened = next(g for g in view.groups if g.items)
+        self.assertEqual(opened.name, "精英敌人")
+        self.assertEqual([(i.name, i.section) for i in opened.items], [("岗哨天使", "天使"), ("碾骨射手", "裂地者")])
+        self.assertEqual([g.name for g in view.facet_groups], ["天使", "裂地者", "图鉴未收录"])
+        self.assertEqual((view.group_label, view.facet_label), ("强度", "阵营"))
+
+    def test_faction_group_is_sectioned_by_strength(self):
+        from plugins.endfield.encyclopedia import service
+
+        view = service.build_catalog_from_index(self.index, "angel")
+        opened = next(g for g in view.groups if g.items)
+        self.assertEqual([(i.name, i.section) for i in opened.items], [("大角天使", "普通敌人"), ("岗哨天使", "精英敌人")])
+        self.assertEqual([g.name for g in view.groups], ["天使", "裂地者", "图鉴未收录"])
+        self.assertEqual([g.name for g in view.facet_groups], ["普通敌人", "精英敌人"])
+        self.assertEqual((view.group_label, view.facet_label), ("阵营", "强度"))
+
+    def test_faction_names_are_query_targets(self):
+        from plugins.endfield.encyclopedia import service
+
+        catalog = [c for c in service.candidates(self.index, "enemy", "天使") if c.reason == "type"]
+        self.assertEqual([(c.kind, c.key) for c in catalog], [("enemy_catalog", "angel")])
+
+    def test_overview_and_sectioned_pages_build(self):
+        from plugins.endfield.encyclopedia import service
+
+        for key in ("", "1", "angel"):
+            view = service.build_catalog_from_index(self.index, key)
+            self.assertEqual(len(card.catalog_documents(view, cc.ChallengeArt({}))), 1)

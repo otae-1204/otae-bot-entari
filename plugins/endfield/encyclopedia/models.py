@@ -27,6 +27,8 @@ class IndexEntry:
     icon_url: str = ""
     rarity: int = 0
     subtitle: str = ""
+    facet: str = ""
+    """A second grouping next to ``group`` (敌人: ``group`` the strength, ``facet`` the faction)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +40,11 @@ class EncyclopediaIndex:
     entries: tuple[IndexEntry, ...] = ()
     types: tuple[tuple[str, str], ...] = ()
     redirects: frozenset[str] = frozenset()
+    facets: tuple[tuple[str, str], ...] = ()
+    """Groups of the second dimension (``IndexEntry.facet``), keys distinct from ``types``'."""
+    type_label: str = ""
+    facet_label: str = ""
+    """What the two groupings are called (「强度」 / 「阵营」); empty for a single grouping."""
 
     def exact_names(self, kind: str, query: str) -> tuple[str, ...]:
         """规范化后全等命中；返回正式名元组，别名添加据此拒绝歧义。"""
@@ -59,7 +66,12 @@ class EncyclopediaIndex:
         return ""
 
     def group_entries(self, group: str) -> tuple[IndexEntry, ...]:
+        if self.is_facet(group):
+            return tuple(entry for entry in self.entries if entry.facet == str(group))
         return tuple(entry for entry in self.entries if entry.group == str(group))
+
+    def is_facet(self, key: str) -> bool:
+        return any(facet_key == str(key) for facet_key, _name in self.facets)
 
 
 @dataclass(slots=True)
@@ -69,6 +81,8 @@ class CatalogItem:
     icon_url: str = ""
     rarity: int = 0
     subtitle: str = ""
+    section: str = ""
+    """The sub-heading this item goes under inside an opened group (the other grouping's name)."""
 
 
 @dataclass(slots=True)
@@ -89,6 +103,10 @@ class EncyclopediaCatalogView:
     revision: str = ""
     page_number: int = 1
     page_count: int = 1
+    facet_groups: tuple[CatalogGroup, ...] = ()
+    """The other grouping's groups (counts only), drawn as their own panel."""
+    group_label: str = ""
+    facet_label: str = ""
 
 
 @dataclass(slots=True)

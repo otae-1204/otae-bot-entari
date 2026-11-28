@@ -74,8 +74,9 @@ def _fixture_pickle() -> bytes:
 
 def _tables() -> dict:
     tables = pickle.loads(_fixture_pickle())
-    # The fixture predates DisplayEnemyTypeTable: an empty table is the "missing" fallback (类型{n}).
-    tables.setdefault("DisplayEnemyTypeTable", {})
+    # The fixture predates these tables: empty means "missing" (类型{n}, no 阵营 grouping).
+    for name in ("DisplayEnemyTypeTable", "WikiGroupTable", "WikiEntryDataTable"):
+        tables.setdefault(name, {})
     return tables
 
 

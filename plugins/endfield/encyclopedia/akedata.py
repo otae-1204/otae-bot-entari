@@ -122,6 +122,33 @@ async def enemy_type_names(snapshot: AkeSnapshot) -> dict[int, str]:
     return names
 
 
+async def enemy_factions(snapshot: AkeSnapshot) -> tuple[tuple[tuple[str, str], ...], dict[str, str]]:
+    """The in-game 图鉴's enemy groups (阵营): ``WikiGroupTable.wiki_type_monster`` in its order as
+    ``(groupId, 名字)``, and ``templateId → groupId`` from ``WikiEntryDataTable``. Empty without the tables."""
+    groups_table = await optional_table(snapshot, "WikiGroupTable")
+    entries_table = await optional_table(snapshot, "WikiEntryDataTable")
+    monster = groups_table.get("wiki_type_monster") if isinstance(groups_table, dict) else None
+    rows = monster.get("list") if isinstance(monster, dict) else None
+    if not isinstance(rows, list) or not entries_table:
+        return (), {}
+    text = await texts(snapshot)
+    groups = tuple(
+        (str(row.get("groupId")), text_of(row.get("groupName"), text) or str(row.get("groupId")))
+        for row in rows
+        if isinstance(row, dict) and row.get("groupId")
+    )
+    known = {group_id for group_id, _name in groups}
+    members: dict[str, str] = {}
+    for row in entries_table.values():
+        if not isinstance(row, dict):
+            continue
+        template_id = str(row.get("refMonsterTemplateId") or "")
+        group_id = str(row.get("groupId") or "")
+        if template_id and group_id in known:
+            members.setdefault(template_id, group_id)
+    return groups, members
+
+
 async def enemies(snapshot: AkeSnapshot) -> dict:
     return await optional_table(snapshot, "EnemyTable")
 
