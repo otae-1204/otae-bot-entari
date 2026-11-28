@@ -348,3 +348,14 @@ class StageDetailDrawTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StageRichTextTests(unittest.TestCase):
+    def test_translated_text_drops_game_tags(self):
+        from plugins.endfield.stages import akedata as stage_akedata
+
+        table = {"1": "<@ct.key>伊冯是一名通过暴击造成大量输出的干员。</>与 <#ba.vup>{x}</> 叠加"}
+        self.assertEqual(
+            stage_akedata._translated({"id": 1, "text": ""}, table),
+            "伊冯是一名通过暴击造成大量输出的干员。与 {x} 叠加",
+        )

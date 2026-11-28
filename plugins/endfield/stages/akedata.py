@@ -76,7 +76,7 @@ GUIDE_LABEL = "（引导）"
 AKEDATA_ASSET_BASE_URL = (
     "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites"
 )
-_RICH_TAG_RE = re.compile(r"<@[^>]+>|</>")
+_RICH_TAG_RE = re.compile(r"<[@#][^>]+>|</>")
 _DIFFICULTY_SUFFIX_RE = re.compile(r"[·・\s]*(?:普通|困难|困難|苦难|残酷|全限)$")
 _POISE_REC_TIME_SCALAR = "PoiseRecTimeScalar"
 _ATTRIBUTE_TYPES: dict[str, int | str] = {
@@ -818,7 +818,9 @@ def _stage_name(row: dict[str, Any], text_table: dict[str, Any]) -> str:
 
 
 def _translated(reference: Any, text_table: dict[str, Any]) -> str:
-    return localized_text(reference, translations=text_table)
+    """Localized text with the game's rich-text tags (``<@ct.key>…</>``) removed: the stage cards draw
+    plain text, and descriptions such as the 干员教学 introductions carry them."""
+    return _RICH_TAG_RE.sub("", localized_text(reference, translations=text_table))
 
 
 def _mechanics(value: str) -> tuple[str, ...]:
