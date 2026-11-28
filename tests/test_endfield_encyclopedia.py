@@ -1271,3 +1271,13 @@ class EndfieldEncyclopediaHelpTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EncyclopediaIconTests(unittest.TestCase):
+    def test_item_and_prop_icons_follow_the_icon_id(self):
+        from plugins.endfield.encyclopedia import items, props
+
+        for module in (items, props):
+            self.assertTrue(module._icon("item_port_travel_pole_nop_1", "item_port_travel_pole_1")
+                            .endswith("/itemiconbig/item_port_travel_pole_1.png"))
+            self.assertTrue(module._icon("item_x", "").endswith("/itemiconbig/item_x.png"))

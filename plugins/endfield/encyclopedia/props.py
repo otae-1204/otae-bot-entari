@@ -211,7 +211,9 @@ def _summary(row: dict) -> str:
 
 
 def _icon(item_id: str, icon_id: object) -> str:
-    urls = item_icon_urls(item_id, str(icon_id or ""))
+    """The sprite named by ``ItemTable.iconId`` (variants share art: ``item_port_travel_pole_nop_1`` draws
+    ``item_port_travel_pole_1``); the item id only when there is none."""
+    urls = item_icon_urls(str(icon_id or "").strip() or item_id)
     return urls[0] if urls else ""
 
 
