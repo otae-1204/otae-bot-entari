@@ -54,7 +54,6 @@ from ..catalog.models import (
     OperatorView,
     SkillView,
     TermStyleView,
-    WeaponSkillView,
     WeaponCatalogItemView,
     WeaponCatalogView,
     WeaponView,
@@ -149,38 +148,10 @@ async def draw_operator_card(view: OperatorView) -> bytes:
 
 
 async def draw_weapon_card(view: WeaponView) -> bytes:
-    started = perf_counter()
-    prepared = await prepare_weapon_card_html(view)
-    html_path = await _write_temp_html(prepared.html)
-    assets_seconds = perf_counter() - started
-    try:
-        screenshot_started = perf_counter()
-        with screenshot_timing() as timing:
-            output = await screenshot_web_element(
-                html_path.resolve().as_uri(),
-                ".weapon-card",
-                viewport=(prepared.width, 1),
-                timeout_ms=15000,
-                max_height=CARD_MAX_HEIGHT,
-                device_scale_factor=2.0,
-                settle_ms=50,
-                resources=prepared.resources,
-                wait_for_images=True,
-                strict_max_height=True,
-                overflow_selectors=(".rail", ".panel", ".skill-card", ".level-row"),
-            )
-        optimize_started = perf_counter()
-        optimized = await run_image_render(optimize_png_container, output)
-        logger.info(
-            f"[endfield] draw kind=weapon assets={assets_seconds:.3f}s "
-            f"queue_wait={timing.queue_wait:.3f}s "
-            f"screenshot={optimize_started - screenshot_started:.3f}s "
-            f"png_optimize={perf_counter() - optimize_started:.3f}s "
-            f"bytes={len(output)}->{len(optimized)}"
-        )
-        return optimized
-    finally:
-        schedule_temp_file_cleanup(html_path, delay_seconds=30)
+    """武器详情卡，Afterglow 版本在 ``weapon.py``。"""
+    from .weapon import draw_weapon_card as draw
+
+    return await draw(view)
 
 
 async def draw_equipment_card(view: EquipmentView) -> bytes:
@@ -950,32 +921,6 @@ async def _prepare_loadout_card_html(view: LoadoutView, *, inline: bool) -> Prep
     )
 
 
-async def render_weapon_card_html(view: WeaponView) -> str:
-    return (await _prepare_weapon_card_html(view, inline=True)).html
-
-
-async def prepare_weapon_card_html(view: WeaponView) -> PreparedCardHtml:
-    return await _prepare_weapon_card_html(view, inline=False)
-
-
-async def _prepare_weapon_card_html(view: WeaponView, *, inline: bool) -> PreparedCardHtml:
-    groups: dict[str, tuple[str, ...]] = {
-        "weapon": item_icon_urls(view.weapon_id, view.icon_url),
-    }
-    for url in _weapon_rich_icon_urls_used(view):
-        urls = term_icon_urls(url)
-        if urls:
-            groups[f"rich:{url}"] = urls
-    assets, mapped, _sources = await _resolve_asset_groups(groups, inline=inline)
-    rich_icons = {url: mapped.get(f"rich:{url}", "") for url in _weapon_rich_icon_urls_used(view) if url}
-    width = weapon_card_width(view)
-    return PreparedCardHtml(
-        _render_weapon_html(view, mapped.get("weapon", ""), rich_icons, width),
-        assets.resources,
-        width,
-    )
-
-
 async def render_equipment_card_html(view: EquipmentView) -> str:
     return (await _prepare_equipment_card_html(view, inline=True)).html
 
@@ -1232,79 +1177,6 @@ def _loadout_forge_summary(levels: tuple[int, ...]) -> str:
     if len(set(levels)) == 1:
         return f"全部 {levels[0]} 锻"
     return " / ".join(f"词条{index} {level}锻" for index, level in enumerate(levels, 1))
-
-
-def _render_weapon_html(view: WeaponView, weapon_img: str, rich_icons: dict[str, str], card_width: int | None = None) -> str:
-    card_width = card_width or weapon_card_width(view)
-    card_min_height = 720
-    rail_width = 400 if card_width == 1360 else 420 if card_width == 1440 else 430 if card_width == 1520 else 440
-    panel_left = rail_width + 58
-    panel_width = card_width - panel_left - 24
-    max_atk = view.max_atk if view.max_atk not in (None, "") else "--"
-    operator_names = weapon_operator_names(view.operator_names)
-    css = f"""
-* {{ box-sizing:border-box; }}
-html, body {{ margin:0; width:{card_width}px; min-height:{card_min_height}px; background:#d9dde0; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",Arial,sans-serif; color:#15191d; }}
-.weapon-card {{ position:relative; width:{card_width}px; min-height:{card_min_height}px; overflow:visible; background:linear-gradient(90deg,rgba(29,34,39,.075) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(0deg,rgba(29,34,39,.075) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(135deg,#f7f8f4 0%,#e8ebed 58%,#cfd5d9 100%); }}
-.rail {{ position:absolute; z-index:3; left:28px; top:28px; bottom:28px; width:{rail_width}px; padding:20px 20px; overflow:visible; border:1px solid rgba(29,34,39,.30); background:rgba(247,248,246,.93); }}
-.kicker {{ font-size:16px; font-weight:950; color:#687177; }} .name {{ margin-top:10px; font-size:56px; line-height:.96; font-weight:950; letter-spacing:-.04em; }} .eng {{ margin-top:6px; font-size:17px; color:#586168; font-weight:850; }}
-.stars {{ display:flex; align-items:center; gap:6px; min-height:42px; margin-top:14px; }} .rarity-star {{ width:40px; height:40px; object-fit:contain; flex:0 0 auto; filter:drop-shadow(0 2px 2px rgba(23,27,31,.25)); }}
-.meta-grid {{ display:grid; grid-template-columns:minmax(86px,.9fr) minmax(132px,1.5fr) minmax(88px,1fr); gap:8px; margin-top:18px; width:100%; }} .info-box {{ min-height:56px; border-left:5px solid #171b1f; background:rgba(255,255,255,.58); padding:7px 9px; overflow:visible; }} .info-label {{ font-size:12px; color:#697279; font-weight:950; }} .info-value {{ margin-top:3px; font-size:19px; line-height:1.1; font-weight:950; white-space:normal; overflow-wrap:anywhere; }}
-.visual {{ position:absolute; z-index:4; left:54px; top:318px; bottom:55px; width:{rail_width - 50}px; height:auto; pointer-events:none; }} .visual-frame {{ position:absolute; left:0; top:0; width:100%; height:100%; border:0; background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(0,0,0,.015)); clip-path:polygon(0 0,93% 0,100% 7%,100% 100%,7% 100%,0 93%); }} .weapon-orbit {{ position:absolute; left:6%; top:9%; width:88%; height:76%; border:0; transform:skewY(-5deg); background:radial-gradient(circle at 52% 48%,rgba(255,255,255,.78),rgba(255,255,255,0) 58%); }}
-.weapon-img {{ position:absolute; left:0; top:0; width:100%; height:100%; object-fit:contain; object-position:center center; filter:drop-shadow(0 32px 20px rgba(23,27,31,.30)); transform:rotate(-7deg); }}
-.weapon-img-fallback {{ position:absolute; left:0; right:0; top:42%; text-align:center; color:#9aa2a8; font-size:20px; font-weight:900; }}
-.panel {{ position:absolute; z-index:3; left:{panel_left}px; top:28px; width:{panel_width}px; height:auto; display:flex; flex-direction:column; overflow:visible; background:rgba(247,248,246,.95); border:1px solid rgba(23,27,31,.32); padding:14px 18px 14px; box-shadow:-12px 18px 44px rgba(23,27,31,.14); }} .panel-title {{ display:block; border-bottom:4px solid #171b1f; padding-bottom:10px; margin-bottom:10px; }} .panel-title h1 {{ margin:0; font-size:32px; line-height:1; font-weight:950; }}
-.skill-stack {{ min-height:0; display:grid; grid-template-columns:minmax(300px,.76fr) minmax(470px,1.24fr); grid-template-rows:auto auto; gap:10px; align-items:start; }} .skill-card {{ --row-font:13px; --label-font:12px; --row-line:1.20; position:relative; display:flex; flex-direction:column; align-self:start; padding:12px 16px 10px 18px; border:1px solid rgba(23,27,31,.18); background:#f4f5f7; overflow:visible; }} .skill-card.s1 {{ grid-column:1; grid-row:1; }} .skill-card.s2 {{ grid-column:1; grid-row:2; }} .skill-card.s3 {{ grid-column:2; grid-row:1 / 3; }} .skill-head {{ display:block; flex:0 0 auto; padding-bottom:5px; }} .skill-name {{ font-size:23px; line-height:1.08; font-weight:950; white-space:normal; overflow-wrap:anywhere; }} .skill-card.s1 .skill-name,.skill-card.s2 .skill-name {{ font-size:24px; }} strong {{ color:#f2b900; background:transparent; padding:0 1px; }} .term {{ color:#8f5928; font-weight:950; border-bottom:1px dotted rgba(143,89,40,.55); }} {TERM_ICON_CSS} .rich-style,.vup,.info-note {{ display:inline; }} .info-note {{ color:#59636a; font-weight:900; }}
-.frontend-level-list {{ clear:both; display:grid; grid-template-rows:repeat(9,auto); flex:0 0 auto; min-height:0; border-top:1px solid rgba(23,27,31,.10); }} .level-row {{ display:grid; grid-template-columns:45px minmax(0,1fr); gap:10px; align-items:center; min-height:30px; padding:3px 0; overflow:visible; border-bottom:1px solid rgba(23,27,31,.08); }} .level-row:last-child {{ border-bottom:0; }} .level-label {{ padding:0; color:#536071; font-size:var(--label-font); line-height:1; font-weight:900; align-self:center; }} .level-desc {{ padding:0; align-self:center; color:#17202a; font-size:max(12px,var(--row-font)); line-height:max(1.20,var(--row-line)); font-weight:850; overflow-wrap:anywhere; }} .frontend-level-list.short .level-row {{ min-height:30px; }} .skill-card.s1 .level-label,.skill-card.s2 .level-label {{ font-size:var(--label-font); }} .skill-card.s1 .level-desc,.skill-card.s2 .level-desc {{ font-size:max(12px,var(--row-font)); line-height:max(1.20,var(--row-line)); }} .frontend-level-list.long .level-row {{ grid-template-columns:42px minmax(0,1fr); min-height:52px; }} .frontend-level-list.long .level-label {{ font-size:var(--label-font); }} .frontend-level-list.long .level-desc {{ font-size:max(12px,var(--row-font)); line-height:max(1.20,var(--row-line)); letter-spacing:-.012em; }}
-.footer-line {{ margin-top:8px; padding-top:0; display:flex; justify-content:space-between; align-items:end; color:#697279; font-size:12px; font-weight:900; }}
-"""
-    return f"""<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>{css}</style></head><body>
-<div class="weapon-card">
-  <section class="rail">
-    <div class="kicker">ARKNIGHTS: ENDFIELD · WEAPON</div>
-    <div class="name">{esc(view.name)}</div>
-    <div class="eng">{esc(view.english_name or view.slug)}</div>
-    <div class="stars">{stars(view.rarity)}</div>
-    <div class="meta-grid">
-      {info_box("类型", view.weapon_type)}
-      {info_box("所属干员", operator_names)}
-      {info_box("满级攻击", str(max_atk))}
-    </div>
-  </section>
-  <section class="visual">
-    <div class="visual-frame"></div><div class="weapon-orbit"></div>
-    {image(weapon_img, view.name).replace("<img ", '<img class="weapon-img" ', 1) or f'<div class="weapon-img-fallback">{esc(view.name)}</div>'}
-  </section>
-  <section class="panel">
-    <div class="panel-title"><h1>武器数据详表</h1></div>
-    <div class="skill-stack">{weapon_skill_cards(view.skills, view, rich_icons)}</div>
-    <div class="footer-line"><span>数据来源 {esc(view.source_name)} · {esc(view.title)}</span><span>更新 {esc(view.source_version or "--")}</span></div>
-  </section>
-</div>
-<script>
-(function() {{
-  const card = document.querySelector('.weapon-card');
-  const panel = document.querySelector('.panel');
-  const stack = document.querySelector('.skill-stack');
-  const s1 = document.querySelector('.skill-card.s1');
-  const s2 = document.querySelector('.skill-card.s2');
-  const s3 = document.querySelector('.skill-card.s3');
-  if (!card || !panel || !stack || !s1 || !s2 || !s3) return;
-  const cards = [s1, s2, s3];
-  cards.forEach(c => {{ c.style.height = ''; c.querySelector('.frontend-level-list').style.height = ''; }});
-  stack.style.height = ''; panel.style.height = '';
-  const panelHeight = Math.ceil(panel.scrollHeight);
-  panel.style.height = panelHeight + 'px';
-  const rail = document.querySelector('.rail');
-  const railNaturalHeight = rail ? Math.ceil(rail.scrollHeight) + 56 : 0;
-  const cardHeight = Math.max({card_min_height}, panelHeight + 56, railNaturalHeight);
-  card.style.height = cardHeight + 'px';
-  document.documentElement.style.height = cardHeight + 'px';
-  document.body.style.height = cardHeight + 'px';
-}})();
-</script>
-</body></html>"""
 
 
 def _render_equipment_html(
@@ -2151,30 +2023,6 @@ async def _resolve_asset_groups_within_budget(
     return assets, mapped, chosen_source
 
 
-def weapon_card_width(view: WeaponView) -> int:
-    lengths = [
-        len(_weapon_level_plain_text(skill.description, level.values))
-        for skill in view.skills[:3]
-        for level in skill.levels[:9]
-    ]
-    maximum = max(lengths or [0])
-    total = sum(lengths)
-    skill_count = len(view.skills[:3])
-    if skill_count <= 2 or (maximum <= 40 and total <= 480):
-        return 1360
-    if maximum <= 75 and total <= 850:
-        return 1440
-    if maximum <= 105 and total <= 1100:
-        return 1520
-    return 1600
-
-
-def _weapon_level_plain_text(template: str, values: dict[str, object]) -> str:
-    text = _substitute_weapon_placeholders(template, values)
-    text = re.sub(r"<[^>]+>", "", text)
-    return " ".join(text.replace("\\n", "\n").split())
-
-
 def optimize_png_container(content: bytes) -> bytes:
     started = perf_counter()
     if not content.startswith(_PNG_SIGNATURE):
@@ -2217,120 +2065,6 @@ def optimize_png_container(content: bytes) -> bytes:
     if perf_counter() - started > 0.05 or len(optimized) >= len(content):
         return content
     return optimized
-
-
-def weapon_skill_cards(skills: Iterable[WeaponSkillView], view: WeaponView, rich_icons: dict[str, str]) -> str:
-    cards = []
-    for index, skill in enumerate(list(skills)[:3], 1):
-        cards.append(
-            f"""<article class="skill-card s{index}">
-  <div class="skill-head"><div class="skill-name">{esc(skill.title)}</div></div>
-  {weapon_skill_level_rows(skill, index, view, rich_icons)}
-</article>"""
-        )
-    while len(cards) < 3:
-        index = len(cards) + 1
-        cards.append(
-            f"""<article class="skill-card s{index}">
-  <div class="skill-head"><div class="skill-name">暂无数据</div></div>
-  <div class="frontend-level-list {'long' if index == 3 else 'short'}"></div>
-</article>"""
-        )
-    return "".join(cards)
-
-
-def weapon_skill_level_rows(skill: WeaponSkillView, index: int, view: WeaponView, rich_icons: dict[str, str]) -> str:
-    rows = []
-    for level in skill.levels[:9]:
-        desc = render_weapon_level_text(skill.description, level.values, view, rich_icons)
-        rows.append(
-            f"""<div class="level-row">
-  <div class="level-label">Lv{esc(level.level)}</div>
-  <div class="level-desc">{desc}</div>
-</div>"""
-        )
-    return f'<div class="frontend-level-list {"long" if index == 3 else "short"}">{"".join(rows)}</div>'
-
-
-def render_weapon_level_text(template: str, values: dict[str, object], view: WeaponView, rich_icons: dict[str, str]) -> str:
-    return render_weapon_rich_text(_substitute_weapon_placeholders(template, values), view, rich_icons)
-
-
-def _substitute_weapon_placeholders(template: str, values: dict[str, object]) -> str:
-    from ..catalog.service import _substitute_fz_placeholders
-
-    return _substitute_fz_placeholders(template or "", values)
-
-
-def _weapon_rich_icon_urls_used(view: WeaponView) -> list[str]:
-    used_tag_ids: set[str] = set()
-    for skill in view.skills:
-        used_tag_ids.update(re.findall(r"<#([a-z0-9_.]+)>", skill.description or ""))
-    urls: list[str] = []
-    seen: set[str] = set()
-    for tag_id in used_tag_ids:
-        entry = view.rich_text_links.get(tag_id) or {}
-        icon_url = str(entry.get("iconPath") or "")
-        if icon_url and icon_url not in seen:
-            seen.add(icon_url)
-            urls.append(icon_url)
-    return urls
-
-
-def render_weapon_rich_text(text: str, view: WeaponView, rich_icons: dict[str, str]) -> str:
-    rendered = esc(text or "")
-    style_tag = re.compile(
-        r"&lt;@([A-Za-z0-9_.-]+)&gt;((?:(?!&lt;[@#]).)*?)&lt;/&gt;",
-        flags=re.DOTALL,
-    )
-    link_tag = re.compile(
-        r"&lt;#([A-Za-z0-9_.-]+)&gt;((?:(?!&lt;[@#]).)*?)&lt;/&gt;",
-        flags=re.DOTALL,
-    )
-    changed = True
-    while changed:
-        changed = False
-        updated = style_tag.sub(lambda match: _render_weapon_style_tag(match, view), rendered)
-        if updated != rendered:
-            rendered = updated
-            changed = True
-        updated = link_tag.sub(
-            lambda match: _render_weapon_link_tag(match, view, rich_icons),
-            rendered,
-        )
-        if updated != rendered:
-            rendered = updated
-            changed = True
-    rendered = re.sub(r"\{([^{}:]+)(:[^{}]+)?\}", lambda match: f"<strong>{esc(match.group(1))}</strong>", rendered)
-    return rendered.replace("\n", "<br>")
-
-
-def _render_weapon_style_tag(match: re.Match[str], view: WeaponView) -> str:
-    tag_id = match.group(1)
-    inner = match.group(2)
-    style = view.rich_text_styles.get(tag_id) or {}
-    color = normalize_rich_color(style.get("color"))
-    css = f' style="color:{esc_attr(color)}"' if color else ""
-    klass = "info-note" if tag_id == "ba.info" else "vup" if tag_id == "ba.vup" else "rich-style"
-    return f'<span class="{klass}"{css}>{inner}</span>'
-
-
-def _render_weapon_link_tag(match: re.Match[str], view: WeaponView, rich_icons: dict[str, str]) -> str:
-    tag_id = match.group(1)
-    inner = match.group(2)
-    link = view.rich_text_links.get(tag_id) or {}
-    style = view.rich_text_styles.get(str(link.get("richTextId") or "")) or {}
-    color = normalize_rich_color(style.get("color"))
-    icon = weapon_term_icon(str(link.get("iconPath") or ""), rich_icons)
-    css = f' style="color:{esc_attr(color)}"' if color else ""
-    return f'<span class="term"{css}>{icon}{inner}</span>'
-
-
-def weapon_term_icon(url: str, rich_icons: dict[str, str]) -> str:
-    src = rich_icons.get(url, "")
-    if not src:
-        return ""
-    return term_image(src, "")
 
 
 def skill_metric_rows(skill: SkillView) -> list[tuple[str, list[str]]]:
@@ -2548,27 +2282,6 @@ def normalize_rich_color(color: object) -> str:
     if not match:
         return text
     return f"#{match.group(1).lower()}"
-
-
-def info_box(label: str, value: str) -> str:
-    return f'<div class="info-box"><div class="info-label">{esc(label)}</div><div class="info-value">{esc(value)}</div></div>'
-
-
-def weapon_operator_names(names: list[str]) -> str:
-    unique_names = list(dict.fromkeys(name.strip() for name in names if name.strip()))
-    if not unique_names:
-        return "通用"
-    if len(unique_names) <= 3:
-        return "、".join(unique_names)
-    return f"{'、'.join(unique_names[:2])}等{len(unique_names)}名"
-
-
-def stars(rarity: int) -> str:
-    count = max(1, min(6, int(rarity or 0)))
-    url = _local_image_data_url(ASSET_DIR / "rarity-star.png")
-    if not url:
-        return "★" * count
-    return "".join(f'<img class="rarity-star" src="{esc_attr(url)}" alt="star">' for _ in range(count))
 
 
 def image(url: str, alt: str) -> str:

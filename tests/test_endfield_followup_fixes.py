@@ -17,9 +17,6 @@ from plugins.endfield.account.detail.service import build_account_detail_view
 from plugins.endfield.catalog.models import (
     EquipmentView,
     TermStyleView,
-    WeaponSkillLevelView,
-    WeaponSkillView,
-    WeaponView,
 )
 from plugins.endfield.rendering import cards
 
@@ -144,18 +141,10 @@ def rich_icon_pages():
     tag = "ba.naturalinflict"
     desc = f"目标受到<#{tag}>自然附着</>。"
     styles = {tag: TermStyleView(tag, "#8eae20", "term")}
-    weapon = WeaponView(
-        "测试武器",
-        "weapon",
-        "武器/测试",
-        skills=[WeaponSkillView("测试技能", desc, [WeaponSkillLevelView(1)])],
-        rich_text_links={tag: {"iconPath": "term"}},
-    )
     equipment = EquipmentView(
         "测试装备", "装备/测试", suit_description=desc, term_styles=styles
     )
     return {
-        "weapon": cards._render_weapon_html(weapon, "", {"term": icon}),
         "equipment": cards._render_equipment_html(equipment, "", {}, {tag: icon}),
     }
 
@@ -167,7 +156,6 @@ class RichIconFollowupTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(html.count(cards.TERM_ICON_CSS), 1)
                 self.assertNotIn('style="width:11px;height:11px"', html)
                 self.assertIn('class="term-icon"', html)
-        self.assertEqual(cards.weapon_term_icon("missing", {}), "")
         self.assertEqual(cards.term_image("", ""), "")
 
     async def test_browser_icon_size_tracks_text_and_preserves_sprite_aspect(self):

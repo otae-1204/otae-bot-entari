@@ -80,7 +80,6 @@ def _document_text(document) -> str:
     import re
 
     return re.sub(r'(data:[^,"]+,)[^"]*', r"\1…", json.dumps(document.to_dict(), ensure_ascii=False))
-render_weapon_card_html = draw.render_weapon_card_html
 render_equipment_card_html = draw.render_equipment_card_html
 render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
 render_operator_catalog_card_html = draw.render_operator_catalog_card_html
@@ -3372,7 +3371,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("ba.physicalvul", view.rich_text_links)
 
     def test_weapon_level_text_evaluates_scaled_max_placeholder(self):
-        view = models.WeaponView("使命必达", "mission-must-be-done", "武器/使命必达")
         template = (
             "自然伤害<@ba.vup>+{nature_dmg_up:0.0%}</>。"
             "每有一个被<#ba.airborne>击飞</>的敌人，全队造成的法术伤害额外"
@@ -3386,35 +3384,27 @@ class EndfieldServiceTests(unittest.TestCase):
             "duration": 15.0,
         }
 
-        html = draw.render_weapon_level_text(template, values, view, {})
-        plain = draw._weapon_level_plain_text(template, values)
+        from plugins.endfield.catalog.weapon_detail import passive_skill
 
-        self.assertIn("22.4%", html)
-        self.assertIn("4.9%", html)
-        self.assertIn("14.7%", html)
-        self.assertNotIn("--", html)
-        self.assertNotIn("spell_dmg_up2*max_stack", html)
-        self.assertEqual(
-            plain,
-            "自然伤害+22.4%。每有一个被击飞的敌人，全队造成的法术伤害额外+4.9%，最多+14.7%。",
-        )
+        skill = models.WeaponSkillView("测试", template, [models.WeaponSkillLevelView(1, values)], "sk_wpn_test")
+        text = passive_skill(skill).text
 
-    def test_render_weapon_card_html_contains_preview_layout_and_rich_icons(self):
+        self.assertIn("22.4%", text)
+        self.assertIn("4.9%", text)
+        self.assertIn("14.7%", text)
+        self.assertNotIn("--", text)
+        self.assertNotIn("spell_dmg_up2*max_stack", text)
+
+    def test_weapon_card_document_contains_the_r6_layout(self):
+        from plugins.endfield.rendering import weapon as weapon_card
+
         view = build_weapon_view(_sample_weapon(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_weapon_card_html(view))
+        document = weapon_card.weapon_document(view).model_dump_json(by_alias=True)
 
-        self.assertIn("weapon-card", html)
-        self.assertIn("武器数据详表", html)
-        self.assertIn("赤缨", html)
-        self.assertIn("Amaranthine Tassel", html)
-        self.assertIn("力量提升·大", html)
-        self.assertIn("攻击提升·大", html)
-        self.assertIn("巧技·赤断", html)
-        self.assertIn("Lv9", html)
-        self.assertIn("frontend-level-list long", html)
-        self.assertIn("term-icon", html)
-        self.assertNotIn(">S1<", html)
+        for expected in ("赤缨", "Amaranthine Tassel", "力量提升·大", "攻击提升·大", "巧技·赤断", "专精技能",
+                         "属性词条", "Lv9"):
+            self.assertIn(expected, document)
+        self.assertNotIn(">S1<", document)
 
     def test_build_fz_operator_view_extracts_supported_schema(self):
         view = service.build_fz_operator_view(
@@ -3803,33 +3793,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(draw.normalize_rich_color("FFCC00"), "#ffcc00")
         self.assertEqual(draw.normalize_rich_color("currentColor"), "currentColor")
 
-    def test_weapon_width_uses_all_four_complexity_buckets(self):
-        def weapon(description, *, skills=3):
-            return models.WeaponView(
-                name="测试",
-                slug="test",
-                title="武器/测试",
-                skills=[
-                    models.WeaponSkillView(
-                        f"技能{index}",
-                        description,
-                        [models.WeaponSkillLevelView(level, {}) for level in range(1, 10)],
-                    )
-                    for index in range(skills)
-                ],
-            )
-
-        self.assertEqual(draw.weapon_card_width(weapon("短文本", skills=2)), 1360)
-        self.assertEqual(draw.weapon_card_width(weapon("中" * 30)), 1440)
-        self.assertEqual(draw.weapon_card_width(weapon("长" * 40)), 1520)
-        self.assertEqual(draw.weapon_card_width(weapon("极长" * 25)), 1600)
-
-    def test_weapon_operator_names_keep_owner_box_compact(self):
-        self.assertEqual(draw.weapon_operator_names([]), "通用")
-        self.assertEqual(draw.weapon_operator_names(["弭弗"]), "弭弗")
-        self.assertEqual(draw.weapon_operator_names(["弭弗", "余烬", "昼雪"]), "弭弗、余烬、昼雪")
-        self.assertEqual(draw.weapon_operator_names(["余烬", "昼雪", "别礼", "大潘"]), "余烬、昼雪等4名")
-
     def test_png_container_optimization_is_lossless(self):
         buffer = io.BytesIO()
         Image.new("RGB", (32, 24), "#f5c900").save(buffer, format="PNG", pnginfo=None)
@@ -4043,14 +4006,16 @@ class EndfieldSlugResolutionTests(unittest.TestCase):
         self.assertEqual(asyncio.run(svc.find_weapon_operator_names(view)), ["弭弗"])
 
     def test_weapon_card_uses_generic_owner_when_relation_lookup_fails(self):
-        view = build_weapon_view(_sample_weapon(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_weapon_card_html(view))
+        from plugins.endfield.rendering import weapon as weapon_card
 
-        self.assertIn("所属干员", html)
-        self.assertIn("通用", html)
-        self.assertNotIn("稀有度", html)
-        self.assertEqual(html.count('class="rarity-star"'), view.rarity)
+        view = build_weapon_view(_sample_weapon(), _sample_richtext())
+        view.operator_names, view.operators = [], []
+        document = weapon_card.weapon_document(view).model_dump_json(by_alias=True)
+
+        self.assertIn("推荐干员", document)
+        self.assertIn("通用", document)
+        self.assertNotIn("稀有度", document)
+        self.assertEqual(document.count(weapon_card.star_src()), view.rarity)
 
     def test_operator_view_falls_back_to_warfarin_when_fz_fails(self):
         client = _FakeWarfarinClient(
