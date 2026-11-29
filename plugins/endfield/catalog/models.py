@@ -143,6 +143,7 @@ class WeaponSkillView:
     title: str
     description: str = ""
     levels: list[WeaponSkillLevelView] = field(default_factory=list)
+    skill_id: str = ""                 # SkillPatchTable id: ``sk_wpn_*`` is the weapon's own (专精) skill
 
 
 @dataclass(slots=True)
@@ -156,6 +157,8 @@ class WeaponView:
     rarity: int = 0
     weapon_type: str = "未知武器"
     operator_names: list[str] = field(default_factory=list)
+    operators: list[tuple[str, str]] = field(default_factory=list)   # (character id, name), recommendation order
+    atk_levels: list[tuple[int, int]] = field(default_factory=list)  # (weapon level, base attack), every level
     max_level: int = 0
     max_atk: int | str = "--"
     icon_url: str = ""

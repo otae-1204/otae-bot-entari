@@ -154,12 +154,26 @@ def build_warfarin_weapon_view(raw: dict[str, Any]) -> WeaponView:
         weapon_type=weapon_type,
         max_level=max_level,
         max_atk=max_atk,
+        atk_levels=_warfarin_weapon_atk_levels(upgrade.get("list") or []),
         icon_url=_warfarin_weapon_icon_url(str(item.get("iconId") or basic.get("weaponId") or meta.get("id") or "")),
         skills=_build_warfarin_weapon_skills(basic.get("weaponSkillList") or [], skill_table),
         rich_text_styles=_warfarin_rich_text_styles(refs.get("richTextStyleTable") or {}),
         rich_text_links=refs.get("hyperlinkTextTable") or {},
         source_version=str(meta.get("version") or ""),
     )
+
+
+def _warfarin_weapon_atk_levels(rows: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    levels: list[tuple[int, int]] = []
+    for row in rows:
+        level, atk = row.get("weaponLv"), row.get("baseAtk")
+        if level is None or atk is None:
+            continue
+        try:
+            levels.append((int(level), int(round(float(atk)))))
+        except (TypeError, ValueError):
+            continue
+    return sorted(levels)
 
 
 def _warfarin_weapon_max_atk(rows: list[dict[str, Any]], max_level: int) -> int | str:
@@ -186,6 +200,7 @@ def _build_warfarin_weapon_skills(skill_ids: list[Any], skill_table: dict[str, A
         first = bundle[0]
         skills.append(
             WeaponSkillView(
+                skill_id=skill_id,
                 title=clean_text(first.get("skillName")) or "技能",
                 description=str(first.get("description") or ""),
                 levels=[

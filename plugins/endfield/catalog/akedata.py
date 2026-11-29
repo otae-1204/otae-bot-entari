@@ -276,6 +276,29 @@ def operator_skills(growth: dict, patches: dict) -> list[SkillView]:
     )
 
 
+
+#: The male / female Endministrator share one recommendation row; the card shows the female icon.
+ENDMIN_ICON = {"chr_9000_endmin": "chr_0003_endminf"}
+
+
+def weapon_recommended_operators(
+    weapon_id: str, relations: dict, growth: dict, texts: dict
+) -> list[tuple[str, str]]:
+    """(character id for the icon, name) of the operators recommending ``weapon_id``: first choices
+    (``weaponIds1``) first, then 2 and 3, each name once."""
+    result: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for group in ("weaponIds1", "weaponIds2", "weaponIds3"):
+        for char_id, row in relations.items():
+            if char_id not in growth or weapon_id not in (row.get(group) or []):
+                continue
+            name = str(localize(growth[char_id].get("name"), texts) or "").strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            result.append((ENDMIN_ICON.get(char_id, char_id), name))
+    return result
+
 class AkeCatalog:
     def __init__(self, data: AkeSnapshot):
         self.data = data
@@ -533,6 +556,7 @@ class AkeCatalog:
                 ]
             )
         )
+        view.operators = weapon_recommended_operators(view.weapon_id, relations, growth, texts)
         return view
 
     async def weapon_catalog(self, weapon_type=""):
