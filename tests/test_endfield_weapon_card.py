@@ -58,3 +58,15 @@ class WeaponDetailTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FallbackSourceTests(unittest.TestCase):
+    def test_kicker_names_the_source_and_short_level_lists_keep_their_columns(self):
+        view = _view()
+        view.source_name, view.atk_levels = "api.fz.wiki", []
+        view.skills[0].levels = view.skills[0].levels[:2]
+        self.assertEqual(card.source_kicker(view), "FZ WIKI")
+        document = card.weapon_document(view).model_dump_json(by_alias=True)
+        self.assertIn("ENDFIELD / FZ WIKI", document)
+        self.assertNotIn("基础攻击力", document)
+        self.assertEqual(len(card.value_cells(["+1", "+2"], 9, p0=False, alt=False)), 9)

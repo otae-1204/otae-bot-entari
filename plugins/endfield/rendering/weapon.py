@@ -321,7 +321,9 @@ def level_head(title: str, count: int, *, p0: bool):
 
 
 def value_cells(values: Sequence[str], count: int, *, p0: bool, alt: bool):
+    """One cell per level column: a source with fewer levels leaves the rest empty instead of stretching."""
     cells = []
+    values = list(values[:count]) + [""] * (count - len(values[:count]))
     for index, value in enumerate(values, start=1):
         color, weight, ground = "text", MEDIUM, ROW_ALT if alt else None
         if p0 and index == P0_LEVEL:
@@ -359,6 +361,16 @@ def passive_table(skill: PassiveSkill):
 
 
 # --- parts ----------------------------------------------------------------------------------------------------------
+
+
+def source_kicker(view: WeaponView) -> str:
+    """The kicker names where the data came from: AKEData normally, FZ / Warfarin when they stood in."""
+    name = (view.source_name or "").lower()
+    if "fz" in name:
+        return "FZ WIKI"
+    if "warfarin" in name:
+        return "WARFARIN"
+    return "AKEDATA"
 
 
 def hero_pill(*children: Any, padding: Sequence[float] = (8, 15), align: str = "baseline"):
@@ -407,7 +419,7 @@ def hero(view: WeaponView, detail: WeaponDetail, art: cc.ChallengeArt):
         gap=10, margin=[10, 0, 0, 0]) if detail.essence_tags else None
     info = ef.column(
         ef.column(
-            text("ENDFIELD / AKEDATA", 15, weight=700, color="headText3", letterSpacing=15 * 0.24, lift=lift("kicker")),
+            text(f"ENDFIELD / {source_kicker(view)}", 15, weight=700, color="headText3", letterSpacing=15 * 0.24, lift=lift("kicker")),
             b.stack(name_row, style={"margin": [6, 0, 0, 0], "gap": 0}),
             b.stack(star_row, style={"margin": [9, 0, 0, 0], "gap": 0}) if star_row else None,
         ),
