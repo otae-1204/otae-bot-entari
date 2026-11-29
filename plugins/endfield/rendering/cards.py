@@ -78,7 +78,6 @@ from ..providers.assets import (
     profession_icon_urls,
     skill_icon_urls,
     sprite_png,
-    term_icon_urls,
     unique_urls,
     weapon_type_icon_urls,
 )
@@ -155,43 +154,10 @@ async def draw_weapon_card(view: WeaponView) -> bytes:
 
 
 async def draw_equipment_card(view: EquipmentView) -> bytes:
-    started = perf_counter()
-    prepared = await prepare_equipment_card_html(view)
-    html_path = await _write_temp_html(prepared.html)
-    assets_seconds = perf_counter() - started
-    try:
-        screenshot_started = perf_counter()
-        with screenshot_timing() as timing:
-            output = await screenshot_web_element(
-                html_path.resolve().as_uri(),
-                ".equipment-card",
-                viewport=(prepared.width, 1),
-                timeout_ms=15000,
-                max_height=CARD_MAX_HEIGHT,
-                device_scale_factor=2.0,
-                settle_ms=50,
-                resources=prepared.resources,
-                wait_for_images=True,
-                strict_max_height=True,
-                overflow_selectors=(
-                    ".equipment-left",
-                    ".equipment-right",
-                    ".equipment-stat",
-                    ".equipment-piece",
-                ),
-            )
-        optimize_started = perf_counter()
-        optimized = await run_image_render(optimize_png_container, output)
-        logger.info(
-            f"[endfield] draw kind=equipment assets={assets_seconds:.3f}s "
-            f"queue_wait={timing.queue_wait:.3f}s "
-            f"screenshot={optimize_started - screenshot_started:.3f}s "
-            f"png_optimize={perf_counter() - optimize_started:.3f}s "
-            f"bytes={len(output)}->{len(optimized)}"
-        )
-        return optimized
-    finally:
-        schedule_temp_file_cleanup(html_path, delay_seconds=30)
+    """装备详情卡，Afterglow 版本在 ``equipment.py``。"""
+    from .equipment import draw_equipment_card as draw
+
+    return await draw(view)
 
 
 async def draw_attendance_card(view: AttendanceCardView) -> bytes:
@@ -921,44 +887,6 @@ async def _prepare_loadout_card_html(view: LoadoutView, *, inline: bool) -> Prep
     )
 
 
-async def render_equipment_card_html(view: EquipmentView) -> str:
-    return (await _prepare_equipment_card_html(view, inline=True)).html
-
-
-async def prepare_equipment_card_html(view: EquipmentView) -> PreparedCardHtml:
-    return await _prepare_equipment_card_html(view, inline=False)
-
-
-async def _prepare_equipment_card_html(view: EquipmentView, *, inline: bool) -> PreparedCardHtml:
-    used_text = view.suit_description
-    groups: dict[str, tuple[str, ...]] = {
-        "equipment": item_icon_urls(view.equipment_id, view.icon_url),
-    }
-    for index, piece in enumerate(view.suit_pieces):
-        groups[f"piece:{index}"] = item_icon_urls(piece.equipment_id, piece.icon_url)
-    for key, style in view.term_styles.items():
-        if style.icon_url and (key in used_text or style.term in used_text):
-            urls = term_icon_urls(style.icon_url)
-            if urls:
-                groups[f"term:{key}"] = urls
-    assets, mapped, _sources = await _resolve_asset_groups(groups, inline=inline)
-    piece_icons = {}
-    for index, piece in enumerate(view.suit_pieces):
-        loaded = mapped.get(f"piece:{index}", "")
-        piece_icons[piece.icon_url] = loaded
-        piece_icons[f"piece:{index}"] = loaded
-    term_icons = {
-        key: mapped.get(f"term:{key}", "")
-        for key, style in view.term_styles.items()
-        if style.icon_url and (key in used_text or style.term in used_text)
-    }
-    return PreparedCardHtml(
-        _render_equipment_html(view, mapped.get("equipment", ""), piece_icons, term_icons),
-        assets.resources,
-        1500,
-    )
-
-
 async def render_equipment_catalog_card_html(view: EquipmentCatalogView) -> str:
     return (await _prepare_equipment_catalog_card_html(view, inline=True)).html
 
@@ -1177,197 +1105,6 @@ def _loadout_forge_summary(levels: tuple[int, ...]) -> str:
     if len(set(levels)) == 1:
         return f"全部 {levels[0]} 锻"
     return " / ".join(f"词条{index} {level}锻" for index, level in enumerate(levels, 1))
-
-
-def _render_equipment_html(
-    view: EquipmentView,
-    equipment_img: str,
-    piece_icons: dict[str, str],
-    term_icons: dict[str, str],
-) -> str:
-    card_width = 1500
-    card_min_height = 920
-    equipment_image = image(equipment_img, view.name)
-    if equipment_image:
-        equipment_image = equipment_image.replace("<img ", '<img class="equipment-image" ', 1)
-    else:
-        equipment_image = f'<div class="equipment-image-fallback">{esc(view.name)}</div>'
-    suit_description = highlight_terms(
-        view.suit_description,
-        view.term_styles,
-        term_icons,
-    )
-    description = esc(view.description).replace("\n", "<br>")
-    flavor = esc(view.flavor).replace("\n", "<br>")
-    css = f"""
-* {{ box-sizing:border-box; }}
-html,body {{ margin:0; width:{card_width}px; min-height:{card_min_height}px; background:#d9dde0; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",Arial,sans-serif; color:#171b1f; }}
-.equipment-card {{ position:relative; width:{card_width}px; min-height:{card_min_height}px; overflow:visible; background:linear-gradient(90deg,rgba(29,34,39,.07) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(0deg,rgba(29,34,39,.07) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(135deg,#f7f8f4 0%,#e7eaeb 62%,#cfd5d9 100%); }}
-.equipment-left,.equipment-right {{ position:absolute; z-index:2; top:28px; height:auto; overflow:visible; border:1px solid rgba(23,27,31,.28); background:rgba(248,249,247,.94); }}
-    .equipment-left {{ left:28px; width:650px; min-height:864px; padding:22px 24px 20px; }}
-    .equipment-right {{ left:700px; width:772px; min-height:864px; padding:22px 24px 18px; display:flex; flex-direction:column; box-shadow:-12px 18px 44px rgba(23,27,31,.12); }}
-.equipment-name {{ font-size:50px; line-height:1; font-weight:950; letter-spacing:-.035em; overflow-wrap:anywhere; }}
-.equipment-group {{ margin-top:6px; color:#687177; font-size:19px; font-weight:900; }}
-.equipment-meta {{ display:flex; align-items:center; gap:12px; margin-top:13px; padding-bottom:10px; border-bottom:4px solid #171b1f; }}
-.equipment-slot {{ padding:7px 13px; border-left:6px solid #ffd000; background:#20252a; color:#fff; font-size:18px; font-weight:950; }}
-.equipment-copy {{ margin-top:12px; color:#3b444b; font-size:17px; line-height:1.42; font-weight:750; }}
-.equipment-flavor {{ margin-top:7px; padding-left:13px; border-left:4px solid #c7ccd0; color:#71797e; font-size:15px; line-height:1.36; font-weight:750; }}
-.equipment-stage {{ position:relative; height:485px; margin-top:8px; overflow:hidden; background:radial-gradient(circle at 50% 48%,rgba(255,255,255,.98) 0,rgba(255,255,255,.62) 29%,rgba(236,239,239,.12) 67%,transparent 68%); }}
-.equipment-stage::before,.equipment-stage::after {{ content:""; position:absolute; left:50%; top:50%; border:1px solid rgba(82,93,100,.11); border-radius:50%; transform:translate(-50%,-50%); }}
-.equipment-stage::before {{ width:430px; height:430px; box-shadow:0 0 0 28px rgba(82,93,100,.025),0 0 0 76px rgba(82,93,100,.018); }}
-.equipment-stage::after {{ width:275px; height:275px; border-style:dashed; }}
-.equipment-image {{ position:absolute; z-index:2; left:50%; top:50%; width:470px; height:420px; object-fit:contain; transform:translate(-50%,-50%); filter:drop-shadow(0 30px 22px rgba(23,27,31,.28)); }}
-.equipment-image-fallback {{ position:absolute; z-index:2; left:0; right:0; top:45%; text-align:center; color:#899197; font-size:26px; font-weight:950; }}
-.equipment-section {{ margin-top:15px; }}
-.equipment-section:first-child {{ margin-top:0; }}
-    .equipment-section-title {{ display:flex; align-items:center; gap:10px; padding:0 0 10px; border-bottom:4px solid #20252a; font-size:29px; line-height:1; font-weight:950; }}
-    .equipment-section-title::before {{ content:""; width:9px; height:30px; background:#ffd000; }}
-    .equipment-level {{ display:flex; align-items:end; gap:10px; padding:14px 10px 8px; }}
-    .equipment-level-number {{ font-size:60px; line-height:.9; font-weight:950; }}
-    .equipment-level-label {{ margin-bottom:7px; padding:2px 8px; background:#aeb4b7; color:#fff; font-size:12px; font-weight:900; text-transform:uppercase; }}
-    .equipment-stats {{ display:grid; gap:5px; }}
-    .equipment-forge-head,.equipment-stat {{ display:grid; grid-template-columns:minmax(230px,1fr) repeat(4,108px); align-items:stretch; }}
-    .equipment-forge-head {{ min-height:38px; background:#20252a; color:#fff; }}
-    .equipment-forge-head span {{ display:grid; place-items:center; border-left:1px solid rgba(255,255,255,.14); font-size:14px; font-weight:900; }}
-.equipment-forge-head span:first-child {{ justify-content:start; padding-left:12px; border-left:0; color:#ffd000; }}
-    .equipment-stat {{ min-height:72px; background:rgba(23,27,31,.075); }}
-    .equipment-stat-main {{ display:flex; align-items:center; gap:11px; padding:9px 12px; border-left:7px solid #20252a; }}
-    .equipment-stat-icon {{ width:41px; height:41px; flex:0 0 auto; display:grid; place-items:center; color:#687177; }}
-    .equipment-stat-icon svg,.equipment-stat-icon-img {{ width:40px; height:40px; display:block; object-fit:contain; }}
-.equipment-stat-icon-img {{ filter:brightness(0) saturate(100%); opacity:.54; }}
-    .equipment-stat-name {{ color:#3b444b; font-size:23px; line-height:1.12; font-weight:900; }}
-    .equipment-stat-value {{ display:grid; place-items:center; min-width:0; padding:7px 3px; border-left:1px solid rgba(23,27,31,.15); color:#171b1f; font-size:25px; font-weight:950; }}
-.equipment-stat-value.strong {{ color:#a86500; }}
-    .suit-bar {{ display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:12px; padding:9px 14px; border-radius:22px; background:#d9dcde; font-size:24px; font-weight:950; }}
-    .suit-count {{ color:#697279; font-size:16px; }}
-    .suit-description {{ margin-top:11px; color:#263038; font-size:20px; line-height:1.42; font-weight:800; }}
-.suit-description strong {{ color:#286cd6; background:transparent; padding:0 1px; }}
-.term {{ color:var(--term-color,#286cd6); font-weight:950; white-space:nowrap; }}
-.term-plain {{ color:inherit; font-weight:950; text-decoration:underline; text-underline-offset:2px; }}
-{TERM_ICON_CSS}
-.rich-style,.vup,.info-note {{ font-weight:950; }}
-    .equipment-pieces {{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin-top:12px; }}
-    .equipment-piece {{ min-height:76px; display:grid; grid-template-columns:52px minmax(0,1fr); align-items:center; gap:7px; padding:7px; border:1px solid rgba(23,27,31,.18); background:rgba(255,255,255,.72); }}
-    .equipment-piece-icon {{ width:50px; height:50px; display:grid; place-items:center; background:radial-gradient(circle,#fff,#e8ebec); }}
-    .equipment-piece-icon img {{ width:48px; height:48px; object-fit:contain; }}
-    .equipment-piece-name {{ font-size:14px; line-height:1.14; font-weight:900; overflow-wrap:anywhere; }}
-    .equipment-piece-slot {{ margin-top:4px; color:#778087; font-size:12px; font-weight:850; }}
-    .piece-summary {{ margin-top:8px; color:#7c848a; font-size:13px; text-align:right; font-weight:850; }}
-    .equipment-footer {{ margin-top:auto; padding-top:14px; display:flex; justify-content:space-between; color:#727a80; font-size:13px; font-weight:850; }}
-"""
-    return f"""<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>{css}</style></head><body>
-<div class="equipment-card">
-  <section class="equipment-left">
-    <div class="equipment-name">{esc(view.name)}</div>
-    <div class="equipment-group">{esc(view.group_name or view.suit_name or "独立装备")}</div>
-    <div class="equipment-meta"><div class="equipment-slot">{esc(view.slot_type)}</div></div>
-    <div class="equipment-copy">{description or "暂无装备简介。"}</div>
-    <div class="equipment-flavor">{flavor or "暂无档案记录。"}</div>
-    <div class="equipment-stage">{equipment_image}</div>
-  </section>
-  <section class="equipment-right">
-    <div class="equipment-section">
-      <div class="equipment-section-title">装备属性</div>
-      <div class="equipment-level"><div class="equipment-level-number">{esc(view.max_level or "--")}</div><div class="equipment-level-label">LEVEL</div></div>
-      <div class="equipment-stats"><div class="equipment-forge-head"><span>锻造等级</span><span>0锻</span><span>1锻</span><span>2锻</span><span>3锻</span></div>{equipment_stat_rows(view)}</div>
-    </div>
-    <div class="equipment-section">
-      <div class="equipment-section-title">装备套组效果</div>
-      <div class="suit-bar"><span>{esc(view.suit_name or "无套装")}</span><span class="suit-count">{esc(view.suit_required_count or "--")}件套</span></div>
-      <div class="suit-description">{suit_description or "该装备没有套装效果。"}</div>
-      {equipment_piece_cards(view, piece_icons)}
-    </div>
-    <div class="equipment-footer"><span>数据来源 {esc(view.source_name)}</span><span>更新 {esc(view.source_version or "--")}</span></div>
-  </section>
-</div>
-<script>
-(function() {{
-  const card=document.querySelector('.equipment-card');
-  const left=document.querySelector('.equipment-left');
-  const right=document.querySelector('.equipment-right');
-  if(!card||!left||!right)return;
-  const height=Math.max({card_min_height},Math.ceil(left.scrollHeight)+56,Math.ceil(right.scrollHeight)+56);
-  card.style.height=height+'px';
-  document.documentElement.style.height=height+'px';
-  document.body.style.height=height+'px';
-}})();
-</script>
-</body></html>"""
-
-
-def equipment_stat_rows(view: EquipmentView) -> str:
-    if not view.stats:
-        return '<div class="equipment-stat"><div class="equipment-stat-main"><span class="equipment-stat-name">暂无属性</span></div>' + '<strong class="equipment-stat-value">--</strong>' * 4 + '</div>'
-    rows = []
-    for stat in view.stats:
-        values = stat.values[:4] or [stat.value]
-        while len(values) < 4:
-            values.append(values[-1] if values else "--")
-        strong_index = max(
-            range(len(values)),
-            key=lambda index: (_numeric_signal(values[index]), index),
-        )
-        rendered_values = "".join(
-            f'<strong class="equipment-stat-value{" strong" if index == strong_index else ""}">'
-            f'{esc(_equipment_signed_value(value))}</strong>'
-            for index, value in enumerate(values)
-        )
-        rows.append(
-            '<div class="equipment-stat">'
-            '<div class="equipment-stat-main">'
-            f'<span class="equipment-stat-icon">{equipment_stat_icon(stat.icon_key, stat.label)}</span>'
-            f'<span class="equipment-stat-name">{esc(stat.label)}</span></div>'
-            f'{rendered_values}'
-            '</div>'
-        )
-    return "".join(rows)
-
-
-def _equipment_signed_value(value: str) -> str:
-    value = str(value or "--")
-    if value not in {"--", "0", "0%"} and not value.startswith(("+", "-")):
-        return f"+{value}"
-    return value
-
-
-def equipment_stat_icon(icon_key: str, label: str) -> str:
-    normalized = f"{icon_key} {label}".lower()
-    if "def" in normalized or "防御" in normalized:
-        filename = "icon_attribute_def.png"
-        body = '<path d="M12 2.5 20 5.8v5.8c0 5-3.2 8.2-8 10.4-4.8-2.2-8-5.4-8-10.4V5.8L12 2.5Z"/><path d="M12 6.2v11.7"/>'
-    elif "will" in normalized or "意志" in normalized:
-        filename = "icon_attribute_will.png"
-        body = '<path d="M12 3.2c2.2 2.4 3.2 4.4 3.2 6.1 0 1.8-1.4 3.2-3.2 3.2s-3.2-1.4-3.2-3.2c0-1.7 1-3.7 3.2-6.1Z"/><path d="M4 11.5c3.2.2 5.1 1 6 2.4.9 1.5.4 3.4-1.1 4.3-1.5.9-3.4.4-4.3-1.1-.9-1.4-1.1-3.3-.6-5.6Zm16 0c-3.2.2-5.1 1-6 2.4-.9 1.5-.4 3.4 1.1 4.3 1.5.9 3.4.4 4.3-1.1.9-1.4 1.1-3.3.6-5.6Z"/>'
-    elif "ultimate" in normalized or "终结技" in normalized or "充能" in normalized:
-        filename = "icon_ultimate_sp_gain_scalar.png"
-        body = '<path d="M6 3h12M6 21h12M8 4c0 4 1.5 5.3 4 8-2.5 2.7-4 4-4 8m8-16c0 4-1.5 5.3-4 8 2.5 2.7 4 4 4 8"/>'
-    else:
-        filename = ""
-        body = '<path d="m12 3 8 9-8 9-8-9 8-9Z"/><path d="M8 12h8M12 8v8"/>'
-    url = _local_image_data_url(ASSET_DIR / "equipment" / filename) if filename else ""
-    if url:
-        return f'<img class="equipment-stat-icon-img" src="{esc_attr(url)}" alt="">'
-    return f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{body}</svg>'
-
-
-def equipment_piece_cards(view: EquipmentView, piece_icons: dict[str, str]) -> str:
-    pieces = view.suit_pieces[:4]
-    if not pieces:
-        return ""
-    cards = []
-    for index, piece in enumerate(pieces):
-        icon_url = piece_icons.get(piece.icon_url, "") or piece_icons.get(f"piece:{index}", "")
-        icon = image(icon_url, piece.name) or "--"
-        cards.append(
-            '<div class="equipment-piece">'
-            f'<div class="equipment-piece-icon">{icon}</div>'
-            f'<div><div class="equipment-piece-name">{esc(piece.name)}</div>'
-            f'<div class="equipment-piece-slot">{esc(piece.slot_type)}</div></div>'
-            '</div>'
-        )
-    summary = f'<div class="piece-summary">同套装另有 {len(view.suit_pieces)} 件装备</div>'
-    return '<div class="equipment-pieces">' + "".join(cards) + "</div>" + summary
 
 
 def _render_equipment_catalog_html(

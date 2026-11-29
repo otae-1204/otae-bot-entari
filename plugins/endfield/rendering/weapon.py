@@ -134,11 +134,10 @@ def term_src(art: cc.ChallengeArt, url: str) -> str | None:
         return None
 
 
-@lru_cache(maxsize=1)
-def stage_grid() -> str:
+@lru_cache(maxsize=4)
+def stage_grid(width: int = ART_STAGE, height: int = HERO_HEIGHT - 7) -> str:
     """``.hero-art-stage::before``: a 32px grid in white 3.5 %, masked from transparent at the stage's left edge
     to full at its middle (so it fades into the head's own gradient instead of a flat overlay)."""
-    width, height = ART_STAGE, HERO_HEIGHT - 7
     lines = "".join(f"M{x + 0.5} 0V{height}" for x in range(0, width, 32))
     lines += "".join(f"M0 {y + 0.5}H{width}" for y in range(0, height, 32))
     return svg_uri(

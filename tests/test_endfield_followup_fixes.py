@@ -7,19 +7,12 @@ from hashlib import md5
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
-from urllib.parse import quote
 
 import plugins.endfield.account.handlers as account_handlers
 from plugins.endfield import handlers as end
 from plugins.endfield.account.challenge.i18n import build_challenge_locale
 from plugins.endfield.account.detail.names import build_account_detail_name_map
 from plugins.endfield.account.detail.service import build_account_detail_view
-from plugins.endfield.catalog.models import (
-    EquipmentView,
-    TermStyleView,
-)
-from plugins.endfield.rendering import cards
-
 
 FIXTURE = json.loads(
     (Path(__file__).parent / "fixtures/endfield_mission_i18n.json").read_text()
@@ -131,62 +124,3 @@ class AccountFollowupTests(unittest.IsolatedAsyncioTestCase):
             {"description": ENGLISH}, AsyncMock(side_effect=RuntimeError("outage"))
         )
         self.assertEqual(view.main_mission, ENGLISH)
-
-
-def rich_icon_pages():
-    # Code-native fixture with AKE's 44:36 canvas, no image generator/network.
-    icon = "data:image/svg+xml," + quote(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="36"><path fill="#8eae20" d="M22 5L36 19L22 33L8 19Z"/></svg>'
-    )
-    tag = "ba.naturalinflict"
-    desc = f"目标受到<#{tag}>自然附着</>。"
-    styles = {tag: TermStyleView(tag, "#8eae20", "term")}
-    equipment = EquipmentView(
-        "测试装备", "装备/测试", suit_description=desc, term_styles=styles
-    )
-    return {
-        "equipment": cards._render_equipment_html(equipment, "", {}, {tag: icon}),
-    }
-
-
-class RichIconFollowupTests(unittest.IsolatedAsyncioTestCase):
-    def test_all_rich_text_pages_share_font_relative_css(self):
-        for kind, html in rich_icon_pages().items():
-            with self.subTest(kind=kind):
-                self.assertEqual(html.count(cards.TERM_ICON_CSS), 1)
-                self.assertNotIn('style="width:11px;height:11px"', html)
-                self.assertIn('class="term-icon"', html)
-        self.assertEqual(cards.term_image("", ""), "")
-
-    async def test_browser_icon_size_tracks_text_and_preserves_sprite_aspect(self):
-        from playwright.async_api import async_playwright
-
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch()
-            try:
-                page = await browser.new_page()
-                for kind, html in rich_icon_pages().items():
-                    await page.set_content(html)
-                    for size in (13, 20):
-                        with self.subTest(kind=kind, font_size=size):
-                            metrics = await page.locator(
-                                "img.term-icon"
-                            ).first.evaluate(
-                                """(img, size) => {
-                                img.parentElement.style.fontSize = size + 'px';
-                                const style = getComputedStyle(img), rect = img.getBoundingClientRect();
-                                return {width:rect.width, height:rect.height, font:parseFloat(style.fontSize), align:parseFloat(style.verticalAlign)};
-                            }""",
-                                size,
-                            )
-                            self.assertAlmostEqual(
-                                metrics["height"] / metrics["font"], 1.25, places=2
-                            )
-                            self.assertAlmostEqual(
-                                metrics["width"] / metrics["height"], 44 / 36, places=2
-                            )
-                            self.assertAlmostEqual(
-                                metrics["align"] / metrics["font"], -0.25, places=2
-                            )
-            finally:
-                await browser.close()

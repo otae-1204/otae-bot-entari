@@ -80,7 +80,6 @@ def _document_text(document) -> str:
     import re
 
     return re.sub(r'(data:[^,"]+,)[^"]*', r"\1…", json.dumps(document.to_dict(), ensure_ascii=False))
-render_equipment_card_html = draw.render_equipment_card_html
 render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
 render_operator_catalog_card_html = draw.render_operator_catalog_card_html
 render_weapon_catalog_card_html = draw.render_weapon_catalog_card_html
@@ -2900,37 +2899,15 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(view.acquisition, "装备蓝图宝箱")
         self.assertEqual(view.source_version, "2026-07-19")
 
-    def test_render_equipment_card_html_contains_reference_layout(self):
-        view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_card_html(view))
+    def test_equipment_card_document_contains_the_r7_layout(self):
+        from plugins.endfield.rendering import equipment as equipment_card
 
-        self.assertIn('class="equipment-card"', html)
-        self.assertIn("装备属性", html)
-        self.assertIn("装备套组效果", html)
-        self.assertIn("长息轻护甲", html)
-        self.assertIn("+56", html)
-        self.assertIn("+12.3%", html)
-        self.assertIn("0锻", html)
-        self.assertIn("1锻", html)
-        self.assertIn("2锻", html)
-        self.assertIn("3锻", html)
-        self.assertIn("+143", html)
-        self.assertIn("+16%", html)
-        self.assertIn('class="equipment-stat-value strong">+143</strong>', html)
-        self.assertIn('class="equipment-stat-value strong">+16%</strong>', html)
-        self.assertIn("margin-top:auto", html)
-        self.assertIn("长息护手", html)
-        self.assertIn("font-size:60px", html)
-        self.assertIn("font-size:25px", html)
-        self.assertIn("grid-template-columns:repeat(4,minmax(0,1fr))", html)
-        self.assertEqual(html.count('class="equipment-stat-icon-img"'), 3)
-        self.assertIn("data:image/png;base64,", draw.equipment_stat_icon("Def", "防御力"))
+        view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
+        document = equipment_card.equipment_document(view).model_dump_json(by_alias=True)
+
+        for expected in ("装备属性", "0锻", "1锻", "2锻", "3锻", "+143", "+16%", "长息护手", "当前", "同套组"):
+            self.assertIn(expected, document)
         self.assertTrue((ROOT / "assets/image/endfield/equipment/icon_attribute_will.png").exists())
-        self.assertNotIn("获取方式", html)
-        self.assertNotIn("终末地百科", html)
-        self.assertNotIn("equipment-id", html)
-        self.assertNotIn('class="rarity-star"', html)
 
     def test_build_fz_equipment_view_groups_equipment_without_suit_effect(self):
         raw = _sample_fz_equipment()
