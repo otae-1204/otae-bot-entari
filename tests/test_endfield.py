@@ -2150,6 +2150,33 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(boosted["Str"] - plain["Str"], 132)
         self.assertEqual(boosted["Will"], plain["Will"])
 
+    def test_loadout_merges_qualifying_fragments_into_their_effect(self):
+        weapon = copy.deepcopy(_sample_loadout_weapon())
+        weapon["revision"]["contentJson"]["content"][0]["attrs"]["skills"]["skills"] = [
+            {
+                "name": "测试技能",
+                "description": (
+                    "攻击力+{atk:0%}。击败敌人时，持续时间+{extra}秒。（最多+{cap}秒）。"
+                    "该效果每{cd}秒最多触发一次。<@ba.info>同名效果无法叠加。</>"
+                ),
+                "zeroPotentialMaxLevel": 9,
+                "levels": [{"level": 9, "values": {"atk": 0.1, "extra": 1, "cap": 7, "cd": 120}}],
+            }
+        ]
+        view = build_fz_loadout_view(_sample_loadout_operator(), weapon, [])
+        effects = [effect for effect in view.effects if "测试技能" in effect.source]
+        self.assertEqual(
+            [(effect.active, effect.description) for effect in effects],
+            [
+                (True, "攻击力+10%"),
+                (
+                    False,
+                    "击败敌人时，持续时间+1秒（最多+7秒）；该效果每120秒最多触发一次；"
+                    "<@ba.info>同名效果无法叠加</>",
+                ),
+            ],
+        )
+
     def test_equipment_composite_fixed_values_ignore_incorrect_percent_flag(self):
         equipment = _sample_loadout_equipment("Hand")
         rows = [

@@ -557,6 +557,25 @@ def _apply_loadout_set_effect(
     )
 
 
+_EFFECT_FRAGMENT_RE = re.compile(r"^(?:（[^（）]*）|该效果每|同名效果)")
+
+
+def _loadout_clauses(description: str) -> list[tuple[str, str]]:
+    """The description's sentences, each with the fragments that only qualify it (「（最多+{x}秒）」,
+    「该效果每{cd}秒最多触发一次」) as a display tail: such a fragment is neither an effect of its own nor a stat."""
+    result: list[tuple[str, str]] = []
+    for part in (part.strip() for part in re.split(r"[。；\n]+", description) if part.strip()):
+        plain = re.sub(r"<[^>]+>", "", part).strip()
+        if result and (not plain or _EFFECT_FRAGMENT_RE.match(plain)):
+            # (an empty one is a tag closed after the full stop: 「<@ba.info>同名效果无法叠加。</>」)
+            clause, tail = result[-1]
+            joiner = "" if not plain or plain.startswith("（") else "；"
+            result[-1] = (clause, f"{tail}{joiner}{part}")
+        else:
+            result.append((part, ""))
+    return result
+
+
 def _apply_loadout_description(
     description: str,
     values: dict[str, Any],
@@ -568,12 +587,12 @@ def _apply_loadout_description(
 ) -> None:
     if not description or not values:
         return
-    for clause in (part.strip() for part in re.split(r"[。；\n]+", description) if part.strip()):
+    for clause, tail in _loadout_clauses(description):
         keys = [str(key) for key in values if re.search(rf"\b{re.escape(str(key))}\b", clause, flags=re.I)]
         if not keys:
             continue
         triggered = _loadout_clause_is_triggered(clause)
-        rendered = _format_fz_template(clause, values)
+        rendered = _format_fz_template(clause + tail, values)
         resolved: list[tuple[str, float]] = []
         for key in keys:
             value = _to_float(_case_insensitive_get(values, key))
