@@ -83,7 +83,6 @@ def _document_text(document) -> str:
 render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
 render_operator_catalog_card_html = draw.render_operator_catalog_card_html
 render_weapon_catalog_card_html = draw.render_weapon_catalog_card_html
-render_loadout_card_html = draw.render_loadout_card_html
 LEVEL_COLUMNS = models.LEVEL_COLUMNS
 build_operator_view = service.build_operator_view
 build_weapon_view = service.build_weapon_view
@@ -2628,27 +2627,6 @@ class EndfieldServiceTests(unittest.TestCase):
         for label, filename in expected.items():
             self.assertEqual(draw._equipment_attribute_icon_filename(label), filename)
             self.assertTrue((ROOT / "assets/image/endfield/equipment" / filename).is_file())
-
-    def test_loadout_card_html_shows_static_and_triggered_effects(self):
-        view = build_fz_loadout_view(
-            _sample_loadout_operator(),
-            _sample_loadout_weapon(),
-            [(_sample_loadout_equipment("Body"), 2, ())],
-        )
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_loadout_card_html(view))
-        self.assertIn("终末地 · 配装模拟器", html)
-        self.assertIn("干员 · LEVEL 90 · 潜能 5", html)
-        self.assertIn('class="loadout-item-stats"', html)
-        self.assertIn(".loadout-overview{display:grid;grid-template-columns:420px 1fr;align-items:start", html)
-        self.assertIn(".weapon-visual{width:105px;height:105px", html)
-        self.assertIn(".weapon-visual img{display:block;width:auto;height:auto;max-width:92%;max-height:92%", html)
-        self.assertIn("力量", html)
-        self.assertIn("常驻 / 无触发条件效果", html)
-        self.assertIn("条件 / 触发效果", html)
-        self.assertIn("最终异常效果", html)
-        self.assertIn("源石技艺附带效果增益", html)
-        self.assertIn("499", html)
 
     def test_clean_text_removes_warfarin_rich_text_tags(self):
         self.assertEqual(clean_text("造成<#ba.damage>物理伤害</>。"), "造成物理伤害。")

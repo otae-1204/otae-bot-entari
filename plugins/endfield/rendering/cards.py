@@ -92,12 +92,6 @@ CARD_MIN_HEIGHT = 780
 CARD_MAX_HEIGHT = 6144
 GACHA_PAGE_ROW_BUDGETS = (55, 45, 35)
 REMOTE_ASSET_NAMESPACE = "endfield-assets"
-# AKE TermIcon sprites include transparent padding (normally 44 x 36).
-# Scale their canvas with the surrounding text and retain its aspect ratio;
-# a fixed square made the visible symbol much smaller on weapon/equipment cards.
-TERM_ICON_CSS = """
-.term-icon { display:inline-block; width:auto; height:1.25em; max-width:1.75em; object-fit:contain; vertical-align:-.25em; margin:0 .04em; filter:none; }
-"""
 FALLBACK_TERM_STYLES = {
     "物理伤害": TermStyleView("物理伤害", "#e3c19a", ""),
     "击飞": TermStyleView("击飞", "#e3c19a", sprite_png("termicon", "icon_term_ba_airborne")),
@@ -818,14 +812,10 @@ async def draw_loadout_card(view: LoadoutView) -> bytes:
 
 
 async def draw_loadout_card_with_status(view: LoadoutView) -> tuple[bytes, bool]:
-    prepared = await prepare_loadout_card_html(view)
-    png = await _draw_gallery_catalog(
-        prepared,
-        ".loadout-card",
-        (".loadout-panel", ".loadout-stat", ".loadout-effect", ".loadout-item"),
-        "loadout",
-    )
-    return png, prepared.complete
+    """The 配装 card on Afterglow (``rendering.loadout``) and whether every image made it."""
+    from .loadout import draw_loadout_card_with_status as draw
+
+    return await draw(view)
 
 
 async def _draw_gallery_catalog(
@@ -861,30 +851,6 @@ async def _draw_gallery_catalog(
         return optimized
     finally:
         schedule_temp_file_cleanup(html_path, delay_seconds=30)
-
-
-async def render_loadout_card_html(view: LoadoutView) -> str:
-    return (await _prepare_loadout_card_html(view, inline=True)).html
-
-
-async def prepare_loadout_card_html(view: LoadoutView) -> PreparedCardHtml:
-    return await _prepare_loadout_card_html(view, inline=False)
-
-
-async def _prepare_loadout_card_html(view: LoadoutView, *, inline: bool) -> PreparedCardHtml:
-    groups: dict[str, tuple[str, ...]] = {
-        "operator": operator_icon_urls(view.operator_id, view.operator_icon_url),
-        "weapon": item_icon_urls(view.weapon_id, view.weapon_icon_url),
-    }
-    for index, item in enumerate(view.equipment):
-        groups[f"equip:{index}"] = item_icon_urls(item.equipment_id, item.icon_url)
-    assets, mapped, _sources = await _resolve_asset_groups(groups, inline=inline)
-    return PreparedCardHtml(
-        _render_loadout_html(view, mapped),
-        assets.resources,
-        1500,
-        complete=all(mapped.get(key) or not unique_urls(*urls) for key, urls in groups.items()),
-    )
 
 
 async def render_equipment_catalog_card_html(view: EquipmentCatalogView) -> str:
@@ -985,126 +951,6 @@ async def _prepare_weapon_catalog_card_html(
     assets, mapped, _sources = await _resolve_asset_groups(groups, inline=inline)
     icon_map = _alias_group_assets(groups, mapped)
     return PreparedCardHtml(_render_weapon_catalog_html(view, icon_map), assets.resources, 1900)
-
-
-def _render_loadout_html(view: LoadoutView, asset_urls: dict[str, str]) -> str:
-    operator_img = asset_urls.get("operator", "")
-    weapon_img = asset_urls.get("weapon", "")
-
-    def equipment_stats(item) -> str:
-        return "".join(
-            f'<div class="loadout-item-stat"><span>{esc(stat.label)}</span><b>{esc(stat.value)}</b></div>'
-            for stat in item.stats
-        )
-
-    equipment_html = "".join(
-        f'''<article class="loadout-item">
-          <div class="loadout-item-top"><span class="loadout-slot">{esc(item.slot_type)}</span><span class="loadout-forge">{esc(_loadout_forge_summary(item.enhance_levels))}</span></div>
-          <div class="loadout-item-visual">{f'<img src="{esc_attr(asset_urls.get(f"equip:{index}", ""))}" alt="">' if asset_urls.get(f"equip:{index}", "") else '<span>EQ</span>'}</div>
-          <div class="loadout-item-name">{esc(item.name)}</div>
-          <div class="loadout-item-suit">{esc(item.suit_name or "独立装备")}</div>
-          <div class="loadout-item-stats">{equipment_stats(item)}</div>
-        </article>'''
-        for index, item in enumerate(view.equipment)
-    ) or '<div class="loadout-empty">未装备护甲、护手或配件</div>'
-
-    def stat_cards(rows, class_name: str = "") -> str:
-        return "".join(
-            f'''<div class="loadout-stat {class_name}">
-              <div class="loadout-stat-head">{equipment_attribute_icon(row.label, "loadout-stat-icon-img", "loadout-stat-icon-fallback")}<span>{esc(row.label)}</span></div>
-              <strong>{esc(row.value)}</strong>{f'<small>{esc(row.detail)}</small>' if row.detail else ''}
-            </div>'''
-            for row in rows
-        )
-
-    active_effects = [effect for effect in view.effects if effect.active]
-    triggered_effects = [effect for effect in view.effects if not effect.active]
-
-    def effect_cards(items) -> str:
-        return "".join(
-            f'<div class="loadout-effect"><b>{esc(item.source)}</b><span>{highlight_terms(item.description, view.term_styles, {})}</span></div>'
-            for item in items
-        ) or '<div class="loadout-empty">无</div>'
-
-    def status_cards() -> str:
-        if not view.status_effects:
-            return '<div class="loadout-empty">该干员没有导电、腐蚀或碎甲附带效果</div>'
-        cards = []
-        for effect in view.status_effects:
-            levels = "".join(
-                f'''<div class="status-level">
-                  <b>LV {level.level}</b><strong>{esc(level.value)}</strong><span>{esc(level.detail)}</span><small>{esc(level.duration)}</small>
-                </div>'''
-                for level in effect.levels
-            )
-            cards.append(
-                f'''<article class="status-card{' forced' if effect.forced else ''}">
-                  <div class="status-card-head"><div><b>{esc(effect.name)}</b><span>{esc(effect.source)}</span></div><em>{'强制' if effect.forced else '常规'}</em></div>
-                  <div class="status-levels{' single' if len(effect.levels) == 1 else ''}">{levels}</div>
-                  <div class="status-note">{esc(effect.note)}</div>
-                </article>'''
-            )
-        return "".join(cards)
-
-    return f'''<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>
-*{{box-sizing:border-box}}
-html,body{{margin:0;width:1500px;background:#d9dde0;color:#171b1f;font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",Arial,sans-serif}}
-.loadout-card{{width:1500px;padding:28px;background:linear-gradient(90deg,rgba(29,34,39,.075) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(0deg,rgba(29,34,39,.075) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(135deg,#f7f8f4 0%,#e7eaeb 62%,#cfd5d9 100%)}}
-.loadout-head{{min-height:92px;display:grid;grid-template-columns:1fr auto;align-items:end;gap:24px;padding:18px 22px 16px;background:#171b1f;color:#fff;border-bottom:7px solid #6f7880}}
-.loadout-kicker{{color:#9ca5ab;font-size:15px;font-weight:900;letter-spacing:.12em}} .loadout-title{{margin-top:6px;font-size:42px;line-height:1;font-weight:950}}
-.loadout-subtitle{{margin-bottom:4px;color:#c8ced2;font-size:16px;font-weight:800;text-align:right}}
-.loadout-overview{{display:grid;grid-template-columns:420px 1fr;align-items:start;gap:18px;margin-top:18px}}
-.loadout-identity,.loadout-panel{{border:1px solid rgba(23,27,31,.30);background:rgba(247,248,246,.94);box-shadow:-10px 16px 38px rgba(23,27,31,.10)}}
-.loadout-identity{{padding:20px}}
-.operator-block{{display:grid;grid-template-columns:145px 1fr;gap:17px;align-items:center;padding-bottom:16px;border-bottom:5px solid #171b1f}}
-.operator-visual{{width:145px;height:145px;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle,#fff 0,#e7eaeb 62%,#cdd2d5 100%);border:1px solid rgba(23,27,31,.22)}} .operator-visual img{{width:100%;height:100%;object-fit:contain}} .operator-visual span{{color:#899197;font-size:28px;font-weight:950}}
-.operator-level{{color:#687177;font-size:14px;font-weight:900}} .operator-name{{margin-top:4px;font-size:43px;line-height:.98;font-weight:950;overflow-wrap:anywhere}}
-.operator-tags{{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}} .operator-tag{{padding:5px 9px;background:#e1e4e5;border-left:5px solid #20252a;font-size:13px;font-weight:900}}
-.weapon-block{{display:grid;grid-template-columns:105px 1fr;gap:14px;align-items:center;margin-top:15px;padding:12px;background:#e5e8e9;border:1px solid rgba(23,27,31,.20)}}
-.weapon-visual{{width:105px;height:105px;display:grid;place-items:center;overflow:hidden;background:rgba(255,255,255,.62)}} .weapon-visual img{{display:block;width:auto;height:auto;max-width:92%;max-height:92%;object-fit:contain;object-position:center}} .weapon-visual span{{color:#899197;font-weight:950}}
-.weapon-label{{color:#697279;font-size:12px;font-weight:900}} .weapon-name{{margin-top:3px;font-size:25px;line-height:1.05;font-weight:950}} .weapon-meta{{margin-top:5px;color:#4c565d;font-size:13px;font-weight:850}}
-.loadout-panel{{padding:18px 20px}}
-.section-title{{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding-bottom:9px;border-bottom:4px solid #20252a;font-size:25px;line-height:1;font-weight:950}} .section-title::before{{content:"";width:9px;height:27px;background:#286cd6}}
-.core-grid{{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}} .ability-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}}
-.loadout-stat{{min-height:108px;padding:12px 13px;background:linear-gradient(180deg,rgba(255,255,255,.80),rgba(232,235,236,.88));border:1px solid rgba(23,27,31,.22);border-left:7px solid #20252a}}
-.loadout-stat-head{{display:flex;align-items:center;gap:8px;color:#4a555c;font-size:15px;font-weight:900}} .loadout-stat-icon-img{{width:29px;height:29px;object-fit:contain;filter:brightness(0) saturate(100%);opacity:.56}} .loadout-stat-icon-fallback{{width:29px;height:29px;display:grid;place-items:center;background:#d5dadd;color:#59646b;font-size:11px;font-weight:950}}
-.loadout-stat strong{{display:block;margin-top:6px;color:#286cd6;font-size:36px;line-height:1;font-weight:950}} .loadout-stat small{{display:block;margin-top:7px;color:#727b81;font-size:12px;line-height:1.32;font-weight:800}}
-.loadout-stat.ability{{min-height:78px;padding:10px}} .loadout-stat.ability strong{{font-size:27px}} .loadout-stat.ability .loadout-stat-icon-img,.loadout-stat.ability .loadout-stat-icon-fallback{{width:24px;height:24px}}
-.loadout-section{{margin-top:18px;padding:18px 20px;border:1px solid rgba(23,27,31,.30);background:rgba(247,248,246,.94)}}
-.loadout-items{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}} .loadout-item{{position:relative;min-height:365px;padding:10px;background:rgba(255,255,255,.68);border:1px solid rgba(23,27,31,.24)}}
-.loadout-item-top{{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:29px}} .loadout-slot{{padding:5px 9px;background:#20252a;color:#fff;font-size:13px;font-weight:950}} .loadout-forge{{color:#536068;font-size:12px;font-weight:900;text-align:right}}
-.loadout-item-visual{{height:180px;display:flex;align-items:center;justify-content:center;margin-top:5px;padding:8px;background:radial-gradient(circle,#fff 0,#eceeef 58%,transparent 72%)}} .loadout-item-visual img{{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 12px 10px rgba(23,27,31,.20))}} .loadout-item-visual span{{color:#92999e;font-size:22px;font-weight:950}}
-.loadout-item-name{{margin-top:7px;font-size:20px;line-height:1.1;font-weight:950}} .loadout-item-suit{{margin-top:5px;color:#727b81;font-size:13px;font-weight:850}}
-.loadout-item-stats{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:9px}} .loadout-item-stat{{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:29px;padding:5px 7px;background:#e4e8ea;border-left:4px solid #20252a;color:#59646b;font-size:11px;font-weight:850}} .loadout-item-stat span{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}} .loadout-item-stat b{{flex:none;color:#286cd6;font-size:13px;font-weight:950}}
-.advanced-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}} .advanced-grid .loadout-stat{{min-height:75px;padding:9px 10px;border-left-width:5px}} .advanced-grid .loadout-stat strong{{font-size:24px}} .advanced-grid .loadout-stat-icon-img,.advanced-grid .loadout-stat-icon-fallback{{width:23px;height:23px}}
-.status-summary{{margin:-3px 0 12px;color:#58636a;font-size:13px;font-weight:850}} .status-summary b{{color:#286cd6;font-size:17px}}
-.status-grid{{display:grid;gap:10px}} .status-card{{padding:12px;background:rgba(255,255,255,.72);border:1px solid rgba(23,27,31,.22);border-left:7px solid #20252a}} .status-card.forced{{border-left-color:#286cd6}}
-.status-card-head{{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}} .status-card-head>div{{display:flex;align-items:baseline;gap:10px}} .status-card-head b{{font-size:23px;font-weight:950}} .status-card-head span{{color:#667078;font-size:13px;font-weight:850}} .status-card-head em{{padding:4px 9px;background:#20252a;color:#fff;font-size:11px;font-style:normal;font-weight:950;letter-spacing:.08em}} .status-card.forced .status-card-head em{{background:#286cd6}}
-.status-levels{{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}} .status-levels.single{{grid-template-columns:minmax(260px,1fr)}} .status-level{{min-height:92px;padding:9px 10px;background:linear-gradient(180deg,#eef1f2,#e0e4e6);border:1px solid rgba(23,27,31,.16)}} .status-level b{{display:block;color:#657078;font-size:11px;font-weight:950}} .status-level strong{{display:block;margin-top:4px;color:#286cd6;font-size:19px;line-height:1.1;font-weight:950}} .status-level span{{display:block;margin-top:5px;color:#4a555c;font-size:12px;font-weight:850}} .status-level small{{display:block;margin-top:4px;color:#747e85;font-size:11px;font-weight:850}}
-.status-note{{margin-top:8px;color:#667078;font-size:12px;line-height:1.4;font-weight:850}}
-.effect-columns{{display:grid;grid-template-columns:1fr 1fr;gap:12px}} .loadout-effect-list{{display:grid;gap:7px;align-content:start}} .loadout-effect{{display:grid;grid-template-columns:170px 1fr;gap:12px;padding:10px 11px;background:rgba(255,255,255,.70);border:1px solid rgba(23,27,31,.18);border-left:6px solid #20252a;line-height:1.42}}
-.loadout-effect b{{font-size:13px;font-weight:950}} .loadout-effect span{{color:#3e484f;font-size:13px;font-weight:750}} .loadout-effect .term,.loadout-effect .vup,.loadout-effect .rich-style{{color:#286cd6 !important;font-weight:950}} .loadout-effect .info-note{{color:#5d6870 !important;font-weight:850}} .effect-note{{margin:-4px 0 9px;color:#747d83;font-size:12px;font-weight:850}}
-.loadout-empty{{padding:14px;color:#7a8389;background:rgba(23,27,31,.055);font-weight:850}}
-.loadout-note{{margin-top:18px;padding:13px 16px;background:#20252a;color:#cbd1d4;font-size:13px;line-height:1.55;font-weight:800}} .loadout-note strong{{color:#fff}}
-</style></head><body><main class="loadout-card">
-<header class="loadout-head"><div><div class="loadout-kicker">终末地 · 配装模拟器</div><div class="loadout-title">配装面板</div></div><div class="loadout-subtitle">ARKNIGHTS: ENDFIELD<br>数据来源 {esc(view.source_name)} · 更新 {esc(view.source_version or '--')}</div></header>
-<section class="loadout-overview"><aside class="loadout-identity"><div class="operator-block"><div class="operator-visual">{f'<img src="{esc_attr(operator_img)}" alt="">' if operator_img else '<span>OP</span>'}</div><div><div class="operator-level">干员 · LEVEL {view.operator_level} · 潜能 {view.operator_potential}</div><div class="operator-name">{esc(view.operator_name)}</div><div class="operator-tags"><span class="operator-tag">主 · {esc(view.main_attribute)}</span><span class="operator-tag">副 · {esc(view.sub_attribute)}</span><span class="operator-tag">{esc(view.weapon_type)}</span></div></div></div><div class="weapon-block"><div class="weapon-visual">{f'<img src="{esc_attr(weapon_img)}" alt="">' if weapon_img else '<span>WP</span>'}</div><div><div class="weapon-label">武器 · LEVEL {view.weapon_level}</div><div class="weapon-name">{esc(view.weapon_name)}</div><div class="weapon-meta">潜能 {view.weapon_potential} · {esc(view.weapon_type)}</div></div></div></aside>
-<div class="loadout-panel"><h2 class="section-title">核心面板</h2><div class="core-grid">{stat_cards(view.primary_stats)}</div><div class="ability-grid">{stat_cards(view.ability_stats, 'ability')}</div></div></section>
-<section class="loadout-section"><h2 class="section-title">装备配置</h2><div class="loadout-items">{equipment_html}</div></section>
-<section class="loadout-section"><h2 class="section-title">进阶面板</h2><div class="advanced-grid">{stat_cards(view.advanced_stats)}</div></section>
-<section class="loadout-section"><h2 class="section-title">最终异常效果</h2><div class="status-summary">源石技艺附带效果增益 <b>+{view.status_effect_bonus * 100:.1f}%</b>　公式 2 × 源石技艺强度 ÷（源石技艺强度 + 300）</div><div class="status-grid">{status_cards()}</div></section>
-<section class="loadout-section"><h2 class="section-title">效果明细</h2><div class="effect-columns"><div><div class="effect-note">常驻 / 无触发条件效果</div><div class="loadout-effect-list">{effect_cards(active_effects)}</div></div><div><div class="effect-note">条件 / 触发效果</div><div class="loadout-effect-list">{effect_cards(triggered_effects)}</div></div></div></section>
-<footer class="loadout-note"><strong>计算说明</strong>　攻击力按配装公式计算，能力值使用四维属性整数部分；生命值计入 5 × 力量，敏捷 / 智识 / 意志换算对应派生属性。显示结果按游戏规则向下取整。</footer>
-</main></body></html>'''
-
-
-def _loadout_forge_summary(levels: tuple[int, ...]) -> str:
-    if not levels:
-        return "无可锻造词条"
-    if len(set(levels)) == 1:
-        return f"全部 {levels[0]} 锻"
-    return " / ".join(f"词条{index} {level}锻" for index, level in enumerate(levels, 1))
 
 
 def _render_equipment_catalog_html(

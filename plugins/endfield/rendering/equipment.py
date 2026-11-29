@@ -201,14 +201,27 @@ def piece_icon_src(art: cc.ChallengeArt, url: str) -> str:
 # --- rich text ------------------------------------------------------------------------------------------------------
 
 
-def rich_spans(content: str, styles: Mapping[str, TermStyleView], art: cc.ChallengeArt) -> list[Any]:
+_NUMBER_RE = re.compile(r"[+-]?\d+(?:\.\d+)?%?|--")
+
+
+def rich_spans(content: str, styles: Mapping[str, TermStyleView], art: cc.ChallengeArt, *,
+               icon_once: bool = True, numbers: bool = False) -> list[Any]:
     """The suit effect: ``ba.vup`` blue Bold, ``ba.key`` text Bold, ``ba.info`` note grey; ``<#term>`` in its
-    style colour (darkened for the light ground) Bold with its icon, once per term."""
+    style colour (darkened for the light ground) Bold with its icon, once per term (every time: not
+    ``icon_once``). ``numbers``: every other number blue Bold too (``highlight_terms``' ``<strong>``)."""
     result: list[Any] = []
     iconed: set[str] = set()
 
     def push(value: str, color: str | None, bold: bool, icon: str | None = None, keep: bool = False) -> None:
         if not value:
+            return
+        if numbers and not keep and (color, bold) != (BLUE, True) and _NUMBER_RE.search(value):
+            start = 0
+            for match in _NUMBER_RE.finditer(value):
+                push(value[start:match.start()], color, bold)
+                result.append(b.span(match.group(0), color=BLUE, font_weight=700))
+                start = match.end()
+            push(value[start:], color, bold)
             return
         if (color, bold, icon, keep) == (None, False, None, False):
             result.append(value)
@@ -235,7 +248,7 @@ def rich_spans(content: str, styles: Mapping[str, TermStyleView], art: cc.Challe
                             icon = term_icon_src(content) if content is not None else None
                         except cc._art_errors():
                             icon = None
-                        if icon:
+                        if icon and icon_once:
                             iconed.add(tag_id)
                     push(re.sub(r"<[^>]+>", "", inner), tag_color or TERM_DEFAULT, True, icon, keep=True)
                 elif tag_id == "ba.vup":
