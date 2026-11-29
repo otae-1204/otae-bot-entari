@@ -55,7 +55,7 @@ CASES = {
          ("item_equip_t4_suit_fire_natr01_edc_02", 3, ((2, 2),)), ("item_equip_t4_parts_wuling00_edc_01", 3, ())],
     ),
     "bare": (
-        "管理员 + 宏愿，无装备、低等级（边界：无装备配置、无套装）",
+        "管理员 + 黯色火炬，无装备、Lv.40、0 潜（边界：无装备配置、无异常效果）",
         "chr_0003_endminf", "wpn_sword_0010", [],
     ),
 }
