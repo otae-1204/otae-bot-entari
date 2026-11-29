@@ -154,7 +154,7 @@ def build_fz_loadout_view(
             )
         )
 
-    _apply_loadout_weapon_skills(
+    weapon_skills = _apply_loadout_weapon_skills(
         weapon_attrs.get("skills"),
         weapon_potential,
         weapon_skill_levels,
@@ -172,9 +172,11 @@ def build_fz_loadout_view(
         multipliers,
         effects,
     )
+    active_suits: list[tuple[str, int]] = []
     for suit_name, suit in suits.items():
         required = _to_int(_first_value(suit, "equipCnt", "requiredCount"))
         if suit_counts.get(suit_name, 0) >= required:
+            active_suits.append((suit_name, required))
             _apply_loadout_set_effect(
                 suit_name,
                 suit,
@@ -257,6 +259,9 @@ def build_fz_loadout_view(
         main_attribute=main_attribute,
         sub_attribute=sub_attribute,
         weapon_type=weapon_type,
+        weapon_attack=int(weapon_attack),
+        weapon_skills=weapon_skills,
+        active_suits=active_suits,
         operator_icon_url=_fz_asset_raw_url(_first_text(operator_hero, "iconUrl", "avatarUrl", "icon")),
         weapon_icon_url=_fz_asset_raw_url(_first_text(weapon_hero, "iconUrl", "icon")),
         operator_id=str(_first_value(operator_hero, "id", "charId", "operatorId") or ""),
@@ -463,7 +468,9 @@ def _apply_loadout_weapon_skills(
     effects: list[LoadoutEffectView],
     *,
     source: str,
-) -> None:
+) -> list[tuple[str, int]]:
+    """Apply the weapon's skills at their levels; returns each skill's name and level."""
+    applied: list[tuple[str, int]] = []
     overrides = dict(skill_levels)
     skills = _unwrap_fz_list(raw, "skills", "items", "list")
     for skill_index, skill in enumerate(skills, 1):
@@ -490,6 +497,9 @@ def _apply_loadout_weapon_skills(
             continue
         values = selected.get("values") if isinstance(selected.get("values"), dict) else {}
         description = _first_text(skill, "description", "desc")
+        name = _first_text(skill, "name", "title") or "武器效果"
+        level = _to_int(selected.get("level"))
+        applied.append((name, level))
         _apply_loadout_description(
             description,
             values,
@@ -497,11 +507,12 @@ def _apply_loadout_weapon_skills(
             final_additions,
             multipliers,
             effects,
-            f"{source} · {_first_text(skill, 'name', 'title') or '武器效果'} Lv.{_to_int(selected.get('level'))}",
+            f"{source} · {name} Lv.{level}",
         )
     unknown_indices = sorted(set(overrides) - set(range(1, len(skills) + 1)))
     if unknown_indices:
         raise ValueError(f"武器技能序号超出范围：武器技能{unknown_indices[0]}（该武器共有{len(skills)}个技能）")
+    return applied
 
 
 def _apply_loadout_operator_effects(

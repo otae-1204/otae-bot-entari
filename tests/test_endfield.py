@@ -2177,6 +2177,20 @@ class EndfieldServiceTests(unittest.TestCase):
             ],
         )
 
+    def test_loadout_reports_weapon_skills_attack_and_active_suits(self):
+        suit = {"suitName": "测试套", "equipCnt": 3, "bonus": {"description": "", "levels": []}}
+        gears = []
+        for part in ("Body", "Hand", "EDC"):
+            equipment = _sample_loadout_equipment(part)
+            equipment["revision"]["contentJson"]["content"][0]["attrs"]["suit"] = suit
+            gears.append((equipment, 3, ()))
+        view = build_fz_loadout_view(_sample_loadout_operator(), _sample_loadout_weapon(), gears)
+        self.assertEqual(view.weapon_attack, 200)
+        self.assertEqual(view.weapon_skills, [("力量提升", 9), ("攻击提升", 9), ("条件效果", 5)])
+        self.assertEqual(view.active_suits, [("测试套", 3)])
+        two = build_fz_loadout_view(_sample_loadout_operator(), _sample_loadout_weapon(), gears[:2])
+        self.assertEqual(two.active_suits, [])
+
     def test_equipment_composite_fixed_values_ignore_incorrect_percent_flag(self):
         equipment = _sample_loadout_equipment("Hand")
         rows = [

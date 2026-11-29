@@ -385,6 +385,12 @@ class LoadoutView:
     main_attribute: str
     sub_attribute: str
     weapon_type: str
+    #: the weapon's base attack at its level
+    weapon_attack: int = 0
+    #: (name, level) of each weapon skill as applied
+    weapon_skills: list[tuple[str, int]] = field(default_factory=list)
+    #: (suit name, pieces required) of each suit whose set effect is active
+    active_suits: list[tuple[str, int]] = field(default_factory=list)
     operator_icon_url: str = ""
     weapon_icon_url: str = ""
     operator_id: str = ""
