@@ -374,9 +374,9 @@
   - [x] `AllDamageTakenScalar`（全伤害减免）原始值是承伤倍率（如 0.85），展示应取 `1 - val`（+15%）。（`a5130e2` / `b7e221b`）
   - [x] 装备品质用 `I18nTextTable_CN` 官方称谓（金色品质 / 紫色品质 …），不套星标和 T 阶。（`a5130e2` / `b7e221b`）
 - 配装面板（严重）
-  - [ ] `views/loadout.py:_loadout_effect_target` 把无 `%` 的固定「主能力值+N」误映射到 `MainPercent`，「主能力提升·大」武器按 ×(1+132) 膨胀（佩丽卡智识 64,332）；须区分固定加值与百分比。
-  - [ ] `catalog/akedata.py:loadout()` 漏传 `hero["tags"]` 与 `attrs["skills"]`，AKEData 源下所有干员 `status_effects` 恒为空。
-  - [ ] `_render_loadout_html` 调 `highlight_terms` 时传了空 `term_icons`；套装标按官方 `equipCnt`（3件套）显示，合并独立括号碎句（如「（最多+7秒）」）。
+  - [x] `views/loadout.py:_loadout_effect_target` 把无 `%` 的固定「主能力值+N」误映射到 `MainPercent`，「主能力提升·大」武器按 ×(1+132) 膨胀（佩丽卡智识 64,332）；须区分固定加值与百分比。（`d12a24e`：占位符不带 `%` 的记为 `MainFlat` / `SubFlat`，加到主 / 副能力基础值）
+  - [x] `catalog/akedata.py:loadout()` 漏传 `hero["tags"]` 与 `attrs["skills"]`，AKEData 源下所有干员 `status_effects` 恒为空。（`d12a24e`）
+  - [x] `_render_loadout_html` 调 `highlight_terms` 时传了空 `term_icons`；套装标按官方 `equipCnt`（3件套）显示，合并独立括号碎句（如「（最多+7秒）」）。（`e157fea` 碎句并回所属效果、不再参与面板加成；`1907a72` 生效套装带官方件数；`9b7a56c` 新卡词条带图标）
 
 ## 已上线但不在原计划内
 
