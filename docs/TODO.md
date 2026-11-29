@@ -287,7 +287,7 @@
 
 还没修的：
 
-- [ ] **FZ 装备页同样跟不上新结构**：`get_equipment_view_from_fz` 报「does not match the supported card schema」，FZ 顶不上，退到下一个来源。迁装备详情卡时一起修。
+- [x] **FZ 装备页同样跟不上新结构**：`get_equipment_view_from_fz` 报「does not match the supported card schema」，FZ 顶不上，退到下一个来源。新旧结构都认，新结构不带套组效果文本（`a5130e2`）。
 
 - [ ] **关卡详情：共用场景的关卡会混进别的关卡的敌人变体**。战争回响各塔层共用 `indie_tower001`（87 套刷怪配置，每关适用 29 套），敌人按模板展开时把其他塔层放置的变体也算进来，战争简史 残酷出现两个「酸液源石虫」。模拟训练（12 套）也一样。要先弄清刷怪配置与关卡的对应关系（配置 ID 末段、`levelId` 或关卡脚本）。这也是这类关卡暂不显示敌人数量的原因。
 
@@ -342,7 +342,7 @@
   - [ ] 避免「元素色左条 + 元素色徽章 + 满宽稀有度底边」三重配色：稀有度收进头像 / 图标格底边 3.5px 细线，星级用原版 `rarity-star.png`。
   - [ ] 当期新增标注改风格 B：只对当前 `major.minor` 与上一版本做 ID diff，细黄框 + 左上角 `NEW` 微标。
   - [ ] 单手剑「宏愿」有两条同名（`wpn_sword_0021` 与 1.6 新增 `wpn_sword_0021_ink`），`NEW` 须按 `weapon_id` 匹配。
-  - [ ] 装备图鉴 `catalog/akedata.py` 缺 5 个 1.6 新词条的中文名与图标（`Main`、`Sub`、`CrystAndPulseDamageIncrease`、`AllSkillDamageIncrease`、`FireAndNaturalDamageIncrease`），图例与词条格露出英文。
+  - [x] 装备图鉴 `catalog/akedata.py` 缺 5 个 1.6 新词条的中文名与图标（`Main`、`Sub`、`CrystAndPulseDamageIncrease`、`AllSkillDamageIncrease`、`FireAndNaturalDamageIncrease`），图例与词条格露出英文。（`a5130e2` / `b7e221b`）
   - [ ] 单套查询（只有 1 个套组）时表头 KPI 省掉「1 套组」，正文不再重复印套组标题。
 - 关卡目录
   - [x] 推荐等级为 0 的条目（挑战活动、教学关）露出 `Lv.0`，只在 `recommended_level > 0` 时显示。（`f68cb62`：等级 0 不再算推荐等级；`3c3891e`：新卡只写大于 0 的等级）
@@ -368,11 +368,11 @@
 - 干员详情
   - [x] `operator_skills()` 同名覆盖、多形态条件冷却、换行与列表、主副属性、持续时间单位等取数问题（`8f64057`）。
 - 装备详情
-  - [ ] `cards.py:equipment_stat_icon` 只映了 31 张官方属性图标中的 3 张，其余落到菱形兜底；补全一一映射（复合双元素显示两枚，`Main` / `Sub` 用自绘矩阵 SVG）。
-  - [ ] `EquipFormulaTable.unlockType` 2 / 3 显示原始英文 `EquipFormulaChest` / `DomainShop`，应为「装备蓝图宝箱」/「地区商店兑换」。
-  - [ ] `Main` / `Sub` 在 `modifierType == 5` 时查不到 `AttributeFilterTable`，按 `compositeAttr` 兜底取中文名。
-  - [ ] `AllDamageTakenScalar`（全伤害减免）原始值是承伤倍率（如 0.85），展示应取 `1 - val`（+15%）。
-  - [ ] 装备品质用 `I18nTextTable_CN` 官方称谓（金色品质 / 紫色品质 …），不套星标和 T 阶。
+  - [x] `cards.py:equipment_stat_icon` 只映了 31 张官方属性图标中的 3 张，其余落到菱形兜底；补全一一映射（复合双元素显示两枚，`Main` / `Sub` 用自绘矩阵 SVG）。（`a5130e2` / `b7e221b`）
+  - [x] `EquipFormulaTable.unlockType` 2 / 3 显示原始英文 `EquipFormulaChest` / `DomainShop`，应为「装备蓝图宝箱」/「地区商店兑换」。（`a5130e2` / `b7e221b`）
+  - [x] `Main` / `Sub` 在 `modifierType == 5` 时查不到 `AttributeFilterTable`，按 `compositeAttr` 兜底取中文名。（`a5130e2` / `b7e221b`）
+  - [x] `AllDamageTakenScalar`（全伤害减免）原始值是承伤倍率（如 0.85），展示应取 `1 - val`（+15%）。（`a5130e2` / `b7e221b`）
+  - [x] 装备品质用 `I18nTextTable_CN` 官方称谓（金色品质 / 紫色品质 …），不套星标和 T 阶。（`a5130e2` / `b7e221b`）
 - 配装面板（严重）
   - [ ] `views/loadout.py:_loadout_effect_target` 把无 `%` 的固定「主能力值+N」误映射到 `MainPercent`，「主能力提升·大」武器按 ×(1+132) 膨胀（佩丽卡智识 64,332）；须区分固定加值与百分比。
   - [ ] `catalog/akedata.py:loadout()` 漏传 `hero["tags"]` 与 `attrs["skills"]`，AKEData 源下所有干员 `status_effects` 恒为空。
