@@ -96,11 +96,7 @@ def build_fz_weapon_catalog_view(
 def build_weapon_view(raw: dict[str, Any], richtext: dict[str, Any] | None = None) -> WeaponView:
     article = raw.get("article") or {}
     revision = raw.get("revision") or {}
-    content = ((revision.get("contentJson") or {}).get("content") or [{}])[0]
-    attrs = content.get("attrs") or {}
-    hero = attrs.get("hero") or {}
-    stats = attrs.get("stats") or {}
-    skills = (attrs.get("skills") or {}).get("skills") or []
+    hero, stats, skills = _fz_weapon_parts((revision.get("contentJson") or {}).get("content") or [])
     title = _first_text(article, "title")
     name = _first_text(hero, "name") or title.split("/", 1)[-1] or ""
     max_level = int(hero.get("maxLv") or 0)
@@ -112,13 +108,17 @@ def build_weapon_view(raw: dict[str, Any], richtext: dict[str, Any] | None = Non
         name=name,
         slug=_weapon_slug(title or name),
         title=title or f"武器/{name}",
-        weapon_id=_fz_weapon_id(skills),
+        weapon_id=str(hero.get("weaponId") or "") or _fz_weapon_id(skills),
         source_name="api.fz.wiki",
         english_name=_first_text(hero, "nameEn"),
         rarity=int(hero.get("rarity") or 0),
         weapon_type=_first_text(hero, "weaponType") or "未知武器",
         max_level=max_level,
         max_atk=max_atk,
+        atk_levels=_warfarin_weapon_atk_levels(
+            [{"weaponLv": row.get("lv"), "baseAtk": row.get("atk")} for row in stats.get("curve") or ()
+             if isinstance(row, dict)]
+        ),
         icon_url=_fz_asset_raw_url(hero.get("iconUrl")),
         skills=[_build_weapon_skill(skill) for skill in skills],
         rich_text_styles=richtext.get("RICH_TEXT_STYLES") or {},
@@ -170,7 +170,7 @@ def _warfarin_weapon_atk_levels(rows: list[dict[str, Any]]) -> list[tuple[int, i
         if level is None or atk is None:
             continue
         try:
-            levels.append((int(level), int(round(float(atk)))))
+            levels.append((int(level), round(float(atk))))
         except (TypeError, ValueError):
             continue
     return sorted(levels)
@@ -270,8 +270,38 @@ def _weapon_slug(title: str) -> str:
     return slug or "weapon"
 
 
+def _fz_weapon_parts(content: list[Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """(hero, stats, skills) of an FZ weapon article, in either layout.
+
+    Older articles keep everything on the first node (``attrs.hero / stats / skills.skills``); current ones
+    (2026-11) split it into ``endfieldCardWeaponHero`` / ``…Stats`` / ``…Skills`` nodes, the skills as
+    ``wikiCardItem`` children whose ``attrs.data`` holds ``skillId`` and per-level ``desc`` / ``values``.
+    """
+    nodes = [node for node in content if isinstance(node, dict)]
+    by_type = {str(node.get("type") or ""): node for node in nodes}
+    if "endfieldCardWeaponHero" in by_type:
+        hero = by_type["endfieldCardWeaponHero"].get("attrs") or {}
+        stats = (by_type.get("endfieldCardWeaponStats") or {}).get("attrs") or {}
+        skills: list[dict[str, Any]] = []
+        for item in (by_type.get("endfieldCardWeaponSkills") or {}).get("content") or ():
+            data = ((item or {}).get("attrs") or {}).get("data") if isinstance(item, dict) else None
+            if not isinstance(data, dict):
+                continue
+            levels = [level for level in data.get("levels") or () if isinstance(level, dict)]
+            skills.append({
+                "skillId": data.get("skillId"),
+                "name": data.get("name"),
+                "description": next((level.get("desc") for level in levels if level.get("desc")), ""),
+                "levels": levels,
+            })
+        return hero, stats, skills
+    attrs = (nodes[0].get("attrs") or {}) if nodes else {}
+    return attrs.get("hero") or {}, attrs.get("stats") or {}, (attrs.get("skills") or {}).get("skills") or []
+
+
 def _build_weapon_skill(raw: dict[str, Any]) -> WeaponSkillView:
     return WeaponSkillView(
+        skill_id=str(raw.get("skillId") or ""),
         title=clean_text(raw.get("name")) or "技能",
         description=str(raw.get("description") or ""),
         levels=[

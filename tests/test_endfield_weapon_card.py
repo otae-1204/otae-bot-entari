@@ -70,3 +70,35 @@ class FallbackSourceTests(unittest.TestCase):
         self.assertIn("ENDFIELD / FZ WIKI", document)
         self.assertNotIn("基础攻击力", document)
         self.assertEqual(len(card.value_cells(["+1", "+2"], 9, p0=False, alt=False)), 9)
+
+
+class FzSplitLayoutTests(unittest.TestCase):
+    """FZ articles (2026-11) split the weapon into Hero / Stats / Skills nodes, skills as wikiCardItem children."""
+
+    def test_split_layout_is_read(self):
+        from plugins.endfield.catalog.views.weapons import build_weapon_view
+
+        def level(n, agi):
+            return {"level": n, "name": "敏捷提升·大", "desc": "敏捷<@ba.vup>+{agi}</>", "values": {"agi": agi}}
+
+        raw = {
+            "article": {"title": "武器/宏愿", "updatedAt": "2026-11-20T00:00:00Z"},
+            "revision": {"contentJson": {"type": "doc", "content": [
+                {"type": "endfieldCardWeaponHero", "attrs": {
+                    "name": "宏愿", "nameEn": "Grand Vision", "rarity": 6, "maxLv": 90, "weaponType": "单手剑",
+                    "weaponId": "wpn_sword_0021", "iconUrl": "https://assets.fz.wiki/x/icon.png"}},
+                {"type": "heading", "attrs": {"level": 2}},
+                {"type": "endfieldCardWeaponStats", "attrs": {"curve": [{"lv": 1, "atk": 51}, {"lv": 90, "atk": 500}]}},
+                {"type": "endfieldCardWeaponSkills", "attrs": {"id": "skills"}, "content": [
+                    {"type": "wikiCardItem", "attrs": {"data": {
+                        "skillId": "wpn_attr_agi_high", "name": "敏捷提升·大", "isPotential": False,
+                        "levels": [level(1, 20.0), level(9, 156.0)]}}},
+                ]},
+            ]}},
+        }
+        view = build_weapon_view(raw)
+        self.assertEqual((view.weapon_type, view.max_atk, view.weapon_id), ("单手剑", 500, "wpn_sword_0021"))
+        self.assertEqual(view.atk_levels, [(1, 51), (90, 500)])
+        self.assertEqual([(s.skill_id, s.description) for s in view.skills],
+                         [("wpn_attr_agi_high", "敏捷<@ba.vup>+{agi}</>")])
+        self.assertEqual(wd.weapon_detail(view).attr_rows[0].values, ["+20", "+156"])
