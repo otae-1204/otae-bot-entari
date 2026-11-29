@@ -31,7 +31,7 @@ rendering = importlib.import_module(f"{package.__name__}.announcements.rendering
 
 async def render(args):
     from otae_bot.infrastructure.http.client import close_http_client
-    from otae_bot.infrastructure.rendering.browser import close_browser
+    from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
     at = datetime.fromisoformat(args.at) if args.at else datetime.now(models.BEIJING)
     if at.tzinfo is None:
@@ -105,7 +105,7 @@ async def render(args):
             f"Rendered {len(digest.cards)} activities at {models.local_time(now)} -> {args.output.resolve()} ({len(png)} bytes)"
         )
     finally:
-        await close_browser()
+        await close_render_client()
         await close_http_client()
 
 
