@@ -386,6 +386,27 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "武器类型不匹配"):
             await self.catalog.loadout("提弗洛斯", "熔铸火焰", [])
 
+    async def test_loadout_passes_battle_tags_and_skills_to_the_calculator(self):
+        # Without them every AKEData loadout had no 导电 / 腐蚀 / 碎甲 status effects.
+        from plugins.endfield.catalog import akedata
+
+        captured = {}
+        real = akedata.build_fz_loadout_view
+
+        def capture(operator, weapon, gears, **options):
+            captured.update(operator["revision"]["contentJson"]["content"][0]["attrs"])
+            return real(operator, weapon, gears, **options)
+
+        with patch.object(akedata, "build_fz_loadout_view", capture):
+            await self.catalog.loadout("莱万汀", "熔铸火焰", [])
+        self.assertEqual(captured["hero"]["tags"], ["大量伤害", "燃烧"])
+        skills = captured["skills"]
+        self.assertEqual(len({skill["id"] for skill in skills}), len(skills))
+        self.assertEqual(len(skills), len({skill["name"] for skill in skills}))
+        burning = next(skill for skill in skills if skill["name"] == "燃烬")
+        self.assertEqual(burning["levels"][0]["level"], 1)
+        self.assertIn("atk_scale", burning["levels"][-1]["values"])
+
     async def test_native_service_cache_mutation_isolation_and_clear(self):
         service = EndfieldService(SimpleNamespace())
         with patch.object(service, "ake_catalog", AsyncMock(return_value=self.catalog)):

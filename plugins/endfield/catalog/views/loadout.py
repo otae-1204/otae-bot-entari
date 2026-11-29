@@ -184,6 +184,10 @@ def build_fz_loadout_view(
                 effects,
             )
 
+    for flat_key, attribute in (("MainFlat", main_key), ("SubFlat", sub_key)):
+        flat = additions.pop(flat_key, 0.0)
+        if flat:
+            additions[attribute] = additions.get(attribute, 0.0) + flat
     main_percent = additions.pop("MainPercent", 0.0)
     if main_percent:
         base_multipliers[main_key] = base_multipliers.get(main_key, 0.0) + main_percent
@@ -607,6 +611,24 @@ def _loadout_clause_is_triggered(clause: str) -> bool:
 
 
 def _loadout_effect_target(key: str, clause: str, *, allow_label_fallback: bool) -> str:
+    """The panel stat a description value feeds. 主能力 / 副能力 come as a percentage (「副能力+{x:0.0%}」:
+    ``MainPercent`` / ``SubPercent``) or as a flat value (the weapons' 「主能力值+{mainattr}」: ``MainFlat`` /
+    ``SubFlat``); treating the flat 132 as a percentage multiplied the ability by 133."""
+    target = _loadout_effect_target_raw(key, clause, allow_label_fallback=allow_label_fallback)
+    if target in {"MainPercent", "SubPercent"} and not _placeholder_is_percent(key, clause):
+        return "MainFlat" if target == "MainPercent" else "SubFlat"
+    return target
+
+
+def _placeholder_is_percent(key: str, clause: str) -> bool:
+    """Whether ``{key:…}`` in the template is formatted as a percentage (``{x:0.0%}``)."""
+    match = re.search(r"\{\s*" + re.escape(str(key)) + r"\s*(?::([^{}]*))?\}", clause, flags=re.I)
+    if match is None:
+        return "%" in _clean_fz_rich_text(clause)
+    return "%" in (match.group(1) or "")
+
+
+def _loadout_effect_target_raw(key: str, clause: str, *, allow_label_fallback: bool) -> str:
     lowered = _alias_key(key).lower()
     plain = _clean_fz_rich_text(clause)
     if lowered == "dmg_taken_down":

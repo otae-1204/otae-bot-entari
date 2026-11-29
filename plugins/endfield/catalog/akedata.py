@@ -145,6 +145,40 @@ def _record(bundle: dict, level: int) -> dict:
     )
 
 
+def _loadout_operator_skills(growth: dict, patches: dict) -> list[dict]:
+    """The operator's skills in the loadout calculator's input shape (name, description, per-level values).
+
+    One entry per skill group: the group's further ids are the same skill's hit stages, sharing its description,
+    and listing them would repeat every 强制施加 status effect."""
+    skills = []
+    for group in growth.get("skillGroupMap", {}).values():
+        sid, bundle = next(
+            (
+                (sid, patches[sid]["SkillPatchDataBundle"])
+                for sid in group.get("skillIdList") or []
+                if patches.get(sid, {}).get("SkillPatchDataBundle")
+            ),
+            (None, None),
+        )
+        if not bundle:
+            continue
+        skills.append(
+            dict(
+                id=sid,
+                name=bundle[0].get("skillName") or group.get("name") or "",
+                description=bundle[0].get("description") or group.get("desc") or "",
+                levels=[
+                    {
+                        "level": row.get("level", 1),
+                        "values": _blackboard_values(row.get("blackboard", [])),
+                    }
+                    for row in bundle
+                ],
+            )
+        )
+    return skills
+
+
 def operator_skills(growth: dict, patches: dict) -> list[SkillView]:
     result = []
     for group in growth.get("skillGroupMap", {}).values():
@@ -922,11 +956,18 @@ class AkeCatalog:
             values.setdefault("UltimateSpGainScalar", 1.0)
             stages[row.get("breakStage", 0)].append(values)
         keys = {key for rows in stages.values() for row in rows for key in row}
+        tag_names = operator_raw["refs"].get("charBattleTagTable", {})
         attrs = {
             "hero": dict(
                 id=char["charId"],
                 name=char["name"],
                 weaponType=WEAPON_TYPES[char["weaponType"]],
+                # 导电 / 电磁附着 … decide which status effects the operator applies.
+                tags=[
+                    tag_names[key]
+                    for key in char.get("charBattleTagIds", [])
+                    if isinstance(tag_names.get(key), str) and tag_names[key]
+                ],
                 meta=[
                     {
                         "label": "主 / 副属性",
@@ -954,6 +995,8 @@ class AkeCatalog:
             },
             "talents": [],
             "potentials": [],
+            # Skills that 强制施加 a status effect (their level values give its duration).
+            "skills": _loadout_operator_skills(growth, data["skillPatchTable"]),
         }
         effects = data["potentialTalentEffectTable"]
         for node in sorted(

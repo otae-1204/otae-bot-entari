@@ -2128,6 +2128,28 @@ class EndfieldServiceTests(unittest.TestCase):
 
         self.assertEqual({row.key: row.value for row in view.ability_stats}["Str"], "1436")
 
+    def test_loadout_adds_flat_weapon_main_attribute_value(self):
+        # 「主能力值+{mainattr}」 is a flat value; read as a percentage it multiplied the ability by 133.
+        operator = _sample_loadout_operator()
+
+        def view_with(skills):
+            weapon = copy.deepcopy(_sample_loadout_weapon())
+            weapon["revision"]["contentJson"]["content"][0]["attrs"]["skills"]["skills"] = skills
+            return build_fz_loadout_view(operator, weapon, [])
+
+        flat = [
+            {
+                "name": "主能力提升·大",
+                "description": "主能力值<@ba.vup>+{mainattr}</>",
+                "zeroPotentialMaxLevel": 9,
+                "levels": [{"level": 9, "values": {"mainattr": 132}}],
+            }
+        ]
+        plain = {row.key: int(row.value) for row in view_with([]).ability_stats}
+        boosted = {row.key: int(row.value) for row in view_with(flat).ability_stats}
+        self.assertEqual(boosted["Str"] - plain["Str"], 132)
+        self.assertEqual(boosted["Will"], plain["Will"])
+
     def test_equipment_composite_fixed_values_ignore_incorrect_percent_flag(self):
         equipment = _sample_loadout_equipment("Hand")
         rows = [
