@@ -128,7 +128,7 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1000", view.suit_description)
         self.assertEqual(view.source_name, "AKEData")
         self.assertTrue(view.term_styles)
-        self.assertEqual(view.acquisition, "装备制造")
+        self.assertEqual(view.acquisition, "装备蓝图宝箱")
 
     def test_known_shared_icon_precedes_guessed_variant_id(self):
         primary = item_icon_urls("item_equip_t4_suit_usp02_hand_01")[0]

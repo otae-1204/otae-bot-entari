@@ -252,6 +252,7 @@ class EquipmentStatView:
     value: str
     values: list[str] = field(default_factory=list)
     icon_key: str = ""
+    is_base: bool = False              # the base 防御力 line: not forged, shown in the header
 
 
 @dataclass(slots=True)
@@ -260,6 +261,8 @@ class EquipmentPieceView:
     slot_type: str = "装备"
     icon_url: str = ""
     equipment_id: str = ""
+    rarity: int = 0
+    stat_labels: list[str] = field(default_factory=list)   # its forge stats, for the small icons
 
 
 @dataclass(slots=True)

@@ -277,6 +277,44 @@ def operator_skills(growth: dict, patches: dict) -> list[SkillView]:
 
 
 
+
+def _equipment_stat_label(
+    modifier: dict, show_table: dict, filters: list[dict], texts: dict
+) -> tuple[str, dict]:
+    """(中文名, AttributeShowConfig row) of an equipment modifier: the filter name of a composite attribute
+    (主能力 / 副能力 / 寒冷和电磁伤害加成…), else the attribute's display name."""
+    numeric = modifier.get("attrType", 0)
+    composite = str(modifier.get("compositeAttr") or "")
+    attr = composite or ATTRIBUTES.get(numeric) or str(numeric)
+    shows = show_table.get(str(numeric), {}).get("list", [])
+    show = next(
+        (v for v in shows if v.get("attributeModifier") == modifier.get("modifierType")), {}
+    )
+    label = (
+        next(
+            (
+                localize(v["name"], texts)
+                for v in filters
+                if composite
+                and v.get("compositeAttr") == composite
+                and v.get("attributeModifier") == modifier.get("modifierType")
+            ),
+            "",
+        )
+        # 1.6 composites (Main / Sub / …) have their filter row under another modifier type.
+        or next(
+            (
+                localize(v["name"], texts)
+                for v in filters
+                if composite and v.get("compositeAttr") == composite
+            ),
+            "",
+        )
+        or localize(show.get("name"), texts)
+        or LOADOUT_ATTRIBUTE_NAMES.get(attr, attr)
+    )
+    return label, show
+
 #: The male / female Endministrator share one recommendation row; the card shows the female icon.
 ENDMIN_ICON = {"chr_9000_endmin": "chr_0003_endminf"}
 
@@ -672,30 +710,8 @@ class AkeCatalog:
                 raise AkeDataIncomplete(
                     f"AKE unsupported equipment attribute: {numeric}"
                 )
-            shows = (
-                tables["AttributeShowConfigTable"].get(str(numeric), {}).get("list", [])
-            )
-            show = next(
-                (
-                    v
-                    for v in shows
-                    if v["attributeModifier"] == modifier["modifierType"]
-                ),
-                {},
-            )
-            label = (
-                next(
-                    (
-                        localize(v["name"], texts)
-                        for v in filters
-                        if composite
-                        and v.get("compositeAttr") == composite
-                        and v.get("attributeModifier") == modifier["modifierType"]
-                    ),
-                    "",
-                )
-                or localize(show.get("name"), texts)
-                or LOADOUT_ATTRIBUTE_NAMES.get(attr, attr)
+            label, show = _equipment_stat_label(
+                modifier, tables["AttributeShowConfigTable"], filters, texts
             )
             # One forgeable slot may expand to several combat attributes. Use
             # attrIndex to keep its exact values but do not invent extra slots.
@@ -712,6 +728,9 @@ class AkeCatalog:
                 raise AkeDataIncomplete(
                     "AKE composite equipment values are inconsistent"
                 )
+            if composite == "AllDamageTakenScalar":
+                # A taken-damage multiplier (0.961): the card shows the reduction (3.9%).
+                values = [round(1 - float(value), 6) for value in values]
             stats.append(
                 dict(
                     label=label,
@@ -724,6 +743,7 @@ class AkeCatalog:
                     valueFormat=show.get("valueFormat", ""),
                     values=values,
                     enhances=enhances,
+                    isBase=not enhances,
                 )
             )
         suit = tables["EquipSuitTable"].get(row.get("suitID"), {})
@@ -750,6 +770,13 @@ class AkeCatalog:
                         equipId=eid,
                         name=localize(gear_item["name"], texts),
                         slotType=PARTS[equip["partType"]][1],
+                        rarity=gear_item.get("rarity", 0),
+                        statLabels=[
+                            _equipment_stat_label(
+                                mod, tables["AttributeShowConfigTable"], filters, texts
+                            )[0]
+                            for mod in equip.get("displayAttrModifiers", [])
+                        ],
                         iconUrl=item_icon_urls(gear_item.get("iconId") or eid)[0],
                     )
                 )

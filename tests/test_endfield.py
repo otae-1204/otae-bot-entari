@@ -2897,7 +2897,7 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("+16%", service.clean_text(view.suit_description))
         self.assertEqual(view.suit_required_count, 3)
         self.assertEqual([piece.name for piece in view.suit_pieces], ["长息护手"])
-        self.assertEqual(view.acquisition, "装备制造")
+        self.assertEqual(view.acquisition, "装备蓝图宝箱")
         self.assertEqual(view.source_version, "2026-07-19")
 
     def test_render_equipment_card_html_contains_reference_layout(self):
