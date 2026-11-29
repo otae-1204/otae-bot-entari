@@ -191,7 +191,7 @@ def image_urls(view: Any) -> list[str]:
 @lru_cache(maxsize=64)
 def _head_icon(content: bytes, mode: str) -> str:
     """``.head-avatar``: 96 square, radius 16, #36393e, a 2px white 15 % border; ``cover`` fills the inside,
-    ``contain`` sits 8 in; ``badge`` (term icons) is trimmed of its transparent margin and sits 16 in (the design's
+    ``contain`` sits 8 in; ``badge`` (term icons) is trimmed of its transparent margin and sits 22 in (glyph about 52px; the design's
     untrimmed 20 left the glyph at about 40px)."""
     from PIL import Image, ImageChops
 
@@ -205,7 +205,7 @@ def _head_icon(content: bytes, mode: str) -> str:
     if mode == "cover":
         inside.alpha_composite(cc._cover(cc._open(content), side - 2 * line, side - 2 * line), (line, line))
     else:
-        pad = (8 if mode == "contain" else 16) * k
+        pad = (8 if mode == "contain" else 22) * k
         source = cc._open(content)
         if mode == "badge":  # term icons carry wide transparent margins: trim them so the glyph fills the frame
             box = source.getchannel("A").getbbox()
