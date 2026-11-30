@@ -1,15 +1,14 @@
-"""Endfield's card shell: the shared one (``otae_bot.infrastructure.rendering.card_shell``) with Endfield's theme
-(``endfield_theme.json``) and its 「ENDFIELD / 来源」 header kicker.
+"""Endfield's card shell: the shared one (``otae_bot.infrastructure.rendering.card_shell``) with its base theme
+(``card_theme.json``, which is Endfield's palette) and the 「ENDFIELD / 来源」 header kicker.
 
 Every Endfield card imports this module as ``ef``; the shared builders are re-exported unchanged.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, Literal
 
-from afterglow_frame import PortableDocument, load_theme
+from afterglow_frame import PortableDocument
 
 from otae_bot.infrastructure.rendering import card_shell
 from otae_bot.infrastructure.rendering.card_shell import (
@@ -57,7 +56,6 @@ from otae_bot.infrastructure.rendering.card_shell import (
     watermark_layer,
 )
 
-THEME_PATH = Path(__file__).with_name("endfield_theme.json")
 Source = Literal["SKLAND", "AKEDATA", "OFFICIAL"]
 
 _theme: Any = None
@@ -67,7 +65,7 @@ def theme():
     """The Endfield ``BrandTheme``, loaded once."""
     global _theme
     if _theme is None:
-        _theme = load_theme(THEME_PATH)
+        _theme = card_shell.load_card_theme()
     return _theme
 
 
@@ -88,7 +86,6 @@ __all__ = [
     "GRID_SVG",
     "NORMAL",
     "PIXEL_RATIO",
-    "THEME_PATH",
     "WATERMARK_OVERHANG",
     "WATERMARK_TRACKING",
     "WIDTH",

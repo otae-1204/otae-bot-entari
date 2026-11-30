@@ -2,9 +2,9 @@
 shared by every plugin that draws cards in that style.
 
 The page, header, panels and components the cards share, as ``afterglow_frame`` builders. Colours, radii and
-shadows are tokens of the plugin's ``BrandTheme`` (Endfield's: ``plugins/endfield/rendering/endfield_theme.json``,
-§3), passed to :func:`render`; a card only picks its accent, what sits on the header's right, its watermark word,
-its kicker and its content layout (§1).
+shadows are tokens of a ``BrandTheme``: ``card_theme.json`` (Endfield's palette, §3), a plugin overriding the colours
+it needs (:func:`load_card_theme`), passed to :func:`render`; a card only picks its accent, what sits on the header's
+right, its watermark word, its kicker and its content layout (§1).
 
 Pixel work the renderer cannot do (filters, blend modes, rotation, watermark lettering) is baked in
 Pillow once and cached: :func:`watermark_src`, :func:`baked_icon_src`.
@@ -18,13 +18,15 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from afterglow_frame import PortableDocument
+from afterglow_frame import BrandTheme, PortableDocument
 from afterglow_frame import builders as b
 
 from otae_bot.infrastructure.rendering.afterglow import data_uri, render_png, svg_uri
 from otae_bot.infrastructure.rendering.art_panel import line_height
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+#: The base theme: Endfield's palette, radii, shadows and fonts.
+CARD_THEME_PATH = Path(__file__).with_name("card_theme.json")
 #: The cards' font (the render-server has the same files); the watermark lettering is baked with it.
 BOLD_FONT = PROJECT_ROOT / "plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf"
 WIDTH = 1280
@@ -43,6 +45,19 @@ CHECK_SVG = (
     '<path d="M2 6.2l2.6 2.6L10 3.4" fill="none" stroke="#9aa1a7" stroke-width="1.5" '
     'stroke-linecap="round" stroke-linejoin="round"/></svg>'
 )
+
+def load_card_theme(colors: dict[str, str] | None = None) -> BrandTheme:
+    """``card_theme.json`` with ``colors`` replacing its colour tokens (a plugin's palette); load once per plugin."""
+    import json
+
+    data = json.loads(CARD_THEME_PATH.read_text(encoding="utf-8"))
+    if colors:
+        unknown = set(colors) - set(data["tokens"]["colors"])
+        if unknown:
+            raise ValueError(f"unknown colour tokens: {sorted(unknown)}")
+        data["tokens"]["colors"].update(colors)
+    return BrandTheme.model_validate(data)
+
 
 def profile(width: int = WIDTH, padding: int = 30) -> dict[str, Any]:
     """§2 canvas; ``padding`` round the page (30; the operator detail card keeps its own 32)."""
@@ -459,6 +474,7 @@ def baked_icon_src(path: str, effect: Literal["gray-multiply", "silhouette"], ro
 
 
 __all__ = [
+    "CARD_THEME_PATH",
     "GLYPH_DROP",
     "PIXEL_RATIO",
     "WIDTH",
@@ -478,6 +494,7 @@ __all__ = [
     "lifted",
     "line_height",
     "list_panel",
+    "load_card_theme",
     "page",
     "panel",
     "profile",
