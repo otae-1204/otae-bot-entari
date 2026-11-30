@@ -72,10 +72,7 @@ from ..gacha.service import (
 )
 from ..account.i18n import server_label
 from ..providers.assets import (
-    element_icon_urls,
     item_icon_urls,
-    operator_icon_urls,
-    profession_icon_urls,
     skill_icon_urls,
     sprite_png,
     unique_urls,
@@ -789,12 +786,10 @@ async def draw_equipment_catalog_card(view: EquipmentCatalogView) -> bytes:
 
 
 async def draw_operator_catalog_card(view: OperatorCatalogView) -> bytes:
-    return await _draw_gallery_catalog(
-        await prepare_operator_catalog_card_html(view),
-        ".operator-catalog-card",
-        (".operator-element", ".operator-catalog-item"),
-        "operator_catalog",
-    )
+    """The 干员图鉴 card on Afterglow (``rendering.operator_catalog``)."""
+    from .operator_catalog import draw_operator_catalog_card as draw
+
+    return await draw(view)
 
 
 async def draw_weapon_catalog_card(view: WeaponCatalogView) -> bytes:
@@ -885,49 +880,6 @@ async def _prepare_equipment_catalog_card_html(
         assets.resources,
         card_width,
     )
-
-
-async def render_operator_catalog_card_html(view: OperatorCatalogView) -> str:
-    return (await _prepare_operator_catalog_card_html(view, inline=True)).html
-
-
-async def prepare_operator_catalog_card_html(view: OperatorCatalogView) -> PreparedCardHtml:
-    return await _prepare_operator_catalog_card_html(view, inline=False)
-
-
-async def _prepare_operator_catalog_card_html(
-    view: OperatorCatalogView,
-    *,
-    inline: bool,
-) -> PreparedCardHtml:
-    groups: dict[str, tuple[str, ...]] = {}
-    for element_index, element in enumerate(view.elements):
-        groups[f"element:{element_index}"] = element_icon_urls(element.name, element.icon_url)
-        for profession_index, profession in enumerate(element.professions):
-            groups[f"profession:{element_index}:{profession_index}"] = profession_icon_urls(
-                profession.name,
-                profession.icon_url,
-            )
-            for item_index, item in enumerate(profession.items):
-                groups[f"op:{element_index}:{profession_index}:{item_index}"] = operator_icon_urls(
-                    item.operator_id,
-                    item.icon_url,
-                )
-                groups[f"op-element:{element_index}:{profession_index}:{item_index}"] = element_icon_urls(
-                    item.element,
-                    item.element_icon_url,
-                )
-                groups[f"op-profession:{element_index}:{profession_index}:{item_index}"] = profession_icon_urls(
-                    item.profession,
-                    item.profession_icon_url,
-                )
-                groups[f"op-weapon:{element_index}:{profession_index}:{item_index}"] = weapon_type_icon_urls(
-                    item.weapon_type,
-                    item.weapon_type_icon_url,
-                )
-    assets, mapped, _sources = await _resolve_asset_groups(groups, inline=inline)
-    icon_map = _alias_group_assets(groups, mapped)
-    return PreparedCardHtml(_render_operator_catalog_html(view, icon_map), assets.resources, 1900)
 
 
 async def render_weapon_catalog_card_html(view: WeaponCatalogView) -> str:
@@ -1143,110 +1095,6 @@ def equipment_catalog_layout(view: EquipmentCatalogView) -> tuple[int, int]:
 def equipment_catalog_attribute_visible(label: str) -> bool:
     normalized = "".join(str(label or "").split())
     return normalized not in {"防御", "防御力"}
-
-
-def _render_operator_catalog_html(view: OperatorCatalogView, icon_map: dict[str, str]) -> str:
-    css = """
-* { box-sizing:border-box; }
-html,body { margin:0; width:1900px; min-height:680px; background:#d9dde0; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",Arial,sans-serif; color:#171b1f; }
-.operator-catalog-card { width:1900px; min-height:680px; padding:30px; overflow:visible; background:linear-gradient(90deg,rgba(29,34,39,.065) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(0deg,rgba(29,34,39,.065) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(135deg,#f8f9f6,#e6eaeb); }
-.gallery-header { padding:24px 28px 20px; border:1px solid rgba(23,27,31,.28); background:rgba(249,250,248,.96); box-shadow:0 12px 32px rgba(23,27,31,.10); }
-.gallery-title-row { display:flex; align-items:end; justify-content:space-between; gap:20px; }
-.gallery-title { font-size:50px; line-height:1; font-weight:950; letter-spacing:-.035em; }
-.gallery-count { padding:8px 14px; border-left:6px solid #ffd000; background:#20252a; color:#fff; font-size:17px; font-weight:950; }
-.gallery-subtitle { margin-top:9px; color:#667077; font-size:16px; font-weight:800; }
-.operator-element { --element-color:#888; margin-top:18px; padding:14px; border:1px solid rgba(23,27,31,.25); background:rgba(249,250,248,.95); overflow:visible; }
-.operator-element-header { min-height:52px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 14px; border-left:10px solid var(--element-color); border-bottom:3px solid #20252a; background:#f4f6f5; }
-.operator-element-name { display:flex; align-items:center; gap:10px; font-size:27px; font-weight:950; }
-.operator-element-icon,.operator-profession-icon { width:30px; height:30px; object-fit:contain; filter:brightness(0) saturate(100%); opacity:.62; }
-.operator-element-meta { color:#727b81; font-size:14px; font-weight:850; }
-.operator-profession-summary { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; padding:9px 10px; border:1px solid rgba(23,27,31,.16); background:#eef0ef; }
-.operator-profession-chip { min-height:31px; display:flex; align-items:center; gap:6px; padding:4px 8px; border-left:4px solid var(--element-color); background:#dfe3e4; color:#465158; font-size:13px; font-weight:900; }
-.operator-profession-icon { width:22px; height:22px; }
-.operator-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:11px; margin-top:10px; }
-.operator-catalog-item { position:relative; min-height:370px; overflow:hidden; border:1px solid rgba(23,27,31,.22); border-bottom:8px solid var(--element-color); background:#f4f6f5; }
-.operator-catalog-item.rarity-6 { box-shadow:inset 0 4px 0 #ff3c2e; }
-.operator-catalog-item.rarity-5 { box-shadow:inset 0 4px 0 #e59a18; }
-.operator-catalog-item.rarity-4 { box-shadow:inset 0 4px 0 #8a56d6; }
-.operator-portrait { position:relative; height:272px; overflow:hidden; background:radial-gradient(circle at 50% 42%,#fff 0,#edf0ef 58%,#e1e5e5 100%); }
-.operator-portrait img { width:100%; height:100%; object-fit:contain; object-position:center center; display:block; }
-.operator-image-fallback { height:100%; display:grid; place-items:center; color:#667177; font-size:15px; font-weight:900; }
-.operator-card-body { position:relative; padding:10px 11px 9px; }
-.operator-name-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.operator-name { min-width:0; font-size:22px; line-height:1.08; font-weight:950; overflow-wrap:anywhere; }
-.rarity-chip { flex:0 0 auto; padding:3px 6px; background:#20252a; color:#ffd55a; font-size:12px; font-weight:950; }
-.operator-english { margin-top:5px; color:#6e787e; font-size:12px; line-height:1.1; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.operator-meta-icons { display:flex; align-items:center; gap:6px; margin-top:9px; }
-.operator-meta-icon { width:27px; height:27px; padding:2px; object-fit:contain; background:transparent; filter:brightness(0) saturate(100%); opacity:.62; }
-.operator-meta-text { margin-left:auto; color:#727b81; font-size:12px; font-weight:850; }
-.operator-profession-badge { color:#3e484e; font-size:12px; font-weight:950; }
-.gallery-footer { margin-top:18px; padding:12px 14px; display:flex; justify-content:space-between; border-top:3px solid #20252a; color:#6c757b; font-size:13px; font-weight:850; }
-"""
-    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>{css}</style></head><body>
-<div class="operator-catalog-card">
-  <header class="gallery-header">
-    <div class="gallery-title-row"><div class="gallery-title">{esc(view.title)}</div><div class="gallery-count">{view.total_count} 位干员</div></div>
-    <div class="gallery-subtitle">默认按元素分类，并在元素内按职业划分子类</div>
-  </header>
-  {_operator_catalog_elements(view, icon_map)}
-  <footer class="gallery-footer"><span>数据来源 {esc(view.source_name)}</span><span>更新 {esc(view.source_version or "--")}</span></footer>
-</div></body></html>"""
-
-
-def _operator_catalog_elements(view: OperatorCatalogView, icon_map: dict[str, str]) -> str:
-    sections = []
-    for element in view.elements:
-        count = sum(len(profession.items) for profession in element.professions)
-        element_icon = _gallery_icon(icon_map, element.icon_url, "operator-element-icon", element.name)
-        profession_chips = "".join(
-            '<span class="operator-profession-chip">'
-            f'{_gallery_icon(icon_map, profession.icon_url, "operator-profession-icon", profession.name)}'
-            f'<span>{esc(profession.name)} · {len(profession.items)}</span></span>'
-            for profession in element.professions
-        )
-        sorted_items = sorted(
-            (item for profession in element.professions for item in profession.items),
-            key=lambda item: (-item.rarity, item.profession, item.name),
-        )
-        items = "".join(_operator_catalog_item(item, element.color, icon_map) for item in sorted_items)
-        sections.append(
-            f'<section class="operator-element" style="--element-color:{esc_attr(normalize_rich_color(element.color))}">'
-            '<div class="operator-element-header">'
-            f'<div class="operator-element-name">{element_icon}<span>{esc(element.name)}</span></div>'
-            f'<div class="operator-element-meta">{count} 位 · {len(element.professions)} 个职业</div>'
-            '</div>'
-            f'<div class="operator-profession-summary">{profession_chips}</div>'
-            f'<div class="operator-grid">{items}</div></section>'
-        )
-    return "".join(sections)
-
-
-def _operator_catalog_item(
-    item: OperatorCatalogItemView,
-    element_color: str,
-    icon_map: dict[str, str],
-) -> str:
-    portrait = _gallery_image_any(icon_map, operator_icon_urls(item.operator_id, item.icon_url), "", item.name)
-    if not portrait:
-        portrait = '<div class="operator-image-fallback">暂无头像</div>'
-    icons = "".join(
-        _gallery_icon(icon_map, url, "operator-meta-icon", label)
-        for url, label in (
-            (item.profession_icon_url, item.profession),
-            (item.weapon_type_icon_url, item.weapon_type),
-            (item.element_icon_url, item.element),
-        )
-        if url
-    )
-    return (
-        f'<article class="operator-catalog-item rarity-{item.rarity}" style="--element-color:{esc_attr(normalize_rich_color(element_color))}">'
-        f'<div class="operator-portrait">{portrait}</div>'
-        '<div class="operator-card-body">'
-        f'<div class="operator-name-row"><div class="operator-name">{esc(item.name)}</div><span class="rarity-chip">{item.rarity}★</span></div>'
-        f'<div class="operator-english">// {esc(item.english_name or item.operator_id or "--")}</div>'
-        f'<div class="operator-meta-icons">{icons}<span class="operator-profession-badge">{esc(item.profession)}</span><span class="operator-meta-text">{esc(item.weapon_type)}</span></div>'
-        '</div></article>'
-    )
 
 
 def _render_weapon_catalog_html(view: WeaponCatalogView, icon_map: dict[str, str]) -> str:

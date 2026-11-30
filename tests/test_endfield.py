@@ -81,7 +81,6 @@ def _document_text(document) -> str:
 
     return re.sub(r'(data:[^,"]+,)[^"]*', r"\1…", json.dumps(document.to_dict(), ensure_ascii=False))
 render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
-render_operator_catalog_card_html = draw.render_operator_catalog_card_html
 render_weapon_catalog_card_html = draw.render_weapon_catalog_card_html
 LEVEL_COLUMNS = models.LEVEL_COLUMNS
 build_operator_view = service.build_operator_view
@@ -3315,24 +3314,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(filtered.title, "灼热 · 先锋")
         self.assertEqual(filtered.total_count, 1)
         self.assertEqual(filtered.elements[0].professions[0].items[0].name, "秋栗")
-
-    def test_render_operator_catalog_card_html_has_reference_gallery_structure(self):
-        view = build_fz_operator_catalog_view(_sample_fz_operator_catalog())
-        view.elements[1].professions[1].items[0].rarity = 6
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_operator_catalog_card_html(view))
-
-        self.assertIn('class="operator-catalog-card"', html)
-        self.assertIn("默认按元素分类", html)
-        self.assertIn("物理", html)
-        self.assertIn("灼热", html)
-        self.assertIn("术师", html)
-        self.assertIn("object-fit:contain", html)
-        self.assertNotIn(".operator-portrait::after", html)
-        self.assertIn("background:transparent", html)
-        self.assertIn("#f8f9f6", html)
-        self.assertLess(html.index("秋栗"), html.index("狼卫"))
-        self.assertEqual(html.count('class="operator-catalog-item rarity-'), 3)
 
     def test_build_fz_weapon_catalog_groups_by_weapon_type(self):
         view = build_fz_weapon_catalog_view(_sample_fz_weapon_catalog())
