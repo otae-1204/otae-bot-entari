@@ -1,5 +1,6 @@
-"""The card shell for Afterglow, first made for Endfield (docs/features/endfield_card_design.md, v0.4) and
-shared by every plugin that draws cards in that style.
+"""The card shell for Afterglow of the Hypergryph games: made for Endfield (docs/features/endfield_card_design.md,
+v0.4) and shared with Arknights — both are Hypergryph games and share the header and the shell. Other plugins
+have designs of their own and do not use it.
 
 The page, header, panels and components the cards share, as ``afterglow_frame`` builders. Colours, radii and
 shadows are tokens of a ``BrandTheme``: ``card_theme.json`` (Endfield's palette, §3), a plugin overriding the colours
@@ -24,7 +25,7 @@ from afterglow_frame import builders as b
 from otae_bot.infrastructure.rendering.afterglow import data_uri, render_png, svg_uri
 from otae_bot.infrastructure.rendering.art_panel import line_height
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 #: The base theme: Endfield's palette, radii, shadows and fonts.
 CARD_THEME_PATH = Path(__file__).with_name("card_theme.json")
 #: The cards' font (the render-server has the same files); the watermark lettering is baked with it.

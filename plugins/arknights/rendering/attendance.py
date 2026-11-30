@@ -23,7 +23,7 @@ from typing import Any
 from afterglow_frame import builders as b
 from loguru import logger
 
-from otae_bot.infrastructure.rendering import card_shell as cs
+from otae_bot.hypergryph import card_shell as cs
 
 from ..models import AttendanceCardView, AttendanceMilestoneView, daily_progress_value
 from .icons import reward_icon_url

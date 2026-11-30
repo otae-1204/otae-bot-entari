@@ -1,4 +1,4 @@
-"""Endfield's card shell: the shared one (``otae_bot.infrastructure.rendering.card_shell``) with its base theme
+"""Endfield's card shell: the shared one (``otae_bot.hypergryph.card_shell``) with its base theme
 (``card_theme.json``, which is Endfield's palette) and the 「ENDFIELD / 来源」 header kicker.
 
 Every Endfield card imports this module as ``ef``; the shared builders are re-exported unchanged.
@@ -10,8 +10,8 @@ from typing import Any, Literal
 
 from afterglow_frame import PortableDocument
 
-from otae_bot.infrastructure.rendering import card_shell
-from otae_bot.infrastructure.rendering.card_shell import (
+from otae_bot.hypergryph import card_shell
+from otae_bot.hypergryph.card_shell import (
     BOLD_FONT,
     CHECK_SVG,
     GLYPH_DROP,
