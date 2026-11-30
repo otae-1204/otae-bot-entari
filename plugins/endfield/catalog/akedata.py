@@ -12,7 +12,12 @@ import re
 from collections import defaultdict
 
 from ..providers.assets import item_icon_urls, operator_icon_urls
-from ..providers.repository import AkeDataIncomplete, AkeSnapshot, localize
+from ..providers.repository import (
+    AkeDataIncomplete,
+    AkeSnapshot,
+    localize,
+    previous_minor_snapshot,
+)
 from .models import LEVEL_COLUMNS, SkillLevelView, SkillView
 from .operator_detail import build_operator_detail
 from .views.common import (
@@ -406,6 +411,20 @@ class AkeCatalog:
                 return key
         raise AkeDataIncomplete(f"AKE {kind} not found: {query}")
 
+    async def introduced(self, table: str) -> set[str]:
+        """Keys of ``table`` new in the current minor version (absent from the previous minor's last tables):
+        the catalogs' NEW mark. Empty when the baseline can't be had — the mark is a nicety, not data."""
+        try:
+            baseline = await previous_minor_snapshot(self.data)
+            if baseline is None:
+                return set()
+            current, previous = await asyncio.gather(
+                self.data.table(table), baseline.table(table)
+            )
+        except AkeDataIncomplete:
+            return set()
+        return set(current) - set(previous)
+
     async def operator_catalog(self, element="", profession=""):
         growth, items, texts, professions, types = await self.data.tables(
             "CharGrowthTable",
@@ -455,6 +474,11 @@ class AkeCatalog:
             element,
             profession,
         )
+        new = await self.introduced("CharGrowthTable")
+        for group in view.elements:
+            for job in group.professions:
+                for item in job.items:
+                    item.is_new = item.operator_id in new
         view.source_version = self.data.version
         view.source_name = "AKEData"
         return view
@@ -683,6 +707,11 @@ class AkeCatalog:
             article("武器", {"roster": {"entries": entries}}, self.data.revision),
             weapon_type,
         )
+        # By id: two weapons can share a name (宏愿 wpn_sword_0021 / its 1.6 variant wpn_sword_0021_ink).
+        new = await self.introduced("WeaponBasicTable")
+        for group in view.groups:
+            for item in group.items:
+                item.is_new = item.weapon_id in new
         view.source_version = self.data.version
         view.source_name = "AKEData"
         return view
@@ -925,6 +954,10 @@ class AkeCatalog:
             else:
                 _apply_fz_equipment_catalog_item_details(view, details)
             _apply_fz_equipment_catalog_suit_effects(view, list(details.values()))
+        new = await self.introduced("EquipTable")
+        for group in view.groups:
+            for item in group.items:
+                item.is_new = item.equipment_id in new
         view.source_version = self.data.version
         view.source_name = "AKEData"
         return view

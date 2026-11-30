@@ -106,6 +106,11 @@ class RandomWikiCatalogTests(unittest.IsolatedAsyncioTestCase):
                 "_get",
                 side_effect=AssertionError("Unexpected network request"),
             ),
+            # The catalogs' NEW baseline would read the live manifest.
+            patch(
+                "plugins.endfield.catalog.akedata.previous_minor_snapshot",
+                AsyncMock(return_value=None),
+            ),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

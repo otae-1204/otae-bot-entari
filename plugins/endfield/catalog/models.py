@@ -183,6 +183,8 @@ class OperatorCatalogItemView:
     element_icon_url: str = ""
     profession_icon_url: str = ""
     weapon_type_icon_url: str = ""
+    #: added in the current minor version
+    is_new: bool = False
 
 
 @dataclass(slots=True)
@@ -227,6 +229,8 @@ class WeaponCatalogItemView:
     terms_main: list[str] = field(default_factory=list)
     terms_sub: list[str] = field(default_factory=list)
     terms_skill: list[str] = field(default_factory=list)
+    #: added in the current minor version
+    is_new: bool = False
 
 
 @dataclass(slots=True)
@@ -309,6 +313,8 @@ class EquipmentCatalogItemView:
     attributes: list[EquipmentCatalogAttributeView] = field(default_factory=list)
     main_attribute: str = ""
     sub_attribute: str = ""
+    #: added in the current minor version
+    is_new: bool = False
 
 
 @dataclass(slots=True)

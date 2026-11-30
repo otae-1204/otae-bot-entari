@@ -46,9 +46,53 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
             repository, "_get", side_effect=AssertionError("Unexpected network request")
         )
         self.network.start()
+        # The NEW marks' baseline (the previous minor's tables) comes from the live manifest.
+        self.baseline = patch(
+            "plugins.endfield.catalog.akedata.previous_minor_snapshot",
+            AsyncMock(return_value=None),
+        )
+        self.baseline.start()
 
     async def asyncTearDown(self):
+        self.baseline.stop()
         self.network.stop()
+
+    async def test_catalogs_mark_what_the_current_minor_version_added(self):
+        previous = AkeSnapshot("1.5.2@1-1", "public/1.5.2/1-1/TableCfg", "fixture")
+        previous._tables = {
+            name: {key: value for key, value in list(self.data._tables[name].items())[1:]}
+            for name in ("CharGrowthTable", "WeaponBasicTable", "EquipTable")
+        }
+        with patch(
+            "plugins.endfield.catalog.akedata.previous_minor_snapshot",
+            AsyncMock(return_value=previous),
+        ):
+            operators = await self.catalog.operator_catalog()
+            weapons = await self.catalog.weapon_catalog()
+        new_operators = [i.operator_id for e in operators.elements for p in e.professions for i in p.items if i.is_new]
+        new_weapons = [i.weapon_id for g in weapons.groups for i in g.items if i.is_new]
+        self.assertEqual(new_operators, [next(iter(self.data._tables["CharGrowthTable"]))])
+        self.assertEqual(new_weapons, [next(iter(self.data._tables["WeaponBasicTable"]))])
+        # Without a baseline nothing is marked.
+        plain = await self.catalog.weapon_catalog()
+        self.assertFalse(any(i.is_new for g in plain.groups for i in g.items))
+
+    async def test_previous_minor_snapshot_picks_the_last_earlier_minor(self):
+        manifest = {"versions": [
+            {"id": "1.7.2@3-5", "tableCfgPath": "public/1.7.2/3-5/TableCfg", "publishedAt": "2026-11-27"},
+            {"id": "1.7.2@2-3", "tableCfgPath": "public/1.7.2/2-3/TableCfg", "publishedAt": "2026-11-20"},
+            {"id": "1.6.4@9-13", "tableCfgPath": "public/1.6.4/9-13/TableCfg", "publishedAt": "2026-11-10"},
+            {"id": "1.6.4@8-12", "tableCfgPath": "public/1.6.4/8-12/TableCfg", "publishedAt": "2026-11-01"},
+            {"id": "1.6.3@7-5", "tableCfgPath": "public/1.6.3/7-5/TableCfg", "publishedAt": "2026-10-01"},
+        ]}
+        current = AkeSnapshot("1.7.2@3-5", "public/1.7.2/3-5/TableCfg", "shared")
+        with patch.object(repository, "fetch_akedata_manifest", AsyncMock(return_value=manifest)):
+            previous = await repository.previous_minor_snapshot(current)
+            first = await repository.previous_minor_snapshot(
+                AkeSnapshot("1.6.3@7-5", "public/1.6.3/7-5/TableCfg", "shared")
+            )
+        self.assertEqual((previous.version, previous.table_path), ("1.6.4@9-13", "public/1.6.4/9-13/TableCfg"))
+        self.assertIsNone(first)
 
     async def test_light_catalog_deduplicates_admin_without_reading_character_table(
         self,
