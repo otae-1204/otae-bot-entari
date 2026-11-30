@@ -348,6 +348,8 @@ class LoadoutEquipmentView:
     equipment_id: str = ""
     suit_name: str = ""
     stats: list[EquipmentStatView] = field(default_factory=list)
+    #: each stat's forge level, aligned with ``stats`` (``None``: a line that isn't forged)
+    stat_forges: list[int | None] = field(default_factory=list)
 
 
 @dataclass(slots=True)

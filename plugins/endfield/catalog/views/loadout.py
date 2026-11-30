@@ -116,9 +116,11 @@ def build_fz_loadout_view(
         forge_levels = _loadout_equipment_forge_levels(stat_rows, default_enhance, forge_overrides)
         forge_index = 0
         equipment_stats: list[EquipmentStatView] = []
+        stat_forges: list[int | None] = []
         for row in stat_rows:
             if isinstance(row, dict):
-                if bool(row.get("enhances", True)):
+                forged = bool(row.get("enhances", True))
+                if forged:
                     enhance = forge_levels[forge_index]
                     forge_index += 1
                 else:
@@ -136,6 +138,7 @@ def build_fz_loadout_view(
                 stat = _build_loadout_equipment_stat(row, enhance, main_attribute, sub_attribute)
                 if stat is not None:
                     equipment_stats.append(stat)
+                    stat_forges.append(enhance if forged else None)
         suit = attrs.get("suit") if isinstance(attrs.get("suit"), dict) else {}
         suit_name = _first_text(suit, "suitName", "name") or _first_text(hero, "suitName")
         required = _to_int(_first_value(suit, "equipCnt", "requiredCount"))
@@ -151,6 +154,7 @@ def build_fz_loadout_view(
                 equipment_id=str(suit.get("selfEquipId") or _first_value(hero, "id", "equipId") or ""),
                 suit_name=suit_name,
                 stats=equipment_stats,
+                stat_forges=stat_forges,
             )
         )
 

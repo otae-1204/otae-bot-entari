@@ -375,19 +375,37 @@ def equipment_art(art: cc.ChallengeArt, urls: Sequence[str]) -> str:
         return _equipment_art(None)
 
 
+def mixed_forges(item) -> bool:
+    """The piece's forged lines are at different levels."""
+    return len(set(item.enhance_levels)) > 1
+
+
+def forge_tag(level: int, top: int):
+    """A line's forge level when the piece's lines differ: blue at the piece's highest level, grey below it."""
+    below = level < top
+    return text(f"{level}锻", 14, weight=700, color="text3" if below else BLUE, line=1.05, wrap=False,
+                padding=[1, 6, 2, 6], radius=4, background="#eef1f3" if below else "#e8eff8", shrink=0)
+
+
 def equipment_card(item, urls: Sequence[str], art: cc.ChallengeArt) -> Any:
+    mixed = mixed_forges(item)
+    top = max(item.enhance_levels, default=0)
+    forges = list(item.stat_forges) + [None] * (len(item.stats) - len(item.stat_forges))
     stats = [ef.row(
         ef.row(icon(stat.label, 16, 0.56), text(stat.label, 14, weight=MEDIUM, max_lines=1, shrink=1, minWidth=0),
                gap=6, shrink=1, minWidth=0),
         ef.spacer(),
-        text(signed(stat.value), 15, weight=700, color=BLUE, wrap=False, shrink=0),
+        forge_tag(level, top) if mixed and level is not None else None,
+        text(signed(stat.value), 15, weight=700, color=BLUE if not mixed or level is None or level >= top
+             else "text2", wrap=False, shrink=0),
         gap=8, padding=[6, 10], radius=8, background=WHITE, border={"width": 1, "color": "lineSoft"})
-        for stat in item.stats]
+        for stat, level in zip(item.stats, forges)]
     return ef.column(
         ef.row(text(item.slot_type, 14, weight=700, color=WHITE, line=1.05, wrap=False, padding=[3, 10, 4, 10],
                     radius=6, background="#3f454b"),
                ef.spacer(),
-               text(forge_summary(item.enhance_levels), 14, weight=700, color=BLUE, wrap=False), gap=8),
+               None if mixed else text(forge_summary(item.enhance_levels), 14, weight=700, color=BLUE, wrap=False),
+               gap=8),
         ef.row(b.image(equipment_art(art, urls), alt="", fit="fill",
                        style={"width": EQ_ART, "height": EQ_ART, "shrink": 0}),
                ef.column(text(item.name, 17, weight=700, line=1.2),

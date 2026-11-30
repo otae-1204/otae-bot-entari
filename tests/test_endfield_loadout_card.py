@@ -26,7 +26,8 @@ def _view(**extra):
             LoadoutEquipmentView("脉冲式干扰服", "护甲", (3, 3, 3), "", "eq_a", "脉冲式",
                                  [EquipmentStatView("智识", "113"), EquipmentStatView("主能力（智识）", "35")]),
             LoadoutEquipmentView("排障刀", "配件", (3, 2), "", "eq_b", "",
-                                 [EquipmentStatView("法术伤害加成", "24.2%")]),
+                                 [EquipmentStatView("法术伤害加成", "24.2%"), EquipmentStatView("意志", "20")],
+                                 [3, 2]),
         ],
         primary_stats=[LoadoutPanelStatView("Atk", "攻击力", "3783", "303 + 490"),
                        LoadoutPanelStatView("MaxHp", "生命值", "5950"), LoadoutPanelStatView("Def", "防御力", "140")],
@@ -64,11 +65,20 @@ class LoadoutCardTests(unittest.TestCase):
     def test_document(self):
         document = card.loadout_document(_view()).model_dump_json(by_alias=True)
         for expected in ("佩丽卡", "配装面板", "Lv.90", "5潜", "爆破单元", "+490", "主能力提升·大 ", "3,783", "5,950",
-                         "主属性", "副属性", "灼热抗", "装备配置", "脉冲式 3件套", "全部 3锻", "3锻 / 2锻", "脉冲式套组",
+                         "主属性", "副属性", "灼热抗", "装备配置", "脉冲式 3件套", "全部 3锻", "脉冲式套组",
                          "独立装备", "+113", "最终异常效果", "源石技艺增益 +89.4%", "常规异常", "强制异常",
                          "持续 1秒", "效果明细", "常驻生效", "条件触发", "1 项", "1.7.2@12190603-5"):
             self.assertIn(expected, document)
         self.assertNotIn("<@", document)
+
+    def test_mixed_forges_tag_each_line(self):
+        piece = _view().equipment[1]
+        self.assertTrue(card.mixed_forges(piece))
+        self.assertFalse(card.mixed_forges(_view().equipment[0]))
+        document = card.loadout_document(_view()).model_dump_json(by_alias=True)
+        self.assertNotIn("3锻 / 2锻", document)
+        self.assertIn('"3锻"', document)
+        self.assertIn('"2锻"', document)
 
     def test_without_status_effects_or_equipment(self):
         document = card.loadout_document(_view(status_effects=[], equipment=[], active_suits=[]))

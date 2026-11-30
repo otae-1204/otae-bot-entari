@@ -2065,6 +2065,8 @@ class EndfieldServiceTests(unittest.TestCase):
             [(row.label, row.value) for row in view.equipment[0].stats],
             [("力量", "10"), ("攻击力", "10")],
         )
+        # The hidden 防御力 line is forged too: each shown line keeps its own level.
+        self.assertEqual(view.equipment[0].stat_forges, [1, 3])
         self.assertEqual({row.key: row.value for row in view.primary_stats}["Def"], "50")
         self.assertEqual({row.key: row.value for row in view.ability_stats}["Str"], "40")
 
