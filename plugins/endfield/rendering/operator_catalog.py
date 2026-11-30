@@ -51,7 +51,7 @@ STAR_PAD = 3                                                          # room rou
 EMBLEM = 38
 EMBLEM_GLYPH = 22
 #: ``--rar``: the portrait's bottom line by rarity
-RARITY_COLORS = {6: "#e05836", 5: "#d49b1a", 4: "#835cb8", 3: "#3e86c6", 2: "#8a9296", 1: "#8a9296"}
+RARITY_COLORS = {6: "#e05836", 5: "#d49b1a", 4: "#835cb8", 3: "#3b7dd4", 2: "#8a9296", 1: "#8a9296"}
 #: ``.el-emblem`` grounds
 ELEMENT_COLORS = {"物理": "#5c646d", "灼热": "#d9573b", "电磁": "#d49b1a", "寒冷": "#239aa8", "自然": "#649622"}
 NEW_LINE = "#ebd35e"
@@ -104,10 +104,18 @@ def first(art: cc.ChallengeArt, urls: Sequence[str]) -> bytes | None:
     return next((content for content in (art.get(url) for url in urls) if content is not None), None)
 
 
-@lru_cache(maxsize=1)
-def star_src() -> str:
-    """``.star-ico``: 18px, ``drop-shadow(0 1px 1.5px rgba(23,27,31,.38))``."""
-    return cc._shadowed((IMAGE_DIR / "rarity-star.png").read_bytes(), STAR, 1, 1.5, 0.38, (23, 27, 31), STAR_PAD)
+@lru_cache(maxsize=4)
+def star_src(size: int = STAR) -> str:
+    """``.star-ico``: ``size`` px, ``drop-shadow(0 1px 1.5px rgba(23,27,31,.38))``, ``STAR_PAD`` round it."""
+    return cc._shadowed((IMAGE_DIR / "rarity-star.png").read_bytes(), size, 1, 1.5, 0.38, (23, 27, 31), STAR_PAD)
+
+
+def stars(count: int, size: int = STAR):
+    """``.ht-stars``: the rarity stars, 3 apart, in a 20px row."""
+    return ef.row(*(b.image(star_src(size), alt="", fit="fill",
+                            style={"width": size + 2 * STAR_PAD, "height": size + 2 * STAR_PAD,
+                                   "margin": [-STAR_PAD] * 4, "shrink": 0})
+                    for _ in range(max(0, count))), gap=3, height=20)
 
 
 def _new_tab(k: int):
@@ -235,48 +243,68 @@ def profession_icon(item: OperatorCatalogItemView, art: cc.ChallengeArt):
 # --- parts ----------------------------------------------------------------------------------------------------------
 
 
-def hero(view: OperatorCatalogView):
-    elements = len(view.elements)
+def catalog_head(title: str, source_name: str, counts: Sequence[tuple[str, str]], watermark: str):
+    """The catalogs' head: kicker 17/500 tracked .30em, the title 50/700, the counts (46/700 over 15/500, the last
+    in the accent) parted by 1px white 16 % lines, a 110px watermark tracked .04em; #292929, radius 20, an 8px
+    accent line."""
 
     def kpi(value: str, label: str, highlight: bool):
         return ef.column(text(value, 46, weight=700, color="accent" if highlight else "#ffffff", line=1, wrap=False),
                          text(label, 15, weight=MEDIUM, color="rgba(255,255,255,0.62)", wrap=False),
                          gap=5, align="end")
 
-    kpis = ef.row(kpi(str(elements), "元素", False),
-                  b.stack(style={"width": 1, "height": 50, "background": "rgba(255,255,255,0.16)", "shrink": 0}),
-                  kpi(str(view.total_count), "位干员", True), gap=28)
+    parts: list[Any] = []
+    for index, (value, label) in enumerate(counts):
+        if index:
+            parts.append(b.stack(style={"width": 1, "height": 50, "background": "rgba(255,255,255,0.16)",
+                                        "shrink": 0}))
+        parts.append(kpi(value, label, index == len(counts) - 1))
     left = ef.column(
-        text("ENDFIELD / AKEDATA" if view.source_name == "AKEData" else "ENDFIELD / FZ WIKI", 17, weight=MEDIUM,
+        text("ENDFIELD / AKEDATA" if source_name == "AKEData" else "ENDFIELD / FZ WIKI", 17, weight=MEDIUM,
              color="rgba(255,255,255,0.46)", letterSpacing=17 * 0.30, wrap=False),
-        text(heading(view), 50, weight=700, color="#ffffff", line=1.08, wrap=False, margin=[9, 0, 0, 0]),
+        text(title, 50, weight=700, color="#ffffff", line=1.08, wrap=False, margin=[9, 0, 0, 0]),
         grow=1, minWidth=0)
     return b.stack(
-        ef.row(left, kpis, gap=28, padding=[34, 42, 30, 42]),
+        ef.row(left, ef.row(*parts, gap=28), gap=28, padding=[34, 42, 30, 42]),
         background=[b.color_layer("#292929"),
-                    ef.watermark_layer("OPERATOR", 110, bottom=4.5, right=26, tracking=0.04)],
+                    ef.watermark_layer(watermark, 110, bottom=4.5, right=26, tracking=0.04)],
         style={"radius": 20, "shadow": "0 14px 34px rgba(23,27,31,0.13)", "gap": 0,
                "border": {"bottom": {"width": 8, "color": "accent"}}},
     )
 
 
+def new_card_style(new: bool) -> dict[str, Any]:
+    """``.is-new-card``: white with an inset 1.5px #ebd35e frame (otherwise --block)."""
+    if not new:
+        return {"background": "block"}
+    return {"background": "#ffffff", "shadow": f"inset 0 0 0 1.5px {NEW_LINE}, 0 2px 8px rgba(217,178,24,0.10)"}
+
+
+def grid(cells: Sequence[Any], columns: int, gap: float):
+    rows = []
+    for start in range(0, len(cells), columns):
+        chunk = list(cells[start:start + columns])
+        chunk += [b.stack(style={"gap": 0})] * (columns - len(chunk))
+        rows.append(share(*chunk, gap=gap))
+    return ef.column(*rows, gap=gap)
+
+
+def hero(view: OperatorCatalogView):
+    return catalog_head(heading(view), view.source_name,
+                        [(str(len(view.elements)), "元素"), (str(view.total_count), "位干员")], "OPERATOR")
+
+
 def card(item: OperatorCatalogItemView, art: cc.ChallengeArt):
-    stars = [b.image(star_src(), alt="", fit="fill",
-                     style={"width": STAR + 2 * STAR_PAD, "height": STAR + 2 * STAR_PAD,
-                            "margin": [-STAR_PAD] * 4, "shrink": 0})
-             for _ in range(max(0, item.rarity))]
     body = ef.column(
         text(item.name, 19, weight=700, line=1.15, max_lines=1, minWidth=0),
-        ef.row(*stars, gap=3, height=20),
+        stars(item.rarity),
         ef.row(ef.row(profession_icon(item, art), text(item.profession, 14, weight=MEDIUM, color="text2",
                                                        wrap=False), gap=4),
                ef.spacer(),
                text(item.weapon_type, 14, weight=MEDIUM, color="text3", wrap=False), gap=6, padding=[2, 0, 0, 0]),
         justify="between", padding=[2, 0], grow=1, shrink=1, minWidth=0)
-    style: dict[str, Any] = {"background": "#ffffff", "shadow": f"inset 0 0 0 1.5px {NEW_LINE}, "
-                                                                "0 2px 8px rgba(217,178,24,0.10)"} \
-        if item.is_new else {"background": "block"}
-    return ef.row(avatar(item, art), body, gap=13, align="stretch", padding=[10, 14, 10, 10], radius=13, **style)
+    return ef.row(avatar(item, art), body, gap=13, align="stretch", padding=[10, 14, 10, 10], radius=13,
+                  **new_card_style(item.is_new))
 
 
 def element_panel(element: OperatorCatalogElementView, art: cc.ChallengeArt):
@@ -284,13 +312,7 @@ def element_panel(element: OperatorCatalogElementView, art: cc.ChallengeArt):
     count = sc.spans_text([(f"{len(items)} 位", "code"), f" · {profession_counts(element)}"], 15)
     head = ef.row(emblem(element, art), text(element.name, 26, weight=700, wrap=False), sc.fade_line(), count,
                   gap=13)
-    cells = [card(item, art) for item in items]
-    rows = []
-    for start in range(0, len(cells), COLUMNS):
-        chunk = cells[start:start + COLUMNS]
-        chunk += [b.stack(style={"gap": 0})] * (COLUMNS - len(chunk))
-        rows.append(share(*chunk, gap=CARD_GAP))
-    return ef.panel(head, ef.column(*rows, gap=CARD_GAP), padding=PANEL_PAD, gap=16)
+    return ef.panel(head, grid([card(item, art) for item in items], COLUMNS, CARD_GAP), padding=PANEL_PAD, gap=16)
 
 
 def operator_catalog_document(view: OperatorCatalogView, art: cc.ChallengeArt | None = None) -> PortableDocument:
