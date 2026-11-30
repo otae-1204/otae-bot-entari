@@ -177,7 +177,8 @@ def attendance_document(view: AttendanceCardView, icons: dict[str, str] | None =
     icons = icons or {}
     header = ef.header(
         "签到结果", source="SKLAND", watermark="SIGN-IN", slim=True,
-        side=view.generated_at and ef.text(view.generated_at, 15, color="headText2"),
+        # Not ``generated_at and …``: an empty time would hand the header an empty-string child.
+        side=ef.text(view.generated_at, 15, color="headText2") if view.generated_at else None,
     )
     panels = [_role(role, icons) for role in view.roles]
     return ef.page(*panels or [ef.empty_block("没有可签到的角色")], header=header, title="签到结果",

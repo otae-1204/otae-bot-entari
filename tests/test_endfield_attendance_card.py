@@ -60,6 +60,10 @@ class AttendanceCardTests(unittest.TestCase):
             self.assertIn(shown, text)
         self.assertNotIn("无奖励明细", text)
 
+    def test_missing_time_leaves_the_header_side_empty(self):
+        view = AttendanceCardView(roles=[SUCCESS], generated_at="")
+        self.assertIn("签到结果", json.dumps(attendance.attendance_document(view).to_dict(), ensure_ascii=False))
+
     def test_status_copy_and_colours(self):
         doc = document(SUCCESS, ALREADY, FAILED, replace(SUCCESS, nickname="空奖励", rewards=[]))
         text = json.dumps(doc, ensure_ascii=False)
