@@ -37,7 +37,8 @@ def test_unknown_status_has_consistent_failure_count_and_label():
     view = models.AttendanceCardView(roles=(role,))
     assert view.counts() == {"success": 0, "already": 0, "failed": 1, "total": 1}
     assert role.status_label == "签到失败"
-    assert 'class="ak-row status-failed"' in cards.render_attendance_card_html(view)
+    attendance = importlib.import_module(f"{PACKAGE}.rendering.attendance")
+    assert "签到失败" in attendance.attendance_document(view).model_dump_json(by_alias=True)
 
 
 def test_missing_channel_does_not_mislabel_bilibili_as_official():
@@ -52,14 +53,15 @@ def test_excessive_roster_falls_back_before_rendering_partial_result():
     roles = tuple(models.AttendanceRoleView(nickname=f"博士{i}", uid=f"****{i:04}")
                   for i in range(cards.MAX_CARD_ROWS + 1))
     view = models.AttendanceCardView(roles=roles)
-    with mock.patch.object(cards, "screenshot_web_element", new_callable=mock.AsyncMock) as screenshot:
+    attendance = importlib.import_module(f"{PACKAGE}.rendering.attendance")
+    with mock.patch.object(attendance.cs, "render", new_callable=mock.AsyncMock) as render:
         try:
             asyncio.run(cards.draw_attendance_card(view))
         except ValueError:
             pass
         else:
             raise AssertionError("An incomplete image must never be delivered")
-        screenshot.assert_not_awaited()
+        render.assert_not_awaited()
     assert f"博士{cards.MAX_CARD_ROWS}" in models.format_attendance_report(view)
 
 
@@ -73,7 +75,7 @@ def guard(event, args):
         if os.path.basename(os.fsdecode(args[0])) == '.env':
             raise AssertionError('Offline preview attempted to read .env')
 sys.addaudithook(guard)
-sys.argv = [script, '--html-only', '--output-dir', output]
+sys.argv = [script, '--document-only', '--output-dir', output]
 runpy.run_path(script, run_name='__main__')
 """
     with tempfile.TemporaryDirectory() as scratch:
