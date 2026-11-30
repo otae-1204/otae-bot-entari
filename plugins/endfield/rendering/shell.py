@@ -236,15 +236,15 @@ WATERMARK_OVERHANG = 3.5 / 96
 
 
 @lru_cache(maxsize=32)
-def _watermark_png(word: str) -> tuple[bytes, int]:
-    """The word in HarmonyOS Sans Bold, white, 192px (96 logical at 2x), letter-spaced like the design,
+def _watermark_png(word: str, tracking: float = WATERMARK_TRACKING) -> tuple[bytes, int]:
+    """The word in HarmonyOS Sans Bold, white, 192px (96 logical at 2x), letter-spaced by ``tracking`` em,
     cropped to its ink."""
     from PIL import Image, ImageDraw, ImageFont
 
     size = 192
     font = ImageFont.truetype(str(BOLD_FONT), size)
     # Each letter where the kerned run puts it, moved by the letter-spacing of the letters before it.
-    starts = [font.getlength(word[:index + 1]) - font.getlength(char) + index * WATERMARK_TRACKING * size
+    starts = [font.getlength(word[:index + 1]) - font.getlength(char) + index * tracking * size
               for index, char in enumerate(word)]
     boxes = [font.getbbox(char) for char in word]
     left = min(start + box[0] for start, box in zip(starts, boxes))
@@ -259,12 +259,16 @@ def _watermark_png(word: str) -> tuple[bytes, int]:
     return buffer.getvalue(), image.width
 
 
-def watermark_layer(word: str, size: float = 96, *, bottom: float = 4, right: float = 24):
+def watermark_layer(word: str, size: float = 96, *, bottom: float = 4, right: float = 24,
+                    tracking: float = WATERMARK_TRACKING):
     """§5 watermark, a background layer of the header: bottom-right, letters ~4px above the accent line.
-    ``right`` is the design's box offset; the ink overhangs it by ``WATERMARK_OVERHANG``."""
-    png, pixel_width = _watermark_png(word)
+    ``right`` is the design's box offset; the ink overhangs it by ``WATERMARK_OVERHANG`` at the usual
+    ``tracking`` — the last letter's spacing counts in the box, so another tracking moves the ink by the
+    difference."""
+    png, pixel_width = _watermark_png(word, tracking)
     width = pixel_width / 2 * size / 96
-    offset = round((right - WATERMARK_OVERHANG * size) * 2) / 2
+    overhang = WATERMARK_OVERHANG + (WATERMARK_TRACKING - tracking)
+    offset = round((right - overhang * size) * 2) / 2
     return b.image_layer(data_uri(png, "image/png"), size=round(width, 1), opacity=0.048,
                          position={"x": "end", "y": "end", "offsetX": offset, "offsetY": bottom})
 
