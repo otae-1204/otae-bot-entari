@@ -118,19 +118,22 @@ def stars(count: int, size: int = STAR):
                     for _ in range(max(0, count))), gap=3, height=20)
 
 
-def _new_tab(k: int):
-    """``.new-av-badge``: 「NEW」 11/800 (Bold here), letter-spacing .03em, #22262a on the accent, padded 2 6 3 6,
-    radius 0 0 7 0, ``box-shadow: 0 1px 3px rgba(23,27,31,.16)``; drawn at ``k`` pixels per px."""
+def _new_tab(k: int, size: int = 11, padding: tuple[int, int, int, int] = (2, 6, 3, 6), radius: int = 7,
+             tracking: float = 0.03):
+    """``.new-av-badge``: 「NEW」 ``size``/800 (Bold here) tracked ``tracking`` em, #22262a on the accent, padded
+    ``padding``, rounded only bottom-right, ``box-shadow: 0 1px 3px rgba(23,27,31,.16)``; drawn at ``k`` pixels
+    per px."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-    font = ImageFont.truetype(str(ef.BOLD_FONT), 11 * k)
-    spacing = 0.03 * 11 * k
+    top, right, bottom, left = padding
+    font = ImageFont.truetype(str(ef.BOLD_FONT), size * k)
+    spacing = tracking * size * k
     advances = [font.getlength(char) for char in "NEW"]
-    width = round(sum(advances) + spacing * 3 + 12 * k)
-    height = round(11 * k + 5 * k)
+    width = round(sum(advances) + spacing * 3 + (left + right) * k)
+    height = round((size + top + bottom) * k)
     pad = 4 * k
     shape = Image.new("L", (width + pad, height + pad), 0)
-    ImageDraw.Draw(shape).rounded_rectangle((-7 * k, -7 * k, width - 1, height - 1), 7 * k, fill=255)
+    ImageDraw.Draw(shape).rounded_rectangle((-radius * k, -radius * k, width - 1, height - 1), radius * k, fill=255)
     tab = Image.new("RGBA", shape.size, (0, 0, 0, 0))
     shadow = Image.new("L", shape.size, 0)
     shadow.paste(shape, (0, k))
@@ -138,10 +141,10 @@ def _new_tab(k: int):
     yellow = Image.new("RGBA", shape.size, (0xF8, 0xD5, 0x2E, 255))
     tab.paste(yellow, (0, 0), shape)
     draw = ImageDraw.Draw(tab)
-    x = 6 * k
-    # Line height 1: the 11px line box starts 2 down; the glyphs sit where the font's ascent puts them.
+    x = left * k
+    # Line height 1: the line box starts ``top`` down; the glyphs sit where the font's metrics put them.
     ascent, descent = font.getmetrics()
-    y = 2 * k + (11 * k - (ascent + descent)) / 2
+    y = top * k + (size * k - (ascent + descent)) / 2
     for char, advance in zip("NEW", advances):
         draw.text((x, y), char, font=font, fill=(0x22, 0x26, 0x2A, 255))
         x += advance + spacing
@@ -243,10 +246,11 @@ def profession_icon(item: OperatorCatalogItemView, art: cc.ChallengeArt):
 # --- parts ----------------------------------------------------------------------------------------------------------
 
 
-def catalog_head(title: str, source_name: str, counts: Sequence[tuple[str, str]], watermark: str):
+def catalog_head(title: str, source_name: str, counts: Sequence[tuple[str, str]], watermark: str, *,
+                 subtitle: str = ""):
     """The catalogs' head: kicker 17/500 tracked .30em, the title 50/700, the counts (46/700 over 15/500, the last
     in the accent) parted by 1px white 16 % lines, a 110px watermark tracked .04em; #292929, radius 20, an 8px
-    accent line."""
+    accent line. ``subtitle`` (a scope such as 「金色装备」): 18/500 white 70 %, 9 under the title."""
 
     def kpi(value: str, label: str, highlight: bool):
         return ef.column(text(value, 46, weight=700, color="accent" if highlight else "#ffffff", line=1, wrap=False),
@@ -263,6 +267,8 @@ def catalog_head(title: str, source_name: str, counts: Sequence[tuple[str, str]]
         text("ENDFIELD / AKEDATA" if source_name == "AKEData" else "ENDFIELD / FZ WIKI", 17, weight=MEDIUM,
              color="rgba(255,255,255,0.46)", letterSpacing=17 * 0.30, wrap=False),
         text(title, 50, weight=700, color="#ffffff", line=1.08, wrap=False, margin=[9, 0, 0, 0]),
+        text(subtitle, 18, weight=MEDIUM, color="rgba(255,255,255,0.70)", wrap=False, margin=[9, 0, 0, 0])
+        if subtitle else None,
         grow=1, minWidth=0)
     return b.stack(
         ef.row(left, ef.row(*parts, gap=28), gap=28, padding=[34, 42, 30, 42]),
