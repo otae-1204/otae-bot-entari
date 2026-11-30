@@ -74,8 +74,14 @@ class LoadoutCardTests(unittest.TestCase):
         document = card.loadout_document(_view(status_effects=[], equipment=[], active_suits=[]))
         document = document.model_dump_json(by_alias=True)
         self.assertNotIn("最终异常效果", document)
-        self.assertNotIn("装备配置", document)
+        self.assertIn("装备配置", document)
+        self.assertEqual(document.count("未装备"), 4)
         self.assertIn("效果明细", document)
+
+    def test_slots_are_filled_in_order_and_the_rest_left_empty(self):
+        slots = card.slotted(_view())
+        self.assertEqual([(slot, item.name if item else None) for slot, item, _urls in slots],
+                         [("护甲", "脉冲式干扰服"), ("护手", None), ("配件", "排障刀"), ("配件", None)])
 
     def test_plain_numbers_are_highlighted(self):
         spans = card.rich_spans("持续15秒，最多2层", {}, cc.ChallengeArt(), numbers=True)

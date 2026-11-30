@@ -55,8 +55,13 @@ CASES = {
          ("item_equip_t4_suit_fire_natr01_edc_02", 3, ((2, 2),)), ("item_equip_t4_parts_wuling00_edc_01", 3, ())],
     ),
     "bare": (
-        "管理员 + 黯色火炬，无装备、Lv.40、0 潜（边界：无装备配置、无异常效果）",
+        "管理员 + 黯色火炬，无装备、Lv.40、0 潜（边界：四槽全空、无异常效果）",
         "chr_0003_endminf", "wpn_sword_0010", [],
+    ),
+    "partial": (
+        "莱万汀 + 熔铸火焰，只穿护甲与一件配件（边界：空槽「未装备」、套装未生效）",
+        "chr_0016_laevat", "wpn_sword_0006",
+        [("item_equip_t4_suit_fire_natr01_body_02", 3, ()), ("item_equip_t4_parts_wuling00_edc_01", 3, ())],
     ),
 }
 OPTIONS = {"bare": dict(operator_level=40, operator_potential=0, weapon_level=40, weapon_potential=0)}

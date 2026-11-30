@@ -39,6 +39,8 @@ HERO_HEIGHT = 196
 AVATAR = 106
 WEAPON_ART = 104
 EQ_ART = 78
+#: the four equipment slots, in the card's order
+SLOTS = ("护甲", "护手", "配件", "配件")
 RESISTANCES = ("PhysicalResistance", "FireResistance", "PulseResistance", "CrystResistance", "NaturalResistance",
                "EtherResistance")
 WHITE = "#ffffff"
@@ -397,11 +399,34 @@ def equipment_card(item, urls: Sequence[str], art: cc.ChallengeArt) -> Any:
         gap=12, padding=14, radius=14, background="block", border={"width": 1, "color": "line"}, grow=1)
 
 
+def slotted(view: LoadoutView) -> list[tuple[str, Any, tuple[str, ...]]]:
+    """The four slots 护甲 / 护手 / 配件 / 配件 with what fills them (``None``: empty), the items in their given
+    order within a slot type; items of a slot type the card doesn't know follow."""
+    items = list(zip(view.equipment, equipment_urls(view)))
+    result: list[tuple[str, Any, tuple[str, ...]]] = []
+    for slot in SLOTS:
+        index = next((i for i, (item, _urls) in enumerate(items) if item.slot_type == slot), None)
+        item, urls = items.pop(index) if index is not None else (None, ())
+        result.append((slot, item, urls))
+    result.extend((item.slot_type, item, urls) for item, urls in items)
+    return result
+
+
+def empty_card(slot: str) -> Any:
+    """An empty slot: the card's frame, the slot muted, a blank art box and 「未装备」."""
+    return ef.column(
+        ef.row(text(slot, 14, weight=700, color="#6f777d", line=1.05, wrap=False, padding=[3, 10, 4, 10],
+                    radius=6, background="#e3e8ee")),
+        ef.row(b.image(_equipment_art(None), alt="", fit="fill",
+                       style={"width": EQ_ART, "height": EQ_ART, "shrink": 0}),
+               text("未装备", 17, weight=700, color="text3", line=1.2, wrap=False), gap=12),
+        gap=12, padding=14, radius=14, background="#f9fafb", border={"width": 1, "color": "lineSoft"}, grow=1)
+
+
 def equipment_panel(view: LoadoutView, art: cc.ChallengeArt):
-    if not view.equipment:
-        return None
     badges = [head_badge(f"{name} {count}件套", suit=True) for name, count in view.active_suits]
-    cards = [equipment_card(item, urls, art) for item, urls in zip(view.equipment, equipment_urls(view))]
+    cards = [equipment_card(item, urls, art) if item is not None else empty_card(slot)
+             for slot, item, urls in slotted(view)]
     return panel(panel_head("装备配置", *badges), grid(cards, 4, 14))
 
 
