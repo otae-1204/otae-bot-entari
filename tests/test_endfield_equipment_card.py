@@ -37,6 +37,24 @@ class EquipmentCardTests(unittest.TestCase):
         flat = _view(stats=[EquipmentStatView("力量", "20", ["20"] * 4)])
         self.assertFalse(card.forges(flat))
         self.assertEqual(len(card.icon_files("寒冷和电磁伤害加成")), 2)
+        # One composite badge, not two icons side by side.
+        self.assertEqual(card.attr_icons("寒冷和电磁伤害加成", 16).type, "Image")
+        self.assertTrue(card.dual_badge(*card.icon_files("灼热和自然伤害加成"), 16, 0.6).startswith("data:image/"))
+        # Any 「X和Y伤害加成」 takes the template, from X's and Y's icons.
+        self.assertEqual(card.composite_parts("物理和超域伤害加成"), ("物理伤害加成", "超域伤害加成"))
+        self.assertEqual(len(card.icon_files("物理和超域伤害加成")), 2)
+        self.assertIsNone(card.composite_parts("灼热伤害加成"))
+
+    def test_dual_badge_glyphs_sit_in_their_halves(self):
+        top_left, bottom_right = card._dual_halves(card.DUAL_GRID)
+        x1, y1, r1 = card._inscribed_circle(top_left, card.DUAL_SLIT * card.DUAL_GRID)
+        x2, y2, r2 = card._inscribed_circle(bottom_right, card.DUAL_SLIT * card.DUAL_GRID)
+        self.assertLess(x1 + y1, card.DUAL_GRID - 1)           # above the diagonal
+        self.assertGreater(x2 + y2, card.DUAL_GRID - 1)        # below it
+        self.assertAlmostEqual(r1, r2, delta=2)                # the halves mirror each other
+        self.assertAlmostEqual(x1, y1, delta=2)                # on the half's axis
+        self.assertAlmostEqual(x1 + x2, card.DUAL_GRID - 1, delta=2)
+        self.assertGreater(r1, card.DUAL_GRID * 0.15)
         self.assertIsNotNone(card.attr_icons("主能力", 20))
 
     def test_document(self):

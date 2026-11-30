@@ -54,11 +54,8 @@ SLOT_ORDER = {"护甲": 0, "护手": 1, "配件": 2}
 #: rarity → (quality name, colour on the dark head)
 QUALITY = {5: ("金色品质", "#f0c24b"), 4: ("紫色品质", "#b88cf5"), 3: ("蓝色品质", "#68b3f7"),
            2: ("绿色品质", "#6bc482"), 1: ("灰色品质", "#a6aeb6")}
-#: Composite attributes drawn with two element icons.
-DUAL_ICONS = {
-    "寒冷和电磁伤害加成": ("icon_cryst_damage_increase.png", "icon_pulse_damage_increase.png"),
-    "灼热和自然伤害加成": ("icon_fire_damage_increase.png", "icon_natural_damage_increase.png"),
-}
+#: A composite attribute 「X和Y伤害加成」: the game has no icon for it, ``dual_badge`` draws one from X's and Y's.
+COMPOSITE_RE = re.compile(r"(.+?)和(.+?)(伤害加成)")
 #: 主能力 / 副能力: Endfield-style chamfered four-square glyphs (the game has no icon for them).
 SQUARE_GLYPHS = {
     "主能力": ('<path d="M5.2 2 H10.6 V10.6 H2 V5.2 Z"/><path d="M13.4 2 H18.8 L22 5.2 V10.6 H13.4 Z"/>'
@@ -124,9 +121,18 @@ def image_urls(view: EquipmentView) -> list[str]:
     return [url for url in dict.fromkeys(urls) if url]
 
 
+def composite_parts(label: str) -> tuple[str, str] | None:
+    """「灼热和自然伤害加成」 → (「灼热伤害加成」, 「自然伤害加成」); ``None`` for a single attribute."""
+    match = COMPOSITE_RE.fullmatch(label or "")
+    return (match.group(1) + match.group(3), match.group(2) + match.group(3)) if match else None
+
+
 def icon_files(label: str) -> tuple[str, ...]:
-    if label in DUAL_ICONS:
-        return DUAL_ICONS[label]
+    """The attribute's icon file, or a composite's two parts' (both, or none)."""
+    parts = composite_parts(label)
+    if parts:
+        files = tuple(_equipment_attribute_icon_filename(part) for part in parts)
+        return files if all(files) else ()
     filename = _equipment_attribute_icon_filename(label)
     return (filename,) if filename else ()
 
@@ -152,18 +158,104 @@ def _attr_icon(filename: str, size: int, alpha: float, keep_colour: bool) -> str
     return cc._encode(result)
 
 
+#: ``dual_badge`` template, in units of the badge's side: the chamfer of the two corners, the slit between the
+#: halves, and how much of its half's inscribed circle a glyph's bounding box may span (diagonal / diameter).
+DUAL_CHAMFER, DUAL_SLIT, DUAL_FILL = 0.22, 0.045, 0.9
+#: the template's drawing grid (px); the badge is scaled down from it
+DUAL_GRID = 256
+
+
+def _dual_halves(side: int) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """The tile — chamfered at the top-left and bottom-right — cut along the other diagonal: its two halves'
+    corners (convex polygons), top-left half first."""
+    edge, cut = 4.0, DUAL_CHAMFER * side
+    far = side - 1 - edge
+    top_left = [(edge + cut, edge), (far, edge), (edge, far), (edge, edge + cut)]
+    bottom_right = [(far, edge), (far, far - cut), (far - cut, far), (edge, far)]
+    return top_left, bottom_right
+
+
+def _inscribed_circle(polygon: list[tuple[float, float]], slit: float) -> tuple[float, float, float]:
+    """Centre and radius of the largest circle inside a convex polygon (clockwise on screen) that keeps
+    ``slit / 2`` off its diagonal edge too: a coarse grid search, then a finer one round the best point. The
+    chamfer runs parallel to the slit, so the circle could slide between them: of equal radii (to 0.5px), the
+    point next farthest from the edges wins (distances compared smallest first), which keeps it on the axis."""
+    edges = list(zip(polygon, polygon[1:] + polygon[:1]))
+
+    def clearance(x: float, y: float) -> tuple[float, ...]:
+        distances = []
+        for (x0, y0), (x1, y1) in edges:
+            dx, dy = x1 - x0, y1 - y0
+            length = (dx * dx + dy * dy) ** 0.5
+            inside = (dx * (y - y0) - dy * (x - x0)) / length      # > 0 on the inner side
+            # The diagonal edge (corner to corner of the tile) carries half the slit.
+            if abs(abs(dx) - abs(dy)) < 1e-6 and length > DUAL_GRID:
+                inside -= slit / 2
+            distances.append(inside)
+        return tuple(sorted(round(distance * 2) / 2 for distance in distances))
+
+    xs = [x for x, _ in polygon]
+    ys = [y for _, y in polygon]
+    best, score = (0.0, 0.0, -1.0), (-1.0,)
+    centre_x, centre_y, span = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(xs) - min(xs)
+    for _ in range(3):
+        for i in range(33):
+            for j in range(33):
+                x, y = centre_x - span / 2 + i * span / 32, centre_y - span / 2 + j * span / 32
+                value = clearance(x, y)
+                if value > score:
+                    best, score = (x, y, value[0]), value
+        centre_x, centre_y, span = best[0], best[1], span / 8
+    return best
+
+
+@lru_cache(maxsize=32)
+def dual_badge(first: str, second: str, size: int, alpha: float) -> str:
+    """The template for a composite attribute's icon, from any two attribute icons: a solid tile chamfered at the
+    top-left and bottom-right (the 主能力 / 副能力 glyphs' syntax), split by a slit along the other diagonal; each
+    glyph is knocked out of its half, centred in the half's inscribed circle and sized to it. Drawn like
+    ``_attr_icon`` (black at ``alpha``)."""
+    from PIL import Image, ImageChops, ImageDraw
+
+    side = DUAL_GRID
+    slit = DUAL_SLIT * side
+    tile = Image.new("L", (side, side), 0)
+    draw = ImageDraw.Draw(tile)
+    halves = _dual_halves(side)
+    for half in halves:
+        draw.polygon(half, fill=255)
+    far = side - 5
+    draw.line([(far, 4), (4, far)], fill=0, width=round(slit))
+    for filename, half in zip((first, second), halves):
+        x, y, radius = _inscribed_circle(half, slit)
+        mask = cc._open((EQUIPMENT_ICONS / filename).read_bytes()).getchannel("A")
+        mask = mask.crop(mask.getbbox() or (0, 0, mask.width, mask.height))
+        scale = DUAL_FILL * 2 * radius / (mask.width ** 2 + mask.height ** 2) ** 0.5
+        mask = mask.resize((max(1, round(mask.width * scale)), max(1, round(mask.height * scale))), Image.LANCZOS)
+        layer = Image.new("L", (side, side), 0)
+        layer.paste(mask, (round(x - mask.width / 2), round(y - mask.height / 2)))
+        tile = ImageChops.subtract(tile, layer)
+    pixels = round(size * ef.PIXEL_RATIO)
+    tile = tile.resize((pixels, pixels), Image.LANCZOS).point(lambda value: round(value * alpha))
+    result = Image.new("RGBA", (pixels, pixels), (0, 0, 0, 0))
+    result.putalpha(tile)
+    return cc._encode(result)
+
+
 def attr_icons(label: str, size: int, *, alpha: float = 0.62, glyph: str = "#5f6870"):
-    """The icons of an attribute label (two for the dual elements), or ``None`` without one."""
+    """The icon of an attribute label (the composite ones: ``dual_badge``), or ``None`` without one."""
+    files = icon_files(label)
+    if len(files) == 2 and all((EQUIPMENT_ICONS / name).is_file() for name in files):
+        return b.image(dual_badge(*files, size, alpha), alt="", fit="fill",
+                       style={"width": size, "height": size, "shrink": 0})
     if label in SQUARE_GLYPHS:
         src = svg_uri(f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
                       f'fill="{glyph}">{SQUARE_GLYPHS[label]}</svg>')
         return b.image(src, alt="", style={"width": size, "height": size, "shrink": 0})
-    files = [name for name in icon_files(label) if (EQUIPMENT_ICONS / name).is_file()]
-    if not files:
+    if len(files) != 1 or not (EQUIPMENT_ICONS / files[0]).is_file():
         return None
-    images = [b.image(_attr_icon(name, size, alpha, False), alt="", fit="fill",
-                      style={"width": size, "height": size, "shrink": 0}) for name in files]
-    return images[0] if len(images) == 1 else ef.row(*images, gap=1 if size < 18 else 3)
+    return b.image(_attr_icon(files[0], size, alpha, False), alt="", fit="fill",
+                   style={"width": size, "height": size, "shrink": 0})
 
 
 @lru_cache(maxsize=64)
