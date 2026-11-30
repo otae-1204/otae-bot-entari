@@ -49,12 +49,10 @@ from ..catalog.models import (
     GachaHistoryView,
     LEVEL_COLUMNS,
     LoadoutView,
-    OperatorCatalogItemView,
     OperatorCatalogView,
     OperatorView,
     SkillView,
     TermStyleView,
-    WeaponCatalogItemView,
     WeaponCatalogView,
     WeaponView,
     MedalDiffView,
@@ -76,7 +74,6 @@ from ..providers.assets import (
     skill_icon_urls,
     sprite_png,
     unique_urls,
-    weapon_type_icon_urls,
 )
 from ..catalog.skill_metrics import fz_metric_replaces_generic, is_generic_fz_metric
 from ..paths import IMAGE_DIR as ASSET_DIR
@@ -793,12 +790,10 @@ async def draw_operator_catalog_card(view: OperatorCatalogView) -> bytes:
 
 
 async def draw_weapon_catalog_card(view: WeaponCatalogView) -> bytes:
-    return await _draw_gallery_catalog(
-        await prepare_weapon_catalog_card_html(view),
-        ".weapon-catalog-card",
-        (".weapon-catalog-group", ".weapon-catalog-item"),
-        "weapon_catalog",
-    )
+    """The 武器图鉴 card on Afterglow (``rendering.weapon_catalog``)."""
+    from .weapon_catalog import draw_weapon_catalog_card as draw
+
+    return await draw(view)
 
 
 async def draw_loadout_card(view: LoadoutView) -> bytes:
@@ -811,41 +806,6 @@ async def draw_loadout_card_with_status(view: LoadoutView) -> tuple[bytes, bool]
     from .loadout import draw_loadout_card_with_status as draw
 
     return await draw(view)
-
-
-async def _draw_gallery_catalog(
-    prepared: PreparedCardHtml,
-    selector: str,
-    overflow_selectors: tuple[str, ...],
-    kind: str,
-) -> bytes:
-    html_path = await _write_temp_html(prepared.html)
-    try:
-        screenshot_started = perf_counter()
-        with screenshot_timing() as timing:
-            output = await screenshot_web_element(
-                html_path.resolve().as_uri(),
-                selector,
-                viewport=(prepared.width, 1),
-                timeout_ms=25000,
-                max_height=12000,
-                device_scale_factor=1.25,
-                settle_ms=50,
-                resources=prepared.resources,
-                wait_for_images=True,
-                strict_max_height=True,
-                overflow_selectors=overflow_selectors,
-            )
-        optimize_started = perf_counter()
-        optimized = await run_image_render(optimize_png_container, output)
-        logger.info(
-            f"[endfield] draw kind={kind} queue_wait={timing.queue_wait:.3f}s "
-            f"screenshot={optimize_started - screenshot_started:.3f}s "
-            f"png_optimize={perf_counter() - optimize_started:.3f}s bytes={len(output)}->{len(optimized)}"
-        )
-        return optimized
-    finally:
-        schedule_temp_file_cleanup(html_path, delay_seconds=30)
 
 
 async def render_equipment_catalog_card_html(view: EquipmentCatalogView) -> str:
@@ -880,29 +840,6 @@ async def _prepare_equipment_catalog_card_html(
         assets.resources,
         card_width,
     )
-
-
-async def render_weapon_catalog_card_html(view: WeaponCatalogView) -> str:
-    return (await _prepare_weapon_catalog_card_html(view, inline=True)).html
-
-
-async def prepare_weapon_catalog_card_html(view: WeaponCatalogView) -> PreparedCardHtml:
-    return await _prepare_weapon_catalog_card_html(view, inline=False)
-
-
-async def _prepare_weapon_catalog_card_html(
-    view: WeaponCatalogView,
-    *,
-    inline: bool,
-) -> PreparedCardHtml:
-    groups: dict[str, tuple[str, ...]] = {}
-    for group_index, group in enumerate(view.groups):
-        groups[f"type:{group_index}"] = weapon_type_icon_urls(group.name, group.icon_url)
-        for item_index, item in enumerate(group.items):
-            groups[f"weapon:{group_index}:{item_index}"] = item_icon_urls(item.weapon_id, item.icon_url)
-    assets, mapped, _sources = await _resolve_asset_groups(groups, inline=inline)
-    icon_map = _alias_group_assets(groups, mapped)
-    return PreparedCardHtml(_render_weapon_catalog_html(view, icon_map), assets.resources, 1900)
 
 
 def _render_equipment_catalog_html(
@@ -1097,105 +1034,6 @@ def equipment_catalog_attribute_visible(label: str) -> bool:
     return normalized not in {"防御", "防御力"}
 
 
-def _render_weapon_catalog_html(view: WeaponCatalogView, icon_map: dict[str, str]) -> str:
-    css = """
-* { box-sizing:border-box; }
-html,body { margin:0; width:1900px; min-height:680px; background:#d9dde0; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",Arial,sans-serif; color:#171b1f; }
-.weapon-catalog-card { width:1900px; min-height:680px; padding:30px; overflow:visible; background:linear-gradient(90deg,rgba(29,34,39,.065) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(0deg,rgba(29,34,39,.065) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(135deg,#f8f9f6,#e6eaeb); }
-.gallery-header { padding:24px 28px 20px; border:1px solid rgba(23,27,31,.28); background:rgba(249,250,248,.96); box-shadow:0 12px 32px rgba(23,27,31,.10); }
-.gallery-title-row { display:flex; align-items:end; justify-content:space-between; gap:20px; }
-.gallery-title { font-size:50px; line-height:1; font-weight:950; letter-spacing:-.035em; }
-.gallery-count { padding:8px 14px; border-left:6px solid #ffd000; background:#20252a; color:#fff; font-size:17px; font-weight:950; }
-.gallery-subtitle { margin-top:9px; color:#667077; font-size:16px; font-weight:800; }
-.weapon-catalog-group { margin-top:18px; padding:14px; border:1px solid rgba(23,27,31,.25); background:rgba(249,250,248,.95); overflow:visible; }
-.weapon-group-header { min-height:52px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 14px; border-left:10px solid #d49400; border-bottom:3px solid #20252a; background:#f4f6f5; }
-.weapon-group-name { display:flex; align-items:center; gap:10px; font-size:27px; font-weight:950; }
-.weapon-group-icon { width:32px; height:32px; object-fit:contain; filter:brightness(0) saturate(100%); opacity:.62; }
-.weapon-group-meta { color:#727b81; font-size:14px; font-weight:850; }
-.weapon-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:11px; margin-top:11px; }
-.weapon-catalog-item { position:relative; min-height:322px; overflow:hidden; border:1px solid rgba(23,27,31,.22); border-bottom:8px solid #7b8489; background:#f4f6f5; }
-.weapon-catalog-item.rarity-6 { border-bottom-color:#ff3c2e; box-shadow:inset 0 4px 0 #ff3c2e; }
-.weapon-catalog-item.rarity-5 { border-bottom-color:#e59a18; box-shadow:inset 0 4px 0 #e59a18; }
-.weapon-catalog-item.rarity-4 { border-bottom-color:#8a56d6; box-shadow:inset 0 4px 0 #8a56d6; }
-.weapon-catalog-item.rarity-3 { border-bottom-color:#2d82c9; box-shadow:inset 0 4px 0 #2d82c9; }
-.weapon-image { position:relative; height:216px; padding:12px; overflow:hidden; background:radial-gradient(circle at 50% 45%,#fff 0,#edf0ef 58%,#e1e5e5 100%); }
-.weapon-image img { width:100%; height:100%; object-fit:contain; display:block; filter:drop-shadow(0 18px 12px rgba(23,27,31,.28)); }
-.weapon-image-fallback { height:100%; display:grid; place-items:center; color:#667177; font-size:15px; font-weight:900; }
-.weapon-card-body { padding:10px 11px 9px; }
-.weapon-name-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.weapon-name { min-width:0; font-size:21px; line-height:1.08; font-weight:950; overflow-wrap:anywhere; }
-.rarity-chip { flex:0 0 auto; padding:3px 6px; background:#20252a; color:#ffd55a; font-size:12px; font-weight:950; }
-.weapon-english { margin-top:5px; color:#6e787e; font-size:12px; line-height:1.1; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.weapon-meta { display:flex; align-items:center; gap:6px; margin-top:8px; }
-.weapon-atk { margin-left:auto; color:#273138; font-size:13px; font-weight:950; }
-.weapon-terms { display:flex; gap:4px; margin-top:7px; min-height:22px; overflow:hidden; }
-.weapon-term { max-width:31%; padding:3px 5px; background:#dfe3e4; color:#4d575e; font-size:10px; line-height:1.2; font-weight:850; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gallery-footer { margin-top:18px; padding:12px 14px; display:flex; justify-content:space-between; border-top:3px solid #20252a; color:#6c757b; font-size:13px; font-weight:850; }
-"""
-    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>{css}</style></head><body>
-<div class="weapon-catalog-card">
-  <header class="gallery-header">
-    <div class="gallery-title-row"><div class="gallery-title">{esc(view.title)}</div><div class="gallery-count">{view.total_count} 件武器</div></div>
-    <div class="gallery-subtitle">按武器类型分类，展示星级、攻击力与核心词条</div>
-  </header>
-  {_weapon_catalog_groups(view, icon_map)}
-  <footer class="gallery-footer"><span>数据来源 {esc(view.source_name)}</span><span>更新 {esc(view.source_version or "--")}</span></footer>
-</div></body></html>"""
-
-
-def _weapon_catalog_groups(view: WeaponCatalogView, icon_map: dict[str, str]) -> str:
-    sections = []
-    for group in view.groups:
-        group_icon = _gallery_icon(icon_map, group.icon_url, "weapon-group-icon", group.name)
-        items = "".join(_weapon_catalog_item(item, icon_map) for item in group.items)
-        sections.append(
-            '<section class="weapon-catalog-group">'
-            '<div class="weapon-group-header">'
-            f'<div class="weapon-group-name">{group_icon}<span>{esc(group.name)}</span></div>'
-            f'<div class="weapon-group-meta">共 {len(group.items)} 件</div>'
-            '</div>'
-            f'<div class="weapon-grid">{items}</div></section>'
-        )
-    return "".join(sections)
-
-
-def _weapon_catalog_item(item: WeaponCatalogItemView, icon_map: dict[str, str]) -> str:
-    weapon_image = _gallery_image_any(icon_map, item_icon_urls(item.weapon_id, item.icon_url), "", item.name)
-    if not weapon_image:
-        weapon_image = '<div class="weapon-image-fallback">暂无武器图</div>'
-    terms = [*item.terms_main[:1], *item.terms_sub[:1], *item.terms_skill[:1]]
-    term_html = "".join(f'<span class="weapon-term" title="{esc_attr(term)}">{esc(term)}</span>' for term in terms)
-    return (
-        f'<article class="weapon-catalog-item rarity-{item.rarity}">'
-        f'<div class="weapon-image">{weapon_image}</div>'
-        '<div class="weapon-card-body">'
-        f'<div class="weapon-name-row"><div class="weapon-name">{esc(item.name)}</div><span class="rarity-chip">{item.rarity}★</span></div>'
-        f'<div class="weapon-english">// {esc(item.english_name or item.weapon_id or "--")}</div>'
-        f'<div class="weapon-meta"><span class="weapon-atk">ATK {esc(item.max_atk)}</span></div>'
-        f'<div class="weapon-terms">{term_html}</div>'
-        '</div></article>'
-    )
-
-
-def _gallery_image(icon_map: dict[str, str], source_url: str, class_name: str, alt: str) -> str:
-    rendered = image(icon_map.get(source_url, ""), alt)
-    if rendered and class_name:
-        return rendered.replace("<img ", f'<img class="{class_name}" ', 1)
-    return rendered
-
-
-def _gallery_image_any(icon_map: dict[str, str], source_urls: Iterable[str], class_name: str, alt: str) -> str:
-    for url in source_urls:
-        rendered = _gallery_image(icon_map, url, class_name, alt)
-        if rendered:
-            return rendered
-    return ""
-
-
-def _gallery_icon(icon_map: dict[str, str], source_url: str, class_name: str, alt: str) -> str:
-    return _gallery_image(icon_map, source_url, class_name, alt)
-
-
 def _first_mapped(icon_map: dict[str, str], source_urls: Iterable[str]) -> str:
     for url in source_urls:
         mapped = icon_map.get(url, "")
@@ -1381,18 +1219,6 @@ def _merge_prepared_assets(left: _PreparedAssets, right: _PreparedAssets) -> _Pr
         {**left.failures, **right.failures},
         {**left.digests, **right.digests},
     )
-
-
-def _alias_group_assets(
-    groups: dict[str, tuple[str, ...]],
-    mapped: dict[str, str],
-) -> dict[str, str]:
-    icon_map: dict[str, str] = dict(mapped)
-    for key, candidates in groups.items():
-        loaded = mapped.get(key, "")
-        for url in candidates:
-            icon_map[url] = loaded
-    return icon_map
 
 
 async def _resolve_asset_groups(

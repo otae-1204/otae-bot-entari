@@ -81,7 +81,6 @@ def _document_text(document) -> str:
 
     return re.sub(r'(data:[^,"]+,)[^"]*', r"\1…", json.dumps(document.to_dict(), ensure_ascii=False))
 render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
-render_weapon_catalog_card_html = draw.render_weapon_catalog_card_html
 LEVEL_COLUMNS = models.LEVEL_COLUMNS
 build_operator_view = service.build_operator_view
 build_weapon_view = service.build_weapon_view
@@ -3332,20 +3331,6 @@ class EndfieldServiceTests(unittest.TestCase):
         for entry in raw["revision"]["contentJson"]["content"][0]["attrs"]["roster"]["entries"]:
             entry["weaponType"] = "长柄武器"
         self.assertEqual(build_fz_weapon_catalog_view(raw, "长柄武器").title, "长柄武器")
-
-    def test_render_weapon_catalog_card_html_has_reference_gallery_structure(self):
-        view = build_fz_weapon_catalog_view(_sample_fz_weapon_catalog())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_weapon_catalog_card_html(view))
-
-        self.assertIn('class="weapon-catalog-card"', html)
-        self.assertIn("按武器类型分类", html)
-        self.assertIn("ATK 505", html)
-        self.assertIn("切骨", html)
-        self.assertIn("#f8f9f6", html)
-        self.assertNotIn('class="weapon-type-icon"', html)
-        self.assertNotIn("weapon-substrate-icon", html)
-        self.assertEqual(html.count('class="weapon-catalog-item rarity-'), 2)
 
     def test_build_weapon_view_extracts_fz_wiki_weapon_data(self):
         view = build_weapon_view(_sample_weapon(), _sample_richtext())
