@@ -80,7 +80,6 @@ def _document_text(document) -> str:
     import re
 
     return re.sub(r'(data:[^,"]+,)[^"]*', r"\1…", json.dumps(document.to_dict(), ensure_ascii=False))
-render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
 LEVEL_COLUMNS = models.LEVEL_COLUMNS
 build_operator_view = service.build_operator_view
 build_weapon_view = service.build_weapon_view
@@ -3091,12 +3090,6 @@ class EndfieldServiceTests(unittest.TestCase):
             [(attribute.label, attribute.role) for attribute in view.groups[0].items[0].attributes],
             [("力量", "main"), ("敏捷", "sub"), ("终结技充能效率", "")],
         )
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
-        self.assertEqual(html.count('<span class="catalog-attr-role">主</span>'), 2)
-        self.assertEqual(html.count('<span class="catalog-attr-role">副</span>'), 2)
-        self.assertIn('title="主属性 力量"', html)
-        self.assertIn('title="副属性 敏捷"', html)
 
     def test_equipment_attribute_catalog_view_fetches_details_and_suit_effects(self):
         details = _sample_fz_equipment_details()
@@ -3227,58 +3220,31 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual([group.name for group in view.groups], ["\u72ec\u7acb\u88c5\u5907\u5957\u7ec4"])
         self.assertEqual(view.total_count, 2)
 
-    def test_render_equipment_catalog_card_html_has_groups_and_attribute_icons(self):
+    def test_equipment_catalog_document_has_suits_effects_and_pieces(self):
+        from plugins.endfield.rendering import equipment_catalog
+
         view = build_fz_equipment_catalog_view(_sample_fz_equipment_catalog())
         service._apply_fz_equipment_catalog_suit_effects(view, [_sample_fz_equipment()])
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
+        self.assertTrue(equipment_catalog.is_overview(view))
+        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
+        for expected in ("装备图鉴", "金色装备", "长息装备组", "3件套", "+16%"):
+            self.assertIn(expected, document)
+        self.assertNotIn("巡行信使护甲", document)
 
-        self.assertIn('class="equipment-catalog-card"', html)
-        self.assertIn("全部装备套组", html)
-        self.assertIn("金色装备", html)
-        self.assertIn("长息装备组", html)
-        self.assertIn("长息轻护甲", html)
-        self.assertNotIn("巡行信使护甲", html)
-        self.assertIn("catalog-attr-icon", html)
-        self.assertEqual(html.count('class="equipment-catalog-item rarity-5"'), 2)
-        self.assertIn('class="catalog-suit-effect"', html)
-        self.assertIn("3件套", html)
-        self.assertIn('<span class="vup"><strong>+16%</strong></span>', html)
-        self.assertNotIn('title="\u9632\u5fa1\u529b ', html)
-        self.assertNotIn('<span>\u9632\u5fa1\u529b</span>', html)
+    def test_equipment_attribute_catalog_document_marks_main_and_sub(self):
+        from plugins.endfield.rendering import equipment_catalog
 
-    def test_render_equipment_attribute_catalog_card_html_marks_main_and_sub(self):
         view = service.build_fz_equipment_attribute_catalog_view(
             _sample_fz_equipment_catalog(),
             _sample_fz_equipment_details(),
             commands.parse_equipment_attribute_filters("力量"),
         )
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
-
-        self.assertIn('<div class="catalog-title">力量</div>', html)
-        self.assertIn("按 力量 筛选", html)
-        self.assertIn('class="catalog-attribute has-role role-main"', html)
-        self.assertIn('class="catalog-attribute has-role role-sub"', html)
-        self.assertIn('<span class="catalog-attr-role">主</span>', html)
-        self.assertIn('<span class="catalog-attr-role">副</span>', html)
-        self.assertIn('title="主属性 力量"', html)
-        self.assertIn('title="副属性 力量"', html)
-        self.assertIn("width:1040px", html)
-        self.assertIn("Lv70", html)
-
-    def test_equipment_attribute_catalog_widens_with_result_count(self):
-        view = service.build_fz_equipment_attribute_catalog_view(
-            _sample_fz_equipment_catalog(),
-            _sample_fz_equipment_details(),
-            commands.parse_equipment_attribute_filters("力量"),
-        )
-
-        self.assertEqual(draw.equipment_catalog_layout(view), (1040, 4))
-        view.total_count = 16
-        self.assertEqual(draw.equipment_catalog_layout(view), (1260, 5))
-        view.total_count = 40
-        self.assertEqual(draw.equipment_catalog_layout(view), (1900, 8))
+        self.assertFalse(equipment_catalog.is_overview(view))
+        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
+        self.assertIn('"力量"', document)
+        self.assertIn('"主"', document)
+        self.assertIn('"副"', document)
+        self.assertIn("Lv.70", document)
 
     def test_equipment_attribute_query_is_wired_into_the_handler(self):
         source = "\n".join(
@@ -3292,14 +3258,14 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("get_equipment_attribute_catalog_view(filters, rarity_filter, source=source)", source)
         self.assertIn('{scope, "equipment_catalog", "equipment_attribute"}', source)
 
-    def test_render_specific_equipment_catalog_uses_compact_four_column_layout(self):
+    def test_specific_equipment_catalog_is_the_detail_level(self):
+        from plugins.endfield.rendering import equipment_catalog
+
         view = build_fz_equipment_catalog_view(_sample_fz_equipment_catalog())
         view.title = view.groups[0].name
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
-
-        self.assertIn("width:1040px", html)
-        self.assertIn("grid-template-columns:repeat(4,minmax(0,1fr))", html)
+        self.assertFalse(equipment_catalog.is_overview(view))
+        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
+        self.assertNotIn('"主"', document)          # roles only when an attribute filter judged them
 
     def test_build_fz_operator_catalog_groups_by_element_then_profession(self):
         view = build_fz_operator_catalog_view(_sample_fz_operator_catalog())

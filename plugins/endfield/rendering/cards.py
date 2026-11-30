@@ -30,7 +30,6 @@ from ..richtext import rich_tag_at, stray_rich_tag_len
 from otae_bot.infrastructure.rendering.executor import run_image_render
 from otae_bot.infrastructure.rendering.browser import (
     BrowserResource,
-    screenshot_timing,
     screenshot_web_element,
 )
 from otae_bot.infrastructure.rendering.temp_files import schedule_temp_file_cleanup
@@ -40,9 +39,6 @@ from ..catalog.models import (
     ArchiveDiffView,
     ArchiveProgressView,
     DailyDashboardView,
-    EquipmentCatalogAttributeView,
-    EquipmentCatalogGroupView,
-    EquipmentCatalogItemView,
     EquipmentCatalogView,
     EquipmentView,
     AttendanceCardView,
@@ -70,13 +66,11 @@ from ..gacha.service import (
 )
 from ..account.i18n import server_label
 from ..providers.assets import (
-    item_icon_urls,
     skill_icon_urls,
     sprite_png,
     unique_urls,
 )
 from ..catalog.skill_metrics import fz_metric_replaces_generic, is_generic_fz_metric
-from ..paths import IMAGE_DIR as ASSET_DIR
 from ..config import endfield_settings
 
 
@@ -745,41 +739,10 @@ async def draw_archive_progress_card(view: ArchiveProgressView) -> tuple[bytes, 
 
 
 async def draw_equipment_catalog_card(view: EquipmentCatalogView) -> bytes:
-    started = perf_counter()
-    prepared = await prepare_equipment_catalog_card_html(view)
-    html_path = await _write_temp_html(prepared.html)
-    assets_seconds = perf_counter() - started
-    try:
-        screenshot_started = perf_counter()
-        with screenshot_timing() as timing:
-            output = await screenshot_web_element(
-                html_path.resolve().as_uri(),
-                ".equipment-catalog-card",
-                viewport=(prepared.width, 1),
-                timeout_ms=20000,
-                max_height=12000,
-                device_scale_factor=1.5,
-                settle_ms=50,
-                resources=prepared.resources,
-                wait_for_images=True,
-                strict_max_height=True,
-                overflow_selectors=(
-                    ".equipment-catalog-group",
-                    ".equipment-catalog-item",
-                ),
-            )
-        optimize_started = perf_counter()
-        optimized = await run_image_render(optimize_png_container, output)
-        logger.info(
-            f"[endfield] draw kind=equipment_catalog assets={assets_seconds:.3f}s "
-            f"queue_wait={timing.queue_wait:.3f}s "
-            f"screenshot={optimize_started - screenshot_started:.3f}s "
-            f"png_optimize={perf_counter() - optimize_started:.3f}s "
-            f"bytes={len(output)}->{len(optimized)}"
-        )
-        return optimized
-    finally:
-        schedule_temp_file_cleanup(html_path, delay_seconds=30)
+    """The 装备图鉴 card on Afterglow (``rendering.equipment_catalog``)."""
+    from .equipment_catalog import draw_equipment_catalog_card as draw
+
+    return await draw(view)
 
 
 async def draw_operator_catalog_card(view: OperatorCatalogView) -> bytes:
@@ -806,266 +769,6 @@ async def draw_loadout_card_with_status(view: LoadoutView) -> tuple[bytes, bool]
     from .loadout import draw_loadout_card_with_status as draw
 
     return await draw(view)
-
-
-async def render_equipment_catalog_card_html(view: EquipmentCatalogView) -> str:
-    return (await _prepare_equipment_catalog_card_html(view, inline=True)).html
-
-
-async def prepare_equipment_catalog_card_html(view: EquipmentCatalogView) -> PreparedCardHtml:
-    return await _prepare_equipment_catalog_card_html(view, inline=False)
-
-
-async def _prepare_equipment_catalog_card_html(
-    view: EquipmentCatalogView,
-    *,
-    inline: bool,
-) -> PreparedCardHtml:
-    groups = {
-        f"item:{index}": item_icon_urls(item.equipment_id, item.icon_url)
-        for index, item in enumerate(item for group in view.groups for item in group.items)
-    }
-    assets, mapped, _sources = await _resolve_asset_groups(groups, inline=inline)
-    item_icons: dict[str, str] = {}
-    for index, item in enumerate(item for group in view.groups for item in group.items):
-        loaded = mapped.get(f"item:{index}", "")
-        for url in groups[f"item:{index}"]:
-            item_icons[url] = loaded
-        if item.icon_url:
-            item_icons[item.icon_url] = loaded
-        item_icons[f"item:{index}"] = loaded
-    card_width, columns = equipment_catalog_layout(view)
-    return PreparedCardHtml(
-        _render_equipment_catalog_html(view, item_icons, card_width, columns),
-        assets.resources,
-        card_width,
-    )
-
-
-def _render_equipment_catalog_html(
-    view: EquipmentCatalogView,
-    item_icons: dict[str, str],
-    card_width: int,
-    columns: int,
-) -> str:
-    rarity_labels = {
-        "gold": "金色装备",
-        "purple": "紫色装备",
-        "blue": "蓝色装备",
-        "all": "全部稀有度",
-    }
-    accent_colors = {
-        "gold": "#c88a00",
-        "purple": "#7446bc",
-        "blue": "#2874b8",
-        "all": "#20252a",
-    }
-    rarity_label = rarity_labels.get(view.rarity_filter, "金色装备")
-    accent = accent_colors.get(view.rarity_filter, "#c88a00")
-    css = f"""
-* {{ box-sizing:border-box; }}
-    html,body {{ margin:0; width:{card_width}px; min-height:520px; background:#d9dde0; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",Arial,sans-serif; color:#171b1f; }}
-    .equipment-catalog-card {{ --catalog-accent:{accent}; width:{card_width}px; min-height:520px; padding:28px; overflow:visible; background:linear-gradient(90deg,rgba(29,34,39,.065) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(0deg,rgba(29,34,39,.065) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(135deg,#f8f9f6,#e6eaeb); }}
-.catalog-header {{ padding:22px 25px 18px; border:1px solid rgba(23,27,31,.28); background:rgba(249,250,248,.96); }}
-.catalog-title-row {{ display:flex; align-items:end; justify-content:space-between; gap:20px; }}
-.catalog-title {{ font-size:48px; line-height:1; font-weight:950; letter-spacing:-.035em; }}
-.catalog-filter {{ padding:7px 13px; border-left:6px solid var(--catalog-accent); background:#20252a; color:#fff; font-size:16px; font-weight:950; }}
-.catalog-subtitle {{ margin-top:8px; color:#667077; font-size:15px; font-weight:850; }}
-.catalog-legend {{ display:flex; flex-wrap:wrap; gap:5px 8px; margin-top:14px; padding-top:12px; border-top:3px solid #20252a; }}
-.catalog-legend-item {{ height:28px; display:flex; align-items:center; gap:4px; padding:3px 7px; background:#eceeed; color:#4d575e; font-size:11px; font-weight:850; }}
-.catalog-legend-icon,.catalog-attr-icon {{ display:block; object-fit:contain; filter:brightness(0) saturate(100%); opacity:.58; }}
-.catalog-legend-icon {{ width:20px; height:20px; }}
-.catalog-attr-icon {{ width:23px; height:23px; }}
-.catalog-legend-fallback,.catalog-attr-fallback {{ display:grid; place-items:center; border:1px solid currentColor; color:#687177; font-weight:950; }}
-.catalog-legend-fallback {{ width:20px; height:20px; font-size:9px; }}
-.catalog-attr-fallback {{ width:23px; height:23px; font-size:10px; }}
-.equipment-catalog-group {{ margin-top:12px; padding:11px; border:1px solid rgba(23,27,31,.25); background:rgba(249,250,248,.95); overflow:visible; }}
-.catalog-group-header {{ min-height:36px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:6px 10px; border-left:8px solid var(--catalog-accent); border-bottom:3px solid #20252a; }}
-.catalog-group-name {{ font-size:21px; font-weight:950; }}
-.catalog-group-meta {{ color:#727b81; font-size:12px; font-weight:850; }}
-.catalog-suit-effect {{ display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:start; margin-top:8px; padding:9px 11px; border:1px solid rgba(23,27,31,.17); border-left:6px solid #286cd6; background:#e9edef; }}
-.catalog-suit-badge {{ padding:4px 8px; background:#20252a; color:#fff; font-size:11px; font-weight:950; white-space:nowrap; }}
-.catalog-suit-copy {{ color:#3f4a51; font-size:12px; line-height:1.5; font-weight:800; }}
-.catalog-suit-copy .vup,.catalog-suit-copy .term,.catalog-suit-copy .rich-style,.catalog-suit-copy strong {{ color:#286cd6 !important; font-weight:950; }}
-    .catalog-items {{ display:grid; grid-template-columns:repeat({columns},minmax(0,1fr)); gap:7px; margin-top:8px; }}
-.equipment-catalog-item {{ position:relative; min-height:104px; display:grid; grid-template-columns:70px minmax(0,1fr); gap:7px; padding:8px; overflow:visible; border:1px solid rgba(23,27,31,.17); background:#f4f6f5; }}
-.equipment-catalog-item.rarity-5 {{ border-top:4px solid #c88a00; }}
-.equipment-catalog-item.rarity-4 {{ border-top:4px solid #7446bc; }}
-.equipment-catalog-item.rarity-3 {{ border-top:4px solid #2874b8; }}
-.catalog-item-image {{ width:68px; height:68px; display:grid; place-items:center; align-self:start; background:radial-gradient(circle,#fff,#e5e8e9); }}
-.catalog-item-image img {{ width:66px; height:66px; object-fit:contain; }}
-.catalog-item-image-fallback {{ color:#9aa1a6; font-size:11px; font-weight:900; }}
-.catalog-item-main {{ min-width:0; display:flex; flex-direction:column; }}
-.catalog-item-name {{ min-height:32px; font-size:13px; line-height:1.16; font-weight:950; overflow-wrap:anywhere; }}
-.catalog-item-meta {{ margin-top:2px; display:flex; align-items:center; justify-content:space-between; gap:5px; color:#778087; font-size:10px; font-weight:850; }}
-.catalog-item-slot {{ padding:2px 5px; background:#dfe3e4; color:#465158; }}
-.catalog-attributes {{ display:flex; flex-wrap:wrap; gap:3px; margin-top:auto; padding-top:5px; }}
-.catalog-attribute {{ width:27px; height:27px; display:grid; place-items:center; background:#e5e8e8; }}
-.catalog-attribute.has-role {{ width:auto; display:flex; align-items:center; gap:1px; padding:0 3px 0 0; }}
-.catalog-attribute.role-main {{ background:#dae3ee; }}
-.catalog-attribute.role-sub {{ background:#e7e3d9; }}
-.catalog-attr-role {{ align-self:stretch; display:grid; place-items:center; padding:0 3px; background:rgba(32,37,42,.82); color:#fff; font-size:11px; font-weight:950; }}
-.catalog-footer {{ margin-top:12px; padding:10px 12px; display:flex; justify-content:space-between; border-top:3px solid #20252a; color:#6c757b; font-size:12px; font-weight:850; }}
-"""
-    return f"""<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>{css}</style></head><body>
-<div class="equipment-catalog-card">
-  <header class="catalog-header">
-    <div class="catalog-title-row"><div class="catalog-title">{esc(view.title)}</div><div class="catalog-filter">{esc(rarity_label)}</div></div>
-    <div class="catalog-subtitle">{len(view.groups)} 个套组 · {view.total_count} 件装备 · {esc(equipment_catalog_note(view))}</div>
-    {equipment_catalog_legend(view)}
-  </header>
-  {equipment_catalog_groups(view, item_icons)}
-  <footer class="catalog-footer"><span>数据来源 {esc(view.source_name)}</span><span>更新 {esc(view.source_version or "--")}</span></footer>
-</div>
-</body></html>"""
-
-
-def equipment_catalog_groups(view: EquipmentCatalogView, item_icons: dict[str, str]) -> str:
-    groups = []
-    for group in view.groups:
-        slot_counts: dict[str, int] = {}
-        for item in group.items:
-            slot_counts[item.slot_type] = slot_counts.get(item.slot_type, 0) + 1
-        meta = " · ".join(f"{slot}{count}" for slot, count in slot_counts.items())
-        items = "".join(equipment_catalog_item(item, item_icons) for item in group.items)
-        suit_effect = equipment_catalog_suit_effect(group)
-        groups.append(
-            '<section class="equipment-catalog-group">'
-            '<div class="catalog-group-header">'
-            f'<div class="catalog-group-name">{esc(group.name)}</div>'
-            f'<div class="catalog-group-meta">共 {len(group.items)} 件 · {esc(meta)}</div>'
-            '</div>'
-            f'{suit_effect}'
-            f'<div class="catalog-items">{items}</div>'
-            '</section>'
-        )
-    return "".join(groups)
-
-
-def equipment_catalog_suit_effect(group: EquipmentCatalogGroupView) -> str:
-    if not group.suit_effect_description:
-        return ""
-    required = f"{group.suit_required_count}件套" if group.suit_required_count else "套组效果"
-    description = highlight_terms(group.suit_effect_description, {}, {}).replace("\n", "<br>")
-    return (
-        '<div class="catalog-suit-effect">'
-        f'<span class="catalog-suit-badge">{esc(required)}</span>'
-        f'<div class="catalog-suit-copy">{description}</div>'
-        '</div>'
-    )
-
-
-def equipment_catalog_item(
-    item: EquipmentCatalogItemView,
-    item_icons: dict[str, str],
-) -> str:
-    icon_url = _first_mapped(item_icons, item_icon_urls(item.equipment_id, item.icon_url))
-    icon = image(icon_url, item.name)
-    if not icon:
-        icon = '<span class="catalog-item-image-fallback">暂无图标</span>'
-    attributes = "".join(
-        equipment_catalog_attribute_chip(attribute)
-        for attribute in item.attributes
-        if equipment_catalog_attribute_visible(attribute.label)
-    )
-    return (
-        f'<article class="equipment-catalog-item rarity-{item.rarity}">'
-        f'<div class="catalog-item-image">{icon}</div>'
-        '<div class="catalog-item-main">'
-        f'<div class="catalog-item-name">{esc(item.name)}</div>'
-        f'<div class="catalog-item-meta"><span class="catalog-item-slot">{esc(item.slot_type)}</span><span>Lv{esc(item.level or "--")}</span></div>'
-        f'<div class="catalog-attributes">{attributes}</div>'
-        '</div></article>'
-    )
-
-
-EQUIPMENT_ATTRIBUTE_ROLE_BADGES = {"main": "主", "sub": "副"}
-
-
-def equipment_catalog_note(view: EquipmentCatalogView) -> str:
-    if view.attribute_filter:
-        return f"按 {view.attribute_filter} 筛选 · 主副属性按装备词条顺序判定 · 通用为随干员主副能力变化"
-    return "词条按装备数据顺序显示"
-
-
-def equipment_catalog_attribute_chip(attribute: EquipmentCatalogAttributeView) -> str:
-    badge = EQUIPMENT_ATTRIBUTE_ROLE_BADGES.get(attribute.role, "")
-    classes = f"catalog-attribute has-role role-{attribute.role}" if badge else "catalog-attribute"
-    role_html = f'<span class="catalog-attr-role">{esc(badge)}</span>' if badge else ""
-    title = f"{badge}属性 {attribute.label}" if badge else f"{attribute.label} {attribute.value}"
-    return (
-        f'<span class="{classes}" title="{esc_attr(title.strip())}">'
-        f'{role_html}{equipment_catalog_attribute_icon(attribute)}</span>'
-    )
-
-
-def equipment_catalog_legend(view: EquipmentCatalogView) -> str:
-    labels = list(dict.fromkeys(
-        attribute.label
-        for group in view.groups
-        for item in group.items
-        for attribute in item.attributes
-        if equipment_catalog_attribute_visible(attribute.label)
-    ))
-    items = "".join(
-        '<span class="catalog-legend-item">'
-        f'{equipment_attribute_icon(label, "catalog-legend-icon", "catalog-legend-fallback")}'
-        f'<span>{esc(label)}</span></span>'
-        for label in labels
-    )
-    return f'<div class="catalog-legend">{items}</div>' if items else ""
-
-
-def equipment_catalog_layout(view: EquipmentCatalogView) -> tuple[int, int]:
-    if view.attribute_filter:
-        if view.total_count > 24:
-            return 1900, 8
-        return (1260, 5) if view.total_count > 8 else (1040, 4)
-    is_specific_group = len(view.groups) == 1 and view.title == view.groups[0].name
-    if not is_specific_group:
-        return 1900, 8
-    columns = 5 if len(view.groups[0].items) >= 5 else 4
-    return (1260 if columns == 5 else 1040), columns
-
-
-def equipment_catalog_attribute_visible(label: str) -> bool:
-    normalized = "".join(str(label or "").split())
-    return normalized not in {"防御", "防御力"}
-
-
-def _first_mapped(icon_map: dict[str, str], source_urls: Iterable[str]) -> str:
-    for url in source_urls:
-        mapped = icon_map.get(url, "")
-        if mapped:
-            return mapped
-    return ""
-
-
-def equipment_catalog_attribute_icon(attribute: EquipmentCatalogAttributeView) -> str:
-    return equipment_attribute_icon(
-        attribute.label,
-        "catalog-attr-icon",
-        "catalog-attr-fallback",
-    )
-
-
-def equipment_attribute_icon(label: str, image_class: str, fallback_class: str) -> str:
-    filename = _equipment_attribute_icon_filename(label)
-    url = _local_image_data_url(ASSET_DIR / "equipment" / filename) if filename else ""
-    if url:
-        return f'<img class="{image_class}" src="{esc_attr(url)}" alt="">'
-    fallback = clean_attribute_label(label)
-    return f'<span class="{fallback_class}">{esc(fallback)}</span>'
-
-
-def clean_attribute_label(label: str) -> str:
-    stripped = label
-    for token in ("伤害加成", "效率加成", "加成", "效率", "能力"):
-        stripped = stripped.replace(token, "")
-    if len(stripped) < 2:
-        stripped = label
-    return stripped[:2] or "属"
 
 
 def _equipment_attribute_icon_filename(label: str) -> str:
