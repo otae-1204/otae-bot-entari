@@ -331,15 +331,19 @@ class EndfieldAssetFetchTests(unittest.TestCase):
             title="武器/寒夜幽影",
             weapon_id="wpn_funnel_0019",
         )
-        html = draw.render_weapon_rich_text(
-            "<@ba.info>该效果无法叠加，<@ba.key>身形如风</>最多叠加4层。</>",
-            view,
-            {},
+        # The weapon card is Afterglow now (rendering.weapon): its rich text, not the old HTML.
+        del draw
+        weapon = importlib.import_module("endfield_asset_test.rendering.weapon")
+        challenge = importlib.import_module("endfield_asset_test.rendering.challenge_common")
+        spans = weapon.Rich(view, challenge.ChallengeArt()).spans(
+            "<@ba.info>该效果无法叠加，<@ba.key>身形如风</>最多叠加4层。</>"
         )
-        self.assertNotIn("&lt;@ba.key&gt;", html)
-        self.assertNotIn("&lt;/&gt;", html)
-        self.assertIn("info-note", html)
-        self.assertIn("身形如风", html)
+        text = "".join(span if isinstance(span, str) else span.text for span in spans)
+        self.assertEqual(text, "该效果无法叠加，身形如风最多叠加4层。")
+        key = next(span for span in spans if not isinstance(span, str) and span.text == "身形如风")
+        self.assertEqual(key.font_weight, 700)
+        # Nested tags close where they should: the outer ba.info run resumes after the key (numbers Bold apart).
+        self.assertEqual([getattr(span, "text", span) for span in spans[-3:]], ["最多叠加", "4", "层。"])
 
 
 if __name__ == "__main__":
