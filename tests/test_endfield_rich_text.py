@@ -9,7 +9,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from plugins.endfield.catalog.models import TermStyleView
-from plugins.endfield.encyclopedia.draw import _rich
+from plugins.endfield.rendering.ency_entry import rich_spans
 from plugins.endfield.rendering.cards import highlight_terms
 from plugins.endfield.richtext import (
     iter_rich_tags,
@@ -91,17 +91,22 @@ class OperatorCardRichTextTest(unittest.TestCase):
         self.assertIn("攻击力", html)
 
 
+def _flat(spans) -> str:
+    return "".join(span if isinstance(span, str) else span.text for span in spans)
+
+
 class EncyclopediaRichTextTest(unittest.TestCase):
-    def test_nested_tags_render_inner_strong(self):
-        html = _rich(NESTED, {})
-        self.assertNotIn("&lt;", html)
-        self.assertIn("消耗", html)
-        self.assertIn("<strong", html)
+    # The encyclopedia cards are Afterglow now (rendering.ency_entry): spans, not HTML.
+    def test_nested_tags_render_inner_bold(self):
+        spans = rich_spans(NESTED)
+        self.assertNotIn("<", _flat(spans))
+        bold = [span.text for span in spans if not isinstance(span, str) and span.font_weight == 700]
+        self.assertTrue(any("消耗" in value for value in bold))
 
     def test_unclosed_tag_never_leaks(self):
-        html = _rich("攻击<#ba.consume>消耗", {})
-        self.assertNotIn("&lt;", html)
-        self.assertIn("消耗", html)
+        spans = rich_spans("攻击<#ba.consume>消耗")
+        self.assertNotIn("<", _flat(spans))
+        self.assertIn("消耗", _flat(spans))
 
 
 if __name__ == "__main__":
