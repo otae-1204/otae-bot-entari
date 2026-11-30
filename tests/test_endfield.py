@@ -3327,6 +3327,12 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(filtered.total_count, 1)
         self.assertEqual(filtered.groups[0].items[0].name, "工业零点一")
 
+    def test_weapon_catalog_title_does_not_repeat_wu_qi(self):
+        raw = _sample_fz_weapon_catalog()
+        for entry in raw["revision"]["contentJson"]["content"][0]["attrs"]["roster"]["entries"]:
+            entry["weaponType"] = "长柄武器"
+        self.assertEqual(build_fz_weapon_catalog_view(raw, "长柄武器").title, "长柄武器")
+
     def test_render_weapon_catalog_card_html_has_reference_gallery_structure(self):
         view = build_fz_weapon_catalog_view(_sample_fz_weapon_catalog())
         with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):

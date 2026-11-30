@@ -85,7 +85,9 @@ def build_fz_weapon_catalog_view(
     if weapon_type_filter and not groups:
         raise ValueError(f"FZ weapon type not found: {weapon_type_filter}")
     return WeaponCatalogView(
-        title=f"{weapon_type_filter}武器" if weapon_type_filter else "全部武器",
+        # 「长柄武器」 already ends in 武器; 「单手剑」 gets it.
+        title=(weapon_type_filter if weapon_type_filter.endswith("武器") else f"{weapon_type_filter}武器")
+        if weapon_type_filter else "全部武器",
         groups=groups,
         total_count=total_count,
         weapon_type_filter=weapon_type_filter,
