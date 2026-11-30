@@ -14,9 +14,60 @@ from typing import Any
 from otae_bot.infrastructure.http.assets import broker
 
 from ..cold_start import REMOTE_ASSET_NAMESPACE, shared_image_namespaces
+from ..providers.assets import sprite_png
 from .detail.service import EQUIP_SLOTS
-from .draw import _character_semantic_icon_urls
 from .i18n import localized_text
+
+
+#: Skland's profession / property keys → the AKEData sprites (profession icon id, element icon name)
+PROFESSION_ICON_IDS = {
+    "profession_guard": 0,
+    "profession_defender": 2,
+    "profession_supporter": 4,
+    "profession_caster": 5,
+    "profession_vanguard": 7,
+    "profession_assault": 8,
+}
+PROPERTY_ICON_NAMES = {
+    "char_property_cryst": "icon_charattrtype_cold",
+    "char_property_fire": "icon_charattrtype_fire",
+    "char_property_natural": "icon_charattrtype_nature",
+    "char_property_physical": "icon_charattrtype_physical",
+    "char_property_pulse": "icon_charattrtype_pulse",
+}
+
+
+def _semantic_key(value: Any) -> str:
+    if isinstance(value, Mapping):
+        return str(value.get("key") or "")
+    return str(value or "")
+
+
+def _profession_icon_url(key: str) -> str:
+    profession_id = PROFESSION_ICON_IDS.get(key)
+    if profession_id is None:
+        return ""
+    return sprite_png("charprofessionicon", f"icon_profession_{profession_id}_s")
+
+
+def _property_icon_url(key: str) -> str:
+    icon_name = PROPERTY_ICON_NAMES.get(key)
+    if not icon_name:
+        return ""
+    return sprite_png("elementicon", icon_name)
+
+
+def _character_semantic_icon_urls(character: Mapping[str, Any]) -> tuple[str, ...]:
+    """A character's profession and element icons (Skland keys → AKEData sprites)."""
+    data = _mapping(character.get("charData"))
+    return tuple(
+        url
+        for url in (
+            _profession_icon_url(_semantic_key(data.get("profession"))),
+            _property_icon_url(_semantic_key(data.get("property"))),
+        )
+        if url
+    )
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:

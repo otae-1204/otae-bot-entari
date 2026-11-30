@@ -685,14 +685,14 @@ class CardDeadlineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_endfield_account_render_finishes_with_partial_assets(self):
         from plugins.endfield import handlers as endfield
-        from plugins.endfield.account import draw as account_draw
+        from plugins.endfield.rendering import cards
 
         @dataclass
         class View:
             name: str = "deadline-test"
 
         async def render():
-            assets = await account_draw._prepare_assets(
+            assets = await cards._prepare_assets(
                 ["https://fast.test/avatar.png", *(f"https://slow.test/{i}.png" for i in range(30))],
                 inline=True,
             )

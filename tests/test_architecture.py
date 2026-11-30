@@ -75,7 +75,6 @@ class ArchitectureTests(unittest.TestCase):
         from plugins.endfield import paths
         from plugins.endfield.catalog import aliases
         from plugins.endfield.calendar import akedata
-        from plugins.endfield.account import draw
         from plugins.endfield.rendering import equipment
         from plugins.endfield.rendering import challenge_common
 
@@ -83,7 +82,6 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(paths.PROJECT_ROOT, ROOT)
         self.assertEqual(aliases.ALIAS_DATA_PATH, plugin_root / "alias_data.json")
         self.assertEqual(akedata.CALENDAR_DIR, plugin_root / "assets/calendar")
-        self.assertEqual(draw.UI_ASSET_ROOT, plugin_root / "assets/ui")
         self.assertEqual(challenge_common.POTENTIAL_DIR, plugin_root / "assets/ui")
         self.assertEqual(paths.IMAGE_DIR, ROOT / "assets/image/endfield")
         self.assertEqual(equipment.EQUIPMENT_ICONS, ROOT / "assets/image/endfield/equipment")

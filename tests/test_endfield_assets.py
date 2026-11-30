@@ -243,8 +243,6 @@ class EndfieldAssetFetchTests(unittest.TestCase):
     def test_prepare_assets_uses_24mb_limit(self):
         source = (ROOT / "plugins/endfield/rendering/cards.py").read_text(encoding="utf-8")
         self.assertIn("ASSET_FETCH_MAX_BYTES = 24 * 1024 * 1024", source)
-        account = (ROOT / "plugins/endfield/account/draw.py").read_text(encoding="utf-8")
-        self.assertIn("max_bytes=24 * 1024 * 1024", account)
         gacha = (ROOT / "plugins/endfield/gacha/assets.py").read_text(encoding="utf-8")
         self.assertIn("IMAGE_FETCH_MAX_BYTES = 24 * 1024 * 1024", gacha)
         self.assertIn("fetch_many_resilient", gacha)
