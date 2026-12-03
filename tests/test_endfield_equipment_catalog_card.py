@@ -73,6 +73,14 @@ class EquipmentCatalogCardTests(unittest.TestCase):
         filtered = card.equipment_catalog_document(_view([suit], title="主智识", attribute_filter="主智识"))
         self.assertIn('"主"', filtered.model_dump_json(by_alias=True))
 
+    def test_single_suit_names_itself_once_and_drops_the_suit_count(self):
+        single = card.equipment_catalog_document(_view([_suit(3)], title="长息")).model_dump_json(by_alias=True)
+        self.assertEqual(single.count('"content":"长息"'), 1)  # the header title only
+        self.assertNotIn('"套组"', single)
+        self.assertIn('"件装备"', single)
+        filtered = card.equipment_catalog_document(_view([_suit(3)], title="主智识", attribute_filter="主智识"))
+        self.assertIn('"长息"', filtered.model_dump_json(by_alias=True))  # filters still name each suit
+
 
 if __name__ == "__main__":
     unittest.main()

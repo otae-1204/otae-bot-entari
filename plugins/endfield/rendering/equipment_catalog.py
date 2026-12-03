@@ -82,9 +82,14 @@ def is_loose(group: EquipmentCatalogGroupView) -> bool:
     return not group.suit_required_count and not group.suit_effect_description
 
 
+def is_single(view: EquipmentCatalogView) -> bool:
+    """One suit asked for by name: the header already names it."""
+    return not view.attribute_filter and len(view.groups) == 1 and view.title == view.groups[0].name
+
+
 def is_overview(view: EquipmentCatalogView) -> bool:
     """The default listing (every suit), not one suit or an attribute filter."""
-    return not view.attribute_filter and not (len(view.groups) == 1 and view.title == view.groups[0].name)
+    return not view.attribute_filter and not is_single(view)
 
 
 def heading(view: EquipmentCatalogView) -> str:
@@ -346,9 +351,12 @@ def detail_panel(group: EquipmentCatalogGroupView, view: EquipmentCatalogView, a
     new = added(group)
     version = minor_version(view)
     label = (f"{version} 新增 {new}" if version else f"新增 {new}") if new else ""
-    head = ef.row(text(group.name, 24, weight=700, wrap=False),
-                  text("无套装效果", 14, weight=MEDIUM, color="text3", wrap=False) if is_loose(group) else None,
-                  sc.fade_line(), count_text(group, 15, new_label=label), gap=13)
+    if is_single(view):  # the header carries the suit's name; the panel starts with the counts
+        head = ef.row(count_text(group, 15, new_label=label), sc.fade_line(), gap=13)
+    else:
+        head = ef.row(text(group.name, 24, weight=700, wrap=False),
+                      text("无套装效果", 14, weight=MEDIUM, color="text3", wrap=False) if is_loose(group) else None,
+                      sc.fade_line(), count_text(group, 15, new_label=label), gap=13)
     order = {slot: index for index, slot in enumerate(SLOTS)}
     items = sorted(group.items, key=lambda item: order.get(item.slot_type, 9))
     return ef.panel(head, suit_box(group, grow=False, padding=(11, 16), gap=12, line=1.56),
@@ -368,8 +376,9 @@ def equipment_catalog_document(view: EquipmentCatalogView, art: cc.ChallengeArt 
     art = art or cc.ChallengeArt()
     revision = str(view.source_version or "").split("|", 1)[0]
     suits = [group for group in view.groups if not is_loose(group)]
-    head = catalog_head(heading(view), view.source_name,
-                        [(str(len(suits)), "套组"), (str(view.total_count), "件装备")], "GEAR",
+    kpis = [(str(view.total_count), "件装备")] if is_single(view) else \
+        [(str(len(suits)), "套组"), (str(view.total_count), "件装备")]
+    head = catalog_head(heading(view), view.source_name, kpis, "GEAR",
                         subtitle=RARITY_NAMES.get(view.rarity_filter, ""))
     overview = is_overview(view)
     blocks = overview_blocks(view, art) if overview else detail_blocks(view, art)
