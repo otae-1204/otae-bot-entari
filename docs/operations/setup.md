@@ -60,7 +60,7 @@ copy .env.example .env
 日志里应能看到：
 
 - `Entari version …`；
-- 20 条 `loaded plugin 'plugins.<目录名>'`（`plugins/` 下 20 个插件目录；`entari_plugin_server` 等框架插件另计）；
+- 19 条 `loaded plugin 'plugins.<目录名>'`（`plugins/` 下 19 个插件目录；`entari_plugin_server` 等框架插件另计）；
 - 每个账号上线时 `account added: …`，随后本项目的 `[runtime] account <平台>:<账号> is in N groups`（群列表取到了）。
 
 没有任何连接时会警告 `[config] entari.yml declares no connection (basic.network / plugins.server)`。连不上的排查见 [故障排查](troubleshooting.md)。

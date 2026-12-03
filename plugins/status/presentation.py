@@ -23,7 +23,7 @@ def _delta(today: int, yesterday: int) -> str:
 
 
 def _feature_plugins(snapshot: StatusSnapshot) -> list[tuple[str, bool]]:
-    """公开版只列登记过中文名的功能插件；管理插件和废弃的空包（如 eft_helper）不列。"""
+    """公开版只列登记过中文名的功能插件；管理插件不列。"""
     return [(name, loaded) for name, loaded in snapshot.plugins if name in PLUGIN_NAMES and name not in ADMIN_PLUGINS]
 
 

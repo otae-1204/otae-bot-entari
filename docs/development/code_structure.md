@@ -52,16 +52,15 @@
 
 ## plugins/
 
-20 个目录，每个是一个插件。目录名就是数据键（群功能开关、指令统计、`/功能` 参数），不得重命名。
+19 个目录，每个是一个插件。目录名就是数据键（群功能开关、指令统计、`/功能` 参数），不得重命名。
 
 ```text
-McModQuery  McWikiQuery  arknights  bilibilibot  changelog  eft_helper  endfield
-forkout  group_manager  help_plugin  hyw  mcsm  minecraft_plugin  peek  radar
+McModQuery  McWikiQuery  arknights  bilibilibot  changelog  endfield  forkout
+group_manager  help_plugin  hyw  mcsm  minecraft_plugin  peek  radar
 request_handler  status  steamInfo  tibo_radar  usage_stats
 ```
 
 - `__init__.py` 只有 `from .handlers import *`（`tests/test_architecture.py` 检查）。
-  `eft_helper` 的 `__init__.py` 为空，不注册任何指令，也不在 `PLUGIN_NAMES` 里。
 - 拆出 `service.py` 的只有 bilibilibot、endfield（按子功能各一个）、radar、tibo_radar。
 - `endfield/` 按功能分子包：`account/`、`announcements/`、`catalog/`、`encyclopedia/`、`gacha/`、
   `medals/`、`ownership/`、`stages/`、`usage/`、`providers/` 等。

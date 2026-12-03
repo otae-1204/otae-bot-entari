@@ -1,7 +1,7 @@
 # otae-bot
 
 基于 [Entari](https://github.com/ArcletProject/Entari) / Satori 的 QQ 机器人。`otae_bot/` 是启动与共享代码，
-`plugins/` 下是 20 个功能插件，运行时数据在 `data/`。
+`plugins/` 下是 19 个功能插件，运行时数据在 `data/`。
 
 用户说明书是 `/help` 发出的帮助图片（源文件 `scripts/help_pages.json`）。全部文档见 [文档索引](docs/index.md)。
 
@@ -14,7 +14,6 @@
 | `arknights` | `/ak 绑定`、`/ak 签到`（别名 `/明日方舟`、`/arknights`） | [明日方舟签到](docs/features/arknights_signin.md) |
 | `bilibilibot` | `/bili follow`、`/bili list`；B 站链接预览 | [B 站订阅](docs/features/bilibilibot.md) |
 | `changelog` | `/更新日志`（`/更新`、`/changelog`、`/版本`） | [更新日志](docs/features/changelog_plugin.md) |
-| `eft_helper` | 无（空包，不注册指令） | [eft_helper](docs/features/eft_helper.md) |
 | `endfield` | `/ef`（`/zmd`、`/终末地`、`/endfield`） | [终末地](docs/features/endfield.md) |
 | `forkout` | `/叉出去 @某人`、`/forkrank` | [叉出去](docs/features/forkout.md) |
 | `group_manager` | `/功能 列表`、`/功能 关闭 <插件>` | [群内功能管理](docs/features/group_features.md) |
@@ -49,7 +48,7 @@
 3. 密钥：`cp .env.example .env`，只填令牌、API Key、Cookie、凭据加密密钥；`entari.yml` 用
    `"${{ env.名字 :- }}"` 引用。见 [配置](docs/operations/configuration.md)。
 4. 启动：`.venv/bin/python bot.py`（或 `python -m otae_bot`；Windows 可用 `scripts\start.bat`）。
-5. 成功的样子：日志里加载 20 个插件、账号上线，没有 ERROR / Traceback。缺密钥的插件照常加载，
+5. 成功的样子：日志里加载 19 个插件、账号上线，没有 ERROR / Traceback。缺密钥的插件照常加载，
    被调用时回复「未配置」。
 
 从旧版（`.env` + `configs/`）升级不要照上面做，按 [切换上线](docs/operations/cutover.md) 的步骤来；旧变量与新配置键的对照、`scripts/convert_config.py` 与 `scripts/migrate_platform.py` 的用法见

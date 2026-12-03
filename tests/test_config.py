@@ -156,7 +156,6 @@ class ExampleFileTests(unittest.TestCase):
         from tests.test_convert_config import KeyTableTests  # noqa: F401  (imports every plugin model)
         from plugins.arknights.config import ArknightsSettings
         from plugins.bilibilibot.config import BiliSettings
-        from plugins.eft_helper.config import EftSettings
         from plugins.endfield.config import EndfieldSettings
         from plugins.hyw.config import HywSettings
         from plugins.mcsm.config import McsmSettings
@@ -165,7 +164,7 @@ class ExampleFileTests(unittest.TestCase):
         from plugins.steamInfo.config import SteamSettings
         from plugins.tibo_radar.config import TiboRadarSettings
 
-        plugins = {"arknights": ArknightsSettings, "bilibilibot": BiliSettings, "eft_helper": EftSettings,
+        plugins = {"arknights": ArknightsSettings, "bilibilibot": BiliSettings,
                    "endfield": EndfieldSettings, "hyw": HywSettings, "mcsm": McsmSettings,
                    "minecraft_plugin": MinecraftSettings, "radar": RadarSettings, "steamInfo": SteamSettings,
                    "tibo_radar": TiboRadarSettings}

@@ -115,9 +115,6 @@ plugins:
     rsshub_base_urls: ["https://rsshub.app", "https://rss.materium.io"]   # RSSHub 镜像列表，按顺序尝试
     lottery_filter_uids: "*"   # 动态订阅跳过社交抽奖的账号：* = 所有账号；逗号分隔的 UID 收窄；留空关闭过滤
     live_batch: true   # 直播状态走批量接口；false 回到逐个房间查询（回滚开关）
-  # 逃离塔科夫弹药查询
-  plugins.eft_helper:
-    use_proxy: false   # 请求 api.tarkov.dev 时是否走 HTTP_PROXY
   # 明日方舟：终末地（/ef）
   plugins.endfield:
     credential_key: "${{ env.ENDFIELD_CREDENTIAL_KEY :- }}"   # 账号凭据加密密钥（密钥）：Base64 编码的 32 字节，填 "${{ env.ENDFIELD_CREDENTIAL_KEY :- }}"；留空时禁用账号绑定与凭据读取

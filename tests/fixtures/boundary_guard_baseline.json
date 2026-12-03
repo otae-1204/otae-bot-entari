@@ -7,7 +7,6 @@
 {"rule": "sync-io-in-async", "file": "otae_bot/command_usage/recorder.py", "snippet": "self.store.close()", "count": 1},
 {"rule": "sync-io-in-async", "file": "otae_bot/pipeline/feature_gate.py", "snippet": "if not feature_store.is_enabled(scope_from_event(account, event), self.plugin):", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/arknights/handlers.py", "snippet": "store.close()", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/eft_helper/data_source.py", "snippet": "with open(f\"{IMAGE_PATH}/{ammo_obj.name}.png\", \"wb\") as f:", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/endfield/archives/handlers.py", "snippet": "baseline = archive_store.load_baseline_view()", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/endfield/archives/handlers.py", "snippet": "current = archive_store.load_current_view()", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/endfield/archives/handlers.py", "snippet": "snapshot = archive_store.load_current_view()", "count": 1},

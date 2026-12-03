@@ -108,7 +108,6 @@ A1 基线里留下的都是有意不动的，原因如下（新增同类调用�
 | `plugins/forkout/handlers.py` 的 `_fork_store.get` / `.items()` | JsonStore 内存读取；写盘已改为 `set_async` |
 | `feature_store.is_enabled`（`otae_bot/pipeline/feature_gate.py`、`plugins/group_manager`） | 读内存缓存，只有进程内第一次调用读文件 |
 | `store.close()`（arknights、tibo_radar、`command_usage/recorder.py`） | 只在 Cleanup / 退出时执行一次 |
-| `plugins/eft_helper/data_source.py` 的 `open()` | `update_ammo_from_api` 没有调用方；其 SQLite 走单线程连接 |
 
 ## 已知失败与不稳定用例
 
@@ -146,7 +145,7 @@ timeout -s INT 25 .venv/bin/python bot.py
 rm entari.yml
 ```
 
-应加载 20 个插件，除连接失败外没有 ERROR / Traceback。`entari.yml` 不进 Git，跑完删掉。
+应加载 19 个插件，除连接失败外没有 ERROR / Traceback。`entari.yml` 不进 Git，跑完删掉。
 
 ## 实测
 

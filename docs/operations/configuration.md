@@ -89,7 +89,6 @@ Entari 自己的 `ENVIRONMENT`、`ENTARI_CONFIG_FILE`、`ENTARI_CONFIG_EXTENSION
 | `BILI_RSSHUB_BASE_URLS` / `BILI_LOTTERY_FILTER_UIDS` / `BILI_LIVE_BATCH` | `plugins.bilibilibot.rsshub_base_urls`（逗号分隔转列表）/ `lottery_filter_uids`（原样，空串即关闭过滤）/ `live_batch` |
 | `RADAR_*` | `plugins.radar.*`（小写，去前缀）；`RADAR_PROXY` 带账号密码时进 `.env` |
 | `TIBO_RADAR_*` | `plugins.tibo_radar.*`（小写，去前缀） |
-| `configs/eft_helper/config.json` 的 `use_proxy` | `plugins.eft_helper.use_proxy` |
 | `configs/peek/config.json` | `data/peek/state.json`（运行时数据） |
 
 `RADAR_*`、`TIBO_RADAR_*`、`OTAE_HTTP_ASSET_*` 只转换脚本认识的键（`scripts/convert_config.py` 的 `RULES`），不认识的进「未识别」段。值无效（如数字字段写了文字）时省略，新配置用默认值，与旧版行为一致。插件文档里出现的旧变量名按上表对应。
