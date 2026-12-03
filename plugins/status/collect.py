@@ -23,6 +23,7 @@ from otae_bot.config.settings import network_endpoints
 from otae_bot.groups.features import PROTECTED_PLUGINS, plugin_key
 from otae_bot.infrastructure.loop_watchdog import loop_lag_snapshot
 from otae_bot.infrastructure.recent_alerts import Alert, recent_alerts
+from otae_bot.infrastructure.rendering.afterglow import render_queue_snapshot
 from otae_bot.infrastructure.rendering.browser import browser_queue_snapshot
 from otae_bot.infrastructure.rendering.render_stats import render_timing_snapshot
 from otae_bot.config.root import PROJECT_ROOT
@@ -67,7 +68,8 @@ class StatusSnapshot:
     version: str
     started_at: datetime
     accounts: list[tuple[str, str, int | None]]  # (platform, self_id, 群数)
-    render: dict
+    render: dict  # 浏览器渲染队列
+    render_server: dict  # 出图服务（Afterglow render-server）在途与排队
     render_timing: dict  # 今天两条出图管线合计
     loop_lag: dict
     meters: list[Meter]
@@ -234,6 +236,7 @@ async def collect(*, detail: bool) -> StatusSnapshot:
         started_at=datetime.fromtimestamp(_PROCESS_STARTED),
         accounts=_accounts(),
         render=browser_queue_snapshot(),
+        render_server=render_queue_snapshot(),
         render_timing=render_timing_snapshot(midnight.timestamp()),
         loop_lag=loop_lag_snapshot(),
         meters=meters,

@@ -63,6 +63,7 @@ def snapshot(**overrides) -> StatusSnapshot:
         "started_at": NOW - timedelta(days=3, hours=7),
         "accounts": [("qq", "3940000000", 12)],
         "render": {"inflight": 0, "waiting": {"interactive": 0, "background": 0}, "concurrency": 2, "contexts": 1},
+        "render_server": {"inflight": 1, "waiting": 0, "concurrency": 4},
         "render_timing": {"count": 3, "failures": 0, "mean": 1.5, "p95": 2.0},
         "loop_lag": {"last": 0.004, "max": 0.03},
         "meters": [Meter("CPU", 0.1, "10%"), Meter("内存", 0.3, "3 GB / 10 GB")],
@@ -97,6 +98,21 @@ class StatusCardTests(unittest.TestCase):
         html = status_panel(snapshot(), detail=True)
         for shown in ("localhost:5500", "12 个群", "窥视", "群管理", "HTTPStatusError: 502", "上游 502", "Python", "仅超管私聊可见"):
             self.assertIn(shown, html)
+
+    def test_render_queue_covers_browser_and_render_server(self):
+        busy = snapshot(
+            render={"inflight": 2, "waiting": {"interactive": 1, "background": 0}, "concurrency": 2, "contexts": 2},
+            render_server={"inflight": 6, "waiting": 2, "concurrency": 4},
+        )
+        public = status_panel(busy, detail=False)
+        self.assertIn("排队 3", public)
+        self.assertIn("偏忙", public)
+        self.assertNotIn("出图服务", public)
+        detail = status_panel(busy, detail=True)
+        self.assertIn("使用 6 / 4 · 排队 2", detail)
+        self.assertIn("使用 2 / 2 · 排队 1 · 上下文 2", detail)
+        unknown = status_panel(snapshot(render_server={"inflight": 0, "waiting": 0, "concurrency": None}), detail=True)
+        self.assertIn("使用 0 · 排队 0", unknown)
 
     def test_untrusted_text_stays_plain_text(self):
         text = status_panel(snapshot(alerts=[Alert(NOW, "ERROR", "x", "<script>bad()</script>")]), detail=True)

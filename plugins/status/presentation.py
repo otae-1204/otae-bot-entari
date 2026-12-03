@@ -82,12 +82,29 @@ def _strip(snapshot: StatusSnapshot):
     return p.stat_strip(cells)
 
 
-def _render_row(snapshot: StatusSnapshot, detail: bool):
-    render = snapshot.render
-    waiting = sum((render.get("waiting") or {}).values())
-    desc = f"使用 {render['inflight']} / {render['concurrency']} · 排队 {waiting} · 上下文 {render['contexts']}" if detail else f"排队 {waiting}"
+def _queue_row(name: str, desc: str, waiting: int):
     busy = waiting >= BUSY_QUEUE
-    return _row("图片渲染" if not detail else "渲染浏览器", desc, "偏忙" if busy else "正常", "warn" if busy else "ok")
+    return _row(name, desc, "偏忙" if busy else "正常", "warn" if busy else "ok")
+
+
+def _render_rows(snapshot: StatusSnapshot, detail: bool) -> list:
+    """公开版把浏览器与出图服务的排队合成一行；详细版两条管线各一行。"""
+    browser, server = snapshot.render, snapshot.render_server
+    browser_waiting = sum((browser.get("waiting") or {}).values())
+    server_waiting = server.get("waiting", 0)
+    if not detail:
+        waiting = browser_waiting + server_waiting
+        return [_queue_row("图片渲染", f"排队 {waiting}", waiting)]
+    capacity = server.get("concurrency")
+    in_use = f"{server.get('inflight', 0)} / {capacity}" if capacity else str(server.get("inflight", 0))
+    return [
+        _queue_row("出图服务", f"使用 {in_use} · 排队 {server_waiting}", server_waiting),
+        _queue_row(
+            "渲染浏览器",
+            f"使用 {browser['inflight']} / {browser['concurrency']} · 排队 {browser_waiting} · 上下文 {browser['contexts']}",
+            browser_waiting,
+        ),
+    ]
 
 
 def _lag_row(snapshot: StatusSnapshot):
@@ -114,7 +131,7 @@ def _connection(snapshot: StatusSnapshot, detail: bool):
     else:
         rows = [_row("QQ 连接", f"{len(accounts)} 个账号在线", "正常") if accounts else _row("QQ 连接", "没有在线账号", "离线", "bad")]
         head = p.heading("运行状态")
-    return _section(head, *rows, _render_row(snapshot, detail), _lag_row(snapshot))
+    return _section(head, *rows, *_render_rows(snapshot, detail), _lag_row(snapshot))
 
 
 def _server(snapshot: StatusSnapshot):
