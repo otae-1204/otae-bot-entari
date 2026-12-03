@@ -38,11 +38,11 @@ async def _handle_archive(session, command: ParsedEndfieldCommand) -> None:
     else:
         await collection_refresher.ensure_fresh()
 
-    current = archive_store.load_current_view()
+    current = await asyncio.to_thread(archive_store.load_current_view)
     if current is None:
         await session.send("本地暂无档案库数据快照，请稍后查询，或发送 /ef 档案 刷新 重试。")
         return
-    baseline = archive_store.load_baseline_view()
+    baseline = await asyncio.to_thread(archive_store.load_baseline_view)
     try:
         diff = service.build_archive_diff(current, baseline)
         if command.action == "archive_view":
@@ -68,7 +68,7 @@ async def _handle_archive_progress(
         await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")
         return
     await collection_refresher.ensure_fresh()
-    snapshot = archive_store.load_current_view()
+    snapshot = await asyncio.to_thread(archive_store.load_current_view)
     if snapshot is None:
         await session.send("本地暂无档案库数据快照，请稍后查询，或发送 /ef 档案 刷新 重试。")
         return
