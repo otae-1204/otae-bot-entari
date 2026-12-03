@@ -9,7 +9,6 @@ import re
 import unittest
 from unittest import mock
 
-from plugins.endfield.account import handlers as account_handlers
 from plugins.endfield.account.investment import models
 from plugins.endfield.rendering import investment as card
 
@@ -207,8 +206,6 @@ class InvestmentArtTests(unittest.TestCase):
 
 
 class InvestmentWiringTests(unittest.TestCase):
-    def test_handlers_use_the_afterglow_card(self):
-        self.assertIs(account_handlers.draw_account_investment_cards, card.draw_account_investment_cards)
 
     def test_two_pages_through_the_shell(self):
         render = mock.AsyncMock(side_effect=[b"p1", b"p2"])

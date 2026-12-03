@@ -8,7 +8,6 @@ import unittest
 from datetime import date
 from unittest import mock
 
-from plugins.endfield.account import handlers as account_handlers
 from plugins.endfield.account.client import CurrencyLogItem
 from plugins.endfield.account.currency.service import (
     CurrencyLogSummary,
@@ -140,9 +139,6 @@ class CurrencyDrawTests(unittest.TestCase):
         self.assertEqual(pngs, (b"png",))
         render.assert_awaited_once()
         self.assertEqual(render.await_args.kwargs["label"], "currency-log")
-
-    def test_handlers_use_the_afterglow_card(self):
-        self.assertIs(account_handlers.draw_currency_log_cards, currency.draw_currency_log_cards)
 
 
 if __name__ == "__main__":

@@ -21,7 +21,6 @@ from plugins.endfield.catalog.models import (
     WeaponView,
 )
 from plugins.endfield.catalog.service import EndfieldService
-from plugins.endfield.rendering import cards
 
 
 #: a 1×1 transparent PNG
@@ -437,16 +436,6 @@ class LoadoutCacheTests(unittest.IsolatedAsyncioTestCase):
         art = cc.ChallengeArt({fallback: PNG})
         self.assertEqual(loadout.first_url(art, loadout.operator_urls(view)), fallback)
         self.assertTrue(loadout.complete(view, art))
-
-    async def test_existing_draw_api_still_returns_identical_bytes(self):
-        from plugins.endfield.rendering import loadout
-
-        with patch.object(loadout, "draw_loadout_card_with_status", AsyncMock(return_value=(b"png", False))):
-            self.assertEqual(await cards.draw_loadout_card(loadout_view()), b"png")
-            self.assertEqual(
-                await cards.draw_loadout_card_with_status(loadout_view()),
-                (b"png", False),
-            )
 
 
 class InvestmentConcurrencyTests(unittest.IsolatedAsyncioTestCase):

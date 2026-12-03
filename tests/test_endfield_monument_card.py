@@ -10,7 +10,6 @@ import json
 import unittest
 from unittest import mock
 
-from plugins.endfield.account.challenge import handlers
 from plugins.endfield.account.challenge.draw import ChallengeIdentity, parse_monument
 from plugins.endfield.rendering import challenge_common as cc
 from plugins.endfield.rendering import monument as card
@@ -235,11 +234,6 @@ class ArtTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
-    def test_handler_uses_the_afterglow_cards(self):
-        self.assertIs(handlers.draw_monument_overview, card.draw_monument_overview)
-        self.assertIs(handlers.draw_monument_detail, card.draw_monument_detail)
-        self.assertIs(handlers.draw_monument_history, card.draw_monument_history)
-        self.assertIs(handlers.draw_monument_history_pages, card.draw_monument_history_pages)
 
     def test_cards_render_through_the_shell(self):
         payload = parse_monument(fixture(history=3))

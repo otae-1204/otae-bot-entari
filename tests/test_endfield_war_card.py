@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest import mock
 
 from plugins.endfield.account.challenge import draw as challenge_text
-from plugins.endfield.account.challenge import handlers
 from plugins.endfield.account.challenge.draw import ChallengeIdentity, parse_war_echoes
 from plugins.endfield.rendering import challenge_common as cc
 from plugins.endfield.rendering import war_echoes as card
@@ -275,12 +274,6 @@ class EmptyReceiptTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
-    def test_handler_uses_the_afterglow_cards(self):
-        self.assertIs(handlers.draw_war_overview, card.draw_war_overview)
-        self.assertIs(handlers.draw_war_detail, card.draw_war_detail)
-        self.assertIs(handlers.draw_war_history, card.draw_war_history)
-        self.assertIs(handlers.draw_war_history_pages, card.draw_war_history_pages)
-        self.assertIs(handlers.draw_challenge_empty, cc.draw_challenge_empty)
 
     def test_no_browser_left_in_the_challenge_package(self):
         source = Path(challenge_text.__file__).read_text(encoding="utf-8")

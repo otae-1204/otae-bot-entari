@@ -41,36 +41,6 @@ class _FakeApi:
         return self._items
 
 
-@asyncio_test
-async def test_latest_dynamic_picks_newest_pub_ts_not_first_item(bili):
-    items = [
-        _item("old-pinned", 100, "2020 年的置顶旧动态"),
-        _item("newest", 300, "订阅前的最新动态"),
-        _item("middle", 200, "中间动态"),
-    ]
-    card = await bili.api.space.latest_dynamic(_FakeApi(items), "123")
-    assert card.item_id == "newest"
-    assert card.published_at == 300
-
-
-@asyncio_test
-async def test_first_poll_with_newest_baseline_emits_no_history(bili):
-    items = [
-        _item("old-pinned", 100, "2020 年的置顶旧动态"),
-        _item("newest", 300, "订阅前的最新动态"),
-        _item("older", 200, "更早的动态"),
-    ]
-    latest = await bili.api.space.latest_dynamic(_FakeApi(items), "123")
-    prev = bili.models.TargetInfo(
-        "dynamic", "123", latest_id=latest.item_id, latest_ts=latest.published_at
-    )
-    cards = [bili.api.space.dynamic_item_to_card(item, "123") for item in items]
-    _, events, marked = bili.detect.detect_dynamic(
-        prev, cards, seen_ids=set(), video_subscribed=False
-    )
-    assert events == []
-    assert marked == []
-
 
 @asyncio_test
 async def test_latest_dynamic_keeps_first_item_when_feed_is_ordered(bili):

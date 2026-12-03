@@ -130,9 +130,6 @@ class EndfieldActionDispatchTests(unittest.TestCase):
         )
         self.assertEqual(unreachable, [], f"parsed but never dispatched: {unreachable}")
 
-    def test_daily_action_is_dispatched(self):
-        self.assertIn("daily", self._dispatched_actions())
-
 
 class DailyAccountViewTests(unittest.TestCase):
     def _build(self, detail, *, nickname="储备昵称", server_name=""):

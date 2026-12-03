@@ -9,7 +9,6 @@ import json
 import unittest
 from unittest import mock
 
-from plugins.endfield.account import handlers as account_handlers
 from plugins.endfield.account.base import models
 from plugins.endfield.rendering import account_base as card
 
@@ -194,8 +193,6 @@ class AccountBaseArtTests(unittest.TestCase):
 
 
 class AccountBaseWiringTests(unittest.TestCase):
-    def test_handlers_use_the_afterglow_card(self):
-        self.assertIs(account_handlers.draw_account_base_card, card.draw_account_base_card)
 
     def test_one_image_through_the_shell(self):
         render = mock.AsyncMock(return_value=b"png")

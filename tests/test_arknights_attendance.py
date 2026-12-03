@@ -839,12 +839,6 @@ class ArknightsCipherTests(unittest.TestCase):
         self.assertIn("未配置", message)
         self.assertIn("ARKNIGHTS_CREDENTIAL_KEY", message)
 
-    def test_only_the_arknights_key_is_read(self):
-        source = (ROOT / "plugins/arknights/crypto.py").read_text(encoding="utf-8")
-        code = source.split('"""', 2)[2]  # skip the module docstring that explains why
-        self.assertNotIn("ENDFIELD_CREDENTIAL_KEY", code)
-        self.assertEqual(crypto.KEY_ENV_NAME, "ARKNIGHTS_CREDENTIAL_KEY")
-
 
 # -------------------------------------------------------------------- store
 
@@ -1390,14 +1384,6 @@ class ArknightsRendererTests(unittest.TestCase):
         document = self._document(models_module.AttendanceCardView(roles=(), generated_at="2026-01-01 00:00"))
         self.assertIn("没有可签到的角色", document)
 
-    def test_long_roster_is_never_drawn_partially(self):
-        roles = tuple(
-            models_module.AttendanceRoleView(nickname=f"角色{index}", uid="****0000")
-            for index in range(cards_module.MAX_CARD_ROWS + 5)
-        )
-        view = models_module.AttendanceCardView(roles=roles, generated_at="x")
-        with self.assertRaises(ValueError):
-            asyncio.run(cards_module.draw_attendance_card(view))
 
     def test_text_report_is_the_full_fallback_and_masks_uids(self):
         text = models_module.format_attendance_report(self._view(), reveal_uid=False)

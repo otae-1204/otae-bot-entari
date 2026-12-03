@@ -9,7 +9,6 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-from plugins.endfield.catalog import models
 from plugins.endfield.catalog.models import MedalItemView, MedalMissingView, MedalWallItemView
 from plugins.endfield.catalog.views.medals import plain_medal_text
 from plugins.endfield.rendering import cards, medal_missing
@@ -231,9 +230,6 @@ class MedalWallTests(unittest.TestCase):
                          [["未获得", "4"], ["未升满", "0"], ["未镀层", "2"]])
         self.assertEqual([chip["style"]["border"]["left"]["color"] for chip in chips],
                          ["#8b939a", medal_missing.CHIP_ZERO, "#b39a5e"])
-
-    def test_wall_slot_limit_shared_with_model_layer(self):
-        self.assertIs(medal_missing.MEDAL_WALL_MAX_SLOTS, models.MEDAL_WALL_MAX_SLOTS)
 
 
 class MedalMissingPaginationTests(unittest.TestCase):

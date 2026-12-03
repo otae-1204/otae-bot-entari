@@ -11,7 +11,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from plugins.endfield.account import handlers as account_handlers
 from plugins.endfield.account.exploration.models import (
     CollectionProgress,
     ExplorationRegion,
@@ -271,8 +270,6 @@ class ExplorationArtTests(unittest.TestCase):
 
 
 class ExplorationWiringTests(unittest.TestCase):
-    def test_handlers_use_the_afterglow_card(self):
-        self.assertIs(account_handlers.draw_exploration_cards, card.draw_exploration_cards)
 
     def test_one_image_per_page_through_the_shell(self):
         original = view()

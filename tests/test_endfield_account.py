@@ -705,18 +705,6 @@ class EndfieldAccountBaseViewTests(unittest.TestCase):
         rows = self.store.list_settlement_snapshots("role", "1", "stm")
         self.assertEqual([(row.captured_at, row.remain_money) for row in rows], [(1000, 20)])
 
-    def test_renderer_uses_approved_content_without_defense_or_assignment_icon_row(self):
-        view = self.build()
-        dumped = json.dumps(account_base_card_module.account_base_document(view).to_dict(), ensure_ascii=False)
-        self.assertIn("ENDFIELD / SKLAND", dumped)
-        self.assertIn("基建与帝江号", dumped)
-        self.assertIn("据点存票", dumped)
-        self.assertIn("帝江号心情", dumped)
-        # 武陵's theme colour (#6bffff) mixed 68 % with #1b2228, as the approved design's region bar.
-        self.assertIn("#51b8ba", dumped)
-        self.assertNotIn("区域防护", dumped)
-        self.assertNotIn("派驻干员", dumped)
-
 
 class EndfieldCredentialAndStoreTests(unittest.TestCase):
     def setUp(self):

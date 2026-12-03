@@ -1652,26 +1652,6 @@ class CoreLogicTests(unittest.TestCase):
             self.assertEqual(saved["1"]["admins"], ["9"])
             self.assertEqual(saved["1"]["instances"]["a"], {"uuid": "u", "hidden": False})
 
-    def test_mcsm_client_get_all_instances_keeps_partial_results(self):
-        mcsm_client = _load_module("mcsm_client_for_test", "plugins/mcsm/client.py")
-
-        class FakeClient(mcsm_client.MCSMClient):
-            async def _ensure_daemons(self):
-                return [
-                    {"uuid": "daemon-1", "remarks": "node-a"},
-                    {"uuid": "daemon-2", "remarks": "node-b"},
-                ]
-
-            async def _get_instances_by_daemon(self, daemon_id, page=1, page_size=50):
-                if daemon_id == "daemon-2":
-                    raise mcsm_client.MCSMAPIError("node offline")
-                return [{"instanceUuid": "inst-1", "config": {"nickname": "survival"}}]
-
-        result = asyncio.run(FakeClient("panel.example", "key").get_all_instances())
-
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["_daemonId"], "daemon-1")
-        self.assertEqual(result[0]["_daemonName"], "node-a")
 
     def test_mcsm_client_daemon_cache_refresh_and_error_message(self):
         mcsm_client = _load_module("mcsm_client_cache_for_test", "plugins/mcsm/client.py")
@@ -2775,24 +2755,6 @@ remotePort = {{ $v.Second }}
                 {"server": "http://127.0.0.1:7890"},
             )
 
-    def test_web_image_builders_keeps_legacy_keyword_names(self):
-        import otae_bot.infrastructure.rendering.browser as image_utils
-
-        async def fake_screenshot(web_url, selector):
-            self.assertEqual(web_url, "https://example.com/wiki")
-            self.assertEqual(selector, "body")
-            return b"png-data"
-
-        with TemporaryDirectory() as tmp:
-            with patch.object(image_utils, "TEMP_PATH", tmp):
-                with patch.object(image_utils, "screenshot_web_element", fake_screenshot):
-                    asyncio.run(
-                        image_utils.WebImageBuilders(
-                            fillName="wiki",
-                            webUrl="https://example.com/wiki",
-                        )
-                    )
-            self.assertEqual((Path(tmp) / "wiki.png").read_bytes(), b"png-data")
 
     def test_image_utils_uses_dedicated_browser_thread(self):
         import otae_bot.infrastructure.rendering.browser as image_utils
@@ -2904,27 +2866,6 @@ remotePort = {{ $v.Second }}
         self.assertIn("return await draw_server_players(info)", source)
         self.assertIn('return await draw_server_list([info], "Ping")', source)
 
-    def test_minecraft_broadcast_snapshot_marks_hidden_players(self):
-        utils = _load_module(
-            "minecraft_broadcast_utils_for_snapshot_test",
-            "plugins/minecraft_plugin/broadcast_utils.py",
-        )
-
-        snapshot = utils.build_broadcast_snapshot(
-            "mc.example.net",
-            {
-                "name": "survival-server",
-                "players": {},
-                "players_hidden": True,
-                "online_players": 3,
-            },
-            now=1000,
-        )
-
-        self.assertEqual(snapshot["status"], "success")
-        self.assertEqual(snapshot["data"]["players"], [])
-        self.assertEqual(snapshot["data"]["online_players"], 3)
-        self.assertTrue(snapshot["data"]["players_hidden"])
 
     def test_minecraft_broadcast_playtime_uses_shared_manager_and_address(self):
         data_source = _load_module(

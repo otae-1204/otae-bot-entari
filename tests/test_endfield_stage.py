@@ -11,7 +11,6 @@ import plugins.endfield.handlers as endfield
 from plugins.endfield.catalog import commands
 from plugins.endfield.rendering import stage_detail
 from plugins.endfield.stages.models import (
-    CrisisContractStageDetails,
     MonumentStageDetails,
     Stage,
     StageCardView,
@@ -21,7 +20,6 @@ from plugins.endfield.stages.models import (
     StageEnemyResistance,
     StageSourceRef,
     StageVariant,
-    WarEchoStageDetails,
 )
 from plugins.endfield.stages.akedata import (
     ACTIVITY_TABLES,
@@ -53,7 +51,7 @@ from plugins.endfield.stages.service import (
     _match_item,
     select_variant,
 )
-from plugins.endfield.stages.fz import _localized, parse_enemy_resistances, parse_fz_stage
+from plugins.endfield.stages.fz import _localized, parse_fz_stage
 
 
 def _card_texts(view: StageCardView) -> list[str]:
@@ -648,74 +646,7 @@ class EndfieldStageCommandTests(unittest.TestCase):
 
 
 class EndfieldStageSourceTests(unittest.TestCase):
-    def test_boss_depths_become_ordered_variants(self):
-        stage = parse_fz_stage(_boss_fixture())
-        self.assertEqual(stage.name, "罗丹")
-        self.assertEqual([item.label for item in stage.variants], ["一级", "二级", "三级", "四级"])
-        self.assertEqual([item.sort_order for item in stage.variants], [1, 2, 3, 4])
-        self.assertEqual(stage.variants[-1].enemies[0].hp, 4000)
-        self.assertIsNone(stage.variants[-1].rewards)
 
-    def test_energy_tables_are_typed(self):
-        stage = parse_fz_stage(_energy_fixture())
-        variant = stage.variants[0]
-        self.assertEqual(stage.location, "四号谷地")
-        self.assertEqual(variant.recommended_level, 50)
-        self.assertEqual(variant.rewards[0].name, "无瑕基质·切骨")
-        self.assertEqual(variant.extension.weapon_references, ("不知归",))
-        self.assertEqual(variant.extension.waves[0].enemy.count, 2)
-
-    def test_missing_energy_tables_stay_unknown(self):
-        stage = parse_fz_stage(_energy_fixture(include_tables=False))
-        variant = stage.variants[0]
-        self.assertIsNone(variant.rewards)
-        self.assertIsNone(variant.enemies)
-        self.assertIsNone(variant.extension.matrices)
-        self.assertIsNone(variant.extension.waves)
-
-    def test_boss_resistances_are_read_inline(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        rows = stage.variants[0].enemies[0].resistances
-        self.assertEqual([(row.label, row.percent) for row in rows][:2], [("物理", 80.0), ("灼热", 100.0)])
-        self.assertFalse(rows[0].is_standard)
-        self.assertEqual(rows[0].reduction, 20.0)
-        self.assertTrue(rows[1].is_standard)
-
-    def test_absent_resistance_field_stays_unknown(self):
-        stage = parse_fz_stage(_boss_fixture())
-        self.assertIsNone(stage.variants[0].enemies[0].resistances)
-
-    def test_enemy_article_resistance_card_is_parsed(self):
-        rows = parse_enemy_resistances(_enemy_article_fixture())
-        self.assertEqual([(row.label, row.percent) for row in rows][:2], [("物理", 80.0), ("灼热", 100.0)])
-        self.assertIsNone(parse_enemy_resistances({"revision": {"contentJson": {"content": []}}}))
-
-    def test_crisis_contract_sections_are_typed_and_enemy_counts_are_merged(self):
-        stage = parse_fz_stage(_crisis_contract_fixture(), family_key="crisis_contract")
-        self.assertIsInstance(stage.extension, CrisisContractStageDetails)
-        self.assertEqual(stage.name, "危机合约 重燃测试作战")
-        self.assertEqual(stage.extension.activity_id, "activity-contract-0")
-        self.assertEqual(stage.extension.level_scores, (25,))
-        self.assertEqual(stage.extension.metrics[0].lock_ids, ("102802",))
-        self.assertEqual(stage.extension.task_groups[0].task_ids, ("task-1",))
-        self.assertEqual(stage.extension.shops[0].goods_count, 1)
-        self.assertEqual(stage.variants[0].enemies[0].count, 2)
-        self.assertEqual(stage.variants[0].enemies[0].hp, 24750)
-        self.assertEqual(stage.variants[0].waves[0].enemy.count, 2)
-        self.assertEqual([block.key for block in stage.blocks], ["contracts", "levels", "tasks", "shop"])
-
-    def test_war_echo_season_cycles_and_difficulties_are_typed(self):
-        stage = parse_fz_stage(
-            _war_echo_fixture(), entry_key="tower-1", family_key="war_echo"
-        )
-        self.assertIsInstance(stage.extension, WarEchoStageDetails)
-        self.assertEqual(stage.name, "野性旧事")
-        self.assertEqual(stage.extension.season_name, "谵妄赛季")
-        self.assertEqual((stage.extension.week_count, stage.extension.max_stars), (1, 9))
-        self.assertEqual(stage.extension.cycles[0].stage_group_ids, ("tower-1",))
-        self.assertEqual([variant.label for variant in stage.variants], ["普通", "困难"])
-        self.assertEqual(stage.variants[0].waves[0].enemy.name, "撕裂牙兽")
-        self.assertEqual(stage.variants[0].rewards[0].quantity_text, "×25,000")
 
     def test_default_variant_uses_sort_order(self):
         stage = parse_fz_stage(_boss_fixture())

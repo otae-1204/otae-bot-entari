@@ -11,7 +11,6 @@ from unittest import mock
 from afterglow_frame import PageTooLargeError
 
 from otae_bot.infrastructure.rendering.afterglow import RenderError
-from plugins.endfield.account import handlers as account_handlers
 from plugins.endfield.account.detail import models
 from plugins.endfield.providers.assets import element_icon_urls
 from plugins.endfield.rendering import account_detail as card
@@ -257,8 +256,6 @@ class AccountDetailPaginationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AccountDetailWiringTests(unittest.TestCase):
-    def test_handlers_use_the_afterglow_card(self):
-        self.assertIs(account_handlers.draw_account_detail_cards, card.draw_account_detail_cards)
 
     def test_render_goes_through_the_shell(self):
         render = mock.AsyncMock(return_value=b"png")

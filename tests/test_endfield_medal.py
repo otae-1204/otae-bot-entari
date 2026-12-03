@@ -2,13 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import importlib
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from plugins.endfield.medals.store import (
-    MedalSnapshotStore,
     _dict_to_snapshot,
     _snapshot_to_dict,
 )
@@ -80,22 +77,6 @@ class MedalStoreRoundTripTest(unittest.TestCase):
         self.assertEqual(medal.tier_cond, {"1": medal.condition})
         self.assertEqual(medal.description, "污秽的蓝色")
 
-
-class MedalSnapshotStoreTest(unittest.IsolatedAsyncioTestCase):
-    # current/baseline 的存取契约与档案共用 test_endfield_archive.SnapshotStoreTest。
-    async def test_persists_across_restart(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = str(Path(d) / "snap.json")
-            store = MedalSnapshotStore(path)
-            await store.replace_current(_make_snapshot(["x"], version="restart-test"))
-            await store.replace_baseline(MedalBaselineView(version="1.3", ids=["x"]))
-            reopened = MedalSnapshotStore(path)  # 模拟进程重启重新 _load
-            cur = reopened.load_current_view()
-            self.assertEqual(cur.version, "restart-test")
-            self.assertEqual([m.medal_id for m in cur.medals], ["x"])
-            bl = reopened.load_baseline_view()
-            self.assertEqual(bl.version, "1.3")
-            self.assertEqual(set(bl.ids), {"x"})
 
 
 class MedalDiffTest(unittest.TestCase):

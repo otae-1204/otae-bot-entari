@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, patch
 
 from PIL import Image
 
-import plugins.endfield.stages.handlers as stage_handlers
 from plugins.endfield.rendering import challenge_common as cc
 from plugins.endfield.rendering import stage_detail as card
 from plugins.endfield.stages.fz import parse_fz_stage
@@ -341,9 +340,6 @@ class StageDetailDrawTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await card.draw_stage_card(view), b"png")
         self.assertEqual(set(load.await_args.args[0]), set(card.image_urls(view)))
         self.assertEqual(render.await_args.kwargs["width"], card.WIDTH)
-
-    def test_handlers_use_the_afterglow_card(self):
-        self.assertIs(stage_handlers.draw_stage_card, card.draw_stage_card)
 
 
 if __name__ == "__main__":

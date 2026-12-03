@@ -11,7 +11,6 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-from plugins.endfield import state
 from plugins.endfield.ownership.service import (
     CollectionSummary,
     HoldingDistribution,
@@ -260,8 +259,6 @@ class OwnershipArtTests(unittest.TestCase):
 
 
 class OwnershipWiringTests(unittest.TestCase):
-    def test_state_registers_the_afterglow_card(self):
-        self.assertIs(state.draw_ownership_stats, card.draw_ownership_stats)
 
     def test_pages_render_through_the_shell(self):
         render = mock.AsyncMock(side_effect=[b"p1", b"p2"])

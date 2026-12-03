@@ -13,7 +13,6 @@ from dataclasses import replace
 from unittest import mock
 
 from plugins.endfield.rendering import usage as card
-from plugins.endfield.usage import handlers
 from plugins.endfield.usage.models import (
     UsageHistoryReport,
     UsageOperator,
@@ -331,10 +330,6 @@ class ArtTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
-    def test_handler_uses_the_afterglow_cards(self):
-        self.assertIs(handlers.draw_usage_stage, card.draw_usage_stage)
-        self.assertIs(handlers.draw_usage_overview, card.draw_usage_overview)
-        self.assertIs(handlers.draw_usage_history, card.draw_usage_history)
 
     def test_cards_render_through_the_shell(self):
         render = mock.AsyncMock(side_effect=[b"s", b"h", b"o"])

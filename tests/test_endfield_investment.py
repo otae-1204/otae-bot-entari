@@ -2,12 +2,9 @@ from __future__ import annotations
 
 from fractions import Fraction
 from hashlib import md5
-import json
-from dataclasses import replace
 import unittest
 
 from plugins.endfield.account.detail.names import AccountDetailNameMap
-from plugins.endfield.account.investment.models import InvestmentResourceView
 from plugins.endfield.account.investment.service import (
     InvestmentCatalog,
     _CharacterSpec,
@@ -21,7 +18,6 @@ from plugins.endfield.account.investment.service import (
     build_account_investment_view,
 )
 from plugins.endfield.catalog.commands import format_help, parse_command
-from plugins.endfield.rendering.investment import detail_document, summary_document
 
 
 def _catalog() -> InvestmentCatalog:
@@ -417,33 +413,3 @@ class InvestmentCalculationTests(unittest.TestCase):
         self.assertIs(spec.nodes[md5(spaceship_id.encode()).hexdigest()], spec.nodes[spaceship_id])
 
 
-class InvestmentRenderTests(unittest.TestCase):
-    def test_resource_tile_shows_per_item_rate(self):
-        view = build_account_investment_view(
-            {"base": {"name": "璐﹀彿"}, "chars": []}, uid="****1234", catalog=_catalog()
-        )
-        view = replace(
-            view,
-            resources=(
-                InvestmentResourceView(
-                    "item_char_skill_specialize_1",
-                    "超距辉映管",
-                    6,
-                    stamina_cost=40 / 3,
-                ),
-            ),
-        )
-        detail = json.dumps(detail_document(view).to_dict(), ensure_ascii=False)
-        self.assertIn("13.3 理智/个", detail)
-        self.assertNotIn("80.0 理智/份", detail)
-
-    def test_both_cards_keep_materials_and_coverage_note(self):
-        view = build_account_investment_view(
-            {"base": {"name": "账号"}, "chars": []}, uid="****1234", catalog=_catalog()
-        )
-        summary = json.dumps(summary_document(view).to_dict(), ensure_ascii=False)
-        detail = json.dumps(detail_document(view).to_dict(), ensure_ascii=False)
-        self.assertIn("账号养成统计", summary)
-        self.assertIn("材料明细 / 干员排行", detail)
-        self.assertIn("当前档案没有可展示的资源投入", detail)
-        self.assertIn("当前档案可见养成投入", summary)

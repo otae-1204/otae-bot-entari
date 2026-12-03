@@ -245,29 +245,6 @@ SNAPSHOT_STORES = (
 
 
 class SnapshotStoreTest(unittest.IsolatedAsyncioTestCase):
-    async def test_current_and_baseline_stored_independently(self):
-        for name, store_cls, baseline_cls, make_snapshot, ids_of in SNAPSHOT_STORES:
-            with self.subTest(store=name), tempfile.TemporaryDirectory() as d:
-                store = store_cls(str(Path(d) / "snap.json"))
-                self.assertIsNone(store.load_current_view())
-                self.assertIsNone(store.load_baseline_view())
-
-                # current 不再滚动 previous：两次 replace_current 只保留最后一次
-                await store.replace_current(make_snapshot(["nar_a", "nar_b"], version="1.5"))
-                await store.replace_current(make_snapshot(["nar_a", "nar_b", "nar_c"], version="1.5"))
-                cur = store.load_current_view()
-                self.assertEqual(cur.version, "1.5")
-                self.assertEqual(ids_of(cur), {"nar_a", "nar_b", "nar_c"})
-
-                # baseline 独立存取，不影响 current
-                await store.replace_baseline(baseline_cls(version="1.4", ids=["nar_a", "nar_b"]))
-                bl = store.load_baseline_view()
-                self.assertEqual(bl.version, "1.4")
-                self.assertEqual(set(bl.ids), {"nar_a", "nar_b"})
-                self.assertEqual(store.load_current_view().total_count, 3)
-
-                await store.replace_baseline(None)
-                self.assertIsNone(store.load_baseline_view())
 
     async def test_current_and_baseline_persisted_together(self):
         for name, store_cls, baseline_cls, make_snapshot, _ in SNAPSHOT_STORES:

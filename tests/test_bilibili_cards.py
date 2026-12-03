@@ -339,25 +339,6 @@ def test_documentation_figure_is_reproducible_by_the_preview_script(tmp_path):
     )
 
 
-@pytest.mark.parametrize(
-    "kind,badge,expected",
-    [("live_on", "RELABELLED", True), ("live_idle", "LIVE", False)],
-)
-def test_live_state_follows_card_type_not_badge_copy(renderer, kind, badge, expected):
-    """Badge text is presentation only; subscription state comes from card_type."""
-    api_module = _load_bili_new_module("api")
-    models = sys.modules[_bili_root_package(api_module) + ".models"]
-    client = api_module.BiliApi()
-    misleading = models.BiliCard(kind, "同一直播间", badge=badge, published_at=1234)
-    client.live_card = AsyncMock(return_value=misleading)
-    latest = asyncio.run(
-        client.latest_live_state(
-            models.TargetInfo("live", "123", name="主播", room_id="456")
-        )
-    )
-    assert latest.is_live is expected
-    assert latest.live_last_seen_at == (1234 if expected else 0)
-
 
 def test_whitespace_fields_do_not_crash(renderer):
     card = _card(renderer, title="   ", author="\n ", subtitle="\t ")

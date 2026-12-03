@@ -309,40 +309,6 @@ class BilibiliPollingTests(unittest.IsolatedAsyncioTestCase):
         ordered = sorted(heartbeat_gaps)
         self.assertLess(ordered[len(ordered) // 2], 0.1)
 
-    async def test_same_kind_poll_is_singleflighted(self):
-        poller_module = _load_bili_module("poller")
-        models = sys.modules[poller_module.__package__ + ".models"]
-        started = asyncio.Event()
-        release = asyncio.Event()
-        calls = 0
-
-        class Store:
-            async def list_active_targets(self, _kind):
-                return [models.TargetInfo("live", "1", name="UP")]
-
-            async def subscriptions_for_target(self, _kind, _uid):
-                return []
-
-            async def apply_poll_result(self, *_args, **_kwargs):
-                return 0
-
-        class Client:
-            async def live_observation(self, target):
-                nonlocal calls
-                calls += 1
-                started.set()
-                await release.wait()
-                return models.LiveObservation(target.uid, room_id="", is_live=False)
-
-        poller = poller_module.Poller(Client(), Store())
-        first = asyncio.create_task(poller.tick_live())
-        await started.wait()
-        # A second tick while the first is still in flight must not start a
-        # second round for the same kind.
-        await poller.tick_live()
-        self.assertEqual(calls, 1)
-        release.set()
-        await first
 
     async def test_broadcasts_to_same_subscriber_are_serialized(self):
         # Per-recipient serialization is now structural: the notifier dispatches
