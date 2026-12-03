@@ -15,15 +15,9 @@ async def slow_screenshot(*_args):
     return b"png"
 
 
-async def quick_evaluate(*_args):
-    return {"ok": True}
-
-
 class ScreenshotQueueTimingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        await FakeBrowserHarness(
-            self, concurrency=1, screenshot=slow_screenshot, evaluate=quick_evaluate
-        ).start()
+        await FakeBrowserHarness(self, concurrency=1, screenshot=slow_screenshot).start()
 
     async def test_queue_wait_grows_behind_an_earlier_screenshot(self):
         async def timed_call(delay: float):

@@ -450,12 +450,6 @@ def asset_breaker() -> HostCircuitBreaker:
         return _breaker
 
 
-def reset_asset_breaker() -> None:
-    global _breaker
-    with _settings_lock:
-        _breaker = None
-
-
 # ---------------------------------------------------------------- 先直连、失败再走代理
 
 # 只有这两类说明「直连连不上」；读超时、HTTP 状态说明已经连上了，不改走代理。

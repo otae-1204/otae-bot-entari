@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 import threading
 from typing import Any, Dict, Optional
-from functools import wraps
 
 
 class JsonStore:
@@ -98,34 +97,3 @@ class JsonStore:
 
     def values(self):
         return self._data.values()
-
-    # ── 嵌套访问 ──
-    def deep_get(self, *keys: str, default: Any = None) -> Any:
-        node: Any = self._data
-        for k in keys:
-            if isinstance(node, dict) and k in node:
-                node = node[k]
-            else:
-                return default
-        return node
-
-    def deep_set(self, value: Any, *keys: str) -> None:
-        if not keys:
-            return
-        node = self._data
-        for k in keys[:-1]:
-            if k not in node or not isinstance(node[k], dict):
-                node[k] = {}
-            node = node[k]
-        node[keys[-1]] = value
-        self._save()
-
-
-def auto_save(method):
-    """装饰器：方法执行后自动保存."""
-    @wraps(method)
-    def wrapper(self, *args, **kwargs):
-        result = method(self, *args, **kwargs)
-        self._save()
-        return result
-    return wrapper

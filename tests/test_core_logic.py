@@ -2742,7 +2742,7 @@ remotePort = {{ $v.Second }}
 
         threads = []
 
-        async def fake_screenshot(page, context, web_url, *args):
+        async def fake_screenshot(page, web_url, *args):
             threads.append(threading.current_thread().name)
             return b"png-data"
 

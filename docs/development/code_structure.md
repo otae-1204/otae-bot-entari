@@ -30,7 +30,7 @@
 | `hypergryph/` | 核心 | `/ak` 与 `/ef` 共用：跨游戏签到（`attendance_registry.py`、`attendance_delivery.py`）、通行证极验（`captcha.py`）、终末地官方内容分类与推送回执（`endfield_notifications/`） |
 | `command_usage/` | 核心 | 指令调用统计：`recorder.py` 挂到每个订阅器上记录，`store.py` 存 SQLite；`/指令统计` 和 `/status` 读取 |
 | `config/` | 基础设施 | `settings.py`（`load_config`、`plugin_settings`、`core_settings`、测试用 `override`）；`model.py` 的 `Settings` 基类；`core.py` 的 `otae:` 段；`root.py` 资源根目录；`paths.py` 旧资源路径常量 |
-| `infrastructure/` | 基础设施 | `storage/`（`JsonStore`、`SQLiteHelper`、`Plugin_Data`）；`http/`（共享 HTTP 客户端 `fetch_json` / `fetch_bytes`、素材通道、磁盘缓存、TLS）；`rendering/`（共享浏览器与渲染队列、Pillow、OpenCV、渲染线程池、帮助卡片与插画外框）；`cache.py`、`changelog.py`、`errors.py`、`loop_watchdog.py`、`recent_alerts.py`、`redaction.py` |
+| `infrastructure/` | 基础设施 | `storage/`（`JsonStore`、`SQLiteHelper`、`Plugin_Data`）；`http/`（共享 HTTP 客户端 `fetch_json` / `fetch_bytes`、素材通道、磁盘缓存、TLS）；`rendering/`（共享浏览器与渲染队列、渲染线程池、帮助卡片与插画外框）；`cache.py`、`changelog.py`、`loop_watchdog.py`、`recent_alerts.py`、`redaction.py` |
 
 `accounts/event_login.py`：satori-python 1.3.10 起按 `Login.identifier` 匹配账号，而符合 Satori
 规范的服务端在非登录事件里只给不完整的 `login`，事件会被当成未知账号丢弃；`EventLoginEntari`

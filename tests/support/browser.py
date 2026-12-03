@@ -70,11 +70,11 @@ class FakePlaywright:
 class FakeBrowserHarness:
     """Swap Playwright for fakes; ``await start()`` then gives the test a fresh browser host.
 
-    ``screenshot`` / ``evaluate`` replace the page work; they run on the host loop.
+    ``screenshot`` replaces the page work; it runs on the host loop.
     The host is closed again before the patches are undone.
     """
 
-    def __init__(self, test, *, concurrency: int = 1, screenshot=None, evaluate=None):
+    def __init__(self, test, *, concurrency: int = 1, screenshot=None):
         self.browsers: list[FakeBrowser] = []
         self.playwrights: list[FakePlaywright] = []
         test.enterContext(settings.override({"otae": {"browser": {"concurrency": concurrency}}}))
@@ -82,8 +82,6 @@ class FakeBrowserHarness:
         test.enterContext(patch.object(browser, "_launch_browser", self._launch))
         if screenshot is not None:
             test.enterContext(patch.object(browser, "_screenshot_on_page", screenshot))
-        if evaluate is not None:
-            test.enterContext(patch.object(browser, "_evaluate_on_page", evaluate))
         if isinstance(test, unittest.IsolatedAsyncioTestCase):
             test.addAsyncCleanup(browser.close_browser)
         else:
