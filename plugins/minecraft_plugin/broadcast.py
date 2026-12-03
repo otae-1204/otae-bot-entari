@@ -23,7 +23,6 @@ from .config import minecraft_settings
 from .data_source import PlayerGameTimeManager
 from .ping import ping
 from .broadcast_utils import (
-    build_broadcast_snapshot,
     build_player_change_messages,
     group_errors_by_group,
     should_send_error_digest,
@@ -79,31 +78,6 @@ listen(GuildMemberAddedEvent)(_clear_kick_mark)
 
 def _text(text: str) -> MessageChain:
     return MessageChain([Text(text)])
-
-
-async def safe_ping(server_address: str, server_type: str = "java") -> dict:
-    """安全的 ping 包装，统一返回格式."""
-    try:
-        return await ping(server_address, server_type)
-    except (ExitState, asyncio.CancelledError):
-        raise
-    except Exception as exc:
-        return {"status": "error", "data": {}, "error": str(exc)}
-
-
-def _check_player_changes_simple(
-    server_name: str,
-    previous_players: dict,
-    current_players: list[str] | None,
-    group_id: int,
-    server_identifier: str | None = None,
-) -> list:
-    """对比新旧玩家列表，生成变化消息（同时记下离开玩家的游戏时长）."""
-    messages, playtime_deltas = build_player_change_messages(
-        server_name, previous_players, current_players, int(time.time())
-    )
-    _record_playtimes(group_id, server_identifier or server_name, playtime_deltas)
-    return messages
 
 
 def _record_playtimes(group_id, server_identifier: str, playtime_deltas: dict[str, int]) -> None:
@@ -611,75 +585,3 @@ async def _deliver_group(gid: str, group_id, changed: list[_ServerCheck], now: i
         errors.append(f"群 {gid} 发送消息失败: {detail}")
     else:
         errors.append(f"群 {gid} 发送消息失败: 没有在线账号在该群内")
-
-
-def get_player_online_times(group_id: str, server_address: str) -> dict[str, str]:
-    """获取指定服务器当前在线玩家的时长（用于排行榜展示）.
-
-    Returns:
-        {player_name: "Xh Xm"}  或空 dict
-    """
-    now = int(time.time())
-    result: dict[str, str] = {}
-    for _addr, info in _find_broadcast_servers(group_id, server_address):
-        if info.get("players_hidden"):
-            return result
-        players = info.get("players")
-        if isinstance(players, dict):
-            for pname, join_ts in players.items():
-                duration = now - int(join_ts)
-                hours, remainder = divmod(duration, 3600)
-                minutes = remainder // 60
-                if hours > 0:
-                    result[pname] = f"{hours}h {minutes}m"
-                else:
-                    result[pname] = f"{minutes}m"
-        return result
-    return result
-
-
-def _find_broadcast_servers(group_id: str, match: str) -> list[tuple[str, dict]]:
-    """在广播缓存中查找匹配的服务器.
-
-    match 可以是服务器名称（精确/模糊）或地址。
-    Returns [(server_name, server_info), ...]
-    """
-    gid = str(group_id)
-    servers = __BroadcastInfo.get(gid, {})
-    results: list[tuple[str, dict]] = []
-    match_lower = match.lower() if match else ""
-    for key, info in servers.items():
-        addr = info.get("address", key)
-        name = info.get("name", "")
-        if not match or match == addr or match_lower == name.lower() or match_lower in name.lower():
-            results.append((key, info))
-    if not results and servers:
-        first = next(iter(servers.items()))
-        results.append(first)
-    return results
-
-
-def get_broadcast_snapshot(
-    group_id: str, match: str = ""
-) -> dict | None:
-    """从广播缓存中取服务器快照（不 ping），供排行榜等展示用.
-
-    Returns:
-        {
-            "name": str,
-            "address": str,
-            "status": "success" | "error",
-            "data": {
-                "players": [str, ...],
-                "playtimes": {player_name: "Xh Xm", ...},
-                "online_players": int,
-            }
-        }
-        或 None（该群无广播服务器）
-    """
-    matched = _find_broadcast_servers(group_id, match)
-    if not matched:
-        return None
-
-    addr, info = matched[0]
-    return build_broadcast_snapshot(addr, info)

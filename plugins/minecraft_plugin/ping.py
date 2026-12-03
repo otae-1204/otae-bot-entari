@@ -2,11 +2,7 @@ from mcstatus import JavaServer, BedrockServer
 import asyncio
 import logging
 import re
-import base64
 import time
-from PIL import Image
-from PIL.Image import Image as PILImage
-from io import BytesIO
 from dns.exception import DNSException
 
 
@@ -109,15 +105,3 @@ async def ping(server_address: str, server_type: str = "java") -> dict:
     except Exception:
         logger.exception("Minecraft ping failed unexpectedly for %s", server_address)
         return {"status": "error", "data": "查询遇到未知异常，请稍后重试。"}
-
-
-def base64_to_image(base64_str: str) -> PILImage:
-    """
-    将base64字符串转换为PIL Image对象
-    :param base64_str: str - base64字符串
-    :return: Image - PIL Image对象
-    """
-    base64_data = re.sub('^data:image/.+;base64,', '', base64_str)
-    image = Image.open(BytesIO(base64.b64decode(base64_data)))
-    return image
-

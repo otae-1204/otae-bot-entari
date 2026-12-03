@@ -39,19 +39,6 @@ def error_handler(default_return=None):
     return decorator
 
 
-def async_error_handler(default_return=None):
-    def decorator(func: Callable) -> Callable:
-        @wraps(func)
-        async def wrapper(*args, **kwargs) -> Any:
-            try:
-                return await func(*args, **kwargs)
-            except Exception as e:
-                logger.error(f"异步函数 {func.__name__} 执行失败: {e}", exc_info=True)
-                return default_return
-        return wrapper
-    return decorator
-
-
 class MinecraftDataManager:
     """Minecraft 插件统一数据管理器（address 为 key）."""
 
@@ -379,12 +366,6 @@ class MinecraftDataManager:
         self._save()
         return existed
 
-    def _gametime(self, group_id: str, addr: str) -> dict:
-        s = self._group(group_id).get(addr)
-        if not s:
-            return {}
-        return s.setdefault('player_gametime', {})
-
     def get_player_gametime(self, player_name: str, group_id: int | str, identifier: str) -> int:
         gid = str(group_id)
         found = self._find_by_identifier(gid, identifier)
@@ -514,12 +495,6 @@ class BroadcastManager:
             return {'status': 'success', 'message': '更新成功'}
         return {'status': 'error', 'message': '操作失败'}
 
-    async def get_broadcast_server_by_name(self, group_id: int | str, server_name: str) -> Optional[dict]:
-        return self.data_manager.get_server_by_name(group_id, server_name)
-
-    async def get_broadcast_server_by_address(self, group_id: int | str, server_address: str) -> Optional[dict]:
-        return self.data_manager.get_server_by_address(group_id, server_address)
-
 
 class PlayerGameTimeManager:
     """兼容旧代码的游戏时间管理器包装."""
@@ -537,9 +512,6 @@ class PlayerGameTimeManager:
 
     def get_player_gametime(self, player_id, group_id: int, server_name: str) -> int:
         return self._dm_ensure().get_player_gametime(str(player_id), group_id, server_name)
-
-    def get_all_player_gametime(self, group_id: int | str, server_name: str) -> Dict:
-        return self._dm_ensure().get_server_player_gametimes(group_id, server_name)
 
     def get_top_players(self, group_id: int | str, server_name: str, limit: int = 10) -> List[Dict]:
         return self._dm_ensure().get_top_players(group_id, server_name, limit)
