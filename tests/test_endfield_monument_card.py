@@ -177,6 +177,15 @@ class DetailTests(unittest.TestCase):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_a_stage_without_recommended_level_still_draws(self):
+        raw = {"indieHardGroups": [{"id": "g", "name": "深林呓语", "isInActivity": True, "dungeonGroups": [
+            {"normalDungeon": {"id": "n", "name": "关", "isPass": True},
+             "hardDungeon": {"id": "h", "name": "关·苦难", "isPass": False}}]}]}
+        payload = parse_monument(raw)
+        page = texts(card.history_document(IDENTITY, payload.groups, cc.ChallengeArt(), page=1, page_count=1).to_dict())
+        self.assertIn("关", page)
+        self.assertFalse(any(item.startswith("推荐") for item in page))
+
     def test_page_number_in_the_footer(self):
         payload = parse_monument(fixture(history=3))
         pages = payload.history_pages()

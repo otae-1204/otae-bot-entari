@@ -258,7 +258,7 @@ def _table_row(index: int, pair: Sequence[MonumentDungeon], table: Table, art: C
     level = recommend(pair)
     name = ef.column(
         text(stage_name(pair), name_size, weight=700, max_lines=1, lift=lift("table_name")),
-        level and text(f"{reco_prefix}{level}", 14, color="text3", wrap=False, lift=lift("table_reco")),
+        text(f"{reco_prefix}{level}", 14, color="text3", wrap=False, lift=lift("table_reco")) if level else None,
         gap=name_gap, width=table.name, shrink=0, minWidth=0,
     )
     cells = [_cell(pair[0], table, art, width=table.tier, hard=False)]
