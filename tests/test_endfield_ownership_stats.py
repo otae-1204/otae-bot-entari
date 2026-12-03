@@ -169,6 +169,20 @@ class OwnershipCatalogAndSnapshotTests(unittest.TestCase):
             )
             self.assertEqual(members[0].operator_key, female.operator_key)
 
+    def test_catalog_takes_the_profession_order_from_sort_id(self):
+        characters = {
+            "a": {"charId": "chr_a", "name": {"id": "n"}, "rarity": 5, "profession": 7, "sortOrder": 1},
+            "b": {"charId": "chr_b", "name": {"id": "n"}, "rarity": 5, "profession": 0, "sortOrder": 2},
+            "c": {"charId": "chr_c", "name": {"id": "n"}, "rarity": 5, "profession": 9, "sortOrder": 3},
+        }
+        professions = {
+            "0": {"profession": 0, "name": {"id": "p0"}, "sortId": 1},
+            "7": {"profession": 7, "name": {"id": "p7"}, "sortId": 4},
+        }
+        catalog = build_operator_catalog(characters, professions, {"n": "某", "p0": "近卫", "p7": "先锋"})
+        self.assertEqual({item.source_id: (item.profession, item.profession_order) for item in catalog},
+                         {"chr_a": ("先锋", 4), "chr_b": ("近卫", 1), "chr_c": ("未知职业", -1)})
+
     def test_catalog_marks_the_standard_pool_and_warns_when_the_fallback_drifts(self):
         characters = {
             key: {"charId": key, "name": {"id": key}, "rarity": rarity, "profession": 0, "sortOrder": index}
@@ -626,6 +640,27 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
         self.assertEqual(set(limited.operator_keys), {"op-p", "op-b"})
         self.assertEqual({item.operator_key: item.standard_pool for item in segment.operators},
                          {"op-a": True, "op-p": False, "op-b": None})
+
+    def test_profession_summaries_follow_the_game_order(self):
+        # 先锋 sorts before 术师 and 近卫 by name; the game lists 近卫 (1), 术师 (2), 先锋 (4), 辅助 (6).
+        self.store.replace_operator_catalog(
+            (
+                OperatorCatalogEntry("op-a", "chr_a", "甲", 6, "先锋", 1, profession_order=4),
+                OperatorCatalogEntry("op-b", "chr_b", "乙", 6, "近卫", 2, profession_order=1),
+                OperatorCatalogEntry("op-c", "chr_c", "丙", 5, "辅助", 3, profession_order=6),
+                OperatorCatalogEntry("op-d", "chr_d", "丁", 5, "术师", 4, profession_order=2),
+                OperatorCatalogEntry("op-e", "chr_e", "戊", 4, "未知职业", 5),
+            ),
+            "v3",
+            updated_at=NOW,
+        )
+        self.assertEqual([entry.profession_order for entry in self.store.list_operator_catalog()
+                          if entry.operator_key == "op-a"], [4])
+        role = self._bind("qq-0", "r1", "1")
+        self.store.replace_operator_snapshot(role, "cn", [OperatorSnapshotMember("op-a", 1)], fetched_at=NOW)
+
+        segment = self.service.build_report("global", self.store.list_all_roles(), now=NOW).segment("cn")
+        self.assertEqual([item.label for item in segment.professions], ["近卫", "术师", "先锋", "辅助", "未知职业"])
 
     def test_catalog_table_gains_the_standard_pool_column(self):
         path = Path(self.temp.name) / "legacy.db"

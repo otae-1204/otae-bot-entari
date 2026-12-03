@@ -48,7 +48,7 @@ SYSTEMIC_FAILURE_WINDOW = 10
 SYSTEMIC_BACKOFF_BASE_SECONDS = 2.0
 SYSTEMIC_CIRCUIT_SECONDS = 15 * 60
 CATALOG_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
-CATALOG_MAPPING_REVISION = "standard-pool-v3"
+CATALOG_MAPPING_REVISION = "profession-order-v4"
 _SYSTEMIC_COMMUNITY_OPERATIONS = {"账号授权", "获取社区凭据", "刷新社区签名"}
 _SYSTEMIC_COMMUNITY_CODES = {"405", "429", "502", "503", "504"}
 _TABLE_MAX_BYTES = 24 * 1024 * 1024
@@ -115,6 +115,8 @@ class OperatorOwnership:
     potential_buckets: tuple[PotentialBucket, ...]
     #: In AKEData's standard pool (常驻); None when the catalog does not know (falls back to the built-in names).
     standard_pool: bool | None = None
+    #: The profession's game order (CharProfessionTable.sortId); -1 when unknown.
+    profession_order: int = -1
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,9 +377,13 @@ def build_operator_catalog(
     translations = i18n if isinstance(i18n, Mapping) else {}
     standard_ids = standard_pool_char_ids(pool_content) if pool_content is not None else None
     professions: dict[str, str] = {}
+    profession_orders: dict[str, int] = {}
     for key, row in _rows(profession_table):
         profession_id = _text(row.get("profession")) or key
         professions[profession_id] = localized_text(row.get("name"), translations=translations) or "未知职业"
+        # The game lists professions by sortId (近卫, 术师, 突击, 先锋, 重装, 辅助 in 1.6); the ID is the tie-break.
+        sort_id = row.get("sortId")
+        profession_orders[profession_id] = _int(sort_id) if sort_id is not None else 1000 + _int(profession_id)
 
     entries: list[OperatorCatalogEntry] = []
     for key, row in _rows(character_table):
@@ -400,6 +406,7 @@ def build_operator_catalog(
                 rarity=max(0, _int(row.get("rarity"))),
                 profession=professions.get(_text(row.get("profession")), "未知职业"),
                 sort_order=_int(row.get("sortOrder")),
+                profession_order=profession_orders.get(_text(row.get("profession")), -1),
                 source="akedata",
                 version=version,
                 available_cn=True,
@@ -1195,6 +1202,7 @@ def _build_segment(
                     for key, count in bucket_counts.items()
                 ),
                 standard_pool=entry.standard_pool,
+                profession_order=entry.profession_order,
             )
         )
     operators.sort(
@@ -1263,9 +1271,12 @@ def _collection_summaries(
     sample_count: int,
 ) -> tuple[CollectionSummary, ...]:
     groups: dict[str, list[OperatorOwnership]] = defaultdict(list)
+    orders: dict[str, int] = {}
     for operator in operators:
         label = operator.profession if kind == "profession" else str(operator.rarity)
         groups[label].append(operator)
+        if operator.profession_order >= 0:
+            orders[label] = min(orders.get(label, operator.profession_order), operator.profession_order)
     summaries = [
         CollectionSummary(
             kind=kind,
@@ -1277,11 +1288,13 @@ def _collection_summaries(
         )
         for label, items in groups.items()
     ]
+    # Rarities high to low; professions in the game's order, those without one (old catalogs, observed
+    # operators only) after them by name.
     summaries.sort(
         key=(
             (lambda item: (-_int(item.label), item.label))
             if kind == "rarity"
-            else (lambda item: item.label)
+            else (lambda item: (item.label not in orders, orders.get(item.label, 0), item.label))
         )
     )
     return tuple(summaries)
@@ -1399,6 +1412,7 @@ def _catalog_entry_signature(entry: OperatorCatalogEntry) -> tuple[Any, ...]:
         entry.available_cn,
         entry.available_asia,
         entry.standard_pool,
+        entry.profession_order,
     )
 
 

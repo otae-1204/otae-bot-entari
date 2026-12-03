@@ -103,6 +103,8 @@ class OperatorCatalogEntry:
     available_asia: bool = True
     #: In AKEData's standard gacha pool; None = unknown (observed operators, catalogs stored before the column).
     standard_pool: bool | None = None
+    #: The profession's game order (AKEData CharProfessionTable.sortId); -1 = unknown.
+    profession_order: int = -1
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,7 +307,8 @@ class EndfieldStore:
                     available_cn INTEGER NOT NULL DEFAULT 1,
                     available_asia INTEGER NOT NULL DEFAULT 1,
                     updated_at INTEGER NOT NULL,
-                    standard_pool INTEGER
+                    standard_pool INTEGER,
+                    profession_order INTEGER NOT NULL DEFAULT -1
                 );
                 CREATE INDEX IF NOT EXISTS idx_endfield_operator_catalog_sort
                     ON operator_catalog(rarity DESC, sort_order ASC, operator_key ASC);
@@ -525,6 +528,11 @@ class EndfieldStore:
             if "standard_pool" not in catalog_columns:
                 # 常驻卡池标记：旧目录留 NULL（未知，持有率按内置名单兜底），下次目录刷新时写入。
                 self.conn.execute("ALTER TABLE operator_catalog ADD COLUMN standard_pool INTEGER")
+            if "profession_order" not in catalog_columns:
+                # 职业的游戏内顺序：旧目录留 -1（按职业名排），下次目录刷新时写入。
+                self.conn.execute(
+                    "ALTER TABLE operator_catalog ADD COLUMN profession_order INTEGER NOT NULL DEFAULT -1"
+                )
             if "channel_name" not in role_columns:
                 # 渠道名（官服/B服）来自森空岛 binding。旧绑定没有这一列，留空后由
                 # 签到卡回退到 server_name 的地区标签，重新绑定一次即回填。
@@ -880,8 +888,9 @@ class EndfieldStore:
                     """
                     INSERT INTO operator_catalog(
                         operator_key, source_id, name, rarity, profession, sort_order,
-                        source, version, available_cn, available_asia, updated_at, standard_pool
-                    ) VALUES(?, ?, ?, ?, ?, ?, 'akedata', ?, 1, 1, ?, ?)
+                        source, version, available_cn, available_asia, updated_at, standard_pool,
+                        profession_order
+                    ) VALUES(?, ?, ?, ?, ?, ?, 'akedata', ?, 1, 1, ?, ?, ?)
                     ON CONFLICT(operator_key) DO UPDATE SET
                         source_id = excluded.source_id,
                         name = excluded.name,
@@ -893,7 +902,8 @@ class EndfieldStore:
                         available_cn = 1,
                         available_asia = 1,
                         updated_at = excluded.updated_at,
-                        standard_pool = excluded.standard_pool
+                        standard_pool = excluded.standard_pool,
+                        profession_order = excluded.profession_order
                     """,
                     [
                         (
@@ -906,6 +916,7 @@ class EndfieldStore:
                             str(version or entry.version or ""),
                             current,
                             None if entry.standard_pool is None else int(bool(entry.standard_pool)),
+                            int(entry.profession_order),
                         )
                         for key, entry in normalized.items()
                     ],
@@ -932,7 +943,7 @@ class EndfieldStore:
             rows = self.conn.execute(
                 """
                 SELECT operator_key, source_id, name, rarity, profession, sort_order,
-                       source, version, available_cn, available_asia, standard_pool
+                       source, version, available_cn, available_asia, standard_pool, profession_order
                 FROM operator_catalog
                 ORDER BY rarity DESC, sort_order ASC, operator_key ASC
                 """
@@ -950,6 +961,7 @@ class EndfieldStore:
                 available_cn=bool(row["available_cn"]),
                 available_asia=bool(row["available_asia"]),
                 standard_pool=None if row["standard_pool"] is None else bool(row["standard_pool"]),
+                profession_order=int(row["profession_order"]),
             )
             for row in rows
         ]

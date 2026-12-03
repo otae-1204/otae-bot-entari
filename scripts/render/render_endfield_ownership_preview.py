@@ -49,6 +49,10 @@ ORDER = card.BUCKET_ORDER
 # --- data ---------------------------------------------------------------------------------------------------------
 
 
+#: AKEData 1.6 CharProfessionTable.sortId, what the catalog stores as profession_order.
+PROFESSION_ORDER = {"近卫": 1, "术师": 2, "突击": 3, "先锋": 4, "重装": 5, "辅助": 6}
+
+
 def synthetic_agg() -> dict:
     """An aggregate shaped like prod_agg.json when the style_audit file is not there."""
     rng = random.Random(20261118)
@@ -142,7 +146,8 @@ def real_categories(agg: dict):
     rng = random.Random(7)
     n = agg["samples"]["cn"]
     entries = [store.OperatorCatalogEntry(key, entry["src"], entry["name"], entry["rarity"], entry["prof"],
-                                          entry["sort"]) for key, entry in agg["catalog"].items()]
+                                          entry["sort"], profession_order=PROFESSION_ORDER.get(entry["prof"], -1))
+               for key, entry in agg["catalog"].items()]
     entries.append(store.OperatorCatalogEntry("observed-a", "", "未知干员", 0, "未知职业", 1_000_000, source="observed"))
     entries.append(store.OperatorCatalogEntry("observed-b", "chr_0099_newsix", "新六星", 6, "术师", 1_000_000,
                                               source="observed", available_cn=False))
@@ -186,7 +191,8 @@ def without_distribution(report):
 def tiny(agg: dict):
     """Three samples: whole-sample steps, columns of 33 % and 0."""
     entries = [store.OperatorCatalogEntry(key, entry["src"], entry["name"], entry["rarity"], entry["prof"],
-                                          entry["sort"]) for key, entry in agg["catalog"].items()]
+                                          entry["sort"], profession_order=PROFESSION_ORDER.get(entry["prof"], -1))
+               for key, entry in agg["catalog"].items()]
     rng = random.Random(3)
     valid = {}
     for index in range(3):
