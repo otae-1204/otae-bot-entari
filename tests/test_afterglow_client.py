@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import collections
 import functools
 import json
 import unittest
@@ -10,7 +12,7 @@ import httpx
 from afterglow_frame import builders as b
 
 from otae_bot.config import settings
-from otae_bot.infrastructure.rendering import afterglow
+from otae_bot.infrastructure.rendering import afterglow, render_stats
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 URL = "http://127.0.0.1:41770"
@@ -37,6 +39,12 @@ class AfterglowClientTests(unittest.IsolatedAsyncioTestCase):
             context.__enter__()
             self.addCleanup(context.__exit__, None, None, None)
         self.addAsyncCleanup(afterglow.close_render_client)
+        log = patch.object(render_stats, "_render_log", collections.deque(maxlen=10))
+        log.__enter__()
+        self.addCleanup(log.__exit__, None, None, None)
+
+    def timings(self) -> dict:
+        return render_stats.render_timing_snapshot(source=render_stats.AFTERGLOW)
 
     async def test_render_png_posts_document_and_returns_bytes(self):
         self.serve(lambda request: httpx.Response(
@@ -49,6 +57,34 @@ class AfterglowClientTests(unittest.IsolatedAsyncioTestCase):
         body = json.loads(request.content)
         self.assertEqual(body["width"], 640)
         self.assertIn("hello", json.dumps(body["document"], ensure_ascii=False))
+        timing = self.timings()
+        self.assertEqual((timing["count"], timing["failures"]), (1, 0))
+        self.assertEqual(afterglow.render_queue_snapshot()["inflight"], 0)
+
+    async def test_failed_renders_are_counted_but_not_timed(self):
+        self.serve(lambda request: httpx.Response(400, json={"error": "invalid document"}))
+        with self.assertRaises(afterglow.RenderError):
+            await afterglow.render_png(_doc())
+        self.assertEqual(self.timings(), {"count": 0, "failures": 1, "mean": None, "p95": None})
+        self.assertEqual(render_stats.render_timing_snapshot(source=render_stats.BROWSER)["failures"], 0)
+
+    async def test_busy_server_retry_shows_as_waiting_and_counts_in_time(self):
+        answers = iter([httpx.Response(503, json={"error": "busy"}, headers={"Retry-After": "0"}),
+                        httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"})])
+        self.serve(lambda request: next(answers))
+        seen = []
+        real_sleep = asyncio.sleep
+
+        async def sleep(delay):
+            seen.append(afterglow.render_queue_snapshot())
+            await real_sleep(0)
+
+        with patch.object(afterglow.asyncio, "sleep", sleep), patch.object(afterglow, "logger") as log:
+            self.assertEqual(await afterglow.render_png(_doc(), label="busy"), PNG)
+        self.assertEqual([(state["inflight"], state["waiting"]) for state in seen], [(1, 1)])
+        self.assertEqual(afterglow.render_queue_snapshot()["waiting"], 0)
+        self.assertEqual(self.timings()["count"], 1)
+        self.assertIn("retries=1", log.debug.call_args.args[0])
 
     async def test_client_ignores_proxy_environment(self):
         self.serve(lambda request: httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"}))
@@ -94,9 +130,12 @@ class AfterglowClientTests(unittest.IsolatedAsyncioTestCase):
         log.warning.assert_called_once()
 
         await afterglow.close_render_client()
-        self.serve(lambda request: httpx.Response(200, json={"ok": True, "backend": "takumi", "warm": True}))
-        with patch.object(afterglow, "logger") as log:
+        self.serve(lambda request: httpx.Response(
+            200, json={"ok": True, "backend": "takumi", "warm": True, "maxConcurrent": 3}
+        ))
+        with patch.object(afterglow, "logger") as log, patch.object(afterglow, "_server_capacity", None):
             await afterglow.probe_render_server()
+            self.assertEqual(afterglow.render_queue_snapshot()["concurrency"], 3)
         self.assertIn("backend=takumi", log.info.call_args.args[0])
         self.assertEqual(str(self.requests[-1].url), f"{URL}/health")
 

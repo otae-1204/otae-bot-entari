@@ -23,10 +23,8 @@ from otae_bot.config.settings import network_endpoints
 from otae_bot.groups.features import PROTECTED_PLUGINS, plugin_key
 from otae_bot.infrastructure.loop_watchdog import loop_lag_snapshot
 from otae_bot.infrastructure.recent_alerts import Alert, recent_alerts
-from otae_bot.infrastructure.rendering.browser import (
-    browser_queue_snapshot,
-    render_timing_snapshot,
-)
+from otae_bot.infrastructure.rendering.browser import browser_queue_snapshot
+from otae_bot.infrastructure.rendering.render_stats import render_timing_snapshot
 from otae_bot.config.root import PROJECT_ROOT
 from otae_bot.plugin_registry import discover_plugins
 
@@ -70,7 +68,7 @@ class StatusSnapshot:
     started_at: datetime
     accounts: list[tuple[str, str, int | None]]  # (platform, self_id, 群数)
     render: dict
-    render_timing: dict
+    render_timing: dict  # 今天两条出图管线合计
     loop_lag: dict
     meters: list[Meter]
     plugins: list[tuple[str, bool]]  # (插件 key, 是否已加载)

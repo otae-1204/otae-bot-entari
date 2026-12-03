@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import time
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -35,6 +36,7 @@ from afterglow_frame import (
 from loguru import logger
 
 from otae_bot.config.settings import core_settings
+from otae_bot.infrastructure.rendering.render_stats import AFTERGLOW, record_render
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 # A request body above this is logged as a warning: the trigger to move remote images from
@@ -61,12 +63,36 @@ class _Holder:
     client: AsyncRenderClient
 
 
+@dataclass(slots=True, eq=False)
+class _Call:
+    """One :func:`render_png` in flight. The SDK retries a busy server itself; the hooks see each try."""
+
+    sent: float = 0.0  # perf_counter of the latest try
+    tries: int = 0
+    busy: bool = False  # turned away (503) and waiting to try again
+
+
 _holder: _Holder | None = None
 _request_bytes: ContextVar[int] = ContextVar("afterglow_request_bytes", default=0)
+_call: ContextVar[_Call | None] = ContextVar("afterglow_call", default=None)
+_calls: set[_Call] = set()
+#: ``maxConcurrent`` the server reported at startup; ``None`` until a probe succeeds.
+_server_capacity: int | None = None
 
 
 async def _record_request_size(request: httpx.Request) -> None:
     _request_bytes.set(int(request.headers.get("content-length") or 0))
+    call = _call.get()
+    if call is not None:
+        call.sent = time.perf_counter()
+        call.tries += 1
+        call.busy = False
+
+
+async def _record_response(response: httpx.Response) -> None:
+    call = _call.get()
+    if call is not None:
+        call.busy = response.status_code == 503
 
 
 def _client() -> AsyncRenderClient:
@@ -84,7 +110,7 @@ def _client() -> AsyncRenderClient:
     http = httpx.AsyncClient(
         timeout=httpx.Timeout(settings.timeout, connect=settings.connect_timeout),
         trust_env=False,
-        event_hooks={"request": [_record_request_size]},
+        event_hooks={"request": [_record_request_size], "response": [_record_response]},
     )
     _holder = _Holder(loop, url, http, AsyncRenderClient(url, http_client=http))
     # A client left behind by a finished loop cannot be closed from this one; its sockets go with it.
@@ -107,10 +133,16 @@ async def render_png(
     """
     client = _client()
     name = label or "card"
+    started = time.perf_counter()
+    call = _Call(sent=started)
+    token = _call.set(call)
+    _calls.add(call)
+    ok = False
     try:
         result = await client.render_png(
             document, theme=theme, profile=profile, width=width, pixel_ratio=pixel_ratio
         )
+        ok = True
     except (RenderNetworkError, RenderBusyError) as error:
         logger.warning(f"[afterglow] {name}: render-server unavailable: {error}")
         raise RenderUnavailable("出图服务暂时不可用") from error
@@ -123,10 +155,16 @@ async def render_png(
     except AfterglowError as error:
         logger.error(f"[afterglow] {name}: render failed: {error}")
         raise RenderError("出图失败") from error
+    finally:
+        _calls.discard(call)
+        _call.reset(token)
+        record_render(AFTERGLOW, time.perf_counter() - started, ok)
     size = _request_bytes.get()
+    retried = f"retries={call.tries - 1} waited={(call.sent - started) * 1000:.0f}ms " if call.tries > 1 else ""
     stages = " ".join(f"{key}={value:.0f}" for key, value in result.timings.items())
     message = (
         f"[afterglow] {name}: {result.width}x{result.height} in {result.elapsed * 1000:.0f}ms "
+        f"{retried}"
         f"request={size / 1024:.0f}KiB {stages}".rstrip()
     )
     if size > LARGE_BODY_BYTES:
@@ -134,6 +172,16 @@ async def render_png(
     else:
         logger.debug(message)
     return result.content
+
+
+def render_queue_snapshot() -> dict:
+    """Renders of this process in flight on the render-server, those waiting to retry a busy server,
+    and the server's ``maxConcurrent`` (``None`` while unknown)."""
+    return {
+        "inflight": len(_calls),
+        "waiting": sum(1 for call in _calls if call.busy),
+        "concurrency": _server_capacity,
+    }
 
 
 def local_src(path: str | Path) -> str:
@@ -192,6 +240,7 @@ def svg_uri(svg: str) -> str:
 
 async def probe_render_server() -> None:
     """``GET /health`` once at startup, logged. Never raises: a missing server only costs a warning."""
+    global _server_capacity
     url = core_settings().render.url.strip()
     if not url:
         logger.info("[afterglow] otae.render.url is empty: the Afterglow render pipeline is off")
@@ -203,6 +252,8 @@ async def probe_render_server() -> None:
             f"[afterglow] render-server {url} is not reachable ({error}); cards that use it fail until it is up"
         )
         return
+    capacity = health.get("maxConcurrent")
+    _server_capacity = capacity if isinstance(capacity, int) else None
     logger.info(
         f"[afterglow] render-server {url}: backend={health.get('backend')} warm={health.get('warm')} "
         f"fonts={health.get('fonts')} maxConcurrent={health.get('maxConcurrent')}"
