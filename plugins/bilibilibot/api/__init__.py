@@ -168,19 +168,19 @@ class BiliApi:
         params: dict[str, Any] | None = None,
         sign_params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """One retry after a risk-control refresh; signed requests are re-signed."""
-        data = await self._get_json(url, params=params)
-        if data.get("code") != -352:
-            return self._require_ok(data, label)
+        """One retry after a risk-control refresh; signed requests are re-signed.
 
-        await self.refresh_risk_cookies()
-        if sign_params is not None:
-            await self.refresh_wbi_keys()
-            params = self._wbi_sign(dict(sign_params))
-        retry = await self._get_json(url, params=params)
-        if retry.get("code") == -352:
-            raise BiliRiskControlError(label)
-        return self._require_ok(retry, label)
+        Goes through ``BiliSession.get_json`` so concurrent requests that hit -352
+        share one cookie refresh (and one WBI key refresh) instead of each doing its own.
+        """
+        return await self.session.get_json(
+            url,
+            params=params,
+            label=label,
+            signed=sign_params is not None,
+            sign_params=sign_params,
+            fetcher=lambda target, query: self._get_json(target, params=query),
+        )
 
     # --- live ---------------------------------------------------------------
 

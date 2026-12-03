@@ -390,8 +390,8 @@ class CoreLogicTests(unittest.TestCase):
         client.sub_key = "b" * 32
         client._wbi_updated_at = 9999999999
         client._get_json = fake_get_json
-        client.refresh_risk_cookies = fake_refresh_risk
-        client.refresh_wbi_keys = fake_refresh_wbi
+        client.session.refresh_risk_cookies = fake_refresh_risk
+        client.session.refresh_wbi_keys = fake_refresh_wbi
         client.video_by_bvid = fake_video_detail
 
         card = asyncio.run(client.latest_video("135116630"))
@@ -415,8 +415,8 @@ class CoreLogicTests(unittest.TestCase):
         client.sub_key = "b" * 32
         client._wbi_updated_at = 9999999999
         client._get_json = fake_get_json
-        client.refresh_risk_cookies = noop
-        client.refresh_wbi_keys = noop
+        client.session.refresh_risk_cookies = noop
+        client.session.refresh_wbi_keys = noop
         async def fail_rss(_):
             raise bili_api.BiliAPIError("rss failed")
         client._rsshub_first_item = fail_rss
