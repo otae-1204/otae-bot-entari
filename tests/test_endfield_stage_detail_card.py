@@ -9,8 +9,9 @@ from PIL import Image
 
 from plugins.endfield.rendering import challenge_common as cc
 from plugins.endfield.rendering import stage_detail as card
-from plugins.endfield.stages.fz import parse_fz_stage
 from plugins.endfield.stages.models import (
+    BossRushStageDetails,
+    EnergyDepositStageDetails,
     Stage,
     StageBlock,
     StageBlockEntry,
@@ -24,12 +25,9 @@ from plugins.endfield.stages.models import (
     StageRewards,
     StageSourceRef,
     StageVariant,
+    StageWave,
 )
-from tests.test_endfield_stage import (
-    _energy_fixture,
-    _resistance_models,
-    _shared_flavor_fixture,
-)
+from tests.test_endfield_stage import _resistance_models
 
 ICON = "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/itemiconbig/x.png"
 BOSS_ICON = "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/monstericonbig/b.png"
@@ -91,6 +89,47 @@ def _rodin(**stage_fields) -> Stage:
     return Stage(**values)
 
 
+def _shared_flavor_stage() -> Stage:
+    """Each depth's mechanics repeat the stage intro before its own flavor line."""
+    summary = "极度危险的协议空间。想要进入其中的话，就做好全方位的准备吧。"
+    poise = StageEnemyPoise(max_value=280.0, damage_scalar=1.75, recover_seconds=11.0)
+    variants = tuple(
+        StageVariant(
+            id=f"trinity-{index}", label=label, sort_order=index, recommended_level=level,
+            mechanics=(f"{summary}\n{flavor}",),
+            enemies=(StageEnemy("trinity", "三位一体", "https://assets.fz.wiki/boss.png", level, hp=hp, attack=attack,
+                                defense=100, article_title="敌人/三位一体", resistances=_resistance_models(),
+                                poise=poise),),
+        )
+        for index, (label, level, hp, attack, flavor) in enumerate(
+            (("一级", 60, 247504, 2395, "“你将重逢毫无情感的毁灭。”"),
+             ("二级", 80, 595357, 3604, "“你将窥见冰冷过去的一角。”")), 1)
+    )
+    return Stage("trinity", "三位一体", ("危境再现/三位一体", "危境再现·三位一体"), "boss_rush", "危境再现", summary, "",
+                 "", StageSourceRef("FZ Wiki", "危境再现/三位一体", "revision-1", "2026-07-24T01:02:03Z"), variants,
+                 BossRushStageDetails("三位一体", "trinity", "危境再现·三位一体", 2, "https://assets.fz.wiki/boss.png"))
+
+
+def _energy_stage(*, include_tables: bool = True) -> Stage:
+    """A one-variant energy deposit; without tables its enemies, waves and rewards are unknown."""
+    summary = "能量淤积于此，激活后会有敌人出现。"
+    if include_tables:
+        enemy = StageEnemy("enemy-1", "碾骨先锋", level=50, count=2, article_title="敌人/碾骨先锋")
+        waves = (StageWave(1, "立即", 1.0, enemy),)
+        details = EnergyDepositStageDetails("四号谷地", "普通", ("无瑕基质·切骨",), ("不知归",), waves)
+        enemies = (enemy,)
+        rewards = (StageReward("无瑕基质·切骨", "无瑕基质·切骨", rarity=5),)
+    else:
+        waves = enemies = rewards = None
+        details = EnergyDepositStageDetails("四号谷地", "普通")
+    variant = StageVariant(id="能量淤积点·供能高地", label="普通", sort_order=1, recommended_level=50,
+                           mechanics=(summary,), enemies=enemies, rewards=rewards, extension=details, waves=waves)
+    return Stage("能量淤积点·供能高地", "供能高地", ("能量淤积点·供能高地", "能量淤积点 供能高地"), "energy_deposit",
+                 "能量淤积点", summary, "四号谷地", "",
+                 StageSourceRef("FZ Wiki", "能量淤积点·供能高地", "revision-1", "2026-07-24T01:02:03Z"), (variant,),
+                 details)
+
+
 def _detail(stage: Stage, index: int = -1) -> StageCardView:
     variants = sorted(stage.variants, key=lambda item: item.sort_order)
     return StageCardView(stage, "detail", variants[index])
@@ -147,7 +186,7 @@ class StageDetailLayoutTests(unittest.TestCase):
         self.assertEqual(card_texts(StageCardView(many, "detail", variants[3])).count("8 个变体"), 1)
 
     def test_variant_mechanics_skip_the_shared_description(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
+        stage = _shared_flavor_stage()
         found = card_texts(StageCardView(stage, "detail", stage.variants[0]))
         self.assertEqual(sum("极度危险的协议空间。" in value for value in found), 1)
         self.assertIn("“你将重逢毫无情感的毁灭。”", found)
@@ -250,14 +289,14 @@ class StageDetailEnemyTests(unittest.TestCase):
         self.assertEqual(found.count("受伤 100%"), 4)
 
     def test_unreachable_enemies_are_reported_as_retryable(self):
-        stage = parse_fz_stage(_energy_fixture())
+        stage = _energy_stage()
         view = StageCardView(stage, "detail", stage.variants[0], unreachable_enemies=("敌人/碾骨先锋",))
         found = card_texts(view)
         self.assertTrue(any("本次未能取得，稍后重试" in value for value in found))
         self.assertIn("第 1 波", found)
 
     def test_unprovided_fields_go_to_the_footer(self):
-        stage = parse_fz_stage(_energy_fixture(include_tables=False))
+        stage = _energy_stage(include_tables=False)
         found = card_texts(StageCardView(stage, "detail", stage.variants[0]))
         self.assertTrue(any(value.startswith("数据来源") and "暂未提供" in value for value in found))
         self.assertNotIn("理智消耗", found)
@@ -312,7 +351,7 @@ class StageDetailOverviewTests(unittest.TestCase):
         self.assertIn("数据来源 AKEData · 发送 /ef 副本 罗丹 四级 查看单个变体", found)
 
     def test_overview_lists_each_variants_own_mechanics(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
+        stage = _shared_flavor_stage()
         found = card_texts(StageCardView(stage, "overview"))
         self.assertIn("各变体机制", found)
         self.assertIn("一级 · 机制特性", found)

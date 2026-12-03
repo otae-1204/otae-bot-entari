@@ -11,12 +11,14 @@ import plugins.endfield.handlers as endfield
 from plugins.endfield.catalog import commands
 from plugins.endfield.rendering import stage_detail
 from plugins.endfield.stages.models import (
+    BossRushStageDetails,
     MonumentStageDetails,
     Stage,
     StageCardView,
     StageCatalogGroup,
     StageCatalogItem,
     StageCatalogView,
+    StageEnemy,
     StageEnemyResistance,
     StageSourceRef,
     StageVariant,
@@ -51,7 +53,6 @@ from plugins.endfield.stages.service import (
     _match_item,
     select_variant,
 )
-from plugins.endfield.stages.fz import _localized, parse_fz_stage
 
 
 def _card_texts(view: StageCardView) -> list[str]:
@@ -79,61 +80,41 @@ def _resistance_models() -> tuple[StageEnemyResistance, ...]:
 from plugins.endfield.providers.registry import source_order
 
 
-def _article(title: str, content: list[dict], *, description: str = "测试说明") -> dict:
-    return {
-        "article": {
-            "title": title,
-            "description": description,
-            "categories": ["副本", "危境再现"] if title.startswith("危境再现/") else ["能量淤积点"],
-            "currentRevisionId": "revision-1",
-            "updatedAt": "2026-07-24T01:02:03Z",
-        },
-        "revision": {
-            "id": "revision-1",
-            "createdAt": "2026-07-24T01:02:03Z",
-            "contentJson": {"type": "doc", "content": content},
-        },
-    }
-
-
-def _boss_fixture() -> dict:
-    depths = []
-    for order, (label, level) in enumerate((("一级", 40), ("二级", 60), ("三级", 80), ("四级", 90)), 1):
-        depths.append(
-            {
-                "dungeonId": f"rodin-{order}",
-                "depthLabel": label,
-                "recommendLv": level,
-                "flavor": f"{label}客观机制说明",
-                "enemies": [
-                    {
-                        "enemyId": "rodin",
-                        "name": "罗丹",
-                        "level": level,
-                        "hp": order * 1000,
-                        "atk": order * 100,
-                        "def": 100,
-                    }
-                ],
-            }
+def _boss_stage() -> Stage:
+    """A four-depth boss stage whose variants carry sort orders 1-4."""
+    variants = tuple(
+        StageVariant(
+            id=f"rodin-{index}",
+            label=label,
+            sort_order=index,
+            recommended_level=level,
+            mechanics=(f"{label}客观机制说明",),
+            enemies=(
+                StageEnemy(
+                    "rodin",
+                    "罗丹",
+                    level=level,
+                    hp=index * 1000,
+                    attack=index * 100,
+                    defense=100,
+                    article_title="敌人/罗丹",
+                ),
+            ),
         )
-    return _article(
-        "危境再现/罗丹",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "hero": {
-                        "bossName": "罗丹",
-                        "intro": "协议空间中的领袖敌人重战关卡。",
-                        "seriesId": "boss-rush-rodin",
-                        "seriesName": "危境再现·罗丹",
-                        "depthCount": 4,
-                    },
-                    "depths": {"depths": depths},
-                },
-            }
-        ],
+        for index, (label, level) in enumerate((("一级", 40), ("二级", 60), ("三级", 80), ("四级", 90)), 1)
+    )
+    return Stage(
+        "boss-rush-rodin",
+        "罗丹",
+        ("危境再现/罗丹", "危境再现·罗丹"),
+        "boss_rush",
+        "危境再现",
+        "协议空间中的领袖敌人重战关卡。",
+        "",
+        "",
+        StageSourceRef("FZ Wiki", "危境再现/罗丹", "revision-1", "2026-07-24T01:02:03Z"),
+        variants,
+        BossRushStageDetails("罗丹", "boss-rush-rodin", "危境再现·罗丹", 4),
     )
 
 
@@ -145,47 +126,6 @@ _RESISTANCE_ROWS = [
     {"element": "Natural", "elementLabel": "自然", "percent": 100.0, "scalar": 1.0, "color": "9EDC23"},
     {"element": "Ether", "elementLabel": "超域", "percent": 100.0, "scalar": 1.0, "color": "A678E8"},
 ]
-
-
-_POISE_GROUP = {
-    "key": "poise",
-    "label": "失衡",
-    "rows": [
-        {"label": "失衡值上限", "value": 280.0, "format": "scalar", "attrType": "MaxPoise"},
-        {
-            "label": "失衡承伤倍率",
-            "value": 1.75,
-            "format": "multiplier",
-            "attrType": "BreakingAttackDamageTakenScalar",
-        },
-        {"label": "失衡恢复时间", "value": 11.0, "format": "seconds", "attrType": "PoiseRecTime"},
-    ],
-}
-
-
-def _enemy_article_fixture(*, knots: list | None = None) -> dict:
-    """A standalone `敌人/<name>` article — the only place poise knots are published."""
-    return {
-        "article": {"title": "敌人/碾骨先锋", "categories": ["敌人", "普通敌人"], "currentRevisionId": "enemy-r1"},
-        "revision": {
-            "id": "enemy-r1",
-            "contentJson": {
-                "type": "doc",
-                "content": [
-                    {"type": "endfieldCardEnemyHero", "attrs": {"name": "碾骨先锋"}},
-                    {
-                        "type": "endfieldCardEnemyStats",
-                        "attrs": {
-                            "curve": [{"level": 1, "hp": 166, "atk": 26, "def": 100}],
-                            "groups": [dict(_POISE_GROUP)],
-                            "poiseKnots": [0.25, 0.5, 0.75] if knots is None else knots,
-                        },
-                    },
-                    {"type": "endfieldCardEnemyResistances", "attrs": {"rows": list(_RESISTANCE_ROWS)}},
-                ],
-            },
-        },
-    }
 
 
 def _akedata_fixture() -> tuple[AkeDataVersion, tuple[dict, ...]]:
@@ -326,284 +266,6 @@ def _balance_resistance_buff() -> dict:
     }
 
 
-def _shared_flavor_fixture() -> dict:
-    """Depth flavor repeats the stage intro, exactly like the live FZ entries."""
-    intro = "极度危险的协议空间。想要进入其中的话，就做好全方位的准备吧。"
-    icon = "https://assets.fz.wiki/boss.png"
-    rows = (("一级", 60, 247504, 2395, "“你将重逢毫无情感的毁灭。”"), ("二级", 80, 595357, 3604, "“你将窥见冰冷过去的一角。”"))
-    depths = [
-        {
-            "dungeonId": f"trinity-{order}",
-            "depthLabel": label,
-            "recommendLv": level,
-            "flavor": f"{intro}\n{quote}",
-            "enemies": [
-                {
-                    "enemyId": "trinity",
-                    "name": "三位一体",
-                    "iconUrl": icon,
-                    "level": level,
-                    "hp": hp,
-                    "atk": atk,
-                    "def": 100,
-                    "resistances": list(_RESISTANCE_ROWS),
-                    "groups": [dict(_POISE_GROUP)],
-                }
-            ],
-        }
-        for order, (label, level, hp, atk, quote) in enumerate(rows, 1)
-    ]
-    return _article(
-        "危境再现/三位一体",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "hero": {
-                        "bossName": "三位一体",
-                        "intro": intro,
-                        "seriesId": "trinity",
-                        "seriesName": "危境再现·三位一体",
-                        "depthCount": 2,
-                        "iconUrl": icon,
-                    },
-                    "depths": {"depths": depths},
-                },
-            }
-        ],
-    )
-
-
-def _energy_fixture(*, include_tables: bool = True) -> dict:
-    content = [
-        {
-            "type": "paragraph",
-            "content": [
-                {"type": "text", "text": "强度：普通 · 推荐等级：50 · 地区：四号谷地"}
-            ],
-        },
-        {
-            "type": "paragraph",
-            "content": [{"type": "text", "text": "能量淤积于此，激活后会有敌人出现。"}],
-        },
-    ]
-    if include_tables:
-        content.extend(
-            [
-                {
-                    "type": "wikiIndexTable",
-                    "attrs": {
-                        "columns": [
-                            {"key": "name"},
-                            {"key": "rarity"},
-                            {"key": "skill"},
-                        ],
-                        "entries": [{"name": "无瑕基质·切骨", "rarity": 5, "skill": "切骨"}],
-                    },
-                },
-                {
-                    "type": "wikiIndexTable",
-                    "attrs": {
-                        "columns": [
-                            {"key": "name"},
-                            {"key": "weaponType"},
-                            {"key": "maxLv"},
-                        ],
-                        "entries": [{"name": "不知归", "weaponType": "单手剑", "maxLv": 90}],
-                    },
-                },
-                {
-                    "type": "wikiIndexTable",
-                    "attrs": {
-                        "columns": [
-                            {"key": "name"},
-                            {"key": "wave"},
-                            {"key": "cond"},
-                            {"key": "count"},
-                            {"key": "level"},
-                        ],
-                        "entries": [
-                            {
-                                "enemyId": "enemy-1",
-                                "name": "碾骨先锋",
-                                "title": "敌人/碾骨先锋",
-                                "wave": 1,
-                                "cond": "立即",
-                                "time": 1,
-                                "count": 2,
-                                "level": 50,
-                            }
-                        ],
-                    },
-                },
-            ]
-        )
-    return _article("能量淤积点·供能高地", content)
-
-
-def _crisis_contract_fixture() -> dict:
-    return _article(
-        "危机合约",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "templateName": "危机合约",
-                    "overview": {"title": "危机合约 重燃测试作战", "intro": "仅展示客观活动规则。"},
-                    "board": {
-                        "activityId": "activity-contract-0",
-                        "contracts": [
-                            {
-                                "tagId": 102801,
-                                "name": {"zh": "队列：萎缩"},
-                                "desc": {"zh": "干员主能力值降低。"},
-                                "score": 1,
-                                "level": 1,
-                                "groupId": 1028,
-                                "lockIds": ["102802"],
-                                "conflictId": "c1028",
-                            }
-                        ],
-                        "unlockRegions": [{"label": "指标集Ⅰ", "score": 1}],
-                        "dungeon": {
-                            "dungeonId": "indie-contract-1",
-                            "recommendLv": 80,
-                            "desc": "包含连续波次战斗。",
-                            "featureDesc": "敌人由天使构成。",
-                            "configs": [
-                                {
-                                    "configId": "standard",
-                                    "label": "标准",
-                                    "waves": [
-                                        {
-                                            "waveIdx": "001",
-                                            "enemies": [
-                                                {"enemyId": "angel", "name": "大角天使", "level": 60},
-                                                {"enemyId": "angel", "name": "大角天使", "level": 60},
-                                            ],
-                                        }
-                                    ],
-                                    "enemies": [
-                                        {
-                                            "enemyId": "angel",
-                                            "name": "大角天使",
-                                            "level": 60,
-                                            "baseAttrs": {"MaxHp": 24750, "Atk": 1198, "Def": 100},
-                                        }
-                                    ],
-                                }
-                            ],
-                        },
-                    },
-                    "levels": {
-                        "title": "等级奖励",
-                        "levels": [
-                            {
-                                "level": 1,
-                                "score": 25,
-                                "rewards": [{"itemId": "coin", "name": {"zh": "晶化硬币"}, "count": 15}],
-                            }
-                        ],
-                    },
-                    "tasks": {
-                        "title": "作战任务",
-                        "groups": [
-                            {
-                                "groupId": "weekly",
-                                "name": {"zh": "每周任务"},
-                                "tasks": [
-                                    {
-                                        "taskId": "task-1",
-                                        "desc": {"zh": "完成指定指标组合。"},
-                                        "rewards": [{"itemId": "coin", "name": {"zh": "晶化硬币"}, "count": 500}],
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                    "shop": {
-                        "title": "机密圣所",
-                        "currencyName": {"zh": "晶化硬币"},
-                        "shops": [
-                            {
-                                "shopId": "shop-1",
-                                "name": {"zh": "常设兑换"},
-                                "goods": [
-                                    {
-                                        "items": [{"itemId": "sticker", "name": {"zh": "贴纸"}, "count": 1}],
-                                        "actualPrice": 200,
-                                        "currencyName": {"zh": "晶化硬币"},
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                },
-            }
-        ],
-    )
-
-
-def _war_echo_fixture() -> dict:
-    return _article(
-        "活动/战争回响/谵妄赛季",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "templateName": "战争回响",
-                    "overview": {
-                        "name": {"zh": "谵妄赛季"},
-                        "desc": "赛季制常驻战斗挑战。",
-                        "ranks": [{"stars": 1}, {"stars": 9}],
-                    },
-                    "cycles": {
-                        "cycles": [
-                            {
-                                "week": 1,
-                                "name": {"zh": "谵妄轮换Ⅰ"},
-                                "themes": [{"groupId": "tower-1", "name": {"zh": "野性旧事"}}],
-                            }
-                        ]
-                    },
-                    "stages": {
-                        "themes": [
-                            {
-                                "groupId": "tower-1",
-                                "name": {"zh": "野性旧事"},
-                                "featureLines": ["击败敌人时恢复技力。"],
-                                "difficulties": [
-                                    {
-                                        "gameId": "tower-normal",
-                                        "star": 1,
-                                        "label": "普通",
-                                        "recommendLv": 60,
-                                        "flavor": "野兽徘徊于战争遗迹。",
-                                        "enemies": [
-                                            {"enemyId": "beast", "name": "撕裂牙兽", "level": 60, "count": 2, "hp": 1000}
-                                        ],
-                                        "waves": [{"wave": 1, "entries": [{"name": "撕裂牙兽", "count": 2}]}],
-                                        "rewards": [{"itemId": "gold", "name": {"zh": "折金票"}, "count": 25000}],
-                                    },
-                                    {
-                                        "gameId": "tower-hard",
-                                        "star": 2,
-                                        "label": "困难",
-                                        "recommendLv": 75,
-                                        "enemies": [],
-                                        "waves": [],
-                                        "rewards": [],
-                                    },
-                                ],
-                            }
-                        ]
-                    },
-                },
-            }
-        ],
-    )
-
-
 class EndfieldStageCommandTests(unittest.TestCase):
     def test_stage_and_dungeon_aliases_are_equivalent(self):
         stage = commands.parse_command("关卡 罗丹 三级")
@@ -649,7 +311,7 @@ class EndfieldStageSourceTests(unittest.TestCase):
 
 
     def test_default_variant_uses_sort_order(self):
-        stage = parse_fz_stage(_boss_fixture())
+        stage = _boss_stage()
         shuffled = Stage(
             stage.id,
             stage.name,
@@ -667,7 +329,7 @@ class EndfieldStageSourceTests(unittest.TestCase):
         self.assertEqual(select_variant(shuffled, "三级").recommended_level, 80)
 
     def test_invalid_variant_lists_valid_labels(self):
-        stage = parse_fz_stage(_boss_fixture())
+        stage = _boss_stage()
         with self.assertRaises(StageVariantNotFound) as raised:
             select_variant(stage, "五级")
         self.assertEqual(raised.exception.valid_labels, ("一级", "二级", "三级", "四级"))
@@ -683,7 +345,6 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
             ),
             "中文关卡",
         )
-        self.assertEqual(_localized({"zh-CN": "中文标题", "en": "English Title"}), "中文标题")
 
     def test_level_script_enemies_are_normalized_as_spawner_instances(self):
         config = _enemy_instance_config(
@@ -2190,7 +1851,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
 
 class EndfieldStageCatalogTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_service_defaults_to_akedata_and_rejects_fz(self):
-        parsed = parse_fz_stage(_boss_fixture())
+        parsed = _boss_stage()
         stage = replace(
             parsed,
             source=StageSourceRef("AkeData", "DungeonSeriesTable/fixture", "ake-r1"),
