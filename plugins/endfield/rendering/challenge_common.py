@@ -589,17 +589,20 @@ def feature_item(content: str, *, diff: bool, note: bool, lifts: DetailLifts, ma
 
 def intel_panel(*, count: str, description: str, entries: Sequence[tuple[str, bool]], diff: Iterable[str],
                 diff_label: str, section: SectionStyle, lifts: DetailLifts, marks: DiffMarks = HARD_MARKS,
-                **extra: Any):
+                legend: str | None = None, hide_empty_description: bool = False, **extra: Any):
     """``.intel-panel``: 「关卡档案」 with the mode on the right; 「关卡描述」 over the description box (--block,
     radius 12, padded 13 / 16, 15/500 at 1.6 --text-2); 「机制特性」 (with 「● x独有」 in --hard on the right
     when this tier has its own rules) over the feature list, 8 apart. Each block 9 between its title and body,
-    the blocks 14 apart."""
+    the blocks 14 apart. ``legend`` replaces 「{diff_label}独有」 (影拓丰碑's ladder tiers: 「本档新增」);
+    ``hide_empty_description`` leaves the description block out when there is none."""
     marked = set(diff)
+    legend_text = legend if legend is not None else f"{diff_label}独有"
     legend = marked and ef.row(
         b.stack(style={"width": 9, "height": 9, "radius": 3, "background": marks.color, "gap": 0, "shrink": 0}),
-        text(f"{diff_label}独有", 14, weight=marks.legend_weight, color=marks.color, wrap=False, lift=lifts.legend),
+        text(legend_text, 14, weight=marks.legend_weight, color=marks.color, wrap=False, lift=lifts.legend),
         gap=7,
     )
+    show_description = bool(description.strip()) or not hide_empty_description
     lines = [line.strip() for line in description.splitlines() if line.strip()] or ["暂无公开描述"]
     desc = b.stack(*(text(line, 15, color="text2", line=1.6, lift=lifts.desc) for line in lines),
                    style={"padding": [13, 16], "radius": 12, "background": "block", "gap": 0})
@@ -609,7 +612,8 @@ def intel_panel(*, count: str, description: str, entries: Sequence[tuple[str, bo
         items = [feature_item("暂无公开机制说明", diff=False, note=True, lifts=lifts)]
     return b.stack(
         section_head("关卡档案", count, section),
-        ef.column(ef.row(text("关卡描述", 17, weight=700, wrap=False, lift=lifts.h3)), desc, gap=9),
+        ef.column(ef.row(text("关卡描述", 17, weight=700, wrap=False, lift=lifts.h3)), desc, gap=9)
+        if show_description else None,
         ef.column(ef.row(text("机制特性", 17, weight=700, wrap=False, lift=lifts.h3), ef.spacer(), legend or None),
                   # 8 in the design; its 15px lines are 23.4 high, takumi's round up to 23.5: 0.2 less per
                   # gap keeps a list of mostly two-line items as tall as the design's.

@@ -94,7 +94,10 @@ def _best_cleared_html(tiers, order, label_of) -> tuple[str, str]:
 
 
 def _monument_stage_context(group, dungeon):
-    """取回同关的普通/苦难两档，以及它在本主题里的序号。"""
+    """取回同关的普通/苦难两档，以及它在本主题里的序号；阶梯主题取回同一首领的全部档与首领序号。"""
+    for index, ladder in enumerate(getattr(group, "ladders", ()), 1):
+        if any(item is dungeon or (item.id and item.id == dungeon.id) for item in ladder.tiers):
+            return ladder.tiers, index, len(group.ladders)
     for index, pair in enumerate(group.stages, 1):
         if any(item.id == dungeon.id or item.name == dungeon.name for item in pair):
             return pair, index, len(group.stages)

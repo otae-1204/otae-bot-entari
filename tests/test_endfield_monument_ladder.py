@@ -96,3 +96,73 @@ class MonumentLadderParsingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MonumentLadderCardTests(unittest.TestCase):
+    def setUp(self):
+        from plugins.endfield.account.challenge.models import ChallengeIdentity
+        from plugins.endfield.rendering import challenge_common as cc
+
+        self.payload = parse_monument(_payload())
+        self.identity = ChallengeIdentity(nickname="测试", server_name="国服", uid="****0001")
+        self.art = cc.ChallengeArt()
+
+    def dump(self, document) -> str:
+        return document.model_dump_json(by_alias=True)
+
+    def test_overview_shows_bosses_tiers_and_key_records(self):
+        from plugins.endfield.rendering import monument, monument_ladder
+
+        group = self.payload.groups[0]
+        text = self.dump(monument.overview_document(self.identity, self.payload, group, self.art))
+        for expected in ("暴君武装", "关卡记录", "2 个首领 · 16 档", "凶行揭明·三位一体", "凶行揭明·聂菲斯", "最高",
+                         "8/8", "4/8", "Lv100", "推荐等级 60", "敌人 Lv60 – 100", "01:03", "01:05", "01:08",
+                         "三位一体", "Ⅷ", "深林呓语", "普通", monument_ladder.KEY_DONE):
+            self.assertIn(expected, text)
+        self.assertNotIn("苦难独有", text)
+
+    def test_boss_not_open_yet_is_greyed_with_its_date(self):
+        from plugins.endfield.rendering import monument_ladder
+
+        ladder = self.payload.groups[0].ladders[1]
+        self.assertTrue(monument_ladder.opens(ladder, now_ts=ladder.open_ts - 10).endswith("开放"))
+        self.assertEqual(monument_ladder.opens(ladder, now_ts=ladder.open_ts + 10), "")
+        locked = self.dump(monument_ladder.boss_block(2, ladder, self.art, now_ts=ladder.open_ts - 10))
+        self.assertIn("开放", locked)
+        self.assertNotIn("未通关", locked)            # no record slots for a boss not open
+        self.assertEqual(monument_ladder.summary(self.payload.groups[0], now_ts=ladder.open_ts - 10)[1][1], "Ⅳ")
+
+    def test_detail_marks_what_the_tier_adds(self):
+        from plugins.endfield.rendering import monument, monument_ladder
+
+        group = self.payload.groups[0]
+        raw = _payload()
+        tiers = raw["indieHardGroups"][0]["dungeonGroups"][0]["dungeons"]
+        for tier in tiers:
+            tier["feature"] = " - 规则一。" + ("\n - 规则二。" if tier["difficultyLevel"] >= 5 else "")
+        group = parse_monument(raw).groups[0]
+        fifth = group.ladders[0].tiers[4]
+        self.assertEqual(monument_ladder._new_rules(fifth, group.ladders[0]), ("规则二",))
+        self.assertEqual(monument_ladder._new_rules(group.ladders[0].tiers[0], group.ladders[0]), ())
+        text = self.dump(monument.detail_document(self.identity, group, fifth, self.art))
+        for expected in ("本首领阶梯", "已通关 8/8", "本档新增", "第 Ⅴ 档", "关键档", "首领 01/02", "本档最佳用时",
+                         "01:05"):
+            self.assertIn(expected, text)
+        self.assertNotIn("关卡描述", text)               # ladder stages have no description
+        self.assertNotIn("苦难独有", text)
+        # A cleared tier without a record (non-key tiers) reads 「已通关」.
+        second = self.dump(monument.detail_document(self.identity, group, group.ladders[0].tiers[1], self.art))
+        self.assertIn("已通关", second)
+        self.assertNotIn("用时未返回", second)
+
+    def test_history_page_and_urls(self):
+        from plugins.endfield.rendering import monument
+
+        text = self.dump(monument.history_document(self.identity, self.payload.groups, self.art, page=1,
+                                                   page_count=1))
+        self.assertIn("凶行揭明·三位一体", text)
+        self.assertIn("12", text)
+        self.assertTrue(monument.history_has_records(self.payload.groups))
+        group = self.payload.groups[0]
+        self.assertIsInstance(monument.overview_urls(self.payload, group), list)
+        self.assertEqual(monument.detail_urls(group, group.ladders[0].tiers[2]), [])  # no avatar / enemy urls

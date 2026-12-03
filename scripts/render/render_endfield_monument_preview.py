@@ -283,6 +283,92 @@ PRIVATE = draw.ChallengeIdentity(nickname="夜岚", uid="1120917341024", server_
                                  updated_at="2026-11-21 10:20")
 
 #: name → (description, payload, view, options)
+# --- ladder themes (1.7 暴君武装) -------------------------------------------------------------------------------
+# Structure as the Skland indie-hard endpoint returns it (2026-12-03); rules are AKEData 1.7.2's 三位一体 tiers
+# (each tier adds one), records made up. Poster, medal and boss art are the public images that response named,
+# downloaded once into output/monument-card/remote (``--offline``: missing).
+
+LADDER_ART = {
+    "asset://poster/h09": "https://bbs.hycdn.cn/image/2026/12/02/c0ae1e7c5e59d9f548bc5a14b75903ad.png",
+    "asset://medal/h09": "https://bbs.hycdn.cn/image/2026/11/19/b03bdb6d34916b545b2b050ad0d1f7e4.png",
+    "asset://enemy/trinit": "https://bbs.hycdn.cn/image/2026/01/19/37af21edb9a74501334cae3a05d17c10.png",
+}
+LADDER_RULES = [
+    "- 便携工具新增功能：使用便捷工具键后，在主控干员位置创造一棵<@ba.key>源石树苗</>，干员处于"
+    "<@ba.key>源石树苗</>保护范围内时免疫所有伤害。\n - 锚点冲击波无法被闪避。",
+    "- 三位一体每次进入失衡状态时，移除自身全部<@ba.key>法术附着</>和<@ba.phy>破防</>并永久提高一定攻击力。",
+    "- <@ba.key>搜查形态</>中，三位一体会召唤更强大的天使。",
+    "- 三位一体每次重组时永久提高自身最大生命值与失衡值上限。",
+    "- 任意干员施放战技、连携技累计<@ba.key>3</>次后，三位一体会向主控干员施放<@ba.key>1</>颗陨石。",
+    "- <@ba.key>诡计形态</>中，三位一体的技能大幅强化。",
+    "- 三位一体累计施放<@ba.key>3</>颗陨石后，会施放终极技能对主控干员造成巨额伤害，该伤害无法被闪避。",
+    "- <@ba.key>无法进行极限闪避</>。",
+]
+LADDER_NOTES = "\n\n <@ba.info>- 禁止使用战术物品和消耗品。</>\n <@ba.info>- 敌人所有属性抗性被调整至相同。</>"
+LADDER_RECOMMEND = [60, 60, 60, 75, 75, 90, 90, 90]
+LADDER_ENEMY = [60, 65, 70, 75, 80, 90, 95, 100]
+ROMAN = "ⅠⅡⅢⅣⅤⅥⅦⅧ"
+ABILITY = "拥有三种形态。突袭形态：持续发动近战攻击；搜查形态：召唤天使协同作战；锚点形态：释放无法闪避的锚点冲击波。"
+
+
+def _ladder_tier(boss: str, boss_key: str, level: int, passed: bool, seconds: int, team) -> dict:
+    tier = {"id": f"indie_hard0{boss_key}_n{level}", "name": f"凶行揭明·{boss}{ROMAN[level - 1]}",
+            "isPass": passed, "bestRecord": None, "desc": "",
+            "feature": " " + "\n ".join(LADDER_RULES[:level]) + LADDER_NOTES,
+            "enemies": [{"id": boss_key, "name": boss, "level": LADDER_ENEMY[level - 1],
+                         "imageUrl": "asset://enemy/trinit" if boss == "三位一体" else "", "ability": ABILITY}],
+            "recommendLevel": LADDER_RECOMMEND[level - 1], "difficultyLevel": level, "isUnlocked": True}
+    if seconds:
+        tier["bestRecord"] = _record(team, 1796500000 + level * 3600, seconds)
+    return tier
+
+
+def _ladder_boss(boss: str, key: str, cleared: int, times: dict[int, int], open_ts: int) -> dict:
+    return {"normalDungeon": None, "hardDungeon": None, "id": f"indie_group_h{key}", "name": boss,
+            "dungeons": [_ladder_tier(boss, key, level, level <= cleared, times.get(level, 0) if level <= cleared
+                                      else 0, TEAMS[level % 4]) for level in range(1, 9)],
+            "openAtTs": str(open_ts), "keyDifficultyLevels": [3, 5, 8]}
+
+
+def ladder_raw(*, second_open: bool = True) -> dict:
+    """暴君武装 as the current theme (三位一体 all eight tiers, 聂菲斯 four or not open yet) before the design's."""
+    opened = int(time.time()) - 86400
+    bosses = [_ladder_boss("三位一体", "34", 8, {3: 72, 5: 118, 8: 243}, opened),
+              _ladder_boss("聂菲斯", "35", 4 if second_open else 0, {3: 95},
+                           opened if second_open else int(time.time()) + 13 * 86400)]
+    base = design_raw()
+    for group in base["indieHardGroups"]:
+        group["isInActivity"] = False
+    ladder = {"id": "indie_group_h09", "name": "暴君武装", "activityName": "限时挑战", "pic": "asset://poster/h09",
+              "isInActivity": True, "activityStartTs": str(opened), "activityEndTs": str(opened + 42 * 86400),
+              "seriesType": "INDIE_HARD_SERIES_TYPE_STAGE_LADDER",
+              "achieve": {"level": 0, "isPlated": False, "achievementData": {
+                  "id": "achv_bat_hard_9", "name": "“暴君之怒”", "initIcon": "asset://medal/h09",
+                  "platedIcon": "asset://medal/h09"}},
+              "dungeonGroups": bosses}
+    return {"indieHardGroups": [ladder, *base["indieHardGroups"]]}
+
+
+def ladder_art(contents: dict[str, bytes]) -> None:
+    folder = ROOT / "output/monument-card/remote"
+    for name, url in LADDER_ART.items():
+        cached = folder / url.rsplit("/", 1)[-1]
+        if not cached.is_file() and not OFFLINE:
+            import httpx
+
+            try:
+                response = httpx.get(url, timeout=20, follow_redirects=True)
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                print(f"image unavailable {name}: {exc}")
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(response.content)
+        if cached.is_file():
+            contents[name] = cached.read_bytes()
+
+
+OFFLINE = False
 CASES: dict[str, tuple[str, Any, str, dict]] = {}
 
 
@@ -314,6 +400,14 @@ def _cases() -> dict:
                     {"stage": 0, "tier": 1, "identity": MENTION}),
         "private-uid": ("私聊（完整 UID）· 历史第 2 / 2 页", design_raw, "history-page",
                         {"page": 2, "identity": PRIVATE}),
+        "ladder-overview": ("阶梯主题（暴君武装）· 总览：两个首领都开放", ladder_raw, "overview", {}),
+        "ladder-locked": ("阶梯主题 · 总览：第二个首领未开放", lambda: ladder_raw(second_open=False), "overview", {}),
+        "ladder-detail-key": ("阶梯主题 · 单关：第 Ⅴ 档（关键档、已通关、本档新增一条）", ladder_raw, "detail",
+                              {"stage": 0, "tier": 4}),
+        "ladder-detail-open": ("阶梯主题 · 单关：第 Ⅶ 档（未通关）", ladder_raw, "detail", {"stage": 0, "tier": 6}),
+        "ladder-detail-first": ("阶梯主题 · 单关：聂菲斯第 Ⅰ 档（无下一档对比、无敌人图）", ladder_raw, "detail",
+                                {"stage": 1, "tier": 0}),
+        "ladder-history": ("阶梯主题 · 历史第 1 页（阶梯主题 + 旧主题）", ladder_raw, "history-page", {"page": 1}),
     }
 
 
@@ -331,12 +425,17 @@ def build_case(name: str):
             pair[key].update(desc="", feature="", enemies=[])
     payload = draw.parse_monument(raw)
     art = art_for(raw, missing=options.get("missing", False))
+    if not options.get("missing"):
+        ladder_art(art.contents)
     identity = options.get("identity", IDENTITY)
     if view == "overview":
         return description, [(card.overview_document(identity, payload, payload.current(), art), card.OVERVIEW_WIDTH)]
     if view == "detail":
         group = payload.groups[0]
-        dungeon = group.stages[options["stage"]][options["tier"]]
+        if group.is_ladder:
+            dungeon = group.ladders[options["stage"]].tiers[options["tier"]]
+        else:
+            dungeon = group.stages[options["stage"]][options["tier"]]
         return description, [(card.detail_document(identity, group, dungeon, art), card.WIDTH)]
     pages = payload.history_pages()
     if view == "history-page":
@@ -374,7 +473,10 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", type=Path, default=ROOT / "output/monument-card")
     parser.add_argument("--cases", nargs="*", choices=list(CASES), default=list(CASES))
+    parser.add_argument("--offline", action="store_true", help="do not download the ladder theme's images")
     args = parser.parse_args()
+    global OFFLINE
+    OFFLINE = args.offline
     args.output_dir.mkdir(parents=True, exist_ok=True)
     reports = {}
     try:

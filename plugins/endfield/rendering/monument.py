@@ -113,19 +113,22 @@ def is_current(item: MonumentGroup, current: MonumentGroup | None) -> bool:
 
 
 def history_has_records(groups: Sequence[MonumentGroup]) -> bool:
-    return any(item.passed or item.record.available for group in groups for pair in group.stages for item in pair)
+    return any(item.passed or item.record.available for group in groups for item in group.dungeons)
 
 
 def overview_urls(payload: MonumentPayload, group: MonumentGroup) -> list[str]:
     urls = [group.pic_url, medal_url(group)]
-    for pair in group.stages:
-        for dungeon in pair:
-            if dungeon.passed:
-                urls.extend(member.avatar_url for member in dungeon.record.members[:4])
+    for dungeon in group.dungeons:
+        if dungeon.passed:
+            urls.extend(member.avatar_url for member in dungeon.record.members[:4])
     return [url for url in urls if url]
 
 
 def detail_urls(group: MonumentGroup, dungeon: MonumentDungeon) -> list[str]:
+    if group.is_ladder:
+        from . import monument_ladder
+
+        return monument_ladder.detail_urls(dungeon)
     urls: list[str] = []
     for item in _monument_stage_context(group, dungeon)[0]:
         if item.passed:
@@ -138,10 +141,9 @@ def history_urls(groups: Sequence[MonumentGroup]) -> list[str]:
     urls: list[str] = []
     for group in groups:
         urls.append(medal_url(group))
-        for pair in group.stages:
-            for dungeon in pair:
-                if dungeon.passed:
-                    urls.extend(member.avatar_url for member in dungeon.record.members[:4])
+        for dungeon in group.dungeons:
+            if dungeon.passed:
+                urls.extend(member.avatar_url for member in dungeon.record.members[:4])
     return [url for url in urls if url]
 
 
@@ -406,6 +408,9 @@ def overview_document(identity: ChallengeIdentity, payload: MonumentPayload, gro
     groups = list(payload.groups)
     hist_rows = max(1, math.ceil(len(groups) / 4))
     hist_height = 20 + 28 + 12 + hist_rows * 77 + (hist_rows - 1) * 12 + 22
+    ladder = None
+    if group.is_ladder:
+        from . import monument_ladder as ladder
     natural_rows = len(stages) * 102 - (1 if stages else 0)
     fixed = 24 + 28 + 8 + 41 + 8 + 16
     # ``.stage-row{flex:1}``: when the rail is taller the rows share its height evenly (equal heights even when
@@ -418,15 +423,26 @@ def overview_document(identity: ChallengeIdentity, payload: MonumentPayload, gro
             for index, pair in enumerate(stages, 1)]
     stage_list = ef.column(*rows, grow=1) if rows else ef.empty_block("这个主题还没有关卡")
 
-    stages_panel = b.stack(
-        cc.section_head("关卡记录", f"{len(stages)} 关 · {group.total_stages} 档", OVERVIEW_SECTION),
-        _table_head(table, size=16, padding=[10, 10], tier_pad=2),
-        stage_list,
-        style={"background": "panel", "radius": 18, "shadow": "panel", "padding": [24, 26, 16, 26], "gap": 8,
-               "grow": 1},
-    )
+    if ladder is not None:
+        stages_panel = ladder.stages_panel(group, art)
+    else:
+        stages_panel = b.stack(
+            cc.section_head("关卡记录", f"{len(stages)} 关 · {group.total_stages} 档", OVERVIEW_SECTION),
+            _table_head(table, size=16, padding=[10, 10], tier_pad=2),
+            stage_list,
+            style={"background": "panel", "radius": 18, "shadow": "panel", "padding": [24, 26, 16, 26], "gap": 8,
+                   "grow": 1},
+        )
     card_width = (table.width - 3 * 12) / 4
-    cards = [_history_card(item, is_current(item, current), card_width) for item in groups]
+
+    def history_card(item: MonumentGroup):
+        if item.is_ladder:
+            from . import monument_ladder
+
+            return monument_ladder.history_card(item, is_current(item, current), card_width)
+        return _history_card(item, is_current(item, current), card_width)
+
+    cards = [history_card(item) for item in groups]
     hist_panel = b.stack(
         cc.section_head("历届主题", f"{len(groups)} 期", OVERVIEW_SECTION),
         ef.column(*(ef.row(*cards[start:start + 4], gap=12, align="stretch") for start in range(0, len(cards), 4)),
@@ -435,7 +451,7 @@ def overview_document(identity: ChallengeIdentity, payload: MonumentPayload, gro
     )
     rail = b.stack(
         b.stack(_poster_node(art, group.pic_url), style={"padding": [6, 0, 4, 0], "gap": 0}),
-        _progress(group),
+        ladder.progress(group) if ladder is not None else _progress(group),
         style={"background": "panel", "radius": 18, "shadow": "panel", "gap": 0, "width": RAIL, "shrink": 0},
     )
     body = ef.row(rail, ef.column(stages_panel, hist_panel, gap=GRID_GAP, grow=1, minWidth=0),
@@ -484,6 +500,10 @@ def _tier_record(dungeon: MonumentDungeon, current: bool) -> TierRecord:
 
 def detail_document(identity: ChallengeIdentity, group: MonumentGroup, dungeon: MonumentDungeon,
                     art: ChallengeArt) -> PortableDocument:
+    if group.is_ladder:
+        from . import monument_ladder
+
+        return monument_ladder.detail_document(identity, group, dungeon, art)
     pair, position, total = _monument_stage_context(group, dungeon)
     label = _monument_difficulty_label(dungeon.difficulty)
     figure, note = _best_cleared_html(pair, ("hard", "normal"), _monument_difficulty_label)
@@ -541,8 +561,7 @@ def _history_group(group: MonumentGroup, art: ChallengeArt):
     14, the name 25/800 with 「当期」, 4 above the period 15/500 --text-3; 「6/8」 36/800 with 「/8」 20/600
     --text-3 on the right; 12 below it a 1px --line-soft line. Then the table."""
     table = HISTORY_TABLE
-    cleared = sum(1 for pair in group.stages for item in pair if item.passed)
-    slots = sum(len(pair) for pair in group.stages)
+    cleared, slots = group.passed_stages, group.total_stages
     medal = cc.shadowed_image(art, medal_url(group), size=62, dy=3, blur=6, alpha=0.20, color=(23, 27, 31))
     title = ef.row(text(group.name or "未命名主题", 25, weight=700, max_lines=1, shrink=1, minWidth=0,
                         lift=lift("hg_name")),
@@ -559,6 +578,11 @@ def _history_group(group: MonumentGroup, art: ChallengeArt):
     rows = [_table_row(index, pair, table, art, idx_size=19, name_size=19, name_gap=3, reco_prefix="推荐 Lv.",
                        pad_y=12, last=index == len(stages), height=None)
             for index, pair in enumerate(stages, 1)]
+    if group.is_ladder:
+        from . import monument_ladder
+
+        return b.stack(head, monument_ladder.history_body(group, art), style={
+            "background": "panel", "radius": 18, "shadow": "panel", "padding": [22, 24, 12, 24], "gap": 10})
     return b.stack(
         head,
         _table_head(table, size=15, padding=[6, 8, 9, 8], tier_pad=0),
