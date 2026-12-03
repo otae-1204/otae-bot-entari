@@ -196,9 +196,6 @@ class BiliStore:
         )
         conn.commit()
 
-    async def migrate_legacy_if_needed(self) -> None:
-        await self._run(self._migrate_legacy_if_needed_sync)
-
     def _migrate_legacy_if_needed_sync(self) -> None:
         conn = self._connection()
         if self._get_meta_sync("legacy_migrated") == "1" or not self.legacy_db_path.exists():
@@ -261,9 +258,6 @@ class BiliStore:
     async def get_live_target_by_room(self, room_id: str) -> TargetInfo | None:
         return await self._run(self._get_live_target_by_room_sync, room_id)
 
-    async def list_targets(self, kind: str | None = None) -> list[TargetInfo]:
-        return await self._run(self._list_targets_sync, kind)
-
     async def list_active_targets(self, kind: str | None = None) -> list[TargetInfo]:
         return await self._run(self._list_active_targets_sync, kind)
 
@@ -322,14 +316,6 @@ class BiliStore:
             (KIND_LIVE, str(room_id)),
         ).fetchone()
         return self._row_to_target(row) if row else None
-
-    def _list_targets_sync(self, kind: str | None = None) -> list[TargetInfo]:
-        conn = self._connection()
-        if kind:
-            rows = conn.execute("SELECT * FROM targets WHERE kind = ? ORDER BY name, uid", (kind,)).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM targets ORDER BY kind, name, uid").fetchall()
-        return [self._row_to_target(row) for row in rows]
 
     def _list_active_targets_sync(self, kind: str | None = None) -> list[TargetInfo]:
         sql = """
@@ -417,22 +403,11 @@ class BiliStore:
 
     # --- seen items -------------------------------------------------------
 
-    async def mark_seen(self, kind: str, uid: str, item_id: str, published_at: int) -> None:
-        await self._run(self._mark_seen_sync, kind, uid, item_id, published_at)
-
     async def has_seen(self, kind: str, uid: str, item_id: str) -> bool:
         return await self._run(self._has_seen_sync, kind, uid, item_id)
 
     async def seen_ids(self, kind: str, uid: str, item_ids: Iterable[str]) -> set[str]:
         return await self._run(self._seen_ids_sync, kind, uid, list(item_ids))
-
-    def _mark_seen_sync(self, kind: str, uid: str, item_id: str, published_at: int) -> None:
-        conn = self._connection()
-        conn.execute(
-            "INSERT OR IGNORE INTO seen_items(kind, uid, item_id, published_at) VALUES(?, ?, ?, ?)",
-            (kind, uid, item_id, int(published_at or 0)),
-        )
-        conn.commit()
 
     def _has_seen_sync(self, kind: str, uid: str, item_id: str) -> bool:
         row = self._connection().execute(

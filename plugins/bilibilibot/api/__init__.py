@@ -202,12 +202,6 @@ class BiliApi:
     async def _live_user(self, uid: str) -> dict[str, Any]:
         return await live_api.live_user(self.session, uid)
 
-    @staticmethod
-    def _live_start_timestamp(live: dict[str, Any]) -> int:
-        # Bilibili's live_time is a Beijing wall-clock string, independent of the
-        # bot host's timezone; api.live owns the parsing rule.
-        return live_api.live_start_timestamp(live)
-
     async def resolve_live_by_uid(self, uid: str) -> TargetInfo:
         """Resolve a live target from an explicit UID, never from a room number.
 
@@ -287,23 +281,6 @@ class BiliApi:
             room_id=str(target.room_id or live.get("room_id") or ""),
             published_at=int(time.time()),
             live_started_at=live_api.live_start_timestamp(live),
-        )
-
-    async def latest_live_state(self, target: TargetInfo) -> TargetInfo:
-        card = await self.live_card(target)
-        return TargetInfo(
-            KIND_LIVE,
-            target.uid,
-            name=target.name,
-            room_id=card.room_id,
-            avatar_url=target.avatar_url,
-            # Derive the state from card_type so display-only badge copy can never
-            # flip the subscription transition that drives notifications and timing.
-            is_live=card.card_type == "live_on",
-            last_title=card.title,
-            last_cover=card.cover_url,
-            live_started_at=card.live_started_at,
-            live_last_seen_at=card.published_at if card.card_type == "live_on" else 0,
         )
 
     # --- space --------------------------------------------------------------
@@ -399,15 +376,6 @@ class BiliApi:
             ),
         )
 
-    def _bvid_from_card(self, card: BiliCard) -> str:
-        return space_api.bvid_from_card(card)
-
-    def _bvid_from_url(self, url: str) -> str:
-        return space_api.bvid_from_url(url)
-
-    def _compact_error(self, exc: Exception | None) -> str:
-        return space_api.compact_error(exc)
-
     async def _within(self, label: str, deadline: float | None, awaitable_factory):
         """Run one step under the chain's absolute deadline (a loop.time() value)."""
         return await space_api.within(label, deadline, awaitable_factory)
@@ -473,15 +441,6 @@ class BiliApi:
 
     def _rss_card_to_dynamic_item(self, card: BiliCard, uid: str) -> dict[str, Any]:
         return space_api.rss_card_to_dynamic_item(card, uid)
-
-    def _parse_rss_first_item(self, xml_text: str) -> dict[str, Any]:
-        return rsshub_api.parse_first_item(xml_text)
-
-    def _clean_rsshub_author_title(self, value: str) -> str:
-        return rsshub_api.clean_author_title(value)
-
-    def _merge_rsshub_base_urls(self, configured: list[str] | None) -> list[str]:
-        return rsshub_api.merge_base_urls(configured)
 
     # --- links --------------------------------------------------------------
 

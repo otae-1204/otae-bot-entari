@@ -7,8 +7,6 @@ refreshing and listing, plus the chat link preview. Polling lives in
 
 from __future__ import annotations
 
-from typing import Iterable
-
 from loguru import logger
 
 from otae_bot.messaging.media import png
@@ -230,8 +228,3 @@ class BiliService:
 
     async def card_to_segment(self, card: BiliCard):
         return png(await draw_bili_card(card))
-
-
-def kind_names(kinds: Iterable[str]) -> list[str]:
-    service = {KIND_LIVE: "直播", KIND_VIDEO: "视频", KIND_DYNAMIC: "动态"}
-    return [service.get(kind, kind) for kind in kinds]
