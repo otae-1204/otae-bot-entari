@@ -9,8 +9,10 @@ Visual language:
   - Night (20:00-05:59): Snowy Peaks Aurora (#111822) / Lush Caves (#121b19), alternating by hour
 - 100% ``Minecraft AE`` (``assets/font/mc.ttf``) snapped to 16 / 24 / 32 logical px with exact PIL font-metric
   overflow protection (adaptive title downsizing, 2-line wrap, exact pixel ellipsis with ASCII ``...``).
-- Zero external asset fetches: server favicons, signal icons, biome backdrops, crowns, and deterministic pixel
-  player heads are all rendered locally and embedded as cached data URIs.
+- Server favicons, signal icons, biome backdrops, crowns, and deterministic pixel player heads are rendered locally
+  and embedded as cached data URIs. The online-players card additionally shows real skin heads of online-mode
+  players (fetched up front by ``draw_server_players`` within a short budget); any player without one keeps the
+  local pixel head.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import hashlib
 import io
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,8 @@ from afterglow_frame import BrandTheme, PortableDocument
 from afterglow_frame import builders as b
 
 from otae_bot.infrastructure.rendering.afterglow import data_uri, render_png
+
+from ..avatars import fetch_player_heads
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ASSETS = PROJECT_ROOT / "assets/image/minecraft_plugin"
@@ -516,6 +520,31 @@ def player_head_icon(name: str, size: int = 28) -> str:
     return _to_png_uri(img.resize((size * PIXEL_RATIO, size * PIXEL_RATIO), Image.NEAREST))
 
 
+# A skin head is 8x8 (mc-heads.net ``/avatar/<uuid>/8``); anything far larger is not one.
+_MAX_HEAD_EDGE = 512
+
+
+@lru_cache(maxsize=256)
+def skin_head_icon(raw: bytes, size: int = 28) -> str:
+    """Real skin head bytes, nearest-scaled to stay crisp. Raises OSError/ValueError on bad images."""
+    with Image.open(io.BytesIO(raw)) as src:
+        if max(src.size) > _MAX_HEAD_EDGE or min(src.size) < 1:
+            raise ValueError("not a skin head")
+        img = src.convert("RGBA")
+    return _to_png_uri(img.resize((size * PIXEL_RATIO, size * PIXEL_RATIO), Image.NEAREST))
+
+
+def player_avatar(name: str, size: int, heads: Mapping[str, bytes] | None = None) -> str:
+    """The player's real skin head when one was fetched, else the local pixel head."""
+    raw = heads.get(name) if heads else None
+    if raw:
+        try:
+            return skin_head_icon(raw, size)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass
+    return player_head_icon(name, size)
+
+
 def _data(info: dict) -> dict:
     raw = info.get("data")
     return raw if isinstance(raw, dict) else {}
@@ -918,6 +947,7 @@ def players_document(
     *,
     biome: str | None = None,
     now: datetime.datetime | None = None,
+    heads: Mapping[str, bytes] | None = None,
 ) -> PortableDocument:
     biome_key = _resolve_biome(biome, now)
     cfg = BIOMES[biome_key]
@@ -1037,7 +1067,7 @@ def players_document(
         name_budget = max(80.0, chip_w - 24 - 28 - 10 - 6)
         chips = [
             row(
-                b.image(player_head_icon(p_name, 28), alt="", fit="fill", style={"width": 28, "height": 28, "radius": 6, "shrink": 0}),
+                b.image(player_avatar(p_name, 28, heads), alt="", fit="fill", style={"width": 28, "height": 28, "radius": 6, "shrink": 0}),
                 mc_text(fit_text(p_name, 16, name_budget), size=16, color=cfg["name"], shadow=cfg["shadow"], grow=1, minWidth=0),
                 gap=10,
                 align="center",
@@ -1237,7 +1267,13 @@ async def draw_server_players(
     biome: str | None = None,
     now: datetime.datetime | None = None,
 ) -> bytes:
-    return await render(players_document(info, biome=biome, now=now), label="players")
+    data = _data(info)
+    heads: dict[str, bytes] = {}
+    if _online(info) and not data.get("players_hidden"):
+        shown = [str(n) for n in (data.get("players") or [])][:MAX_PLAYER_CHIPS]
+        uuids = data.get("player_uuids") if isinstance(data.get("player_uuids"), dict) else {}
+        heads = await fetch_player_heads({n: uuids[n] for n in shown if n in uuids})
+    return await render(players_document(info, biome=biome, now=now, heads=heads), label="players")
 
 
 async def draw_player_leaderboard(

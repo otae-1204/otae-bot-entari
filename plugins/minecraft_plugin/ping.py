@@ -36,6 +36,23 @@ def _extract_player_sample(players_data: dict) -> tuple[list[str], bool]:
     return players, bool(sample) and anonymous_count > 0 and not players
 
 
+def _extract_player_uuids(players_data: dict) -> dict[str, str]:
+    """{玩家名: sample 里给的 UUID 原文}，同名取第一个；是否正版由取头像时判断。"""
+    sample = players_data.get("sample") if isinstance(players_data, dict) else None
+    if not isinstance(sample, list):
+        return {}
+    uuids: dict[str, str] = {}
+    for item in sample:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        raw_id = item.get("id")
+        if not name or name.casefold() in ANONYMOUS_PLAYER_NAMES or not isinstance(raw_id, str):
+            continue
+        uuids.setdefault(name, raw_id.strip())
+    return uuids
+
+
 def _lookup_and_status(server_address: str, server_type: str) -> dict:
     """同步执行 mcstatus 查询（在 asyncio.to_thread 中运行）"""
     if server_type == "java":
@@ -92,6 +109,7 @@ async def ping(server_address: str, server_type: str = "java") -> dict:
             "favicon": favicon,
             "server_type": server_type,
             "players": players,
+            "player_uuids": _extract_player_uuids(status.get("players", {})),
             "players_hidden": players_hidden,
             "latency": latency,
             "protocol": status.get('version', {}).get('protocol', 0),

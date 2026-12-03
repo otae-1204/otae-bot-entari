@@ -53,6 +53,31 @@ def favicon() -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+def skin_head(skin, hair, eyes) -> bytes:
+    """A synthetic 8x8 skin head, standing in for one fetched from mc-heads.net."""
+    from PIL import Image
+
+    image = Image.new("RGBA", (8, 8), (*skin, 255))
+    px = image.load()
+    for x in range(8):
+        px[x, 0] = px[x, 1] = (*hair, 255)
+    px[0, 2] = px[7, 2] = (*hair, 255)
+    px[1, 4] = px[6, 4] = (255, 255, 255, 255)
+    px[2, 4] = px[5, 4] = (*eyes, 255)
+    px[3, 6] = px[4, 6] = (120, 70, 50, 255)
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+SKIN_HEADS = {
+    "Steve": skin_head((188, 132, 98), (60, 40, 26), (72, 92, 190)),
+    "Alex": skin_head((236, 196, 160), (214, 120, 40), (62, 148, 70)),
+    "Notch_": skin_head((196, 146, 110), (40, 30, 24), (80, 60, 160)),
+    "jeb_": skin_head((230, 190, 160), (150, 90, 40), (40, 140, 170)),
+}
+
+
 PLAYERS = [
     "Steve", "Alex", "Notch_", "Herobrine", "Dinnerbone", "jeb_",
     "Grumm", "Kingbdogz", "Marc", "Agnes", "Cory", "苦力怕爱好者",
@@ -103,6 +128,8 @@ async def main() -> None:
         "list-aurora": cards.draw_server_list([SURVIVAL, CREATIVE, LOBBY, MODDED], "测试群", biome="aurora_night"),
         "list-long": cards.draw_server_list([long_server, MODDED], "星际和平公司终末地分部・Minecraft 多人生存建筑养老联机大群 (二群)", biome="aurora_night"),
         "players-lush": cards.draw_server_players(SURVIVAL, biome="lush_night"),
+        # Online-mode players with fetched skin heads; the rest keep local pixel heads.
+        "players-skins": cards.render(cards.players_document(SURVIVAL, biome="cherry_morning", heads=SKIN_HEADS), label="players"),
         "players-empty": cards.draw_server_players(LOBBY, biome="plains_afternoon"),
         "players-offline": cards.draw_server_players(MODDED, biome="forest_dusk"),
         "leaderboard-dusk": cards.draw_player_leaderboard(leaderboard, biome="forest_dusk"),
