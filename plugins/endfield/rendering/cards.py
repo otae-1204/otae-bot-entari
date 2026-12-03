@@ -26,7 +26,6 @@ from otae_bot.infrastructure.http.asset_policy import asset_render_budget, asset
 from otae_bot.infrastructure.http.client import fetch_many_resilient
 
 from ..cold_start import note_remote_assets, shared_image_namespaces
-from ..richtext import rich_tag_at, stray_rich_tag_len
 from otae_bot.infrastructure.rendering.executor import run_image_render
 from otae_bot.infrastructure.rendering.browser import (
     BrowserResource,
@@ -66,7 +65,6 @@ from ..gacha.service import (
 )
 from ..account.i18n import server_label
 from ..providers.assets import (
-    skill_icon_urls,
     sprite_png,
     unique_urls,
 )
@@ -90,10 +88,7 @@ FALLBACK_TERM_STYLES = {
     "物理脆弱": TermStyleView("物理脆弱", "#e3c19a", sprite_png("termicon", "icon_term_ba_physicalvul")),
     "碎甲": TermStyleView("碎甲", "#e3c19a", sprite_png("termicon", "icon_term_ba_fracture")),
 }
-TEXT_ONLY_TERMS = {"消耗", "法术附着"}
-PLAIN_TEXT_TERMS = {"法术脆弱"}
 NO_ICON_TERMS = {"物理伤害", "法术伤害", "灼热伤害", "电磁伤害", "寒冷伤害", "自然伤害", "超域伤害"}
-TERM_BOUNDARY_EXCEPTIONS = {"法术脆弱", "法术附着", "寒冷附着", "灼热附着", "电磁附着", "自然附着"}
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_DROPPED_CHUNKS = {b"tEXt", b"zTXt", b"iTXt", b"tIME", b"eXIf"}
 def clear_render_asset_caches() -> int:
@@ -101,14 +96,6 @@ def clear_render_asset_caches() -> int:
     from .operator import clear_hero_cache
 
     return clear_hero_cache()
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedCardHtml:
-    html: str
-    resources: dict[str, BrowserResource]
-    width: int
-    complete: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -759,11 +746,6 @@ async def draw_weapon_catalog_card(view: WeaponCatalogView) -> bytes:
     return await draw(view)
 
 
-async def draw_loadout_card(view: LoadoutView) -> bytes:
-    png, _complete = await draw_loadout_card_with_status(view)
-    return png
-
-
 async def draw_loadout_card_with_status(view: LoadoutView) -> tuple[bytes, bool]:
     """The 配装 card on Afterglow (``rendering.loadout``) and whether every image made it."""
     from .loadout import draw_loadout_card_with_status as draw
@@ -822,10 +804,6 @@ def _local_image_data_url(path: Path) -> str:
         return ""
     mime = mimetypes.guess_type(path.name)[0] or "image/png"
     return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
-
-
-async def _image_data_url(url: str) -> str:
-    return (await _image_data_urls([url])).get(url, "")
 
 
 async def _image_data_urls(urls: Iterable[str]) -> dict[str, str]:
@@ -1098,128 +1076,6 @@ def _skill_metric_names(skill: SkillView) -> list[str]:
     return names
 
 
-def highlight_terms(
-    text: str,
-    term_styles: dict[str, TermStyleView],
-    term_icons: dict[str, str],
-    keyword_terms: set[str] | None = None,
-    match_plain_terms: bool = True,
-) -> str:
-    """渲染一段描述；``<@id>…</>`` 与 ``<#id>…</>`` 按深度配对。
-
-    ``match_plain_terms`` 关掉后只认标签、不认裸词条：标签内部的文字已经是该
-    词条的显示名（``<#ba.consume>消耗</>``），再按词条名匹配一次会给同一个词
-    叠两层图标——真实 term_styles 里 ``ba.consume`` 与 ``消耗`` 都是键。
-    """
-    if not text:
-        return ""
-    terms = (
-        sorted(
-            {term for term in (set(term_styles) | set(keyword_terms or set())) if term},
-            key=len,
-            reverse=True,
-        )
-        if match_plain_terms
-        else []
-    )
-    rendered: list[str] = []
-    index = 0
-    while index < len(text):
-        rich_tag = _operator_rich_tag_at(text, index)
-        if rich_tag:
-            kind, tag_id, inner, end_index = rich_tag
-            # 内层标签（祀 P2 的 <#ba.consume>）要和顶层一样拿到 term 样式与图标，
-            # 否则嵌在外层里的词条会掉成默认色、也没有图标；但标签内的文字不再按
-            # 词条名二次匹配，否则同一个词会被内外各画一次图标。
-            inner_html = highlight_terms(
-                inner, term_styles, term_icons, keyword_terms, match_plain_terms=False
-            )
-            rendered.append(_render_operator_rich_tag(kind, tag_id, inner_html, term_styles, term_icons))
-            index = end_index
-            continue
-        stray = stray_rich_tag_len(text, index)
-        if stray:
-            # 配不上的标记直接吞掉：数据畸形时宁可少个颜色，也不能把标记印到卡上。
-            index += stray
-            continue
-        term = _matched_term_at(text, index, terms)
-        if term:
-            if term in PLAIN_TEXT_TERMS:
-                rendered.append(esc(term))
-                index += len(term)
-                continue
-            if term in TEXT_ONLY_TERMS:
-                rendered.append(f'<span class="term-plain">{esc(term)}</span>')
-                index += len(term)
-                continue
-            style = term_styles.get(term) or TermStyleView(term, "#ffd000", "")
-            icon = term_icons.get(term, "")
-            normalized = normalize_rich_color(style.color)
-            color_attr = f' style="--term-color: {esc_attr(normalized)}"' if normalized else ""
-            rendered.append(
-                f'<span class="term"{color_attr}>{term_image(icon, term) if icon else ""}{esc(term)}</span>'
-            )
-            index += len(term)
-            continue
-        number = re.match(r"[+-]?\d+(?:\.\d+)?%?|--", text[index:])
-        if number:
-            rendered.append(f"<strong>{esc(number.group(0))}</strong>")
-            index += len(number.group(0))
-            continue
-        rendered.append(esc(text[index]))
-        index += 1
-    return "".join(rendered)
-
-
-def _operator_rich_tag_at(text: str, index: int) -> tuple[str, str, str, int] | None:
-    """开标签按深度找配对闭合；嵌套见 ``rendering.richtext``。"""
-    return rich_tag_at(text, index)
-
-
-def _render_operator_rich_tag(
-    kind: str,
-    tag_id: str,
-    inner_html: str,
-    term_styles: dict[str, TermStyleView],
-    term_icons: dict[str, str],
-) -> str:
-    style = term_styles.get(tag_id) or TermStyleView(tag_id, "", "")
-    if kind == "#":
-        normalized = normalize_rich_color(style.color)
-        color_attr = f' style="--term-color: {esc_attr(normalized)}"' if normalized else ""
-        icon = term_icons.get(tag_id, "")
-        return f'<span class="term"{color_attr}>{term_image(icon, tag_id) if icon else ""}{inner_html}</span>'
-    normalized = normalize_rich_color(style.color)
-    color_attr = f' style="color: {esc_attr(normalized)}"' if normalized else ""
-    klass = "info-note" if tag_id == "ba.info" else "vup" if tag_id == "ba.vup" else "rich-style"
-    return f'<span class="{klass}"{color_attr}>{inner_html}</span>'
-
-
-def _matched_term_at(text: str, index: int, terms: list[str]) -> str:
-    for term in terms:
-        if text.startswith(term, index) and _term_boundary_ok(text, index, term):
-            return term
-    return ""
-
-
-def _term_boundary_ok(text: str, index: int, term: str) -> bool:
-    if term in TERM_BOUNDARY_EXCEPTIONS:
-        return True
-    before = text[index - 1] if index > 0 else ""
-    after_index = index + len(term)
-    after = text[after_index] if after_index < len(text) else ""
-    if before and re.match(r"[\w\u4e00-\u9fff]", before) and before == term[0]:
-        return False
-    if after and re.match(r"[\w\u4e00-\u9fff]", after) and after == term[-1]:
-        return False
-    return True
-
-
-def _numeric_signal(value: str, missing: float = -1.0) -> float:
-    match = re.search(r"-?\d+(?:\.\d+)?", value or "")
-    return float(match.group(0)) if match else missing
-
-
 def merged_term_styles(view: OperatorView) -> dict[str, TermStyleView]:
     result = dict(FALLBACK_TERM_STYLES)
     result.update(view.term_styles)
@@ -1248,17 +1104,6 @@ def image(url: str, alt: str) -> str:
     if not url:
         return ""
     return f'<img src="{esc_attr(url)}" alt="{esc_attr(alt)}">'
-
-
-def term_image(url: str, alt: str) -> str:
-    if not url:
-        return ""
-    return f'<img class="term-icon" src="{esc_attr(url)}" alt="{esc_attr(alt)}">'
-
-
-def skill_icon_url(icon_id: str) -> str:
-    urls = skill_icon_urls(icon_id)
-    return urls[0] if urls else ""
 
 
 def esc(value: object) -> str:

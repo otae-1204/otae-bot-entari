@@ -449,12 +449,6 @@ async def draw_stage_catalog_cards(view: StageCatalogView) -> tuple[bytes, ...]:
     return tuple(images)
 
 
-async def draw_stage_catalog_card(view: StageCatalogView) -> bytes:
-    """The first page only (a catalog that fits is one page)."""
-    documents = await asyncio.to_thread(catalog_documents, view)
-    return await sc.render(documents[0], width=WIDTH, label="stage-catalog-1")
-
-
 def _groups(sections: Sequence[Section]) -> tuple[StageCatalogGroup, ...]:
     """The stages a page shows, as catalog groups (tests and previews)."""
     groups = []
@@ -472,7 +466,6 @@ __all__ = [
     "build_sections",
     "catalog_document",
     "catalog_documents",
-    "draw_stage_catalog_card",
     "draw_stage_catalog_cards",
     "page_height",
     "paginate",

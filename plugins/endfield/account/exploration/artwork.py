@@ -41,10 +41,3 @@ def artwork_url(filename: str) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode(
         "ascii"
     )
-
-
-def collection_icons() -> dict[str, str]:
-    return {
-        key: artwork_url(filename)
-        for key, filename in artwork_manifest()["collections"].items()
-    }

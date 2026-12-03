@@ -1067,10 +1067,6 @@ class OwnershipStatsService:
         )
 
 
-def with_refresh(report: OwnershipStatsReport, refresh: OwnershipRefreshResult) -> OwnershipStatsReport:
-    return replace(report, refresh=refresh)
-
-
 def _build_segment(
     region: Literal["all", "cn", "asia"],
     eligible_keys: set[tuple[str, str]],

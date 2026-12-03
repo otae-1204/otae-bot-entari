@@ -649,15 +649,6 @@ def _rest(match: Match) -> str:
     return str(value or "").strip()
 
 
-def _parse_operator_query(rest: str) -> str:
-    return _parse_query(rest)[1]
-
-
-def _parse_query(rest: str) -> tuple[str, str]:
-    command = parse_command(rest)
-    return command.scope, command.query
-
-
 _ownership_startup_started = False
 _ownership_startup_task: asyncio.Task | None = None
 _asset_hotset_task: asyncio.Task | None = None

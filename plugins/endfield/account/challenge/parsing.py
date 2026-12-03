@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from html import escape
 from datetime import (
     datetime,
 )
@@ -426,22 +425,6 @@ def _unwrap_data(raw, key):
     return _dict(detail.get(key))
 
 
-def _latest_monument_record(group):
-    entries = [(group.name, dungeon) for dungeon in group.dungeons if dungeon.record.available]
-    return max(entries, key=lambda item: (item[1].record.record_ts, item[1].record.first_pass_ts), default=None)
-
-
-def _latest_war_record(season):
-    records = [
-        dungeon.record
-        for week in season.weeks
-        for group in week.groups
-        for dungeon in (group.normal, group.hard, group.cruel)
-        if dungeon and dungeon.record.available
-    ]
-    return max(records, key=lambda item: (item.record_ts, item.first_pass_ts), default=None)
-
-
 def _pick(query, items, label, *, rank=None, path=None):
     """Resolve one record by name.
 
@@ -674,10 +657,6 @@ def _localized_text(value, locale: ChallengeLocale | None) -> str:
     return locale.text(value) if locale is not None else _text(value)
 
 
-def _localized_plain(value, locale: ChallengeLocale | None) -> str:
-    return _plain(_localized_text(value, locale))
-
-
 def _localized_dungeon_text(
     locale: ChallengeLocale | None,
     dungeon_id: str,
@@ -749,13 +728,6 @@ def _plain_feature(value):
     return text.strip()
 
 
-def _multiline(value):
-    text = _plain(value)
-    if not text:
-        return ""
-    return escape(text[:420], quote=False)
-
-
 def _difficulty_label(value):
     return {"normal": "普通", "hard": "困难", "cruel": "残酷"}.get(value, value or "--")
 
@@ -783,30 +755,3 @@ def _date(value):
         return datetime.fromtimestamp(number).strftime("%Y-%m-%d %H:%M")
     except (OverflowError, OSError, ValueError):
         return "--"
-
-
-def _period_short(start, end) -> str:
-    """档案头里的周期只到日期：带时分在窄栏里会折成一坨，起止同年时省掉第二个年份。"""
-    s, e = _timestamp(start), _timestamp(end)
-    s_text = _date(s)[:10] if s else ""
-    e_text = _date(e)[:10] if e else ""
-    if s_text and e_text:
-        tail = e_text[5:] if e_text[:4] == s_text[:4] else e_text
-        return f"{s_text} → {tail}"
-    if s_text:
-        return f"{s_text} 起"
-    if e_text:
-        return f"截至 {e_text}"
-    return "时间未公开"
-
-
-def _period(start, end):
-    start_text = _date(start) if _timestamp(start) else ""
-    end_text = _date(end) if _timestamp(end) else ""
-    if start_text and end_text:
-        return f"{start_text} — {end_text}"
-    if start_text:
-        return f"{start_text} 起"
-    if end_text:
-        return f"截至 {end_text}"
-    return "时间未公开"

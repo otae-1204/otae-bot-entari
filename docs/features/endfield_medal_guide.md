@@ -25,7 +25,7 @@
 - **AKEData**（游戏客户端 TableCfg，CDN 稳定）：`AchievementTable` + `AchievementTypeTable` + `I18nTextTable_CN`。奖章名字 / 描述 / 条件 / 分类名都是 text-id，经 `i18n` 表解析。
 - **森空岛 SDK**（玩家进度）：`card/detail` 的 `achieve.achieveMedals[]`，需账号绑定。只携带 `level` / `isPlated` / `initLevel` / 各档图标 URL，**不含描述与条件**（这两者来自 AKEData）。
 - **森空岛 SDK**（奖章墙）：同一响应的 `achieve.display`，是**展示位槽位 → hex id** 的映射（`{"1": "<hex>", …, "10": "<hex>"}`），指向 `achieveMedals[].achievementData.id`。这是玩家在游戏名片上自己选的 10 枚，与「缺章」无关，仅作 F2 页头装饰。
-  - **值是真 id，不是图片**：hex = `md5(achv_id)`，故能直接关联 AKEData 奖章记录（实测 10/10 命中），做「展示奖章统计」不需要任何图像识别；用 `build_medal_id_index` / `resolve_medal_wall` 还原。
+  - **值是真 id，不是图片**：hex = `md5(achv_id)`，故能直接关联 AKEData 奖章记录（实测 10/10 命中），做「展示奖章统计」不需要任何图像识别；用 `build_medal_id_index` 还原。
   - **槽位序号即蜂窝坐标**：奇数为上排、偶数为下排，同列两格是相邻的一对（1/2、3/4 …），不是「前 5 后 5」。
 
 > 取数细节见 `docs/reference/akedata_data_access_guide.md`；森空岛字段见 `docs/reference/skland_endfield_personal_api.md`。

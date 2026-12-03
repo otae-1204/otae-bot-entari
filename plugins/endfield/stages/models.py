@@ -280,11 +280,6 @@ def make_stage_key(title: str, entry_key: str = "") -> str:
     return f"{title}{STAGE_KEY_SEPARATOR}{entry_key}" if entry_key else title
 
 
-def split_stage_key(key: str) -> tuple[str, str]:
-    title, separator, entry_key = str(key or "").partition(STAGE_KEY_SEPARATOR)
-    return title, (entry_key if separator else "")
-
-
 @dataclass(frozen=True, slots=True)
 class StageCatalogItem:
     title: str

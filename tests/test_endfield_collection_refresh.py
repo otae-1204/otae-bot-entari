@@ -149,8 +149,12 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_legacy_snapshots_are_refreshed_without_manual_migration(self):
-        await self.medals.replace_current(MedalSnapshotView(version="1.5", total_count=1, fetched_at=NOW))
-        await self.archives.replace_current(ArchiveSnapshotView(version="1.5", total_count=1, fetched_at=NOW))
+        await self.medals.replace_current_and_baseline(
+            MedalSnapshotView(version="1.5", total_count=1, fetched_at=NOW), None
+        )
+        await self.archives.replace_current_and_baseline(
+            ArchiveSnapshotView(version="1.5", total_count=1, fetched_at=NOW), None
+        )
         self.assertEqual(await self.refresher.ensure_fresh(), {"medal": True, "archive": True})
 
     async def test_hotfix_refreshes_totals_but_keeps_previous_game_version(self):

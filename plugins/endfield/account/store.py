@@ -607,21 +607,6 @@ class EndfieldStore:
             ).fetchone()
         return str(row["value"]) if row is not None else str(default)
 
-    def set_meta(self, key: str, value: str, *, updated_at: int | None = None) -> None:
-        current = int(updated_at or time.time())
-        with self._lock:
-            self.conn.execute(
-                """
-                INSERT INTO endfield_meta(key, value, updated_at)
-                VALUES(?, ?, ?)
-                ON CONFLICT(key) DO UPDATE SET
-                    value = excluded.value,
-                    updated_at = excluded.updated_at
-                """,
-                (str(key), str(value), current),
-            )
-            self.conn.commit()
-
     def _upgrade_challenge_keys(self) -> None:
         """把老主键的挑战表升级成按赛季 + 轮换区分。
 

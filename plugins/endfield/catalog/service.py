@@ -693,36 +693,6 @@ class EndfieldService:
         raw = await self.client.fz_article_by_title("武器")
         return build_fz_weapon_catalog_view(raw, weapon_type)
 
-    async def fetch_medal_snapshot_fz(self, *, fetched_at: int | None = None) -> MedalSnapshotView:
-        """抓取 FZ 蚀刻章全量快照：roster（名称发现）→ 逐个详情（等级/镀层）。
-
-        并发由 ``fetch_json`` 内置信号量限流；roster 仅含名称，等级等信息在详情里，
-        故需对每枚奖章抓一次单件条目（首版约 140 次请求，结果落本地快照缓存）。
-        """
-        roster_raw = await self.client.fz_article_by_title("蚀刻章")
-        titles = [
-            _first_text(entry, "title")
-            for entry in _fz_overview_entries(roster_raw)
-            if _first_text(entry, "title")
-        ]
-        # FZ 单件页偶发超时/断连，对失败的 title 重试最多 3 轮把丢页补齐（避免快照残缺）
-        detail_raws: list[dict[str, Any]] = []
-        pending = list(titles)
-        for _ in range(3):
-            if not pending:
-                break
-            results = await asyncio.gather(
-                *(self.client.fz_article_by_title(title) for title in pending),
-                return_exceptions=True,
-            )
-            pending = [title for title, result in zip(pending, results) if isinstance(result, Exception)]
-            detail_raws.extend(result for result in results if isinstance(result, dict))
-        return build_fz_medal_snapshot_view(
-            roster_raw,
-            detail_raws,
-            fetched_at=fetched_at or int(time.time()),
-        )
-
     async def fetch_medal_snapshot_akedata(
         self, *, fetched_at: int | None = None,
         manifest: dict[str, Any] | None = None, cache_token: str = "",

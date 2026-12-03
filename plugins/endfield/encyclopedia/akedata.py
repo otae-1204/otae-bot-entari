@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..providers.repository import AkeDataIncomplete, AkeSnapshot, localize
+from ..providers.repository import AkeDataIncomplete, AkeSnapshot
 
 OBTAIN_WAY_TABLE = "SystemJumpTable"
 DISTRIBUTION_TABLE = "DistributionInfoTable"
@@ -205,10 +205,6 @@ def text_of(value: Any, texts: dict) -> str:
             return str(texts.get(str(value["id"])) or value.get("text") or "")
         return ""
     return "" if value is None else str(value)
-
-
-def localized_row(value: Any, texts: dict) -> Any:
-    return localize(value, texts)
 
 
 async def translate_field(

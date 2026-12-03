@@ -7,7 +7,6 @@ import re
 from typing import (
     Any,
     Iterable,
-    Sequence,
 )
 
 from ...account.i18n import (
@@ -264,20 +263,6 @@ def build_medal_id_index(medals: Iterable[MedalItemView]) -> dict[str, MedalItem
             continue
         index.setdefault(hashlib.md5(achv_id.encode()).hexdigest(), medal)
     return index
-
-
-def resolve_medal_wall(
-    wall: Sequence[MedalWallItemView],
-    medals: Iterable[MedalItemView],
-) -> list[tuple[MedalWallItemView, MedalItemView | None]]:
-    """奖章墙 × 全量快照：逐格配出 AKEData 奖章记录（未收录时为 ``None``）。
-
-    预留接口：供后续「展示奖章统计」使用，目前只有测试调用。
-
-    返回顺序与 ``wall`` 一致（即森空岛展示位顺序），便于直接统计展示位的奖章构成。
-    """
-    index = build_medal_id_index(medals)
-    return [(item, index.get(item.medal_id)) for item in wall]
 
 
 def build_fz_medal_item(

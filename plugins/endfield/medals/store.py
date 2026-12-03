@@ -36,11 +36,6 @@ class MedalSnapshotStore:
         self._store = JsonStore(file_path)
         self._lock = asyncio.Lock()
 
-    async def replace_current(self, snapshot: MedalSnapshotView) -> None:
-        """新快照写入 current。版本对比不再用滚动 previous，改用 baseline（akedata 历史版本）。"""
-        current_dict = _snapshot_to_dict(snapshot)
-        await persist_snapshot(self._store, self._lock, current=current_dict)
-
     async def replace_current_and_baseline(
         self,
         snapshot: MedalSnapshotView,
@@ -50,12 +45,6 @@ class MedalSnapshotStore:
         await persist_snapshot(
             self._store, self._lock,
             current=_snapshot_to_dict(snapshot),
-            baseline=_baseline_to_dict(baseline) if baseline else None,
-        )
-
-    async def replace_baseline(self, baseline: MedalBaselineView | None) -> None:
-        await persist_snapshot(
-            self._store, self._lock,
             baseline=_baseline_to_dict(baseline) if baseline else None,
         )
 

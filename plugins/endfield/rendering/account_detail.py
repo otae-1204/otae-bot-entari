@@ -601,11 +601,6 @@ async def render_account_detail(view: AccountDetailView, art: DetailArt) -> byte
     return await ef.render(document, width=WIDTH, padding=PADDING, label="account-detail")
 
 
-async def draw_account_detail_card(view: AccountDetailView) -> bytes:
-    """One image of ``view`` as it is (no pagination)."""
-    return await render_account_detail(view, await load_art(view))
-
-
 def is_too_large(error: BaseException) -> bool:
     """The render-server refused the page as too large (takumi's 64-megapixel canvas)."""
     return isinstance(error, RenderError) and isinstance(error.__cause__, PageTooLargeError)
@@ -656,7 +651,6 @@ async def draw_account_detail_cards(view: AccountDetailView) -> tuple[bytes, ...
 __all__ = [
     "DetailArt",
     "account_detail_document",
-    "draw_account_detail_card",
     "draw_account_detail_cards",
     "image_urls",
     "load_art",

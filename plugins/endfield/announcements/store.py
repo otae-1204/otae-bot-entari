@@ -492,16 +492,6 @@ class AnnouncementStore:
                 ((now + 60, job.key) for job in jobs),
             )
 
-    def is_pending(self, key: str, now: int) -> bool:
-        with self.connect() as conn:
-            return (
-                conn.execute(
-                    "SELECT 1 FROM outbox WHERE key=? AND state='pending' AND expires_at>?",
-                    (key, now),
-                ).fetchone()
-                is not None
-            )
-
     def sent(self, key: str):
         with self.connect() as conn:
             conn.execute(

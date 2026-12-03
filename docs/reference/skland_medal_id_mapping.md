@@ -86,7 +86,7 @@ achieve.display = {"1": "<hex>", "2": "<hex>", ..., "10": "<hex>"}
   森空岛 `platedIcon` 仅作高清图下载失败时的备用，不应一开始就固定选低分辨率图。
   规则来源、34/34 原图核验和渲染空态见 `endfield_medal_guide.md` §4.7。
 - 消费方：`plugins/endfield/catalog/views/medals.py` 的 `parse_player_medal_wall`（F2 缺章卡页头奖章墙）、
-  `build_medal_id_index` / `resolve_medal_wall`（hex → AKEData 奖章记录，供展示统计复用）。
+  `build_medal_id_index`（hex → AKEData 奖章记录，供展示统计复用）。
 
 ---
 
@@ -230,7 +230,7 @@ print(f'md5 命中 {hits}/{len(fz)}')
 - **不要按 name 做主关联键**——命名滞后会撞名（武陵·Ⅳ/·Ⅴ实证）。name 仅兜底。
 - **不要拿 achv_ 与 hex 直接比相等**——它们是 md5 关系，不是相等关系。这是上一会话误判「id 不可行」的根因。
 - **FZ/Warfarin 的 achv_ id 是可信主键**——两源直接相等，且 md5 后等于森空岛 hex。
-- **FZ 快照要抓全**——丢页会让 owned 计数偏低、把已拥有的章误判未获得。`fetch_medal_snapshot_fz` 已加重试（最多 3 轮补齐丢页），务必确认快照达 140 再下结论。
+- **FZ 快照要抓全**——丢页会让 owned 计数偏低、把已拥有的章误判未获得。（原 FZ 快照抓取曾加重试补齐丢页；现主源为 AKEData，FZ 抓取已删除。）务必确认快照完整再下结论。
 - **suspect 启发式已删**——md5-id 精确后无需「可能已拥有」猜测；若日后发现 md5 关系被森空岛改了，再考虑回退方案。
 
 ---
