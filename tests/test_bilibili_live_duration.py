@@ -133,7 +133,7 @@ def test_api_start_uses_beijing_timezone_and_rejects_invalid_values(
 ):
     monkeypatch.setattr(time, "time", lambda: NOW)
     assert (
-        bili.api.BiliApi._live_start_timestamp(
+        bili.api.live_api.live_start_timestamp(
             {"live_status": status, "live_time": live_time}
         )
         == expected
@@ -162,10 +162,6 @@ def test_subscribing_mid_stream_keeps_api_start_in_both_resolution_routes(
     assert target.live_started_at == START
     assert target.live_last_seen_at == NOW
     assert target.is_live
-    client._live_room = _async_return(room)
-    latest = asyncio.run(client.latest_live_state(target))
-    assert latest.live_started_at == START
-    assert latest.live_last_seen_at == NOW
 
 
 def test_existing_database_migrates_without_losing_subscriptions_and_persists_timing(

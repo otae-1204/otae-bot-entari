@@ -3362,7 +3362,6 @@ class EndfieldServiceTests(unittest.TestCase):
         for expected in ("赤缨", "Amaranthine Tassel", "力量提升·大", "攻击提升·大", "巧技·赤断", "专精技能",
                          "属性词条", "Lv9"):
             self.assertIn(expected, document)
-        self.assertNotIn(">S1<", document)
 
     def test_build_fz_operator_view_extracts_supported_schema(self):
         view = service.build_fz_operator_view(

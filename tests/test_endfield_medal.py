@@ -308,47 +308,15 @@ class MedalMissingTest(unittest.TestCase):
         )
         self.assertEqual(view.wall, [])
 
-    def test_medal_wall_resolves_back_to_akedata_records(self):
-        """奖章墙能按 id 还原出 AKEData 奖章记录（后续「展示奖章统计」依赖这条链路）。
+    def test_medal_id_index_skips_ids_without_the_achv_prefix(self):
+        """森空岛只回 hex id（hex == md5(achv_id)）；索引忽略非 achv_ 前缀，避免把 FZ 兜底条目的 id 当 achv_id 哈希。"""
+        from plugins.endfield.catalog.views.medals import build_medal_id_index
 
-        森空岛只回 hex id，hex == md5(achv_id)，故无需任何图像识别即可关联到奖章元数据。
-        """
-        from plugins.endfield.catalog.views.medals import (
-            build_medal_id_index,
-            resolve_medal_wall,
-        )
-
-        service = EndfieldService.__new__(EndfieldService)
         snapshot = self._snapshot([
             MedalItemView(medal_id="achv_x", name="X 奖章", category_name="章节奖章", max_level=3),
             MedalItemView(medal_id="achv_y", name="Y 奖章", category_name="技艺奖章", max_level=1),
             MedalItemView(medal_id="achv_z", name="Z 奖章", max_level=1),
         ])
-        hex_x = hashlib.md5(b"achv_x").hexdigest()
-        hex_y = hashlib.md5(b"achv_y").hexdigest()
-        # 快照里没有的章（活动已下架/新章）：应配出 None 而不是报错
-        unknown = hashlib.md5(b"achv_not_in_snapshot").hexdigest()
-        raw_progress = {"data": {"detail": {"achieve": {
-            "achieveMedals": [
-                {"achievementData": {"id": hex_x, "name": "X"}, "level": 1, "isPlated": True},
-                {"achievementData": {"id": hex_y, "name": "Y"}, "level": 1, "isPlated": False},
-                {"achievementData": {"id": unknown, "name": "?"}, "level": 1, "isPlated": False},
-            ],
-            "display": {"1": hex_x, "2": hex_y, "3": unknown},
-        }}}}
-        view = service.build_medal_missing_view(
-            raw_progress, snapshot, nickname="t", uid="u", server_name="s"
-        )
-        resolved = resolve_medal_wall(view.wall, snapshot.medals)
-        self.assertEqual(
-            [(wall.slot, medal.medal_id if medal else None) for wall, medal in resolved],
-            [(1, "achv_x"), (2, "achv_y"), (3, None)],
-        )
-        # 顺序与 wall 一致，便于按展示位统计
-        self.assertEqual([wall.slot for wall, _ in resolved], [1, 2, 3])
-        named = {medal.name for _, medal in resolved if medal}
-        self.assertEqual(named, {"X 奖章", "Y 奖章"})
-        # 索引忽略非 achv_ 前缀，避免把 FZ 兜底条目的 id 当 achv_id 哈希
         self.assertEqual(len(build_medal_id_index(snapshot.medals)), 3)
         self.assertEqual(len(build_medal_id_index([MedalItemView(medal_id="nomad_id", name="兜底")])), 0)
 

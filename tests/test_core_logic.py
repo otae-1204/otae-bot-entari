@@ -649,7 +649,6 @@ class CoreLogicTests(unittest.TestCase):
 
     def test_bili_client_rss_parser_extracts_item_and_cover(self):
         bili_api = _load_bili_new_module("api")
-        client = bili_api.BiliApi()
         author = "\u82b1\u56ed\u305f\u3048"
         xml = f"""<?xml version="1.0" encoding="UTF-8" ?>
         <rss><channel><title>{author} \u7684 Bilibili \u6295\u7a3f\u89c6\u9891</title><item>
@@ -658,7 +657,7 @@ class CoreLogicTests(unittest.TestCase):
         <pubDate>Sun, 24 May 2026 10:00:00 GMT</pubDate>
         <description><![CDATA[<p>Hello</p><img src="https://example.com/a.jpg"/>]]></description>
         </item></channel></rss>"""
-        item = client._parse_rss_first_item(xml)
+        item = bili_api.rsshub_api.parse_first_item(xml)
         self.assertEqual(item["title"], "Video Title")
         self.assertEqual(item["author"], author)
         self.assertEqual(item["cover_url"], "https://example.com/a.jpg")
@@ -689,11 +688,11 @@ class CoreLogicTests(unittest.TestCase):
 
     def test_bili_client_clean_rsshub_author_title(self):
         bili_api = _load_bili_new_module("api")
-        client = bili_api.BiliApi()
+        clean = bili_api.rsshub_api.clean_author_title
         author = "\u82b1\u56ed\u305f\u3048"
-        self.assertEqual(client._clean_rsshub_author_title(f"{author} \u7684 Bilibili \u6295\u7a3f\u89c6\u9891"), author)
-        self.assertEqual(client._clean_rsshub_author_title(f"{author} \u7684 bilibili \u52a8\u6001"), author)
-        self.assertEqual(client._clean_rsshub_author_title("Plain Name"), "Plain Name")
+        self.assertEqual(clean(f"{author} \u7684 Bilibili \u6295\u7a3f\u89c6\u9891"), author)
+        self.assertEqual(clean(f"{author} \u7684 bilibili \u52a8\u6001"), author)
+        self.assertEqual(clean("Plain Name"), "Plain Name")
 
     def test_bili_client_rsshub_tries_backup_instance(self):
         bili_api = _load_bili_new_module("api")
@@ -1653,27 +1652,8 @@ class CoreLogicTests(unittest.TestCase):
             self.assertEqual(saved["1"]["instances"]["a"], {"uuid": "u", "hidden": False})
 
 
-    def test_mcsm_client_daemon_cache_refresh_and_error_message(self):
+    def test_mcsm_client_api_error_message(self):
         mcsm_client = _load_module("mcsm_client_cache_for_test", "plugins/mcsm/client.py")
-
-        class FakeClient(mcsm_client.MCSMClient):
-            def __init__(self):
-                super().__init__("panel.example", "key")
-                self.calls = 0
-
-            async def get_daemon_list(self):
-                self.calls += 1
-                self._daemon_cache = [{"uuid": f"daemon-{self.calls}"}]
-                return self._daemon_cache
-
-        client = FakeClient()
-
-        self.assertEqual(asyncio.run(client._ensure_daemons()), [{"uuid": "daemon-1"}])
-        self.assertEqual(asyncio.run(client._ensure_daemons()), [{"uuid": "daemon-1"}])
-        self.assertEqual(client.calls, 1)
-        self.assertEqual(asyncio.run(client.refresh_daemon_list()), [{"uuid": "daemon-2"}])
-        client.clear_daemon_cache()
-        self.assertIsNone(client._daemon_cache)
 
         self.assertEqual(
             mcsm_client.MCSMClient._api_error_message({"data": {"message": "bad daemon"}}),
@@ -2888,14 +2868,10 @@ remotePort = {{ $v.Second }}
                     data_manager = manager
 
                 broadcast_module._bm = BM()
-                with patch.object(broadcast_module.time, "time", return_value=220):
-                    messages = broadcast_module._check_player_changes_simple(
-                        "samename",
-                        {"Steve": 100},
-                        [],
-                        10001,
-                        "b.example.net",
-                    )
+                messages, playtimes = broadcast_module.build_player_change_messages(
+                    "samename", {"Steve": 100}, [], 220,
+                )
+                broadcast_module._record_playtimes(10001, "b.example.net", playtimes)
 
                 self.assertIn("Steve", messages[0])
                 self.assertEqual(

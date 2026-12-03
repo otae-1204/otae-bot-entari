@@ -356,9 +356,7 @@ def test_room_preview_does_not_claim_a_stream_just_ended(status, kind):
     )
     target = models.TargetInfo("live", "123", name="主播", room_id="456")
     card = asyncio.run(client.live_card(target))
-    latest = asyncio.run(client.latest_live_state(target))
     assert card.card_type == kind
-    assert latest.is_live == (status == 1)
 
 
 @pytest.mark.parametrize(

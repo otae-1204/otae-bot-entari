@@ -49,7 +49,7 @@ class ScreenshotQueueTimingTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
             with browser.screenshot_timing() as timing:
                 await browser.screenshot_web_element("file:///b.html")
-                self.assertEqual(await browser.evaluate_web_page("file:///b.html", "1"), {"ok": True})
+                await browser.screenshot_web_element("file:///b2.html")
             await blocker
         self.assertEqual(timing.calls, 2)
         self.assertGreater(timing.queue_wait, 0.1)

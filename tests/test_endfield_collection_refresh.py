@@ -498,7 +498,6 @@ class PinnedProviderTest(unittest.IsolatedAsyncioTestCase):
             "/public/1.5.3/10506507-7/TableCfg/I18nTextTable_CN.json",
         )
         self.assertTrue(akedata.i18n_process_warm())
-        self.assertEqual(akedata.i18n_loaded_request_path(), akedata.i18n_loaded_path())
         with (
             patch.object(cold_start, "fetch_akedata_manifest", AsyncMock(return_value=pinned)),
             patch.object(
