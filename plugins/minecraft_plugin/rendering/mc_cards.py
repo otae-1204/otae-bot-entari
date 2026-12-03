@@ -824,7 +824,7 @@ def server_list_document(
         cur = int(data.get("online_players") or 0)
         cap = int(data.get("max_players") or 0)
         ver = fit_text(str(data.get("game_version") or ""), 16, 120) if data.get("game_version") else ""
-        srv_type = fit_text(str(data.get("server_type") or ""), 16, 100) if data.get("server_type") else ""
+        srv_type = fit_text(str(data.get("server_type") or ""), 16, 130) if data.get("server_type") else ""
         ms = int(data.get("latency") or 0)
 
         if is_on:
@@ -956,7 +956,7 @@ def players_document(
     name = display_server_name(info)
     address = str(info.get("address") or "")
     ver = fit_text(str(data.get("game_version") or ""), 16, 120) if data.get("game_version") else ""
-    srv_type = fit_text(str(data.get("server_type") or ""), 16, 90) if data.get("server_type") else ""
+    srv_type = fit_text(str(data.get("server_type") or ""), 16, 130) if data.get("server_type") else ""
     cur = int(data.get("online_players") or 0)
     cap = int(data.get("max_players") or 0)
     ms = int(data.get("latency") or 0)

@@ -97,8 +97,9 @@ def server(name, motd, online, maximum, latency, players, *, icon=True, status="
 
 
 SURVIVAL = server("Survival", "§6生存服 §r§7| §a1.21.4 §7正式开放\n§b欢迎回来，今晚 8 点有建筑活动", 12, 50, 38, PLAYERS)
-CREATIVE = server("Creative", "§d创造服 §8- §f建筑大赛进行中", 3, 20, 120, ["Alex", "Builder01", "Lumen"], icon=False, srv_type="Fabric")
-LOBBY = server("Lobby", "§eLobby §7· §f主城大厅", 0, 100, 260, [], version="1.20.1", srv_type="Velocity")
+# game_version / server_type as ping.py reports them: core name split from version.name, else the edition label.
+CREATIVE = server("Creative", "§d创造服 §8- §f建筑大赛进行中", 3, 20, 120, ["Alex", "Builder01", "Lumen"], icon=False, srv_type="Java 版")
+LOBBY = server("Lobby", "§eLobby §7· §f主城大厅", 0, 100, 260, [], version="1.8.x-1.21.x", srv_type="BungeeCord")
 MODDED = server("Modded", "", 0, 0, 0, [], icon=False, status="offline")
 
 
@@ -118,8 +119,8 @@ async def main() -> None:
         "§6欢迎来到本群超长标题生存养老红石生电建筑模组综合服务器，今晚八点全服发放神秘大礼包！\n§b支持 1.20.4 - 1.21.4 全版本直连・死亡不掉落・防爆已开启・建筑大赛火热报名中",
         128, 500, 42,
         ["VeryLongMinecraftPlayer1", "SuperBuilder_2026", "红石生电养老建筑狂热爱好者", "苦力怕爱好者"],
-        version="Paper 1.21.4-224-experimental",
-        srv_type="Purpur/Velocity",
+        version="1.7.2-1.21.4",
+        srv_type="Velocity",
     )
     cases = {
         "list-morning": cards.draw_server_list([SURVIVAL, CREATIVE, LOBBY, MODDED], "测试群", biome="cherry_morning"),

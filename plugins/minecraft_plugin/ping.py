@@ -53,6 +53,68 @@ def _extract_player_uuids(players_data: dict) -> dict[str, str]:
     return uuids
 
 
+_FORMAT_CODE = re.compile(r"§.?", re.S)
+_VERSION = r"\d+\.\d+(?:\.(?:\d+|x))?"
+_VERSION_SPAN = re.compile(rf"({_VERSION})(?:\s*[-~–]\s*({_VERSION}))?", re.IGNORECASE)
+# 服务端核心名：Paper、Spigot、Purpur、Velocity、BungeeCord、Waterfall、Folia、Leaves ……
+_CORE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{1,23}")
+EDITION_LABELS = {"java": "Java 版", "bedrock": "基岩版"}
+BEDROCK_BRAND_LABELS = {"MCPE": "基岩版", "MCEE": "教育版"}
+
+
+def _version_span(match: re.Match) -> str:
+    low, high = match.group(1), match.group(2)
+    return f"{low}-{high}" if high else low
+
+
+def split_server_version(version_name: object) -> tuple[str, str]:
+    """把 ``version.name`` 拆成（核心名, 游戏版本）；认不出核心名时核心名为空、版本保留原文.
+
+    ``Paper 1.21.4`` → (Paper, 1.21.4)；``Velocity 1.7.2-1.21.4`` → (Velocity, 1.7.2-1.21.4)；
+    ``BungeeCord 1.8.x-1.21.x`` → (BungeeCord, 1.8.x-1.21.x)；``1.21.4`` → ("", 1.21.4)。
+    """
+    text = " ".join(_FORMAT_CODE.sub("", str(version_name or "")).split())
+    if not text:
+        return "", ""
+    head, _, rest = text.partition(" ")
+    if rest and _CORE_NAME.fullmatch(head):
+        match = _VERSION_SPAN.match(rest)
+        if match:
+            return head, _version_span(match)
+    match = _VERSION_SPAN.fullmatch(text)
+    if match:
+        return "", _version_span(match)
+    return "", text
+
+
+def server_identity(edition: str, status: dict) -> dict[str, str]:
+    """卡片用的核心名、游戏版本与类型标签；类型标签不会是小写的 ``java`` / ``bedrock``."""
+    version = status.get("version") if isinstance(status.get("version"), dict) else {}
+    software, game_version = split_server_version(version.get("name"))
+    if not software and edition == "java" and ("forgeData" in status or "modinfo" in status):
+        software = "Forge"
+    if software:
+        label = software
+    elif edition == "bedrock":
+        label = BEDROCK_BRAND_LABELS.get(str(version.get("brand") or "").upper(), EDITION_LABELS["bedrock"])
+    else:
+        label = EDITION_LABELS.get(edition, "Java 版")
+    return {"software": software, "game_version": game_version, "server_type": label}
+
+
+def _bedrock_raw(response) -> dict:
+    """基岩版的响应没有原始 JSON，按 Java 版的字段形状拼一份."""
+    return {
+        "version": {
+            "name": response.version.name,
+            "protocol": response.version.protocol,
+            "brand": response.version.brand,
+        },
+        "players": {"online": response.players.online, "max": response.players.max},
+        "description": response.motd.raw,
+    }
+
+
 def _lookup_and_status(server_address: str, server_type: str) -> dict:
     """同步执行 mcstatus 查询（在 asyncio.to_thread 中运行）"""
     if server_type == "java":
@@ -62,7 +124,8 @@ def _lookup_and_status(server_address: str, server_type: str) -> dict:
     else:
         return {"type": "typeError", "data": "服务器类型错误"}
     start_time = time.time()
-    status = vars(server.status())["raw"]
+    response = server.status()
+    status = _bedrock_raw(response) if server_type == "bedrock" else vars(response)["raw"]
     return {"server": server, "status": status, "latency": int((time.time() - start_time) * 1000)}
 
 
@@ -83,8 +146,8 @@ async def ping(server_address: str, server_type: str = "java") -> dict:
         if favicon is not None:
             favicon = re.sub("^data:image/.+;base64,", "", favicon)
 
-        # 获取服务器版本信息
-        game_ver = status.get('version', {}).get('name')
+        # 服务端核心名与游戏版本（version.name 形如 "Paper 1.21.4"）
+        identity = server_identity(server_type, status)
 
         # 获取在线玩家数量
         online_players = status.get('players', {}).get('online')
@@ -101,13 +164,15 @@ async def ping(server_address: str, server_type: str = "java") -> dict:
             motd = motd.get('text')
 
         server_info = {
-            "game_version": game_ver if game_ver is not None else "未知版本",
+            "game_version": identity["game_version"] or "未知版本",
             "is_vanilla": flag,
             "online_players": online_players if online_players is not None else 0,
             "max_players": max_players if max_players is not None else 0,
             "motd": motd if motd is not None else "未知格式MOTD",
             "favicon": favicon,
-            "server_type": server_type,
+            "edition": server_type,
+            "software": identity["software"],
+            "server_type": identity["server_type"],
             "players": players,
             "player_uuids": _extract_player_uuids(status.get("players", {})),
             "players_hidden": players_hidden,
