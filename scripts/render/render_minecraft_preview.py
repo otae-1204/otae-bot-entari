@@ -24,6 +24,7 @@ package = types.ModuleType(PACKAGE)
 package.__path__ = [str(ROOT / "plugins/minecraft_plugin")]
 sys.modules[PACKAGE] = package
 cards = importlib.import_module(f"{PACKAGE}.rendering.mc_cards")
+ping = importlib.import_module(f"{PACKAGE}.ping")
 
 from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
@@ -98,7 +99,21 @@ def server(name, motd, online, maximum, latency, players, *, icon=True, status="
 
 SURVIVAL = server("Survival", "§6生存服 §r§7| §a1.21.4 §7正式开放\n§b欢迎回来，今晚 8 点有建筑活动", 12, 50, 38, PLAYERS)
 # game_version / server_type as ping.py reports them: core name split from version.name, else the edition label.
-CREATIVE = server("Creative", "§d创造服 §8- §f建筑大赛进行中", 3, 20, 120, ["Alex", "Builder01", "Lumen"], icon=False, srv_type="Java 版")
+# A modern JSON-component MOTD (extra[], inherited styles, hex gradient), flattened the way ping.py does it.
+CREATIVE_MOTD = ping.flatten_motd({
+    "text": "",
+    "extra": [
+        {"text": "创造服", "color": "light_purple", "bold": True},
+        {"text": " - ", "color": "dark_gray"},
+        {"color": "white", "extra": ["建筑大赛", {"text": "进行中", "color": "#55FF55"}]},
+        "\n",
+        *({"text": ch, "color": color} for ch, color in zip("Build Together", (
+            "#FF5555", "#FF7F3F", "#FFAA00", "#FFD42A", "#FFFF55", "#AAFF55", "#55FF55",
+            "#55FFAA", "#55FFFF", "#55AAFF", "#5555FF", "#AA55FF", "#FF55FF", "#FF55AA",
+        ))),
+    ],
+})
+CREATIVE = server("Creative", CREATIVE_MOTD, 3, 20, 120, ["Alex", "Builder01", "Lumen"], icon=False, srv_type="Java 版")
 LOBBY = server("Lobby", "§eLobby §7· §f主城大厅", 0, 100, 260, [], version="1.8.x-1.21.x", srv_type="BungeeCord")
 MODDED = server("Modded", "", 0, 0, 0, [], icon=False, status="offline")
 
