@@ -169,6 +169,40 @@ class OwnershipCatalogAndSnapshotTests(unittest.TestCase):
             )
             self.assertEqual(members[0].operator_key, female.operator_key)
 
+    def test_catalog_marks_the_standard_pool_and_warns_when_the_fallback_drifts(self):
+        characters = {
+            key: {"charId": key, "name": {"id": key}, "rarity": rarity, "profession": 0, "sortOrder": index}
+            for index, (key, rarity) in enumerate((
+                ("chr_0029_pograni", 6), ("chr_0099_newstd", 6), ("chr_0016_laevat", 6), ("chr_0004_pelica", 5),
+            ))
+        }
+        i18n = {"chr_0029_pograni": "骏卫", "chr_0099_newstd": "新常驻", "chr_0016_laevat": "莱万汀",
+                "chr_0004_pelica": "佩丽卡", "profession-0": "近卫"}
+        professions = {"0": {"profession": 0, "name": {"id": "profession-0"}}}
+        pool = {"standard": {"list": [{"charId": key, "starLevel": 6} for key in (
+            "chr_0029_pograni", "chr_0099_newstd", "chr_0004_pelica", "chr_0404_gone")]},
+            "special_1_0_1": {"list": [{"charId": "chr_0016_laevat", "starLevel": 6}]}}
+        warnings: list[str] = []
+        sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
+        try:
+            catalog = build_operator_catalog(characters, professions, i18n, version="v1", pool_content=pool)
+            plain = build_operator_catalog(characters, professions, i18n, version="v1")
+        finally:
+            logger.remove(sink)
+        flags = {item.name: item.standard_pool for item in catalog}
+        self.assertEqual(flags, {"骏卫": True, "新常驻": True, "莱万汀": False, "佩丽卡": True})
+        self.assertEqual({item.standard_pool for item in plain}, {None})
+        joined = "\n".join(warnings)
+        self.assertIn("chr_0404_gone", joined)
+        self.assertIn("added=新常驻", joined)
+        self.assertIn("别礼", joined)  # in the built-in names, not in this pool
+
+        from plugins.endfield.ownership.service import holding_group
+
+        self.assertFalse(holding_group("limited_six_star", 6, "chr_0099_newstd", "新常驻", True))
+        self.assertTrue(holding_group("limited_six_star", 6, "chr_0029_pograni", "骏卫", False))
+        self.assertFalse(holding_group("limited_six_star", 6, "chr_0029_pograni", "骏卫"))  # fallback names
+
     def test_shared_endministrator_id_uses_entry_gender_then_base_gender(self):
         catalog = (
             OperatorCatalogEntry(
@@ -570,6 +604,52 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
         # Regions are counted from their own samples; an empty one keeps zero counts.
         self.assertEqual(report.segment("all").holding_distribution("six_star").holders, (1, 1, 1, 2))
         self.assertEqual(report.segment("asia").holding_distribution("six_star").holders, (0, 0, 0, 0))
+
+    def test_standard_pool_flag_decides_permanent_six_stars_and_survives_the_store(self):
+        # 甲 is in the standard pool although the built-in names lack it; 骏卫 left it; 乙 has no flag (fallback).
+        self.store.replace_operator_catalog(
+            (
+                OperatorCatalogEntry("op-a", "chr_a", "甲", 6, "先锋", 1, standard_pool=True),
+                OperatorCatalogEntry("op-p", "chr_p", "骏卫", 6, "先锋", 2, standard_pool=False),
+                OperatorCatalogEntry("op-b", "chr_b", "乙", 6, "先锋", 3),
+            ),
+            "v3",
+            updated_at=NOW,
+        )
+        stored = {entry.operator_key: entry.standard_pool for entry in self.store.list_operator_catalog()}
+        self.assertEqual(stored, {"op-a": True, "op-p": False, "op-b": None})
+        role = self._bind("qq-0", "r1", "1")
+        self.store.replace_operator_snapshot(role, "cn", [OperatorSnapshotMember("op-a", 1)], fetched_at=NOW)
+
+        segment = self.service.build_report("global", self.store.list_all_roles(), now=NOW).segment("cn")
+        limited = segment.holding_distribution("limited_six_star")
+        self.assertEqual(set(limited.operator_keys), {"op-p", "op-b"})
+        self.assertEqual({item.operator_key: item.standard_pool for item in segment.operators},
+                         {"op-a": True, "op-p": False, "op-b": None})
+
+    def test_catalog_table_gains_the_standard_pool_column(self):
+        path = Path(self.temp.name) / "legacy.db"
+        with sqlite3.connect(path) as conn:
+            conn.execute(
+                """
+                CREATE TABLE operator_catalog (
+                    operator_key TEXT PRIMARY KEY, source_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+                    rarity INTEGER NOT NULL DEFAULT 0, profession TEXT NOT NULL DEFAULT '',
+                    sort_order INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'akedata',
+                    version TEXT NOT NULL DEFAULT '', available_cn INTEGER NOT NULL DEFAULT 1,
+                    available_asia INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "INSERT INTO operator_catalog(operator_key, source_id, name, rarity, profession, sort_order, updated_at)"
+                " VALUES('op-a', 'chr_a', '甲', 6, '先锋', 1, 1)"
+            )
+        store = EndfieldStore(path)
+        try:
+            self.assertIsNone(store.list_operator_catalog()[0].standard_pool)
+        finally:
+            store.close()
 
     def test_total_distribution_measures_each_sample_against_its_own_server(self):
         from plugins.endfield.account.store import OperatorRosterSnapshot

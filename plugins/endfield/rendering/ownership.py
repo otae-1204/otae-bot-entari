@@ -210,7 +210,8 @@ def collection_rows(segment: OwnershipStatsSegment) -> list[CollectionRow]:
     rows: list[CollectionRow] = []
     for key, label in (("six_star", "全部 6 星"), ("limited_six_star", "非常驻 6 星")):
         operators = tuple(operator for operator in segment.operators
-                          if holding_group(key, operator.rarity, operator.source_id, operator.name))
+                          if holding_group(key, operator.rarity, operator.source_id, operator.name,
+                                           operator.standard_pool))
         if not operators:
             continue
         rated = [operator for operator in operators if operator.ownership_rate is not None]

@@ -48,7 +48,7 @@ SYSTEMIC_FAILURE_WINDOW = 10
 SYSTEMIC_BACKOFF_BASE_SECONDS = 2.0
 SYSTEMIC_CIRCUIT_SECONDS = 15 * 60
 CATALOG_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
-CATALOG_MAPPING_REVISION = "endministrator-gender-v2"
+CATALOG_MAPPING_REVISION = "standard-pool-v3"
 _SYSTEMIC_COMMUNITY_OPERATIONS = {"账号授权", "获取社区凭据", "刷新社区签名"}
 _SYSTEMIC_COMMUNITY_CODES = {"405", "429", "502", "503", "504"}
 _TABLE_MAX_BYTES = 24 * 1024 * 1024
@@ -113,6 +113,8 @@ class OperatorOwnership:
     sample_count: int
     ownership_rate: float | None
     potential_buckets: tuple[PotentialBucket, ...]
+    #: In AKEData's standard pool (常驻); None when the catalog does not know (falls back to the built-in names).
+    standard_pool: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +128,10 @@ class CollectionSummary:
 
 
 # 6 星收集口径（统计层定义，展示层只读）：管理员（男女两条独立条目）开局必得，不计入收集；
-# 常驻名单以外的 6 星都算非常驻。游戏新增常驻 6 星时需同步维护此名单。
+# 常驻卡池（AKEData GachaCharPoolContentTable 的 standard）以外的 6 星都算非常驻。
+# 目录刷新时从卡池表取常驻标记（OperatorCatalogEntry.standard_pool）；取不到卡池表、或目录里还没有这一项时
+# 才用下面的内置名单兜底，名单与卡池表对不上时刷新目录会打警告。
+STANDARD_POOL_ID = "standard"
 PERMANENT_SIX_STAR_NAMES = frozenset({"别礼", "骏卫", "黎风", "艾尔黛拉", "余烬"})
 ADMINISTRATOR_SOURCE_IDS = frozenset({_ENDMIN_MALE_SOURCE, _ENDMIN_FEMALE_SOURCE, _ENDMIN_ACCOUNT_ALIAS_SOURCE})
 ADMINISTRATOR_NAMES = frozenset({"管理员", "管理员·男", "管理员·女", "男管理员", "女管理员"})
@@ -140,11 +145,16 @@ def is_administrator(source_id: str, name: str) -> bool:
     return source_id in ADMINISTRATOR_SOURCE_IDS or name in ADMINISTRATOR_NAMES
 
 
-def holding_group(key: str, rarity: int, source_id: str, name: str) -> bool:
+def is_permanent(name: str, standard_pool: bool | None = None) -> bool:
+    """In the standard pool: the catalog's flag from AKEData, else the built-in names."""
+    return standard_pool if standard_pool is not None else name in PERMANENT_SIX_STAR_NAMES
+
+
+def holding_group(key: str, rarity: int, source_id: str, name: str, standard_pool: bool | None = None) -> bool:
     """Whether an operator counts in a 6★ collection group (``HOLDING_GROUPS`` key)."""
     if rarity < 6 or is_administrator(source_id, name):
         return False
-    return key == "six_star" or (key == "limited_six_star" and name not in PERMANENT_SIX_STAR_NAMES)
+    return key == "six_star" or (key == "limited_six_star" and not is_permanent(name, standard_pool))
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,17 +281,69 @@ async def fetch_operator_catalog(
 ) -> tuple[str, tuple[OperatorCatalogEntry, ...]]:
     manifest = manifest or await fetch_akedata_manifest()
     latest, table_path = _operator_catalog_manifest(manifest)
-    character_table, profession_table, i18n = await asyncio.gather(
+    character_table, profession_table, i18n, pool_content = await asyncio.gather(
         _get(f"/{table_path}/CharacterTable.json", max_bytes=_TABLE_MAX_BYTES),
         _get(f"/{table_path}/CharProfessionTable.json", max_bytes=4 * 1024 * 1024),
         _get(f"/{table_path}/I18nTextTable_CN.json", max_bytes=_I18N_MAX_BYTES),
+        _standard_pool_content(table_path),
     )
     return latest, build_operator_catalog(
         character_table,
         profession_table,
         i18n,
         version=latest,
+        pool_content=pool_content,
     )
+
+
+async def _standard_pool_content(table_path: str) -> Any:
+    """GachaCharPoolContentTable, or None: the catalog still refreshes, the permanent names fall back."""
+    try:
+        return await _get(f"/{table_path}/GachaCharPoolContentTable.json", max_bytes=4 * 1024 * 1024)
+    except ExitState:
+        raise
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "[endfield-ownership] standard pool table unavailable, "
+            f"permanent 6★ fall back to built-in names: {type(exc).__name__}: {exc}"
+        )
+        return None
+
+
+def standard_pool_char_ids(pool_content: Any) -> frozenset[str] | None:
+    """The operators of AKEData's standard pool (all rarities), or None when the table has no such pool."""
+    pool = pool_content.get(STANDARD_POOL_ID) if isinstance(pool_content, Mapping) else None
+    items = pool.get("list") if isinstance(pool, Mapping) else None
+    if not isinstance(items, (list, tuple)):
+        return None
+    ids = frozenset(_text(item.get("charId")) for item in items if isinstance(item, Mapping))
+    return frozenset(item for item in ids if item) or None
+
+
+def _check_permanent_six_stars(entries: Sequence[OperatorCatalogEntry], standard_ids: frozenset[str] | None) -> None:
+    """Log when the standard pool and the built-in fallback names disagree, so neither drifts unnoticed."""
+    if standard_ids is None:
+        logger.warning(
+            "[endfield-ownership] standard pool missing from GachaCharPoolContentTable, "
+            f"permanent 6★ fall back to built-in names: {'、'.join(sorted(PERMANENT_SIX_STAR_NAMES))}"
+        )
+        return
+    known = {entry.source_id for entry in entries}
+    if missing := sorted(standard_ids - known):
+        logger.warning(f"[endfield-ownership] standard pool lists operators not in CharacterTable: {','.join(missing)}")
+    derived = {
+        entry.name
+        for entry in entries
+        if entry.rarity >= 6 and entry.standard_pool and not is_administrator(entry.source_id, entry.name)
+    }
+    if derived != PERMANENT_SIX_STAR_NAMES:
+        logger.warning(
+            "[endfield-ownership] standard pool 6★ differ from built-in fallback names, using AKEData: "
+            f"added={'、'.join(sorted(derived - PERMANENT_SIX_STAR_NAMES)) or '-'} "
+            f"gone={'、'.join(sorted(PERMANENT_SIX_STAR_NAMES - derived)) or '-'}"
+        )
 
 
 def _operator_catalog_manifest(manifest: Mapping[str, Any]) -> tuple[str, str]:
@@ -306,8 +368,12 @@ def build_operator_catalog(
     i18n: Any,
     *,
     version: str = "",
+    pool_content: Any = None,
 ) -> tuple[OperatorCatalogEntry, ...]:
+    """The AKEData operator catalog; ``pool_content`` (GachaCharPoolContentTable) marks the standard pool, and
+    without it ``standard_pool`` stays None."""
     translations = i18n if isinstance(i18n, Mapping) else {}
+    standard_ids = standard_pool_char_ids(pool_content) if pool_content is not None else None
     professions: dict[str, str] = {}
     for key, row in _rows(profession_table):
         profession_id = _text(row.get("profession")) or key
@@ -338,10 +404,13 @@ def build_operator_catalog(
                 version=version,
                 available_cn=True,
                 available_asia=True,
+                standard_pool=(source_id in standard_ids) if standard_ids is not None else None,
             )
         )
     if not entries:
         raise ValueError("AKEData 未返回可用干员")
+    if pool_content is not None:
+        _check_permanent_six_stars(entries, standard_ids)
     return tuple(entries)
 
 
@@ -1125,6 +1194,7 @@ def _build_segment(
                     PotentialBucket(key, _potential_bucket_label(key), count, _rate(count, sample_count))
                     for key, count in bucket_counts.items()
                 ),
+                standard_pool=entry.standard_pool,
             )
         )
     operators.sort(
@@ -1163,7 +1233,10 @@ def _holding_distributions(
     what it misses, so the last column always means 全收集."""
     distributions: list[HoldingDistribution] = []
     for key, label in HOLDING_GROUPS:
-        group = [entry for entry in catalog if holding_group(key, entry.rarity, entry.source_id, entry.name)]
+        group = [
+            entry for entry in catalog
+            if holding_group(key, entry.rarity, entry.source_id, entry.name, entry.standard_pool)
+        ]
         if not group:
             continue
         keys = tuple(entry.operator_key for entry in group)
@@ -1325,6 +1398,7 @@ def _catalog_entry_signature(entry: OperatorCatalogEntry) -> tuple[Any, ...]:
         entry.sort_order,
         entry.available_cn,
         entry.available_asia,
+        entry.standard_pool,
     )
 
 
