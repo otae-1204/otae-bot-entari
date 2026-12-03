@@ -3096,7 +3096,6 @@ remotePort = {{ $v.Second }}
         with patch.object(steam_plugin.time, "time", return_value=8500):
             self.assertEqual(steam_plugin._play_time_text(1000), "2 小时 5 分钟")
 
-        self.assertEqual(steam_plugin._format_minutes(125), "2 小时 5 分钟")
         self.assertEqual(steam_plugin._format_minutes_compact(120), "2小时")
 
         source = (ROOT / "plugins/steamInfo/handlers.py").read_text(encoding="utf-8")

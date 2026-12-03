@@ -49,16 +49,6 @@ TOPIC_MAP: dict[str, str] = {
 }
 
 
-def _resolve_image(topic: str) -> Path | None:
-    """根据子指令查找对应图片路径，无匹配时返回 None."""
-    name = TOPIC_MAP.get(topic.lower())
-    if name:
-        p = HELP_IMAGE_DIR / f"{name}.png"
-        if p.exists():
-            return p
-    return None
-
-
 def _available_topics() -> list[str]:
     return sorted(set(TEXT_TOPICS) | {
         topic

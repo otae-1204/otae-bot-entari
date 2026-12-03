@@ -97,10 +97,6 @@ def _valid_post_url(url: str, post_id: str) -> bool:
     return bool(_POST_URL_RE.fullmatch(str(url or "").strip())) and _post_id_from_url(url) == str(post_id)
 
 
-def _clean_text(value: Any) -> str:
-    return " ".join(str(value or "").replace("\r", "").split()).strip()
-
-
 def _clean_multiline(value: Any) -> str:
     return "\n".join(line.strip() for line in str(value or "").replace("\r", "").split("\n")).strip()
 

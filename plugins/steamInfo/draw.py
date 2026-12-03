@@ -718,10 +718,6 @@ def draw_game_stats(
 
 
 
-def _open_image(data: bytes) -> Image.Image:
-    return Image.open(BytesIO(data)).convert("RGBA")
-
-
 def get_average_color(image: Image.Image) -> tuple[int, int, int]:
     image_np = np.array(image.convert("RGB"))
     average_color = image_np.mean(axis=(0, 1)).astype(int)

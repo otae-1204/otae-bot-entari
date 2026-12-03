@@ -187,12 +187,6 @@ def _steam_llm_config() -> Optional[dict]:
     }
 
 
-async def _current_parent_info(
-    event: Event, parent_id: str
-) -> tuple[PILImage.Image, str]:
-    return await _resolve_parent_info(None, parent_id, event)
-
-
 def _get_attr_or_item(source: Any, key: str, default: Any = "") -> Any:
     if isinstance(source, dict):
         return source.get(key, default)
@@ -263,10 +257,6 @@ async def _resolve_parent_info(
     return avatar, parent_name
 
 
-def _to_image_segment(image: PILImage.Image):
-    return png(image_to_bytes(image))
-
-
 def _render_image_bytes(renderer, *args, **kwargs) -> bytes:
     return image_to_bytes(renderer(*args, **kwargs))
 
@@ -291,17 +281,6 @@ def _play_time_text(start_time: Optional[int]) -> Optional[str]:
     if hours > 0:
         return f"{hours} 小时 {minutes} 分钟"
     return f"{minutes} 分钟"
-
-
-def _format_minutes(minutes: int) -> str:
-    minutes = max(0, int(minutes or 0))
-    hours = minutes // 60
-    remain_minutes = minutes % 60
-    if hours and remain_minutes:
-        return f"{hours} 小时 {remain_minutes} 分钟"
-    if hours:
-        return f"{hours} 小时"
-    return f"{remain_minutes} 分钟"
 
 
 def _format_minutes_compact(minutes: int) -> str:
