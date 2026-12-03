@@ -2313,6 +2313,19 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("类型汇总", report)
         self.assertNotIn("变动后", report)
 
+    def test_filtered_currency_net_is_gain_minus_consume(self):
+        # 获取 +100 at 1000, 消耗 −500 at 1005 (filtered out), 获取 +20 at 1010: the balances span both types.
+        gains = (
+            client_module.CurrencyLogItem(1, 1, "13", 100, 200, 1000, 1),
+            client_module.CurrencyLogItem(1, 1, "14", 20, -280, 1010, 3),
+        )
+        unfiltered = currency_module.aggregate_currency_logs(gains, 1)
+        self.assertEqual(unfiltered.net, -380)
+        summary = currency_module.aggregate_currency_logs(gains, 1, change_type=1)
+        self.assertEqual((summary.gain, summary.consume, summary.net), (120, 0, 120))
+        spends = (client_module.CurrencyLogItem(1, 2, "25", 30, 170, 1010, 2),)
+        self.assertEqual(currency_module.aggregate_currency_logs(spends, 1, change_type=2).net, -30)
+
     def test_reason_labels_cover_every_official_code(self):
         # Codes 2-25 of the official customer-service front end; 22 also covers event shops.
         for code in range(2, 26):

@@ -397,7 +397,7 @@ async def _render_account_currency(
         change_type=command.change_type,
     )
     summaries = tuple(
-        aggregate_currency_logs(logs.get(currency_type, ()), currency_type)
+        aggregate_currency_logs(logs.get(currency_type, ()), currency_type, change_type=command.change_type)
         for currency_type in currency_types
     )
     role_uid = role.masked_uid if group else role.role_id
