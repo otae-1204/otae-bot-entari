@@ -49,6 +49,16 @@ _PROTOCOL_SPECIALIZATION_ITEMS = frozenset(
 _PROTOCOL_SPECIALIZATION_FIXED_COUNT = 6
 
 
+#: The five buckets of _split_operator_cost: key, label, and what each one counts (the card's note row).
+CATEGORY_LABELS = (
+    ("character_level", "干员升级", "等级经验与折金票"),
+    ("character_growth", "干员突破 / 成长节点", "精英化与天赋、基建节点"),
+    ("skills", "技能升级", "技能等级与专精"),
+    ("weapon_level", "武器升级", "武器经验与折金票"),
+    ("weapon_breakthrough", "武器突破", "突破材料与折金票"),
+)
+
+
 class InvestmentDataUnavailable(RuntimeError):
     """AKEData did not provide enough static data to calculate a report."""
 
@@ -314,14 +324,8 @@ def build_account_investment_view(
     )
 
     categories = tuple(
-        InvestmentCategoryView(key, label, catalog.stamina_for(category_costs[key]))
-        for key, label in (
-            ("character_level", "干员升级"),
-            ("character_growth", "干员突破 / 成长节点"),
-            ("skills", "技能升级"),
-            ("weapon_level", "武器升级"),
-            ("weapon_breakthrough", "武器突破"),
-        )
+        InvestmentCategoryView(key, label, catalog.stamina_for(category_costs[key]), note)
+        for key, label, note in CATEGORY_LABELS
     )
     resources = _resource_views(all_cost, catalog)
     if all_cost.character_exp and catalog.character_exp_rate is None:
@@ -1119,10 +1123,8 @@ def _split_operator_cost(
 
 def _resource_views(cost: _Cost, catalog: InvestmentCatalog) -> tuple[InvestmentResourceView, ...]:
     result: list[InvestmentResourceView] = []
-    raw_resources = dict(cost.resources)
-    if cost.gold > 0:
-        raw_resources["item_gold"] = raw_resources.get("item_gold", 0) + cost.gold
-    for item_id, count in sorted(raw_resources.items(), key=lambda item: (item[0] != "item_gold", item[0])):
+    # 折金票 is counted in cost.gold and shown in the 投入总览 stat block, not again as a material.
+    for item_id, count in sorted(cost.resources.items()):
         if count <= 0:
             continue
         meta = catalog.items.get(item_id)

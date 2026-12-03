@@ -69,11 +69,11 @@ CATEGORIES = (
 )
 #: The five categories production builds (account/investment/service.py), with plausible shares.
 REAL_CATEGORIES = (
-    ("character_level", "干员升级", 13_026.0),
-    ("character_growth", "干员突破 / 成长节点", 6_513.0),
-    ("skills", "技能升级", 10_855.0),
-    ("weapon_level", "武器升级", 8_684.0),
-    ("weapon_breakthrough", "武器突破", 4_342.5),
+    ("character_level", "干员升级", 13_026.0, "等级经验与折金票"),
+    ("character_growth", "干员突破 / 成长节点", 6_513.0, "精英化与天赋、基建节点"),
+    ("skills", "技能升级", 10_855.0, "技能等级与专精"),
+    ("weapon_level", "武器升级", 8_684.0, "武器经验与折金票"),
+    ("weapon_breakthrough", "武器突破", 4_342.5, "突破材料与折金票"),
 )
 
 

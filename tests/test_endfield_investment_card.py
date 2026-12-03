@@ -87,10 +87,12 @@ class InvestmentSummaryTests(unittest.TestCase):
                          "21 位干员 · 18 把已装备武器", "投入总览", "已知投入至少", "折金票", "3,412,850", "干员经验",
                          "4,826,300", "武器经验", "2,174,900", "可折算理智", "43,420.5", "理智", "统计对象", "21 / 18",
                          "数据覆盖", "118 / 121", "项", "静态成本表映射", "五类投入", "占总折算理智比例", "干员升级",
-                         "39.1%", "17,140.0", "可折算理智", "精英化", "0.0%",
+                         "39.1%", "17,140.0", "精英化", "0.0%",
                          "未计入完整成本：测试干员：武器突破、狼卫：技能专精",
                          "数据来源 森空岛 · AKEData v20261112", "1 / 2"):
             self.assertIn(expected, content)
+        # Only the category that carries a note gets a note row; no filler words for the others.
+        self.assertEqual(content.count("可折算理智"), 1)
         # The old card's prose note and duplicate footer are gone.
         self.assertFalse(any("口径说明" in text or "未装备武器不计" in text for text in content))
 

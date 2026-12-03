@@ -136,7 +136,14 @@ class InvestmentCalculationTests(unittest.TestCase):
         self.assertEqual(view.equipped_weapon_count, 1)
         self.assertEqual(view.character_exp, 30)
         self.assertEqual(view.weapon_exp, 50)
-        self.assertEqual(view.resources[0].item_id, "item_gold")
+        # 折金票 sits in the stat block (view.gold), not again among the materials.
+        self.assertGreater(view.gold, 0)
+        self.assertNotIn("item_gold", {item.item_id for item in view.resources})
+        self.assertEqual(
+            [(category.label, category.note) for category in view.categories],
+            [("干员升级", "等级经验与折金票"), ("干员突破 / 成长节点", "精英化与天赋、基建节点"),
+             ("技能升级", "技能等级与专精"), ("武器升级", "武器经验与折金票"), ("武器突破", "突破材料与折金票")],
+        )
         resource_counts = {item.item_id: item.count for item in view.resources}
         self.assertEqual(resource_counts["mat_break"], 2)
         self.assertEqual(resource_counts["mat_passive"], 5)

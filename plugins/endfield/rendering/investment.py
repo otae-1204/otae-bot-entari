@@ -346,7 +346,7 @@ def _category(category: InvestmentCategoryView, share: float, color: str, width:
     return ef.column(
         top,
         _valued(stamina(category.stamina), "理智", 30, 1.1, lift=CAT_VALUE_LIFT, margin=[8, 0, 0, 0]),
-        ef.text(category.note or "可折算理智", 14, weight=700, color="text3", max_lines=1, margin=[6, 0, 0, 0]),
+        ef.text(category.note, 14, weight=700, color="text3", max_lines=1, margin=[6, 0, 0, 0]) if category.note else None,
         width=width, shrink=0, padding=[18, 20], background="block", radius=14,
     )
 
