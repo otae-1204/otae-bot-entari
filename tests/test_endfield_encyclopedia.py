@@ -1295,6 +1295,21 @@ class EndfieldEncyclopediaHelpTests(unittest.TestCase):
             self.assertIn(command, entries)
 
 
+class ArchiveEntryNameTests(unittest.TestCase):
+    def test_index_names_drop_redaction_markup_and_zero_width_spaces(self):
+        from plugins.endfield.encyclopedia import archives
+
+        raw = "<@nar.mark>​■​■</>文明<@nar.mark>​■</>保护协定"
+        view = ArchiveSnapshotView(
+            items=[ArchiveItemView(item_id="nar_x", name=raw, page_name="中枢档案", category_name="调查报告")],
+            version="test-markup",
+            fetched_at=2,
+        )
+        (entry,) = archives.build_entries(view)
+        self.assertEqual(entry.display_name, "■■文明■保护协定")
+        self.assertEqual(archives.entry_view(view, "nar_x").name, raw)  # the entry card still draws the tags
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1414,3 +1429,4 @@ class ArchiveContentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(b.kind, b.text) for b in view.content], [("text", "日期：<@nar.mark>■■</>月")])
         missing = await archives.with_content(data, ArchiveEntryView("nar_2", "别的"))
         self.assertEqual(missing.content, ())
+

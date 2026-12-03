@@ -11,6 +11,7 @@ import re
 from dataclasses import replace
 
 from ..catalog.models import ArchiveItemView, ArchiveSnapshotView
+from ..catalog.views.medals import plain_medal_text
 from ..providers.assets import sprite_png
 from ..providers.repository import AkeSnapshot
 from ..richtext import rich_tag_at
@@ -31,7 +32,8 @@ def build_entries(view: ArchiveSnapshotView | None) -> tuple[IndexEntry, ...]:
         return cached
     entries: list[IndexEntry] = []
     for item in view.items:
-        name = str(item.name or "").strip()
+        # 部分档案名带 <@nar.mark> 涂黑标记与零宽空格：候选列表是文字，索引里只放可读名
+        name = plain_medal_text(str(item.name or "")).replace("\u200b", "").strip()
         if not name:
             continue
         entries.append(
