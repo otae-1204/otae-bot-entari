@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import io
 import json
+import threading
 import unittest
 from copy import deepcopy
 from dataclasses import replace
@@ -14,7 +15,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import plugins.endfield.account.handlers as account_handlers
 from plugins.endfield import handlers
 from plugins.endfield.account.client import EndfieldAPIError
-from plugins.endfield.account.exploration import version
+from plugins.endfield.account.exploration import artwork, thumbnails, version
 from plugins.endfield.account.exploration.models import (
     CollectionProgress,
     ExplorationRegion,
@@ -436,6 +437,37 @@ class ExplorationAsyncTests(unittest.IsolatedAsyncioTestCase):
                     session, SimpleNamespace(), parse_command(text)
                 )
         return session, store, fetch, render, send
+
+    async def test_packaged_artwork_is_read_off_event_loop(self):
+        # 清单与地区 PNG 都是本地同步读取（带缓存，进程首次查询才真读）；
+        # 建视图与配官方缩略图都要放在线程里，不能占住事件循环。
+        loop_thread = threading.get_ident()
+        reads = []
+
+        class SpyPath(type(artwork.ARTWORK_DIR)):
+            def read_text(self, *args, **kwargs):
+                reads.append(threading.get_ident())
+                return super().read_text(*args, **kwargs)
+
+            def read_bytes(self):
+                reads.append(threading.get_ident())
+                return super().read_bytes()
+
+        def clear():
+            for cached in (artwork.artwork_manifest, artwork.artwork_levels, artwork.artwork_url):
+                cached.cache_clear()
+
+        clear()
+        self.addCleanup(clear)
+        with patch.object(artwork, "ARTWORK_DIR", SpyPath(artwork.ARTWORK_DIR)):
+            _, _, _, render, _ = await self.run_command()
+            self.assertTrue(reads)  # the view build loaded the manifest
+            before = len(reads)
+            with patch.object(thumbnails, "fetch_json", AsyncMock()):
+                result = await thumbnails.fetch_exploration_thumbnails(render.await_args.args[0])
+        self.assertTrue(result)
+        self.assertGreater(len(reads), before)  # the official thumbnails loaded PNGs
+        self.assertNotIn(loop_thread, reads)
 
     async def test_full_dispatch_uses_primary_account_and_one_detail_fetch(self):
         _, store, fetch, render, send = await self.run_command()

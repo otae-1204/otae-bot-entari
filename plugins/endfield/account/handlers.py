@@ -536,7 +536,9 @@ async def _handle_exploration(
         detail, game_version = await asyncio.gather(
             _card_detail_with_snapshot(token, role), fetch_exploration_version()
         )
-        view = build_exploration_view(
+        # The first query per process reads the packaged artwork manifest.
+        view = await asyncio.to_thread(
+            build_exploration_view,
             detail,
             uid=role.masked_uid if group else role.role_id,
             nickname=role.nickname,
