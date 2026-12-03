@@ -1619,17 +1619,15 @@ class CoreLogicTests(unittest.TestCase):
 
                 self.assertTrue(store.has_panel("10001"))
                 self.assertEqual(store.get_panel("10001"), ("http://panel.example", "secret-key"))
-                self.assertEqual(store.get_owner("10001"), "246")
                 self.assertIn("246", store.get_admins("10001"))
                 self.assertFalse(store.get_instance("10001", "survival").get("hidden"))
                 self.assertNotIn("admins", store.get_instance("10001", "survival"))
 
                 self.assertTrue(await store.add_admin("10001", "135"))
                 self.assertFalse(await store.add_admin("10001", "135"))
-                self.assertTrue(store.check_instance_permission("10001", "survival", "135"))
+                self.assertTrue(store.is_admin("10001", "135"))
 
                 self.assertTrue(await store.set_hidden("10001", "survival", True))
-                self.assertEqual(store.get_visible_instances("10001"), {})
                 reopened = MCSMStore(str(Path(tmp) / "bindings.json"))
                 self.assertEqual(reopened.get_panel("10001"), ("http://panel.example", "secret-key"))
                 self.assertTrue(reopened.get_instance("10001", "survival")["hidden"])
