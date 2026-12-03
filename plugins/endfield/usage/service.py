@@ -789,23 +789,19 @@ class UsageStatsService:
         bound_roles = _bound_role_count(roles)
         periods = {(item.activity_id, item.scope_id) for item in rows}
         sample_roles = {key for item in rows for key in item.role_keys}
-        single_subject = bool(subject_label)
+        # 分母是记录条数，个人口径（@群友，roles 只有这个人的角色）也一样：合并多期后
+        # 使用次数会超过 1，按 1 做分母会把比例截成 100%。
         record_count = len(rows)
-        sample_count = 1 if single_subject else record_count
-        teams = _aggregate_teams(
-            rows, catalog, sample_count=1 if single_subject else record_count
-        )
+        teams = _aggregate_teams(rows, catalog, sample_count=record_count)
         return UsageHistoryReport(
             family=family,
             scope=scope,
             difficulty=target_difficulty,
-            bound_role_count=bound_roles if not single_subject else sample_count,
-            sample_count=sample_count,
-            recorded_role_count=1 if single_subject else len(sample_roles),
+            bound_role_count=bound_roles,
+            sample_count=record_count,
+            recorded_role_count=len(sample_roles),
             period_count=len(periods),
-            operators=_aggregate_operators(
-                rows, catalog, sample_count=1 if single_subject else record_count
-            ),
+            operators=_aggregate_operators(rows, catalog, sample_count=record_count),
             teams=teams[: TEAM_LIMIT * 2],
             team_combo_total=len(teams),
             latest_record_ts=max((item.record_ts for item in rows), default=0),

@@ -333,33 +333,32 @@ def test_history_report_filters_periods_by_name(tmp_path):
     assert everything.period_count == 2
 
 
-def test_history_report_personal_mode_counts_one_sample(tmp_path):
-    """@某人 + 历史：样本按 1 算，绑定人数不再是分母。"""
+def test_history_report_personal_mode_uses_the_persons_records(tmp_path):
+    """@某人 + 历史：分母是这个人的记录条数，合并几期后比例不超过 100%。"""
     store = _store(tmp_path)
     service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
     role = _role("r1")
     _bind(store, role)
-    store.replace_challenge_snapshot(
-        "r1",
-        "1",
-        FAMILY_WAR_ECHO,
-        (
-            ChallengeRecordRow(
-                activity_id="1",
-                activity_name="谵妄赛季",
-                scope_id="1",
-                scope_name="谵妄轮换Ⅰ",
-                stage_id="s1",
-                stage_name="第一关",
-                difficulty="cruel",
-                passed=True,
-                record_ts=10,
-                scope_end_ts=100,
-                members=(ChallengeRecordMember(0, "b" * 32),),
+    rows = tuple(
+        ChallengeRecordRow(
+            activity_id=activity_id,
+            activity_name=f"赛季{activity_id}",
+            scope_id="1",
+            scope_name="轮换Ⅰ",
+            stage_id="s1",
+            stage_name="第一关",
+            difficulty="cruel",
+            passed=True,
+            record_ts=10 + int(activity_id),
+            scope_end_ts=100,
+            members=(
+                ChallengeRecordMember(0, "b" * 32),
+                *((ChallengeRecordMember(1, "c" * 32),) if activity_id == "1" else ()),
             ),
-        ),
-        fetched_at=1000,
+        )
+        for activity_id in ("1", "2", "3")
     )
+    store.replace_challenge_snapshot("r1", "1", FAMILY_WAR_ECHO, rows, fetched_at=1000)
     personal = service.build_history_report(
         "group",
         [role],
@@ -367,7 +366,12 @@ def test_history_report_personal_mode_counts_one_sample(tmp_path):
         difficulty="cruel",
         subject_label="个人统计",
     )
-    assert (personal.sample_count, personal.bound_role_count) == (1, 1)
+    assert (personal.sample_count, personal.bound_role_count, personal.recorded_role_count) == (3, 1, 1)
+    assert personal.period_count == 3
+    rates = {item.operator_key: (item.used_count, item.usage_rate) for item in personal.operators}
+    assert rates["b" * 32] == (3, 1.0)
+    assert rates["c" * 32][0] == 1 and abs(rates["c" * 32][1] - 1 / 3) < 1e-9
+    assert all(item.usage_rate <= 1.0 for item in personal.operators)
     assert personal.subject_label == "个人统计"
 
 

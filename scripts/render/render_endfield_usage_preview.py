@@ -201,11 +201,11 @@ def cases() -> dict:
     out["group-scope"] = replace(stage, scope="group", sample_count=14, bound_role_count=19, coverage=14 / 19,
                                  operators=tuple(rescaled(op, 14) for op in stage.operators[:6]),
                                  teams=stage.teams[:2], team_combo_total=9, regions=("cn", "asia"))
-    out["personal-history"] = replace(history, scope="group", subject_label="个人统计", sample_count=1,
+    # One player over six periods: 18 best records, rates over that player's records.
+    out["personal-history"] = replace(history, scope="group", subject_label="个人统计", sample_count=18,
                                       recorded_role_count=1, bound_role_count=1, period_count=6,
-                                      operators=tuple(replace(op, used_count=1, sample_count=1, usage_rate=1.0)
-                                                      for op in history.operators[:5]),
-                                      teams=history.teams[:1], team_combo_total=1)
+                                      operators=tuple(rescaled(op, 18) for op in history.operators[:8]),
+                                      teams=(replace(history.teams[0], count=3, rate=3 / 18),), team_combo_total=9)
     out["stage-insufficient"] = replace(stage, scope="group", sample_count=2, bound_role_count=17, coverage=2 / 17,
                                         insufficient=True, team_combo_total=2,
                                         teams=(replace(stage.teams[0], count=1), replace(stage.teams[2], count=1,
