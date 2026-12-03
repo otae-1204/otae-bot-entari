@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
-from typing import Any, Iterable, Sequence
+from typing import Iterable, Sequence
 
 from loguru import logger
 
@@ -52,7 +52,6 @@ from ..catalog.models import (
     WeaponView,
     MedalDiffView,
     MedalMissingView,
-    MedalSnapshotView,
 )
 from ..gacha.service import (
     FreePullBatch,
