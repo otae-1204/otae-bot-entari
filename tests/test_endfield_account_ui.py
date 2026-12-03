@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import unittest
 from unittest import mock
 
@@ -139,6 +140,38 @@ class EndfieldAccountDetailRoutingTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(account_handlers.ROLE_TASKS, "claim") as claim:
             await self.run_accounts(group=False, roles=self.roles[:1])
         claim.assert_called_once_with(self.roles[0])
+
+
+class EndfieldAccountBaseRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_base_view_build_runs_off_event_loop(self):
+        # build_account_base_view 逐个据点同步读写 SQLite 快照，不能占住事件循环。
+        loop_thread = threading.get_ident()
+        role = EndfieldRole(1, 1, "qq", "b1", "1770431209", "1", "甲", "China", True)
+        store = mock.Mock()
+        store.decrypt_token.return_value = "token"
+        threads = []
+        view = object()
+
+        def build(detail, **kwargs):
+            threads.append(threading.get_ident())
+            self.assertIs(kwargs["store"], store)
+            return view
+
+        pages = mock.AsyncMock(return_value=(b"png",))
+        with (
+            mock.patch.object(account_handlers, "account_store", store),
+            mock.patch.object(account_handlers, "_card_detail_with_snapshot", mock.AsyncMock(return_value={})),
+            mock.patch.object(account_handlers, "fetch_account_detail_name_map", mock.AsyncMock(return_value=None)),
+            mock.patch.object(account_handlers, "notice_default_ake_public", mock.AsyncMock()),
+            mock.patch.object(account_handlers, "build_account_base_view", side_effect=build),
+            mock.patch.object(account_handlers, "_render_account_pages", pages),
+            mock.patch.object(account_handlers, "_finish_pngs", mock.AsyncMock()) as finish,
+        ):
+            await account_handlers._render_account_base(mock.AsyncMock(), role, mock.Mock(), group=False)
+        self.assertEqual(len(threads), 1)
+        self.assertNotEqual(threads[0], loop_thread)
+        self.assertIs(pages.await_args.args[3], view)
+        finish.assert_awaited_once()
 
 
 if __name__ == "__main__":

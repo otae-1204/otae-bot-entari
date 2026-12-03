@@ -496,7 +496,8 @@ async def _render_account_base(
             _card_detail_with_snapshot(token, role),
             load_name_map(),
         )
-        view = build_account_base_view(
+        view = await asyncio.to_thread(
+            build_account_base_view,
             detail,
             uid=role.masked_uid if group else role.role_id,
             role_id=role.role_id,
