@@ -357,6 +357,31 @@ class EndfieldAccountDetailViewTests(unittest.TestCase):
         self.assertEqual(stats["嵌晶玉"], "52780")
         self.assertEqual(stats["源石"], "297")
         self.assertEqual(stats["武库配额"], "7500")
+        notes = {stat.label: stat.note for stat in view.stats}
+        self.assertEqual(notes["理智"], "10 小时 55 分回满")
+
+    def test_stamina_note_is_empty_without_stamina_data(self):
+        for dungeon, current_ts in (
+            ({}, "1784509280"),
+            ({"curStamina": "269", "maxStamina": "360"}, "1784509280"),
+            ({"curStamina": "269", "maxStamina": "360", "maxTs": "1784548592"}, None),
+        ):
+            detail = account_detail_fixture()
+            detail["dungeon"] = dungeon
+            detail["currentTs"] = current_ts
+            view = account_detail_module.build_account_detail_view(
+                detail, uid="****1234", server_name="China", currency_balances={},
+            )
+            note = next(stat.note for stat in view.stats if stat.label == "理智")
+            self.assertEqual(note, "", dungeon)
+
+    def test_stamina_note_says_full_when_stamina_is_full(self):
+        detail = account_detail_fixture()
+        detail["dungeon"] = {"curStamina": "360", "maxStamina": "360"}
+        view = account_detail_module.build_account_detail_view(
+            detail, uid="****1234", server_name="China", currency_balances={},
+        )
+        self.assertEqual(next(stat.note for stat in view.stats if stat.label == "理智"), "已回满")
 
     def test_sorts_operators_by_level_then_rarity(self):
         view = self.build()

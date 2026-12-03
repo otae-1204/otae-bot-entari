@@ -341,9 +341,16 @@ def _equip_rarity(value: Any) -> int:
 
 
 def _stamina_note(dungeon: Mapping[str, Any], current_ts: Any) -> str:
+    """「N 小时 M 分回满」或「已回满」；缺理智数据或时间戳时留空，不当作已回满。"""
+    current = _int_or_none(dungeon.get("curStamina"))
+    maximum = _int_or_none(dungeon.get("maxStamina"))
+    if current is not None and maximum and current >= maximum:
+        return "已回满"
     full_at = _int_or_none(dungeon.get("maxTs"))
     now = _int_or_none(current_ts)
-    if not full_at or not now or full_at <= now:
+    if not full_at or not now:
+        return ""
+    if full_at <= now:
         return "已回满"
     minutes = (full_at - now) // 60
     return f"{minutes // 60} 小时 {minutes % 60} 分回满"
