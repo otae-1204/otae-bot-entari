@@ -291,23 +291,23 @@
 
 - [ ] **关卡详情：共用场景的关卡会混进别的关卡的敌人变体**。战争回响各塔层共用 `indie_tower001`（87 套刷怪配置，每关适用 29 套），敌人按模板展开时把其他塔层放置的变体也算进来，战争简史 残酷出现两个「酸液源石虫」。模拟训练（12 套）也一样。要先弄清刷怪配置与关卡的对应关系（配置 ID 末段、`levelId` 或关卡脚本）。这也是这类关卡暂不显示敌人数量的原因。
 
-- [ ] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。
-- [ ] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。
-- [ ] **档案库：存储快照里的档案名仍是原始文本**。AKEData 部分档案名带 `<@nar.mark>` 标记与零宽字符；新卡出图时已清理，但快照与文字版回退仍是原样，需确认文字版是否会露出。
+- [x] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。（`fe33152`：筛选后净变化 = 筛选记录的获取 − 消耗；不筛选仍用首末余额差）
+- [x] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。（`211f207`，守卫 A1 基线删掉这三条）
+- [x] **档案库：存储快照里的档案名仍是原始文本**。AKEData 部分档案名带 `<@nar.mark>` 标记与零宽字符；新卡出图时已清理，但快照与文字版回退仍是原样，需确认文字版是否会露出。（已核对：档案指令的失败回执是固定文案，不含档案名；`/ef 百科` 候选列表会露出，`6c27d83` 在索引里清理）
 - [ ] **干员数据：`OperatorView.talents / potentials[].description` 仍是压扁的文本**。新干员卡改读 `detail` 里保留换行的版本，其他调用方仍拿到压扁的旧文本。
-- [ ] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。
-- [ ] **账号详情：没有理智数据时统计块写「已回满」**。`account/detail/service.py` 的 `_stamina_note` 在 `dungeon.maxTs` 或 `currentTs` 缺失时也返回「已回满」，于是出现数值「--」配注释「已回满」；缺数据时应留空。
-- [ ] **养成统计：「五类投入」五格注释全是「可折算理智」**。`investment/service.py` 建五类时不给 `note`，卡片只能用兜底词，五格重复同一句（定稿样例数据带「精英化与等级」这类注释）；应按类给出简短口径，或干脆不画注释行。另：折金票既在统计块里，又作为 `item_gold` 出现在材料明细，重复一次。
-- [ ] **基建：异步指令里同步读写据点快照**。`_render_account_base` 在 async 里直接调用 `build_account_base_view(..., store=account_store)`，其中 `list_settlement_snapshots`（每个据点一次）与 `add_settlement_snapshots` 都是同步 SQLite；应整体放进 `await asyncio.to_thread(...)`。守卫 A1 只查直接调用的 store 方法，没报出来。
-- [ ] **基建：未知地区的色条兜底为黄色**。`account/regions.py` 的 `REGION_FALLBACK_COLOR` 是 `#ffd000`，新地区（不在 domain_1 / domain_2 里）的色条混色后是暗金色，接近规范 §4 只给重点用的黄；地区探索卡共用这张表。新地区上线时补上它的颜色，或兜底改用中性色。
-- [ ] **地区探索：异步指令里同步读本地素材**。`_handle_exploration` 在 async 里直接调用 `build_exploration_view`（首次读 `assets/image/endfield/exploration/manifest.json`），`fetch_exploration_thumbnails` 里的 `match_official_thumbnails` → `artwork_url` 也同步读地区 PNG 并转 base64（都带 `lru_cache`，每个进程首次查询时阻塞事件循环）；应放进 `asyncio.to_thread` 或启动时预热。守卫 A1 只查直接调用，没报出来。
-- [ ] **持有率：常驻 6 星名单按名字写死**。`PERMANENT_SIX_STAR_NAMES`（`service.py`，原在 `draw.py`）只有 5 个名字，游戏新增常驻 6 星或改名时，「非常驻 6 星」的收集率与分布会算错，没有任何提示；可改从 AKEData 的常驻卡池数据取，或至少在目录刷新时对不上就打日志。
-- [ ] **使用率：@群友 查历史总使用率时比例被截到 100%**。`build_history_report` 个人口径把样本数记成 1（`sample_count=1`），干员使用率 = 使用次数 ÷ 1，合并几期后常大于 1，卡上被截成 100%，前几名全是 100%；应改用这个人的记录条数做分母，或个人口径只写次数不写比例。
-- [ ] **持有率：「按职业平均收集率」的行序是职业名的字符序**。`_collection_summaries` 按 `label` 排序（先锋、术师、突击、近卫、辅助、重装），既不是游戏里的职业顺序，也不是定稿里的顺序；可按 AKEData 的职业 ID 排。
+- [x] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。（`1bb0074`）
+- [x] **账号详情：没有理智数据时统计块写「已回满」**。`account/detail/service.py` 的 `_stamina_note` 在 `dungeon.maxTs` 或 `currentTs` 缺失时也返回「已回满」，于是出现数值「--」配注释「已回满」；缺数据时应留空。（`4474ced`：缺时间戳时留空）
+- [x] **养成统计：「五类投入」五格注释全是「可折算理智」**。`investment/service.py` 建五类时不给 `note`，卡片只能用兜底词，五格重复同一句（定稿样例数据带「精英化与等级」这类注释）；应按类给出简短口径，或干脆不画注释行。另：折金票既在统计块里，又作为 `item_gold` 出现在材料明细，重复一次。（`e193ec0`：五类各写口径，折金票只留在投入总览）
+- [x] **基建：异步指令里同步读写据点快照**。`_render_account_base` 在 async 里直接调用 `build_account_base_view(..., store=account_store)`，其中 `list_settlement_snapshots`（每个据点一次）与 `add_settlement_snapshots` 都是同步 SQLite；应整体放进 `await asyncio.to_thread(...)`。守卫 A1 只查直接调用的 store 方法，没报出来。（`6e0abaa`）
+- [x] **基建：未知地区的色条兜底为黄色**。`account/regions.py` 的 `REGION_FALLBACK_COLOR` 是 `#ffd000`，新地区（不在 domain_1 / domain_2 里）的色条混色后是暗金色，接近规范 §4 只给重点用的黄；地区探索卡共用这张表。新地区上线时补上它的颜色，或兜底改用中性色。（`a0a535e`：改用主题 neutral）
+- [x] **地区探索：异步指令里同步读本地素材**。`_handle_exploration` 在 async 里直接调用 `build_exploration_view`（首次读 `assets/image/endfield/exploration/manifest.json`），`fetch_exploration_thumbnails` 里的 `match_official_thumbnails` → `artwork_url` 也同步读地区 PNG 并转 base64（都带 `lru_cache`，每个进程首次查询时阻塞事件循环）；应放进 `asyncio.to_thread` 或启动时预热。守卫 A1 只查直接调用，没报出来。（`83d26d4`：两处改为 `asyncio.to_thread`）
+- [x] **持有率：常驻 6 星名单按名字写死**。`PERMANENT_SIX_STAR_NAMES`（`service.py`，原在 `draw.py`）只有 5 个名字，游戏新增常驻 6 星或改名时，「非常驻 6 星」的收集率与分布会算错，没有任何提示；可改从 AKEData 的常驻卡池数据取，或至少在目录刷新时对不上就打日志。（`b02abe0`：改从 AKEData 常驻卡池标记，取不到时退回内置名单并打警告；目录重建后生效）
+- [x] **使用率：@群友 查历史总使用率时比例被截到 100%**。`build_history_report` 个人口径把样本数记成 1（`sample_count=1`），干员使用率 = 使用次数 ÷ 1，合并几期后常大于 1，卡上被截成 100%，前几名全是 100%；应改用这个人的记录条数做分母，或个人口径只写次数不写比例。（`5fce442`：分母改为本人记录条数）
+- [x] **持有率：「按职业平均收集率」的行序是职业名的字符序**。`_collection_summaries` 按 `label` 排序（先锋、术师、突击、近卫、辅助、重装），既不是游戏里的职业顺序，也不是定稿里的顺序；可按 AKEData 的职业 ID 排。（`a806f5d`：按 CharProfessionTable.sortId；目录重建后生效）
 
 - [x] **图鉴 / 关卡候选解析缺 `except ExitState: raise`**。`catalog/handlers.py` 的 `_resolve_candidates_from_sources`（约第 387 行，`/ef 副本` 带来源时也走这里）与 FZ 干员目录候选（约第 704 行）直接 `except Exception`，按约定前面要先放过 `ExitState`。（已修）
 
-- [ ] **运行状态卡的出图统计只看浏览器**。`/status` 的「平均出图 / P95」与「图片渲染 排队」读的是 `browser.render_timing_snapshot` / `browser_queue_snapshot`；改走 render-server 的卡（help、状态、统计、更新日志、已迁的终末地卡）不计入，迁得越多越失真。需要 `afterglow.render_png` 记耗时，状态卡合并两边或改看 render-server `/health`。
+- [x] **运行状态卡的出图统计只看浏览器**。`/status` 的「平均出图 / P95」与「图片渲染 排队」读的是 `browser.render_timing_snapshot` / `browser_queue_snapshot`；改走 render-server 的卡（help、状态、统计、更新日志、已迁的终末地卡）不计入，迁得越多越失真。需要 `afterglow.render_png` 记耗时，状态卡合并两边或改看 render-server `/health`。（`3619246` / `fcb5f98`：`afterglow.render_png` 记耗时，两条管线合计；排队含出图服务等重试的数）
 
 迁移本身还没收尾的事：
 
@@ -317,9 +317,9 @@
 - [ ] **AI 智商雷达（`plugins/radar`）卡片暂不迁**。插件后续要改功能，改完再按「先设计后迁移」出定稿、迁 Afterglow；目前仍走 Playwright（仓库所有者 #655 决定）。
 - 其他插件的分工（#655）：MC Wiki 查询是网页截图，继续用 Playwright，不迁；明日方舟签到卡沿用终末地签到卡的版式、配色保留原来的；其余插件先设计、定稿后再迁，从 MC 服务器（`minecraft_plugin`，已迁 `1fbbbe2`）开始。
 - [ ] **MC 服务器（`plugins/minecraft_plugin`）后续数据与头像补强**（#916–#920，卡片已迁 Afterglow `1fbbbe2`，老 `ping.py` 字段待补）：
-  - **正版玩家皮肤头像异步拉取**：`ping.py` 的 `_extract_player_sample` 当前只留了 `name`，丢弃了 `players.sample[].id`（UUID）；需保留 UUID 并补异步头像拉取 + 本地磁盘缓存 + 短超时预算（约 1–1.5 s），超时、离线或盗版服无缝回退到 `rendering/mc_cards.py` 现有的本地哈希像素头像。
-  - **`server_type` 与服务端核心名整理**：`ping.py` 返回的 `server_type` 是小写 `"java"` / `"bedrock"`，服务端核心名（如 `Paper 1.21.4`）混在 `game_version` 里；拆出核心名或做展示归一化，避免卡片标签直接露出小写 `java`。
-  - **JSON MOTD `extra[]` 富文本展开**：`ping.py` 遇到 dict 形态的 `description` 时只读了顶层 `text`，会漏掉现代服务端放在 `extra` 数组里的文字与颜色；需递归展开为标准 `§` 颜色串。
+  - [x] **正版玩家皮肤头像异步拉取**：`ping.py` 的 `_extract_player_sample` 当前只留了 `name`，丢弃了 `players.sample[].id`（UUID）；需保留 UUID 并补异步头像拉取 + 本地磁盘缓存 + 短超时预算（约 1–1.5 s），超时、离线或盗版服无缝回退到 `rendering/mc_cards.py` 现有的本地哈希像素头像。（`39a6058`：mc-heads.net，1.2 s 预算，离线 / 盗版服回退像素头像；排行卡仍是像素头像（数据库没存 UUID））
+  - [x] **`server_type` 与服务端核心名整理**：`ping.py` 返回的 `server_type` 是小写 `"java"` / `"bedrock"`，服务端核心名（如 `Paper 1.21.4`）混在 `game_version` 里；拆出核心名或做展示归一化，避免卡片标签直接露出小写 `java`。（`01e7da6`）
+  - [x] **JSON MOTD `extra[]` 富文本展开**：`ping.py` 遇到 dict 形态的 `description` 时只读了顶层 `text`，会漏掉现代服务端放在 `extra` 数组里的文字与颜色；需递归展开为标准 `§` 颜色串。（`d51fcf6`）
   - **生产 `render-server` 字体配置**：上线前在生产机的 `render-server.config.json` 补上 `Minecraft AE`（`assets/font/mc.ttf`，见 `scripts/render-server/render-server.config.example.json`）。
 - [ ] **合并前补 changelog**。`feat/afterglow-phase0` 上的提交都还没收进 `plugins/changelog/changelog.json`，`scripts/generate_changelog.py --check` 不通过。
 - [x] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽），目前没有卡在用；B 组用到前要改。（ecb6240，账号详情卡起用）
@@ -345,12 +345,12 @@
 - 蚀刻章
   - [x] 「洗尽浊蓝」条件文本露出原始 `<image=…>` 标记（`02aedbc`，同时修了「再度燃烧」）。
 - 干员 / 武器 / 装备图鉴列表
-  - [ ] 属性徽章 `icon_charattrtype_*.png` 原图 68×68 四周约 45% 透明、图形偏下：裁边居中，图形占徽章约 58%。
-  - [ ] 避免「元素色左条 + 元素色徽章 + 满宽稀有度底边」三重配色：稀有度收进头像 / 图标格底边 3.5px 细线，星级用原版 `rarity-star.png`。
-  - [ ] 当期新增标注改风格 B：只对当前 `major.minor` 与上一版本做 ID diff，细黄框 + 左上角 `NEW` 微标。
-  - [ ] 单手剑「宏愿」有两条同名（`wpn_sword_0021` 与 1.6 新增 `wpn_sword_0021_ink`），`NEW` 须按 `weapon_id` 匹配。
+  - [x] 属性徽章 `icon_charattrtype_*.png` 原图 68×68 四周约 45% 透明、图形偏下：裁边居中，图形占徽章约 58%。（`7c8f34f`）
+  - [x] 避免「元素色左条 + 元素色徽章 + 满宽稀有度底边」三重配色：稀有度收进头像 / 图标格底边 3.5px 细线，星级用原版 `rarity-star.png`。（`7c8f34f`）
+  - [x] 当期新增标注改风格 B：只对当前 `major.minor` 与上一版本做 ID diff，细黄框 + 左上角 `NEW` 微标。（`7c8f34f` / `f3e2530`）
+  - [x] 单手剑「宏愿」有两条同名（`wpn_sword_0021` 与 1.6 新增 `wpn_sword_0021_ink`），`NEW` 须按 `weapon_id` 匹配。（`f3e2530`）
   - [x] 装备图鉴 `catalog/akedata.py` 缺 5 个 1.6 新词条的中文名与图标（`Main`、`Sub`、`CrystAndPulseDamageIncrease`、`AllSkillDamageIncrease`、`FireAndNaturalDamageIncrease`），图例与词条格露出英文。（`a5130e2` / `b7e221b`）
-  - [ ] 单套查询（只有 1 个套组）时表头 KPI 省掉「1 套组」，正文不再重复印套组标题。
+  - [x] 单套查询（只有 1 个套组）时表头 KPI 省掉「1 套组」，正文不再重复印套组标题。（`c7c5ca4`）
 - 关卡目录
   - [x] 推荐等级为 0 的条目（挑战活动、教学关）露出 `Lv.0`，只在 `recommended_level > 0` 时显示。（`f68cb62`：等级 0 不再算推荐等级；`3c3891e`：新卡只写大于 0 的等级）
   - [x] `StageCatalogItem` 补 `dungeonSeriesId` / 系列名，支撑影拓丰碑按期、其他玩法按系列分组。（`f68cb62`：`series_id` / `series_name` / `category`；`3c3891e` 按期、按系列分行）
