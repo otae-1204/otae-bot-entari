@@ -331,14 +331,6 @@ class ArknightsStore:
             ).fetchall()
         return [self._role(row) for row in rows]
 
-    def list_bound_users(self) -> list[str]:
-        with self._lock:
-            assert self.conn is not None
-            rows = self.conn.execute(
-                "SELECT DISTINCT qq_user_id FROM roles ORDER BY qq_user_id ASC"
-            ).fetchall()
-        return [str(row["qq_user_id"]) for row in rows]
-
     def get_role(self, role_id: int) -> ArknightsRole | None:
         with self._lock:
             assert self.conn is not None
