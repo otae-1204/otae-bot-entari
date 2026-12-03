@@ -157,7 +157,7 @@ class ExplorationDocumentTests(unittest.TestCase):
         ))
         bars = [node["style"]["background"] for node in walk(document(data)["root"])
                 if node.get("style", {}).get("width") == 6 and node.get("style", {}).get("height") == 20]
-        self.assertEqual(bars, ["#b6980d", "#51b8ba", "#8cb847"])  # fallback, 武陵, 四号谷地
+        self.assertEqual(bars, ["#848b91", "#51b8ba", "#8cb847"])  # fallback, 武陵, 四号谷地
 
     def test_missing_optional_data_and_empty_regions(self):
         data = view(uid="", server_name="", version="", saved_at="2026-11-16 10:24",

@@ -12,7 +12,7 @@
 - 页脚左「数据来源 森空岛」，右边分页时「2 / 3」，否则「档案更新 …」，没有存档时间时「共 N 个大区」。
 
 分页沿用旧卡：每页 24 行地区（``paginate_exploration``），大区标题栏在每页重复。地区色条按地区 ID 取色
-（``regions.region_theme_color``，四号谷地绿、武陵青，其他地区兜底黄），与定稿一样和 #1b2228 按 68 % 混合
+（``regions.region_theme_color``，四号谷地绿、武陵青，其他地区兜底中性灰），与定稿一样和 #1b2228 按 68 % 混合
 （``account_base.region_color``）。
 
 缩略图：打包的官方地图图（data URI）与 AKEData 地图分块（素材通道取回）在 Pillow 里拼好、缩到 50px 显示尺寸

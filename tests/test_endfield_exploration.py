@@ -155,10 +155,10 @@ class ExplorationParsingTests(unittest.TestCase):
         detail["domain"][1]["levels"].append({"levelId": "map01_lv003"})
         self.assertEqual(build(detail).regions[1].name, "Wuling")
         self.assertEqual(build(detail).regions[1].levels[-1].name, "阿伯莉采石场")
-        # Region bars take the theme colour by domain ID; unknown maps fall back to the signature yellow.
+        # Region bars take the theme colour by domain ID; unknown maps fall back to the theme's neutral grey.
         self.assertEqual(
             [region_color(region) for region in build(production_detail()).regions],
-            ["#b6980d", "#51b8ba", "#8cb847"],
+            ["#848b91", "#51b8ba", "#8cb847"],
         )
 
     def test_future_regions_and_names_are_not_hardcoded(self):

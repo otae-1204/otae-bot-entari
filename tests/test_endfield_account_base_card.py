@@ -114,7 +114,15 @@ class AccountBaseDocumentTests(unittest.TestCase):
         self.assertEqual(card.region_color(regions[0]), "#8cb847")  # 四号谷地 #c1ff55
         self.assertEqual(card.region_color(regions[1]), "#51b8ba")  # 武陵 #6bffff
         unknown = models.SettlementRegionView("新地区", "domain_9", ())
-        self.assertEqual(card.region_color(unknown), "#b6980d")  # fallback #ffd000
+        self.assertEqual(card.region_color(unknown), "#848b91")  # fallback #b6bdc2 (theme neutral)
+
+    def test_region_fallback_is_the_theme_neutral_not_the_accent(self):
+        from otae_bot.hypergryph.card_shell import CARD_THEME_PATH
+        from plugins.endfield.account.regions import REGION_FALLBACK_COLOR
+
+        colors = json.loads(CARD_THEME_PATH.read_text(encoding="utf-8"))["tokens"]["colors"]
+        self.assertEqual(REGION_FALLBACK_COLOR, colors["neutral"])
+        self.assertNotEqual(REGION_FALLBACK_COLOR, colors["accent"])
 
     def test_full_pending_and_mood_states_are_coloured(self):
         doc = document()
