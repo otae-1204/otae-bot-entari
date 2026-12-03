@@ -5,7 +5,8 @@
   "fonts": [
     { "family": "HarmonyOS Sans SC", "weight": 400, "file": "../../plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Regular.ttf" },
     { "family": "HarmonyOS Sans SC", "weight": 500, "file": "../../plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Medium.ttf" },
-    { "family": "HarmonyOS Sans SC", "weight": 700, "file": "../../plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf" }
+    { "family": "HarmonyOS Sans SC", "weight": 700, "file": "../../plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf" },
+    { "family": "Minecraft AE", "weight": 400, "file": "../../assets/font/mc.ttf" }
   ],
   "assets": {
     "localRoot": "../..",

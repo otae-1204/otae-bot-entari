@@ -2899,10 +2899,10 @@ remotePort = {{ $v.Second }}
         end = source.index("# ── add_server", start)
         direct_address_source = source[start:end]
 
-        self.assertIn("output = await run_image_render(_draw_ping_result, info)", direct_address_source)
+        self.assertIn("await _send_rendered_card(session, _render_ping_result(info))", direct_address_source)
         self.assertIn('if info.get("status") == "success":', source)
-        self.assertIn("return draw_server_players(info)", source)
-        self.assertIn('return draw_server_list([draw_server_info(info)], "Ping")', source)
+        self.assertIn("return await draw_server_players(info)", source)
+        self.assertIn('return await draw_server_list([info], "Ping")', source)
 
     def test_minecraft_broadcast_snapshot_marks_hidden_players(self):
         utils = _load_module(
@@ -3067,8 +3067,8 @@ remotePort = {{ $v.Second }}
         self.assertIn("full_guild = await guild_get(guild_id=str(group_id))", source)
         self.assertIn("return str(group_id)", source)
         self.assertIn("group_name = await _get_group_name(event, group_id, session.account)", source)
-        self.assertIn("_draw_server_list_from_responses", source)
-        self.assertIn("run_image_render(", source)
+        self.assertIn("draw_server_list(responses, group_name)", source)
+        self.assertIn("_send_rendered_card(", source)
 
     def test_broadcast_utils_merge_player_changes_and_throttle_errors(self):
         utils = _load_module("minecraft_broadcast_utils_for_test", "plugins/minecraft_plugin/broadcast_utils.py")

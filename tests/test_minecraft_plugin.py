@@ -88,9 +88,24 @@ PNG = buffer.getvalue()
 drawn = []
 
 
-async def fake_render(func, *args):
-    drawn.append((func.__name__, args))
-    return io.BytesIO(PNG)
+async def fake_draw_players(info):
+    drawn.append(('draw_server_players', (info,)))
+    return PNG
+
+
+async def fake_draw_list(infos, group_name):
+    drawn.append(('draw_server_list', (infos, group_name)))
+    return PNG
+
+
+async def fake_render_ping(info):
+    drawn.append(('_render_ping_result', (info,)))
+    return PNG
+
+
+async def fake_draw_leaderboard(info):
+    drawn.append(('draw_player_leaderboard', (info,)))
+    return PNG
 
 
 pings = []
@@ -144,7 +159,13 @@ EMPTY = {
 
 
 async def main():
-    with patch.object(mc, 'ping', fake_ping), patch.object(mc, 'run_image_render', fake_render):
+    with (
+        patch.object(mc, 'ping', fake_ping),
+        patch.object(mc, 'draw_server_players', fake_draw_players),
+        patch.object(mc, 'draw_server_list', fake_draw_list),
+        patch.object(mc, '_render_ping_result', fake_render_ping),
+        patch.object(mc, 'draw_player_leaderboard', fake_draw_leaderboard),
+    ):
         first = {}
         for key, names in NAMES.items():
             for name in names:
@@ -174,11 +195,11 @@ async def main():
         sent = await say('/ping NICK1')
         assert len(sent) == 1 and sent[0].startswith('<img') and drawn[-1][0] == 'draw_server_players', (sent, drawn[-1])
         sent = await say('/p other.host')
-        assert len(sent) == 1 and drawn[-1][0] == '_draw_ping_result' and drawn[-1][1][0]['address'] == 'other.host', drawn[-1]
+        assert len(sent) == 1 and drawn[-1][0] == '_render_ping_result' and drawn[-1][1][0]['address'] == 'other.host', drawn[-1]
         assert pings[-1] == 'other.host'
         assert await say('/as srv2 b.example.net') == ['服务器添加成功：srv2（b.example.net）']
         sent = await say('/ping')
-        assert len(sent) == 1 and drawn[-1][0] == '_draw_server_list_from_responses', drawn[-1]
+        assert len(sent) == 1 and drawn[-1][0] == 'draw_server_list', drawn[-1]
         assert [r['name'] for r in drawn[-1][1][0]] == ['srv1', 'srv2'] and drawn[-1][1][1] == '100', drawn[-1]
         assert await say('/usn srv1 srvA') == ['服务器名称更新成功。']
         assert await say('/usn nosuch x') == ['更新失败：未找到指定的服务器。']

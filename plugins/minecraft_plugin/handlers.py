@@ -14,13 +14,17 @@ from arclet.letoderea import ExitState
 
 from otae_bot.accounts.ready import on_ready
 from otae_bot.messaging.inbound import event_user_id, get_rest
-from otae_bot.infrastructure.rendering.executor import run_image_render
+from otae_bot.infrastructure.rendering.afterglow import RenderError, RenderUnavailable
 from otae_bot.messaging.media import png
 
 from otae_bot.config.settings import Config
 from plugins.minecraft_plugin.config import minecraft_settings
 from plugins.minecraft_plugin.data_source import MinecraftDataManager, BroadcastManager
-from plugins.minecraft_plugin.draw import draw_server_info, draw_server_list, draw_server_players, draw_player_leaderboard
+from plugins.minecraft_plugin.rendering import (
+    draw_player_leaderboard,
+    draw_server_list,
+    draw_server_players,
+)
 from plugins.minecraft_plugin.broadcast import (
     init_broadcast, broadcast, safe_ping, _check_player_changes_simple,
     get_broadcast_snapshot, get_player_online_times,
@@ -69,14 +73,22 @@ async def _get_group_name(event: Event, group_id: str, bot) -> str:
     return str(group_id)
 
 
-def _draw_server_list_from_responses(responses: list[dict], group_name: str):
-    return draw_server_list([draw_server_info(response) for response in responses], group_name)
-
-
-def _draw_ping_result(info: dict):
+async def _render_ping_result(info: dict) -> bytes:
     if info.get("status") == "success":
-        return draw_server_players(info)
-    return draw_server_list([draw_server_info(info)], "Ping")
+        return await draw_server_players(info)
+    return await draw_server_list([info], "Ping")
+
+
+async def _send_rendered_card(session: Session, render_coro) -> None:
+    try:
+        image_bytes = await render_coro
+    except RenderUnavailable:
+        await session.send("出图服务暂不可用，请稍后再试。")
+        return
+    except RenderError:
+        await session.send("卡片渲染失败，请稍后再试。")
+        return
+    await session.send(MessageChain([png(image_bytes)]))
 
 
 def _format_interval(seconds: int | None) -> str:
@@ -153,18 +165,12 @@ async def handle_ping_command(session: Session, rest: Match[tuple[str, ...]]):
         responses = await asyncio.gather(*[_ping_one(s) for s in server_list])
         if len(responses) == 1:
             # draw_server_players 会处理离线状态
-            output = await run_image_render(draw_server_players, responses[0])
-            await session.send(MessageChain([png(output.getvalue())]))
+            await _send_rendered_card(session, draw_server_players(responses[0]))
             return
 
-        # 多个服务器全部传入，draw_server_info 会处理离线状态
+        # 多个服务器全部传入，draw_server_list 会处理离线状态
         group_name = await _get_group_name(event, group_id, session.account)
-        output = await run_image_render(
-            _draw_server_list_from_responses,
-            responses,
-            group_name,
-        )
-        await session.send(MessageChain([png(output.getvalue())]))
+        await _send_rendered_card(session, draw_server_list(responses, group_name))
         return
 
     # 优先按已保存的地址、名称或昵称查找
@@ -175,16 +181,14 @@ async def handle_ping_command(session: Session, rest: Match[tuple[str, ...]]):
         info = {"status": r.get("status"), "address": server.get("address"),
                 "data": r.get("data", {}), "name": server.get("name", "未知"),
                 "nickname": server.get("nickname")}
-        output = await run_image_render(draw_server_players, info)
-        await session.send(MessageChain([png(output.getvalue())]))
+        await _send_rendered_card(session, draw_server_players(info))
         return
 
-    # 鐩存帴鎸夊湴鍧€ ping
+    # 直接按地址 ping
     r = await ping(command_args, "java")
     info = {"status": r.get("status"), "address": command_args,
             "data": r.get("data", {}), "name": "Unknown Server", "nickname": None}
-    output = await run_image_render(_draw_ping_result, info)
-    await session.send(MessageChain([png(output.getvalue())]))
+    await _send_rendered_card(session, _render_ping_result(info))
 
 
 # ── add_server
@@ -552,5 +556,4 @@ async def handle_online_command(session: Session, rest: Match[tuple[str, ...]]):
         },
     }
 
-    output = await run_image_render(draw_player_leaderboard, server_info)
-    await session.send(MessageChain([png(output.getvalue())]))
+    await _send_rendered_card(session, draw_player_leaderboard(server_info))
