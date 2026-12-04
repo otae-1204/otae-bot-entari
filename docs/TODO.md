@@ -330,8 +330,8 @@
 
 上游 Afterglow 的问题（本仓库已绕开）：
 
-- [ ] **派生图按扩展名判断格式**：内容是 JPEG、扩展名是 `.png` 的图做 blur / brightness 后变成全透明。本仓库已把两张插画改回 `.jpg`，上游应按内容嗅探。
-- [ ] **takumi 不支持 `tabularNumbers`**：数字仍按比例宽度排，表格里的数字列会比浏览器窄 1–5px。
+- [x] **派生图按扩展名判断格式**：内容是 JPEG、扩展名是 `.png` 的图做 blur / brightness 后变成全透明。本仓库已把两张插画改回 `.jpg`，上游应按内容嗅探。（上游 Afterglow-Frame `3792cf9` 按字节嗅探格式，本地提交未推送；本仓库要等 render-server 用新版重新构建才拿到）
+- [x] **takumi 不支持 `tabularNumbers`**：数字仍按比例宽度排，表格里的数字列会比浏览器窄 1–5px。（上游核实：takumi 支持 tnum；HarmonyOS Sans 的数字本来等宽。差异来自 Linux Chrome 把字形宽度取整，takumi 与不取整的 Chrome 一致。上游 `c26326c` 补了文档）
 
 ### 交接文档列出的线上问题（迁到对应卡时修）
 
