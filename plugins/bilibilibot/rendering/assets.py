@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import base64
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from io import BytesIO
@@ -35,6 +36,8 @@ QUOTE_FETCH_WIDTH = 1460
 # 单图封面缩到的最长边；takumi 出图时间随像素数增长。
 COVER_MAX_PX = 1600
 JPEG_QUALITY = 90
+#: The original-URL retry only runs when at least this much of the image budget is left.
+MIN_RETRY_SECONDS = 1.0
 
 _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
@@ -86,6 +89,17 @@ async def fetch_card_images(
     requests = card_image_requests(card)
     if not requests:
         return {}
+    started = time.monotonic()
+    images = await _fetch_batch(requests, budget_seconds)
+    # A path the thumbnail suffix doesn't work on: try the original once with what's left of the budget.
+    originals = {url: url for url, fetched in requests.items() if url not in images and fetched != url}
+    remaining = budget_seconds - (time.monotonic() - started)
+    if originals and remaining > MIN_RETRY_SECONDS:
+        images.update(await _fetch_batch(originals, remaining))
+    return images
+
+
+async def _fetch_batch(requests: Mapping[str, str], budget_seconds: float) -> dict[str, bytes]:
     try:
         resources, failures = await fetch_many_resilient(
             set(requests.values()),

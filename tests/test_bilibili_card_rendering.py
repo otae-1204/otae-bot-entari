@@ -398,8 +398,10 @@ def test_card_images_come_in_one_budgeted_batch_and_failures_are_just_missing(bi
     card = _card(bili, cover_url="https://i0.hdslb.com/bfs/cover.png", avatar_url="https://i0.hdslb.com/bfs/avatar.png")
     with patch.object(bili.assets, "fetch_many_resilient", fake_batch):
         images = asyncio.run(bili.assets.fetch_card_images(card))
-    assert len(calls) == 1
     assert calls[0][1]["budget_seconds"] == bili.assets.IMAGE_BUDGET_SECONDS
+    # The missing thumbnail is retried once at its original address, within what's left of the budget.
+    assert [urls for urls, _ in calls[1:]] == [["https://i0.hdslb.com/bfs/avatar.png"]]
+    assert calls[1][1]["budget_seconds"] < bili.assets.IMAGE_BUDGET_SECONDS
     assert images == {"https://i0.hdslb.com/bfs/cover.png": image}
 
     async def broken_batch(urls, **kwargs):
@@ -408,6 +410,20 @@ def test_card_images_come_in_one_budgeted_batch_and_failures_are_just_missing(bi
     with patch.object(bili.assets, "fetch_many_resilient", broken_batch):
         assert asyncio.run(bili.assets.fetch_card_images(card)) == {}
 
+
+
+def test_a_thumbnail_the_image_host_rejects_falls_back_to_the_original(bili):
+    image = _cover((32, 32))
+
+    async def thumbnails_rejected(urls, **kwargs):
+        urls = list(urls)
+        return ({url: (None if "@" in url else HttpResource(image, "image/png", 200, url)) for url in urls},
+                {url: "HTTP 404" for url in urls if "@" in url})
+
+    card = _card(bili, cover_url="https://i0.hdslb.com/bfs/cover.png", avatar_url="")
+    with patch.object(bili.assets, "fetch_many_resilient", thumbnails_rejected):
+        images = asyncio.run(bili.assets.fetch_card_images(card))
+    assert images == {"https://i0.hdslb.com/bfs/cover.png": image}
 
 # --- 真出图（需要 render-server） ------------------------------------------------------------
 
