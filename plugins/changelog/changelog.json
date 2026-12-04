@@ -1,15 +1,54 @@
 {
   "schema": 2,
-  "head": "4d1a88c",
+  "head": "810c2a8",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-04",
-    "commit_count": 767,
+    "commit_count": 771,
     "merge_commit_count": 36,
-    "version_count": 73
+    "version_count": 74
   },
   "releases": [
+    {
+      "version": "v2.1.1",
+      "date": "2026-12-04",
+      "from": "2026-12-04",
+      "to": "2026-12-04",
+      "title": "大卡提速",
+      "summary": "账号详情、抽卡分析、图鉴等大卡出图更快、图片更小；抽卡分析的卡池横幅不再只露出头顶。",
+      "tags": [
+        "终末地",
+        "渲染"
+      ],
+      "highlights": [
+        {
+          "kind": "perf",
+          "date": "2026-12-04",
+          "text": "账号详情、抽卡分析、关卡目录、图鉴、持有率、使用率等大卡改为 1.5 倍出图，出图和发送都更快，图片体积约少四成。",
+          "commits": [
+            "0bfd170",
+            "810c2a8"
+          ]
+        },
+        {
+          "kind": "fix",
+          "date": "2026-12-04",
+          "text": "抽卡分析的卡池横幅按干员脸的位置裁切，卡池头较宽时不再只看到耳朵和头发。",
+          "commits": [
+            "e030f32"
+          ]
+        },
+        {
+          "kind": "fix",
+          "date": "2026-12-04",
+          "text": "渲染服务的启停脚本在找不到 node 时会去常见安装位置查找。",
+          "commits": [
+            "a53cfab"
+          ]
+        }
+      ]
+    },
     {
       "version": "v2.1.0",
       "date": "2026-12-04",
