@@ -1,11 +1,11 @@
 {
   "schema": 2,
-  "head": "32933d7",
+  "head": "4d1a88c",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-04",
-    "commit_count": 766,
+    "commit_count": 767,
     "merge_commit_count": 36,
     "version_count": 73
   },
@@ -40,6 +40,14 @@
           "text": "B 站卡片缩略图取不到时改用原图再取一次。",
           "commits": [
             "32933d7"
+          ]
+        },
+        {
+          "kind": "fix",
+          "date": "2026-12-04",
+          "text": "渲染服务更新：图片格式按内容识别，扩展名与实际格式不符的图也能正常处理。",
+          "commits": [
+            "4d1a88c"
           ]
         },
         {
