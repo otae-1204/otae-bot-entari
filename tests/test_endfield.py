@@ -43,14 +43,6 @@ def _load_endfield_module(module_name: str):
         return _load_module(f"{pkg_name}.rendering.cards", "plugins/endfield/rendering/cards.py")
     if module_name == "service":
         return _load_module(f"{pkg_name}.catalog.service", "plugins/endfield/catalog/service.py")
-    if module_name == "version_calendar":
-        return _load_module(f"{pkg_name}.calendar.akedata", "plugins/endfield/calendar/akedata.py")
-    if module_name == "version_calendar_draw":
-        _load_endfield_module("version_calendar")
-        return _load_module(
-            f"{pkg_name}.calendar.draw",
-            "plugins/endfield/calendar/draw.py",
-        )
     if module_name == "official_calendar":
         return _load_module(
             f"{pkg_name}.calendar.official",
@@ -683,100 +675,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertIn("/ef 版本日历", text)
         self.assertIn("/ef 日常", text)
 
-    def test_current_version_calendar_manifest_is_data_driven_and_complete(self):
-        calendar_module = _load_endfield_module("version_calendar")
-        calendar_draw = _load_endfield_module("version_calendar_draw")
-
-        calendar = calendar_module.load_calendar_manifest()
-        self.assertEqual((calendar.version, calendar.title), ("1.4", "向渊行"))
-        self.assertEqual(
-            {entry.section for entry in calendar.entries},
-            {"gacha", "claim", "region", "event", "gameplay"},
-        )
-        self.assertEqual(len(calendar.entries), 29)
-        self.assertIn("临渊望北", {entry.title for entry in calendar.entries})
-        self.assertIn("六方巧境", {entry.title for entry in calendar.entries})
-        self.assertFalse(hasattr(calendar, "image_path"))
-        self.assertEqual(
-            calendar_draw.HEADER_HEIGHT
-            + calendar_draw.AXIS_HEIGHT
-            + sum(
-                section.rows * section.row_height + calendar_draw.SECTION_GAP
-                for section in calendar.sections
-            )
-            + calendar_draw.FOOTER_HEIGHT,
-            calendar_draw.CALENDAR_HEIGHT,
-        )
-
-        rendered_html = calendar_draw.render_version_calendar_html(calendar)
-        self.assertIn('class="version-calendar"', rendered_html)
-        self.assertIn('data-section="gacha"', rendered_html)
-        self.assertIn('data-source-id="special_1_4_1"', rendered_html)
-        self.assertIn(">08.09</b>", rendered_html)
-
-    def test_version_calendar_hydrates_times_names_and_assets_from_akedata(self):
-        calendar_module = _load_endfield_module("version_calendar")
-        calendar = calendar_module.load_calendar_manifest()
-        version = calendar_module.AkeDataVersion("1.4-test", "public/test/TableCfg", "")
-        activities = {
-            "activity_char_trial_v1d4_1": {
-                "name": {"id": "activity-name"},
-                "timeId": "trial-time",
-                "tabImg": "activity_tab_character_trial_lizhiyan",
-            },
-        }
-        times = {
-            "trial-time": {
-                "timeRangeList": [
-                    {
-                        "openTime": "2026/07/17 12:00:00",
-                        "closeTime": "2026/08/08 04:00:00",
-                    }
-                ]
-            },
-            "pool-time": {
-                "timeRangeList": [
-                    {
-                        "openTime": "2026/07/18 12:00:00",
-                        "closeTime": "2026/08/07 04:00:00",
-                    }
-                ]
-            },
-        }
-        char_pools = {
-            "special_1_4_1": {
-                "name": {"id": "pool-name"},
-                "upCharIds": ["chr_0032_lizhiyan"],
-            }
-        }
-        texts = {
-            "activity-name": "作战演练",
-            "pool-name": "Ake 卡池名",
-        }
-
-        hydrated = calendar_module.hydrate_calendar_from_akedata(
-            calendar,
-            version,
-            activities,
-            times,
-            char_pools,
-            {},
-            texts,
-        )
-        trial = next(
-            entry
-            for entry in hydrated.entries
-            if entry.source_id == "activity_char_trial_v1d4_1"
-        )
-        pool = next(entry for entry in hydrated.entries if entry.source_id == "special_1_4_1")
-
-        self.assertEqual(hydrated.revision, "1.4-test")
-        self.assertEqual(trial.title, "诀")
-        self.assertEqual(trial.start_at, "2026-07-17T12:00:00+08:00")
-        self.assertIn("activity_tab_character_trial_lizhiyan.png", trial.art_url)
-        self.assertEqual(pool.title, "Ake 卡池名")
-        self.assertIn("icon_chr_0032_lizhiyan.png", pool.art_url)
-
     def test_official_calendar_discovers_current_zh_cn_asset_mapping(self):
         calendar_module = _load_endfield_module("official_calendar")
         homepage = (
@@ -832,15 +730,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertIn("margin-left: auto", rendered_html)
         self.assertIn("transform: translateX(-4px)", rendered_html)
         self.assertNotIn("PIL", rendered_html)
-
-    def test_plugin_tries_complete_ake_calendar_then_preserves_official_fallback(self):
-        source = (ROOT / "plugins/endfield/calendar/handlers.py").read_text(encoding="utf-8")
-
-        self.assertLess(source.index("calendar_source.current_ake_primary()"), source.index("official_calendar_source.current()"))
-        self.assertIn("official_calendar_source.current()", source)
-        self.assertIn("draw_official_version_calendar(official)", source)
-        self.assertIn("official calendar unavailable, use AkeData fallback", source)
-        self.assertIn("calendar_source.current()", source)
 
     def test_plugin_help_uses_endfield_help_image_with_text_fallback(self):
         source = (ROOT / "plugins/endfield/handlers.py").read_text(encoding="utf-8")
@@ -4150,17 +4039,16 @@ async def main():
         sent = await dialog('/ef 干员 甲', '1', private=False, quote=True)
         assert sent[1:] == ['卡片图片生成失败，请稍后再试。'], sent
 
-    # 版本日历：冷启动提示经会话发出，再发图；两类失败文案
-    async def cold_notice():
+    # 版本日历：出图途中（官网素材冷下载）的冷启动提示经会话发出，再发图；两类失败文案
+    async def cold_render():
         await cold_start.send_cold_start_notice()
+        return PNG
 
-    with patch.object(ef, 'notice_default_ake_public', cold_notice), \
-         patch.object(ef, '_render_current_version_calendar', AsyncMock(return_value=PNG)):
+    with patch.object(ef, '_render_current_version_calendar', cold_render):
         sent = await say('/ef 日历')
         assert sent[0] == cold_start.COLD_START_NOTICE and len(sent) == 2 and is_image(sent[1]), sent
-    with patch.object(ef, 'notice_default_ake_public', AsyncMock()), \
-         patch.object(ef_catalog, 'notice_default_ake_public', AsyncMock()):
-        with patch.object(ef, '_render_current_version_calendar', AsyncMock(side_effect=ef.VersionCalendarError('x'))):
+    with patch.object(ef_catalog, 'notice_default_ake_public', AsyncMock()):
+        with patch.object(ef, '_render_current_version_calendar', AsyncMock(side_effect=ef.OfficialCalendarDiscoveryError('x'))):
             assert await say('/ef calendar') == ['版本日历数据暂不可用，请稍后再试。']
         with patch.object(ef, '_render_current_version_calendar', AsyncMock(side_effect=RuntimeError('x'))):
             assert await say('/ef 版本日历') == ['版本日历图生成失败，请稍后再试。']
@@ -4249,7 +4137,6 @@ async def main():
              patch.object(ef_account, 'fetch_account_detail_name_map', AsyncMock(return_value=None)), \
              patch.object(ef_account, 'build_account_detail_view', return_value=SimpleNamespace(main_mission='主线')), \
              patch.object(ef_account, 'build_account_base_view', return_value=SimpleNamespace()), \
-             patch.object(ef, 'notice_default_ake_public', AsyncMock()), \
              patch.object(ef_account, 'notice_default_ake_public', AsyncMock()), \
              patch.object(ef_account, '_render_account_pages', AsyncMock(return_value=(PNG, PNG))):
             sent = await dialog('/ef 账号', '1', quote=True)

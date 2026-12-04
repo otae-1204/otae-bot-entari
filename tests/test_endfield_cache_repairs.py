@@ -726,29 +726,27 @@ class CacheStatusTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DerivedCacheRepairTests(unittest.IsolatedAsyncioTestCase):
-    async def test_stage_and_calendar_old_manifest_cannot_repopulate_after_clear(self):
+    async def test_stage_old_manifest_cannot_repopulate_after_clear(self):
         from plugins.endfield.stages.akedata import AkeDataStageSource
-        from plugins.endfield.calendar.akedata import AkeDataVersionCalendarSource
 
-        for source_type in (AkeDataStageSource, AkeDataVersionCalendarSource):
-            started, release = asyncio.Event(), asyncio.Event()
+        started, release = asyncio.Event(), asyncio.Event()
 
-            async def manifest():
-                started.set()
-                await release.wait()
-                return {
-                    "latest": "old",
-                    "versions": [{"id": "old", "tableCfgPath": "old/tables"}],
-                }
+        async def manifest():
+            started.set()
+            await release.wait()
+            return {
+                "latest": "old",
+                "versions": [{"id": "old", "tableCfgPath": "old/tables"}],
+            }
 
-            source = source_type(SimpleNamespace(akedata_manifest=manifest))
-            task = asyncio.create_task(source._latest_version())
-            await started.wait()
-            source.clear_caches()
-            release.set()
-            self.assertEqual((await task).id, "old")
-            self.assertIsNone(source._version)
-            self.assertEqual(source._tables, {})
+        source = AkeDataStageSource(SimpleNamespace(akedata_manifest=manifest))
+        task = asyncio.create_task(source._latest_version())
+        await started.wait()
+        source.clear_caches()
+        release.set()
+        self.assertEqual((await task).id, "old")
+        self.assertIsNone(source._version)
+        self.assertEqual(source._tables, {})
 
     async def test_global_clear_reaches_public_and_derived_dependencies(self):
         with (
@@ -762,9 +760,6 @@ class DerivedCacheRepairTests(unittest.IsolatedAsyncioTestCase):
                 caches.stage_service, "clear_caches", return_value=0
             ) as stages,
             patch.object(
-                caches.calendar_source, "clear_caches", return_value=0
-            ) as calendar,
-            patch.object(
                 caches, "clear_account_detail_name_map", return_value=0
             ) as names,
             patch.object(
@@ -777,7 +772,7 @@ class DerivedCacheRepairTests(unittest.IsolatedAsyncioTestCase):
             [call.args for call in http_clear.await_args_list],
             [("endfield-",), ("akedata",)],
         )
-        for cleared in (gacha, stages, calendar, names, investment, locale):
+        for cleared in (gacha, stages, names, investment, locale):
             cleared.assert_called_once()
 
 

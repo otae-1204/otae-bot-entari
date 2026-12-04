@@ -271,7 +271,6 @@ async def benchmark(args):
         fresh = {
             "service": EndfieldService(endfield_state.client),
             "stage_service": type(endfield_state.stage_service)(endfield_state.client),
-            "calendar_source": type(endfield_state.calendar_source)(endfield_state.client),
         }
         for module in [m for n, m in sys.modules.items() if n.startswith("plugins.endfield")]:
             for name, value in fresh.items():

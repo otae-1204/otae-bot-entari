@@ -559,27 +559,6 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await repository.snapshot()).shared_revision, "b")
             self.assertEqual(fetch.await_count, 2)
 
-    async def test_calendar_with_stale_coverage_is_not_current_ake(self):
-        from plugins.endfield.calendar import akedata as calendar
-
-        source = calendar.AkeDataVersionCalendarSource(SimpleNamespace())
-        with (
-            patch.object(
-                calendar,
-                "load_calendar_manifest",
-                return_value=SimpleNamespace(version="1.4"),
-            ),
-            patch.object(
-                source,
-                "_latest_version",
-                AsyncMock(return_value=SimpleNamespace(id="1.5.3@9913107-5")),
-            ),
-            patch.object(source, "_load_tables", AsyncMock()) as tables,
-        ):
-            with self.assertRaisesRegex(calendar.VersionCalendarError, "未覆盖"):
-                await source.current_ake_primary()
-            tables.assert_not_awaited()
-
     async def test_shared_revision_invalidates_normalized_view_cache(self):
         service = EndfieldService(SimpleNamespace())
         with (
