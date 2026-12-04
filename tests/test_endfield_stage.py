@@ -27,6 +27,7 @@ from plugins.endfield.stages.akedata import (
     ACTIVITY_TABLES,
     AkeDataStageSource,
     AkeDataVersion,
+    SpawnerBinding,
     _applicable_spawner_configs,
     _buff_modifiers,
     _enemy_metrics,
@@ -44,8 +45,11 @@ from plugins.endfield.stages.akedata import (
     akedata_activity_names,
     parse_akedata_catalog,
     parse_akedata_stage,
+    parse_scene_script_links,
     stage_display_names,
+    stage_spawner_bindings,
 )
+from plugins.endfield.providers.warfarin import WarfarinAPIError
 from plugins.endfield.stages.service import (
     EndfieldStageService,
     StageMatch,
@@ -1781,6 +1785,8 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
                     ]
                 }
             },
+            # Both variants share the scene, so the source looks up their bound scripts (none here).
+            "public/Json/GameplayConfig/SubGameInstanceDataTable.json": {"dataTable": {}},
         }
         client = AsyncMock()
         client.akedata_manifest.return_value = {
@@ -1806,9 +1812,9 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
         source = AkeDataStageSource(client)
         stage, _ = await source.stage("indie_hard022")
         self.assertEqual(stage.variants[-1].enemies[0].hp, 2476342.8)
-        self.assertEqual(client.akedata_public_json.await_count, 2)
+        self.assertEqual(client.akedata_public_json.await_count, 3)
         await source.stage("indie_hard022")
-        self.assertEqual(client.akedata_public_json.await_count, 2)
+        self.assertEqual(client.akedata_public_json.await_count, 3)
         self.assertEqual(client.akedata_asset_index.await_count, 1)
 
     async def test_missing_optional_spawner_files_keep_stage_query_available(self):
@@ -1847,6 +1853,295 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual((stage.name, unreachable), ("撼山雾火", ()))
         client.akedata_public_json.assert_not_awaited()
+
+
+class EndfieldAkeDataSharedSceneTests(unittest.TestCase):
+    """战争回响 floors share one scene (indie_tower001); each floor's bound level script owns its
+    spawner configs.  Expanding by ``templateId`` over the whole scene used to list the other floors'
+    variants too (战争简史 残酷 showed two 酸液源石虫) and gave no counts."""
+
+    SCENE_ID = "fixture_tower"
+    BASE_ID = "eny_fixture_slime"
+    OWN_ID = "eny_fixture_slime"
+    FOREIGN_ID = "eny_fixture_slime_race002"
+    EXTRA_ID = "eny_fixture_prism_floor10"
+
+    @classmethod
+    def _enemy_table(cls) -> dict:
+        return {
+            cls.BASE_ID: {"enemyId": cls.BASE_ID, "templateId": cls.BASE_ID},
+            cls.FOREIGN_ID: {"enemyId": cls.FOREIGN_ID, "templateId": cls.BASE_ID},
+            cls.EXTRA_ID: {"enemyId": cls.EXTRA_ID, "templateId": "eny_fixture_prism"},
+        }
+
+    @staticmethod
+    def _config(config_id: str, level: int, placements: tuple, *, repeatable: bool = False) -> dict:
+        """A SpawnerConfig whose one wave spawns ``count`` of each ``(enemy_id, count)``."""
+        return {
+            "configId": config_id,
+            "enemyLibrary": [
+                {"key": f"K{index}", "enemyId": enemy_id, "enemyLevel": level, "bornBuffList": []}
+                for index, (enemy_id, _count) in enumerate(placements)
+            ],
+            "waveMap": {
+                "1": {
+                    "repeatable": repeatable,
+                    "groupMap": {
+                        "1": {
+                            "actionMap": {
+                                str(index): {
+                                    "$type": "Beyond.Gameplay.SpawnerActions"
+                                    "+SpawnMonsterFromTemplateV2, Gameplay.Beyond",
+                                    "libraryKey": f"K{index}",
+                                    "spawnCount": count,
+                                }
+                                for index, (_enemy_id, count) in enumerate(placements)
+                            }
+                        }
+                    },
+                }
+            },
+        }
+
+    @classmethod
+    def _scene_configs(cls) -> tuple[dict, ...]:
+        """Scene order as loaded (alphabetical): another floor's 残酷 config, this floor's two
+        configs, an orphan placed by no dungeon, and a referenced script's per-difficulty extras."""
+        return (
+            cls._config("sc_fixture_tower_23", 90, ((cls.FOREIGN_ID, 6),)),
+            cls._config("sc_fixture_tower_56", 90, ((cls.OWN_ID, 2),)),
+            cls._config("sc_fixture_tower_57", 90, ((cls.OWN_ID, 1),)),
+            cls._config("sc_fixture_tower_88", 90, ((cls.OWN_ID, 4),)),
+            cls._config("sc_fixture_tower_x60", 60, ((cls.EXTRA_ID, 1),), repeatable=True),
+            cls._config("sc_fixture_tower_x90", 90, ((cls.EXTRA_ID, 1),), repeatable=True),
+        )
+
+    @classmethod
+    def _level_data(cls) -> list[dict]:
+        def ptr(kind: str, *values: int) -> dict:
+            return {"type": kind, "valueArray": [{"valueBit64": value} for value in values]}
+
+        return [
+            {
+                "sceneId": cls.SCENE_ID,
+                "spawners": [
+                    {"spawnerId": 23, "belongLevelScriptId": 11, "configId": "sc_fixture_tower_23"},
+                    {"spawnerId": 56, "belongLevelScriptId": 28, "configId": "sc_fixture_tower_56"},
+                    {"spawnerId": 57, "belongLevelScriptId": 28, "configId": "sc_fixture_tower_57"},
+                ],
+                "levelScriptBriefDataDict": {
+                    "28": {"properties": [{"key": "extraScript", "value": ptr("LevelScriptPtr", 9)},
+                                          {"key": "startEntity", "value": ptr("EntityPtr", 2)}]},
+                },
+            },
+            {
+                "sceneId": cls.SCENE_ID,
+                "spawners": [
+                    {"spawnerId": 60, "belongLevelScriptId": 9, "configId": "sc_fixture_tower_x60"},
+                    {"spawnerId": 90, "belongLevelScriptId": 9, "configId": "sc_fixture_tower_x90"},
+                ],
+                "levelScriptBriefDataDict": {
+                    # A reference cycle must not loop.
+                    "9": {"properties": [{"key": "back", "value": ptr("LevelScriptPtr", 28)}]},
+                },
+            },
+        ]
+
+    @classmethod
+    def _floor(cls, dungeon_id: str = "fixture_floor08_ex") -> dict:
+        return {
+            "dungeonId": dungeon_id,
+            "sceneId": cls.SCENE_ID,
+            "enemyIds": [cls.BASE_ID, cls.EXTRA_ID],
+            "enemyLevels": [90, 90],
+            "recommendLv": 90,
+        }
+
+    def _binding(self):
+        links = parse_scene_script_links(self._level_data())
+        floor = self._floor()
+        unbound = {**self._floor("fixture_train01"), "sceneId": self.SCENE_ID}
+        bindings = stage_spawner_bindings(
+            (floor, unbound),
+            {"fixture_floor08_ex": "28", "fixture_train01": "77"},
+            {self.SCENE_ID: links},
+        )
+        self.assertEqual(set(bindings), {"fixture_floor08_ex"})
+        return bindings["fixture_floor08_ex"]
+
+    def test_binding_collects_owned_and_referenced_configs(self):
+        binding = self._binding()
+        self.assertEqual(binding.own, {"sc_fixture_tower_56", "sc_fixture_tower_57"})
+        self.assertEqual(binding.referenced, {"sc_fixture_tower_x60", "sc_fixture_tower_x90"})
+
+    def test_bound_stage_lists_only_its_own_variants_with_counts(self):
+        spawned = _spawned_enemies(
+            self._floor(), self._enemy_table(), self._scene_configs(), (), self._binding()
+        )
+        # Own configs add up (2 + 1); the referenced script's extra is the 残酷 one, endless.
+        self.assertEqual(
+            [(item.enemy_id, item.count, item.endless) for item in spawned],
+            [(self.OWN_ID, 3, False), (self.EXTRA_ID, None, True)],
+        )
+
+    def test_unbound_stage_keeps_the_scene_wide_expansion(self):
+        spawned = _spawned_enemies(self._floor(), self._enemy_table(), self._scene_configs())
+        self.assertEqual(
+            [(item.enemy_id, item.count) for item in spawned],
+            [(self.FOREIGN_ID, None), (self.OWN_ID, None), (self.EXTRA_ID, None)],
+        )
+
+    def test_owned_configs_apply_at_any_level_referenced_ones_only_at_the_stage_level(self):
+        # 毒雾求生 苦难: the stage's own endless hounds sit at Lv.80 while recommendLv is 90.
+        hound = "eny_fixture_hound"
+        enemies = {hound: {"enemyId": hound, "templateId": hound}}
+        dungeon = {"dungeonId": "d", "enemyIds": [hound], "enemyLevels": [90], "recommendLv": 90}
+        configs = (
+            self._config("main", 90, ((hound, 2),)),
+            self._config("endless", 80, ((hound, 1),), repeatable=True),
+            self._config("other_difficulty", 60, ((hound, 5),)),
+        )
+        binding = SpawnerBinding(frozenset({"main", "endless"}), frozenset({"other_difficulty"}))
+        [spawned] = _spawned_enemies(dungeon, enemies, configs, (), binding)
+        self.assertEqual((spawned.count, spawned.endless), (2, True))
+        [unbound] = _spawned_enemies(dungeon, enemies, configs)
+        self.assertEqual((unbound.count, unbound.endless), (2, False))
+
+    def test_binding_naming_no_loaded_config_falls_back(self):
+        binding = SpawnerBinding(frozenset({"sc_not_exported"}))
+        bound = _spawned_enemies(self._floor(), self._enemy_table(), self._scene_configs(), (), binding)
+        unbound = _spawned_enemies(self._floor(), self._enemy_table(), self._scene_configs())
+        self.assertEqual(bound, unbound)
+
+    def test_buff_preload_follows_the_binding(self):
+        foreign = self._config("sc_fixture_tower_23", 90, ((self.FOREIGN_ID, 6),))
+        foreign["enemyLibrary"][0]["bornBuffList"] = [{"buffId": "buff_foreign_floor"}]
+        configs = (foreign, *self._scene_configs()[1:])
+        spawners = {self.SCENE_ID: configs}
+        records = (self._floor(),)
+        self.assertIn("buff_foreign_floor", _stage_buff_ids(records, self._enemy_table(), spawners))
+        self.assertNotIn(
+            "buff_foreign_floor",
+            _stage_buff_ids(
+                records, self._enemy_table(), spawners, None, {"fixture_floor08_ex": self._binding()}
+            ),
+        )
+
+
+class EndfieldAkeDataSharedSceneSourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_source_binds_shared_scene_stages_through_subgame_and_level_data(self):
+        version, fixture_tables = _akedata_fixture()
+        tables = list(fixture_tables)
+        # Both fixture variants share one scene, as 战争回响 floors do.
+        tables[1] = {
+            dungeon_id: {**row, "sceneId": "fixture_tower"} for dungeon_id, row in tables[1].items()
+        }
+        names = (
+            "DungeonSeriesTable",
+            "DungeonTable",
+            "I18nTextTable_CN",
+            "RewardTable",
+            "ItemTable",
+            "EnemyTable",
+            "EnemyTemplateDisplayInfoTable",
+            "EnemyAttributeTemplateTable",
+        )
+        table_map = dict(zip(names, tables))
+        hard_id = "indie_hard022_s"
+        normal_id = "indie_hard022"
+        enemy_id = tables[1][hard_id]["enemyIds"][0]
+        level = tables[1][hard_id]["enemyLevels"][0]
+        config = EndfieldAkeDataSharedSceneTests._config
+        resource_map = {
+            "public/Json/SpawnerConfig/fixture_tower/a.json": config("sc_a", level, ((enemy_id, 2),)),
+            "public/Json/SpawnerConfig/fixture_tower/b.json": config("sc_b", level, ((enemy_id, 5),)),
+            "public/Json/GameplayConfig/SubGameInstanceDataTable.json": {
+                "dataTable": {hard_id: {"bindScriptId": 101}, normal_id: {"bindScriptId": 102}}
+            },
+            "public/Json/LevelData/fixture_tower/fixture_tower_lv_data_sub_battle.json": {
+                "spawners": [
+                    {"spawnerId": 1, "belongLevelScriptId": 101, "configId": "sc_a"},
+                    {"spawnerId": 2, "belongLevelScriptId": 102, "configId": "sc_b"},
+                ]
+            },
+        }
+        files = {
+            path.removeprefix("public/Json/"): {"size": 1, "md5": "0" * 32}
+            for path in resource_map
+            if "/fixture_tower/" in path
+        }
+        client = AsyncMock()
+        client.akedata_manifest.return_value = {
+            "latest": version.id,
+            "updatedAt": version.updated_at,
+            "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
+        }
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
+        client.akedata_asset_index.return_value = {
+            "schemaVersion": 2,
+            "datasets": {"json": {"files": files}},
+        }
+        client.akedata_public_json.side_effect = lambda path: resource_map[path]
+
+        source = AkeDataStageSource(client)
+        stage, _ = await source.stage(hard_id)
+        hard = next(item for item in stage.variants if item.id == hard_id)
+        self.assertEqual([enemy.count for enemy in hard.enemies], [2])
+        fetched = client.akedata_public_json.await_count
+        await source.stage(hard_id)
+        self.assertEqual(client.akedata_public_json.await_count, fetched)
+        self.assertGreater(source.clear_caches(), 0)
+
+    async def test_missing_subgame_table_keeps_the_stage_available(self):
+        version, fixture_tables = _akedata_fixture()
+        tables = list(fixture_tables)
+        tables[1] = {
+            dungeon_id: {**row, "sceneId": "fixture_tower"} for dungeon_id, row in tables[1].items()
+        }
+        names = (
+            "DungeonSeriesTable",
+            "DungeonTable",
+            "I18nTextTable_CN",
+            "RewardTable",
+            "ItemTable",
+            "EnemyTable",
+            "EnemyTemplateDisplayInfoTable",
+            "EnemyAttributeTemplateTable",
+        )
+        table_map = dict(zip(names, tables))
+        hard_id = "indie_hard022_s"
+        enemy_id = tables[1][hard_id]["enemyIds"][0]
+        level = tables[1][hard_id]["enemyLevels"][0]
+        config = EndfieldAkeDataSharedSceneTests._config
+        resources = {
+            "public/Json/SpawnerConfig/fixture_tower/a.json": config("sc_a", level, ((enemy_id, 2),)),
+            "public/Json/SpawnerConfig/fixture_tower/b.json": config("sc_b", level, ((enemy_id, 5),)),
+        }
+
+        async def public_json(path):
+            if path in resources:
+                return resources[path]
+            raise WarfarinAPIError("AkeData 返回结构异常")
+
+        client = AsyncMock()
+        client.akedata_manifest.return_value = {
+            "latest": version.id,
+            "updatedAt": version.updated_at,
+            "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
+        }
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
+        client.akedata_asset_index.return_value = {
+            "schemaVersion": 2,
+            "datasets": {"json": {"files": {
+                path.removeprefix("public/Json/"): {"size": 1, "md5": "0" * 32} for path in resources
+            }}},
+        }
+        client.akedata_public_json.side_effect = public_json
+
+        stage, _ = await AkeDataStageSource(client).stage(hard_id)
+        hard = next(item for item in stage.variants if item.id == hard_id)
+        # Unbound: two fixed configs are alternatives, so no count.
+        self.assertEqual([enemy.count for enemy in hard.enemies], [None])
 
 
 class EndfieldStageCatalogTests(unittest.IsolatedAsyncioTestCase):
