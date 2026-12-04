@@ -38,10 +38,29 @@ if ($Uninstall) {
 
 if (-not $Upstream) { $Upstream = Join-Path (Split-Path $Project -Parent) 'Afterglow-Frame' }
 $Upstream = (Resolve-Path $Upstream).Path
-if (-not $Node) {
+# node.exe from PATH, else the usual install places (services often run without node on PATH).
+function Find-Node {
     $found = Get-Command node -ErrorAction SilentlyContinue
-    if (-not $found) { Write-Host '[ERROR] node not found on PATH; pass -Node <path to node.exe>.' -ForegroundColor Red; exit 1 }
-    $Node = $found.Source
+    if ($found) { return $found.Source }
+    # (base folder, path under it); a base that is not set (e.g. a task without a profile) is skipped.
+    $places = @(
+        @($env:ProgramFiles, 'nodejs\node.exe'),
+        @(${env:ProgramFiles(x86)}, 'nodejs\node.exe'),
+        @($env:LOCALAPPDATA, 'Programs\nodejs\node.exe'),
+        @($env:NVM_SYMLINK, 'node.exe'),
+        @('C:\Services\node', 'node.exe')
+    )
+    foreach ($place in $places) {
+        if (-not $place[0]) { continue }
+        $candidate = Join-Path $place[0] $place[1]
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+}
+
+if (-not $Node) {
+    $Node = Find-Node
+    if (-not $Node) { Write-Host '[ERROR] node not found on PATH or in the usual install folders; pass -Node <path to node.exe>.' -ForegroundColor Red; exit 1 }
 }
 # The task runs without this session's PATH: pin absolute paths now.
 $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Script`" -Action run -Upstream `"$Upstream`" -Node `"$Node`" -TaskName `"$TaskName`""

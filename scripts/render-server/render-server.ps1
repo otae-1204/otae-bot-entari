@@ -62,12 +62,31 @@ function Read-ServerConfig {
     return @{ Port = $port; Host = $hostName }
 }
 
+# node.exe from PATH, else the usual install places (services often run without node on PATH).
+function Find-Node {
+    $found = Get-Command node -ErrorAction SilentlyContinue
+    if ($found) { return $found.Source }
+    # (base folder, path under it); a base that is not set (e.g. a task without a profile) is skipped.
+    $places = @(
+        @($env:ProgramFiles, 'nodejs\node.exe'),
+        @(${env:ProgramFiles(x86)}, 'nodejs\node.exe'),
+        @($env:LOCALAPPDATA, 'Programs\nodejs\node.exe'),
+        @($env:NVM_SYMLINK, 'node.exe'),
+        @('C:\Services\node', 'node.exe')
+    )
+    foreach ($place in $places) {
+        if (-not $place[0]) { continue }
+        $candidate = Join-Path $place[0] $place[1]
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+}
+
 function Resolve-Node {
     $path = $Node
     if (-not $path) {
-        $found = Get-Command node -ErrorAction SilentlyContinue
-        if (-not $found) { Fail 'node not found on PATH (need Node >= 24.4.1); pass -Node <path to node.exe>.' }
-        $path = $found.Source
+        $path = Find-Node
+        if (-not $path) { Fail 'node not found on PATH or in the usual install folders (need Node >= 24.4.1); pass -Node <path to node.exe>.' }
     }
     $raw = (& $path --version).Trim().TrimStart('v')
     if ([version]$raw -lt $MinNode) { Fail "Node $raw at $path is too old; need >= $MinNode." }
