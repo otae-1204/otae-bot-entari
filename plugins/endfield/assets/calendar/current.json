@@ -16,10 +16,10 @@
     {"section": "gacha", "lane": 0, "title": "临渊望北", "subtitle": "特许寻访 · 诀", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-08-09T12:00:00+08:00", "style": "hero teal", "ake": {"kind": "char_pool", "id": "special_1_4_1", "time_id": "time_special_1_4_1"}},
     {"section": "gacha", "lane": 1, "title": "晨星于此闪耀", "subtitle": "特许寻访 · 梨诺", "start_at": "2026-08-09T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "hero violet", "ake": {"kind": "char_pool", "id": "special_1_4_2", "time_id": "time_special_1_4_2"}},
 
-    {"section": "claim", "lane": 0, "title": "军列申领", "subtitle": "四二式·肃阵", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "steel", "ake": {"kind": "weapon_pool", "id": "weponbox_1_4_1"}},
-    {"section": "claim", "lane": 1, "title": "明曜申领", "subtitle": "曜夜的首演", "start_at": "2026-08-09T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "steel violet", "ake": {"kind": "weapon_pool", "id": "weponbox_1_4_2"}},
+    {"section": "claim", "lane": 0, "title": "军列申领", "subtitle": "四二式·肃阵", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "steel", "ake": {"kind": "weapon_pool", "id": "weponbox_1_4_1", "time_id": "time_weaponbox_1_4_1"}},
+    {"section": "claim", "lane": 1, "title": "明曜申领", "subtitle": "曜夜的首演", "start_at": "2026-08-09T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "steel violet", "ake": {"kind": "weapon_pool", "id": "weponbox_1_4_2", "time_id": "time_weaponbox_1_4_2"}},
     {"section": "claim", "lane": 2, "title": "终结申领", "subtitle": "集成武器申领", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-08-09T12:00:00+08:00", "style": "dark yellow", "art": "itemiconbig/wpn_funnel_0013.png"},
-    {"section": "claim", "lane": 3, "title": "染赤申领", "subtitle": "集成武器申领", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "dark yellow", "ake": {"kind": "weapon_pool", "id": "weponbox_1_3_2"}},
+    {"section": "claim", "lane": 3, "title": "染赤申领", "subtitle": "集成武器申领", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "dark yellow", "ake": {"kind": "weapon_pool", "id": "weponbox_1_3_2", "time_id": "time_weaponbox_1_3_2"}},
 
     {"section": "region", "lane": 0, "title": "北观禁土", "subtitle": "引入活动", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-08-09T12:00:00+08:00", "style": "region sand", "ake": {"kind": "activity", "id": "activity_map02_guide_008"}},
     {"section": "region", "lane": 1, "title": "武陵 - 应龙关", "subtitle": "全新区域", "start_at": "2026-07-16T12:00:00+08:00", "end_at": "2026-09-02T04:00:00+08:00", "style": "region slate"},

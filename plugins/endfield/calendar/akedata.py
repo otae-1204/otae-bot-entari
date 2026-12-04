@@ -311,6 +311,8 @@ def _hydrate_entry(
         row = value if isinstance(value, dict) else None
         if row:
             title = _translated(row.get("name"), text_table) or title
+            # clientTopTimeId 只是该池置顶展示的那一期（如染赤申领只到 1.3 结束），
+            # 申领实际开放到更晚；日历要画开放期，清单里应显式给出 time_id。
             time_id = time_id or str(row.get("clientTopTimeId") or "")
             up_ids = [str(item) for item in row.get("upWeaponIds") or () if item]
             if up_ids:

@@ -91,3 +91,41 @@ class VersionCalendarEntryPaletteTests(unittest.TestCase):
         self.assertNotIn("rgba(255,255,255,.97) 8%", rendered)
         self.assertIn("--entry-ink:#ffffff;", rendered)
         self.assertIn("--shade:19,23,25", rendered)  # dark 底色 #131719
+
+
+class VersionCalendarWeaponPoolTimeTests(unittest.TestCase):
+    def test_weapon_pool_entries_use_open_window_not_top_banner_window(self):
+        from plugins.endfield.calendar import akedata
+
+        calendar = akedata.load_calendar_manifest()
+        weapon_entries = [entry for entry in calendar.entries if entry.source_kind == "weapon_pool"]
+        self.assertTrue(weapon_entries)
+        for entry in weapon_entries:
+            with self.subTest(title=entry.title):
+                # 不给 time_id 就会落到 clientTopTimeId（置顶期），旧版本的池会缩成细缝。
+                self.assertTrue(entry.source_time_id)
+
+        # 与线上 TableCfg 同形：置顶期只到 1.3 结束，开放期延续到 1.4 末。
+        times = {
+            "time_special_1_3_2": {"timeRangeList": [
+                {"openTime": "2026/6/26 12:00:00", "closeTime": "2026/7/16 6:00:00"},
+            ]},
+            "time_weaponbox_1_3_2": {"timeRangeList": [
+                {"openTime": "2026/6/26 12:00:00", "closeTime": "2026/9/2 6:00:00"},
+            ]},
+        }
+        weapon_pools = {
+            "weponbox_1_3_2": {
+                "name": {"id": "pool-name"},
+                "clientTopTimeId": "time_special_1_3_2",
+                "upWeaponIds": ["wpn_lance_0015"],
+            }
+        }
+        version = akedata.AkeDataVersion("1.4-test", "public/test/TableCfg", "")
+        hydrated = akedata.hydrate_calendar_from_akedata(
+            calendar, version, {}, times, {}, weapon_pools, {"pool-name": "染赤申领"},
+        )
+        entry = next(entry for entry in hydrated.entries if entry.source_id == "weponbox_1_3_2")
+        self.assertEqual(entry.title, "染赤申领")
+        self.assertEqual(entry.end_at, "2026-09-02T06:00:00+08:00")
+        self.assertEqual(entry.start_at, "2026-06-26T12:00:00+08:00")
