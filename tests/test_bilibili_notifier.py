@@ -929,3 +929,90 @@ def test_narrowed_scope_still_delivers_other_accounts_lottery_row(monkeypatch):
 
         asyncio.run(scenario())
 
+
+
+# ---------------------------------------------------------------------------
+# a card that cannot be rendered still goes out (as text)
+# ---------------------------------------------------------------------------
+
+
+class _RenderDown(Exception):
+    """Stands in for RenderUnavailable: the render-server is down for now."""
+
+
+class FailingRender(Recorder):
+    """Recorder whose render raises; ``send`` records the png it was handed."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+        self.payloads: list[bytes | None] = []
+
+    async def render(self, card: Any) -> bytes:
+        self.renders.append(card.card_type)
+        raise self.error
+
+    async def send(self, row: Any, png: bytes | None) -> None:
+        self.payloads.append(png)
+        await super().send(row, png)
+
+
+def test_a_broken_card_goes_out_as_text_at_once(logs):
+    async def scenario() -> None:
+        clock = FakeClock()
+        store = FakeStore()
+        store.add(_card("video"), subscriber_id="900")
+        recorder = FailingRender(ValueError("document refused"))
+        notifier = _build(store, recorder, clock, transient_render_errors=(_RenderDown,))
+        await notifier.start()
+        try:
+            await _wait_until(lambda: not store.rows)
+        finally:
+            await notifier.stop()
+        assert recorder.payloads == [None]
+        assert recorder.sent == [(1, "900")]
+        assert any("sending text instead" in text for text in logs.messages("WARNING"))
+
+    asyncio.run(scenario())
+
+
+def test_render_server_down_is_retried_once_then_sent_as_text():
+    async def scenario() -> None:
+        clock = FakeClock()
+        store = FakeStore()
+        row_id = store.add(_card("live_on"), subscriber_id="900")
+        recorder = FailingRender(_RenderDown("connection refused"))
+        notifier = _build(store, recorder, clock, transient_render_errors=(_RenderDown,))
+        await notifier.start()
+        try:
+            await _wait_until(lambda: (store.snapshot(row_id) or {}).get("attempts") == 1)
+            assert recorder.payloads == []
+            row = store.snapshot(row_id)
+            assert row["last_error"].startswith("_RenderDown")
+            clock.advance(row["next_attempt_at"] - int(clock()) + 1)
+            notifier.wake()
+            await _wait_until(lambda: not store.rows)
+        finally:
+            await notifier.stop()
+        assert recorder.payloads == [None]
+        assert recorder.renders == ["live_on", "live_on"]
+
+    asyncio.run(scenario())
+
+
+def test_recipients_behind_a_failed_render_do_not_render_again():
+    async def scenario() -> None:
+        store = FakeStore()
+        for subscriber in ("900", "901", "902"):
+            store.add(_card("video"), subscriber_id=subscriber, event_key="video:123:BV1")
+        recorder = FailingRender(ValueError("document refused"))
+        notifier = _build(store, recorder, FakeClock())
+        await notifier.start()
+        try:
+            await _wait_until(lambda: not store.rows)
+        finally:
+            await notifier.stop()
+        assert recorder.renders == ["video"]
+        assert recorder.payloads == [None, None, None]
+
+    asyncio.run(scenario())

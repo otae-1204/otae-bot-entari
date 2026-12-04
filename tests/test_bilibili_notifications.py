@@ -362,3 +362,30 @@ def test_sender_reports_an_unavailable_bot(monkeypatch, transport, cards):
         assert row.attempts == 0
 
     asyncio.run(scenario())
+
+
+# --- a card that cannot be rendered goes out as text --------------------------
+
+
+class BrokenCards(FakeCards):
+    async def render(self, card: BiliCard) -> bytes:
+        self.renders.append(self.key(card))
+        raise ValueError("document refused")
+
+
+@pytest.mark.parametrize("subscriber", [("group", "900"), ("user", "900")])
+def test_unrendered_start_goes_out_as_one_text_with_the_link(transport, tmp_path, subscriber):
+    async def scenario() -> None:
+        store = await _open_store(tmp_path)
+        try:
+            card = BiliCard("live_on", "晚风电台", author="花园电台", uid="123", url=LIVE_URL)
+            await _commit(store, card, [subscriber], event_key="live:123:live_on:1")
+            await _deliver(store, BrokenCards(), done=lambda: _drained(store))
+            assert len(transport.messages) == 1
+            text = transport.messages[0][3]
+            assert "已开播" in text and "花园电台" in text and "晚风电台" in text
+            assert text.rstrip().endswith(LIVE_URL)
+        finally:
+            await store.close()
+
+    asyncio.run(scenario())

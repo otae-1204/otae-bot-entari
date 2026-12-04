@@ -10,17 +10,19 @@ from otae_bot.messaging import media
 from otae_bot.messaging.inbound import event_plain_text
 from otae_bot.scheduling.jobs import close_scheduled_jobs, timer
 from arclet.entari import Account as Bot, Event
+from arclet.letoderea import ExitState
 from loguru import logger
 from otae_bot.delivery import FAILED, NO_ACCOUNT, Target, deliver
 from otae_bot.groups.features import scope_from_event
 from otae_bot.groups.permissions import can_manage
+from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
 
 from plugins.bilibilibot.api import BiliApi
 from plugins.bilibilibot.config import bili_settings
-from plugins.bilibilibot.draw import draw_bili_card
 from plugins.bilibilibot.models import BiliCard
 from plugins.bilibilibot.notifier import Notifier, SenderUnavailable
 from plugins.bilibilibot.poller import Poller
+from plugins.bilibilibot.rendering import card_text, draw_bili_card
 from plugins.bilibilibot.service import BiliService, expand_kinds
 from plugins.bilibilibot.store import BiliStore
 
@@ -60,8 +62,11 @@ def _account_ids(bots) -> str:
     return ", ".join(runtime.account_id(bot) or "?" for bot in bots) or "none"
 
 
-async def _send(row, png: bytes) -> None:
+async def _send(row, png: bytes | None) -> None:
     """Deliver one outbox row; raising SenderUnavailable leaves attempts intact.
+
+    ``png`` is None when the card could not be rendered: the notification then
+    goes out as plain text (which already carries the link) instead of being lost.
 
     A group row goes out through an account that is in that group. An account
     rejected as "not in the group" hands over to the next one within this same
@@ -91,20 +96,23 @@ async def _send(row, png: bytes) -> None:
             raise LookupError(f"no online account is in group {group}")
     card = row.card()
     target = _target(row.subscriber_type, row.subscriber_id)
+    message = MessageChain([media.png(png)] if png is not None else [Text(card_text(card))])
+    # The text fallback ends with the link already; only an image needs the extra link message.
+    follow_link = png is not None and card.card_type == "live_on" and card.url.strip()
     if target.is_private:
         # The row does not record the user's platform: deliver tries the online
         # accounts in turn instead of pinning the latest login (maybe the Ir panel).
-        result = await deliver(target, MessageChain([media.png(png)]))
+        result = await deliver(target, message)
         if result.status == NO_ACCOUNT:
             raise SenderUnavailable("no online account")
         result.raise_for_failure()
-        if card.card_type == "live_on" and card.url.strip():
+        if follow_link:
             (await deliver(target, MessageChain([Text(card.url.strip())]), account=result.account)).raise_for_failure()
         return
     rejected, last_error = [], None
     for sender in senders:
         # Bytes go straight to the adapter: no temporary file to clean up.
-        result = await deliver(target, MessageChain([media.png(png)]), account=sender)
+        result = await deliver(target, message, account=sender)
         if result.status == FAILED:
             if target.is_private or not result.not_in_group:
                 result.raise_for_failure()
@@ -115,7 +123,7 @@ async def _send(row, png: bytes) -> None:
             )
             last_error = result.exception
             continue
-        if card.card_type == "live_on" and card.url.strip():
+        if follow_link:
             # Keep the image and the clickable link together, from the same account.
             (await deliver(target, MessageChain([Text(card.url.strip())]), account=sender)).raise_for_failure()
         break
@@ -127,7 +135,8 @@ async def _send(row, png: bytes) -> None:
         raise last_error
 
 
-notifier = Notifier(store, render=_render, send=_send)
+# A render-server that is down gets one retry before the push goes out as text.
+notifier = Notifier(store, render=_render, send=_send, transient_render_errors=(RenderUnavailable,))
 poller = Poller(client, store, notifier)
 
 
@@ -263,6 +272,8 @@ async def handle_link_preview(session: Session):
         if card is None:
             return
         await session.send(MessageChain([await service.card_to_segment(card)]))
+    except ExitState:
+        raise
     except Exception as exc:
         logger.debug(f"[bilibilibot] link preview skipped: {exc}")
 
