@@ -129,3 +129,105 @@ class VersionCalendarWeaponPoolTimeTests(unittest.TestCase):
         self.assertEqual(entry.title, "染赤申领")
         self.assertEqual(entry.end_at, "2026-09-02T06:00:00+08:00")
         self.assertEqual(entry.start_at, "2026-06-26T12:00:00+08:00")
+
+
+def _calendar_entry(title, start_at, end_at, *, lane=0, section="event"):
+    from plugins.endfield.calendar.akedata import VersionCalendarEntry
+
+    return VersionCalendarEntry(
+        section=section, lane=lane, title=title, subtitle="", start_at=start_at, end_at=end_at,
+        style="event", accent="", art_url="", source_kind="", source_id="", source_time_id="",
+    )
+
+
+class VersionCalendarLayoutTests(unittest.TestCase):
+    START = "2026-07-16T00:00:00+08:00"
+    END = "2026-09-02T04:00:00+08:00"
+
+    def _calendar(self, *entries, rows=12):
+        from plugins.endfield.calendar.akedata import VersionCalendar, VersionCalendarSection
+
+        return VersionCalendar(
+            version="1.4", title="向渊行", english_title="", starts_at=self.START, ends_at=self.END,
+            official_source="https://example.invalid", revision="test",
+            sections=(VersionCalendarSection("event", "活动", "", "◆", "#c90016", rows, 42),),
+            entries=entries,
+        )
+
+    def test_first_and_last_day_entries_snap_to_track_ends(self):
+        from datetime import datetime
+
+        from plugins.endfield.calendar import draw
+
+        start, end = datetime.fromisoformat(self.START), datetime.fromisoformat(self.END)
+        opening = draw.entry_span(
+            _calendar_entry("首日", "2026-07-16T11:00:00+08:00", "2026-09-02T06:00:00+08:00"), start, end,
+        )
+        self.assertEqual((opening.left, opening.right), (0.0, 100.0))
+        carried = draw.entry_span(
+            _calendar_entry("上版本延续", "2026-06-26T12:00:00+08:00", "2026-08-09T12:00:00+08:00"), start, end,
+        )
+        self.assertEqual(carried.left, 0.0)
+        self.assertEqual(f"{carried.starts_at:%m.%d}", "07.16")
+        middle = draw.entry_span(
+            _calendar_entry("期中", "2026-08-09T12:00:00+08:00", "2026-08-13T04:00:00+08:00"), start, end,
+        )
+        total = (end - start).total_seconds()
+        expected_left = (datetime.fromisoformat("2026-08-09T12:00:00+08:00") - start).total_seconds() / total * 100
+        self.assertAlmostEqual(middle.left, expected_left)
+        self.assertLess(middle.right, 100.0)
+
+    def test_lanes_pack_overlapping_apart_and_share_disjoint_ones(self):
+        from plugins.endfield.calendar import draw
+
+        calendar = self._calendar(
+            _calendar_entry("A", "2026-07-16T12:00:00+08:00", "2026-08-09T12:00:00+08:00", lane=0),
+            _calendar_entry("B", "2026-07-30T12:00:00+08:00", "2026-08-13T04:00:00+08:00", lane=5),
+            _calendar_entry("C", "2026-08-09T12:00:00+08:00", "2026-09-02T04:00:00+08:00", lane=9),
+            # 同一 lane 的两期互不重叠时整组放在一起。
+            _calendar_entry("D1", "2026-08-02T04:00:00+08:00", "2026-08-09T04:00:00+08:00", lane=11),
+            _calendar_entry("D2", "2026-08-26T04:00:00+08:00", "2026-09-02T04:00:00+08:00", lane=11),
+        )
+        (layout,) = draw.layout_sections(calendar)
+        lanes = {entry.title: entry.lane for entry, _span in layout.entries}
+        self.assertEqual(lanes["A"], 0)
+        self.assertEqual(lanes["C"], 0)  # A 在 C 开始那一刻结束，可共用
+        self.assertEqual(lanes["B"], 1)
+        self.assertEqual(lanes["D1"], lanes["D2"])
+        self.assertEqual(lanes["D1"], 2)
+        self.assertEqual(layout.rows, 3)
+
+    def test_self_overlapping_lane_group_is_split(self):
+        from plugins.endfield.calendar import draw
+
+        calendar = self._calendar(
+            _calendar_entry("X1", "2026-07-20T12:00:00+08:00", "2026-08-09T12:00:00+08:00", lane=0),
+            _calendar_entry("X2", "2026-08-01T12:00:00+08:00", "2026-08-20T12:00:00+08:00", lane=0),
+        )
+        (layout,) = draw.layout_sections(calendar)
+        self.assertEqual(sorted(entry.lane for entry, _span in layout.entries), [0, 1])
+
+    def test_manifest_layout_has_no_overlap_within_a_lane_and_shrinks_height(self):
+        from plugins.endfield.calendar import draw
+        from plugins.endfield.calendar.akedata import load_calendar_manifest
+
+        calendar = load_calendar_manifest()
+        layouts = draw.layout_sections(calendar)
+        for layout in layouts:
+            by_lane = {}
+            for entry, span in layout.entries:
+                by_lane.setdefault(entry.lane, []).append((entry.title, span))
+            for lane, items in by_lane.items():
+                for position, (title, span) in enumerate(items):
+                    for other_title, other in items[position + 1:]:
+                        with self.subTest(section=layout.section.id, lane=lane, pair=(title, other_title)):
+                            self.assertFalse(span.overlaps(other))
+            self.assertLessEqual(layout.rows, layout.section.rows)
+        rows = {layout.section.id: layout.rows for layout in layouts}
+        self.assertEqual(rows["event"], 8)
+        self.assertEqual(rows["gacha"], 1)
+        height = draw.version_calendar_height(layouts)
+        self.assertLess(height, draw.CALENDAR_HEIGHT)
+        rendered = draw.render_version_calendar_html(calendar)
+        self.assertIn(f"height: {height}px;", rendered)
+        self.assertIn('data-section="event" data-rows="8"', rendered)

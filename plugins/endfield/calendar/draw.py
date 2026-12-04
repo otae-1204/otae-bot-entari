@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import html
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from time import perf_counter
 
@@ -18,12 +18,18 @@ from .akedata import VersionCalendar, VersionCalendarEntry, VersionCalendarSecti
 
 
 CALENDAR_WIDTH = 1080
+# 清单泳道全部排满时的高度；实际出图按压缩后的泳道数算（见 version_calendar_height）。
 CALENDAR_HEIGHT = 1632
 HEADER_HEIGHT = 232
 AXIS_HEIGHT = 48
 FOOTER_HEIGHT = 104
 SECTION_GAP = 8
 SIDEBAR_WIDTH = 112
+TRACK_WIDTH = CALENDAR_WIDTH - SIDEBAR_WIDTH
+ENTRY_MIN_WIDTH_PX = 28
+# 条目的最小可见宽度（%），排泳道时按画出来的宽度判断是否重叠。
+_MIN_SPAN = max(0.4, ENTRY_MIN_WIDTH_PX / TRACK_WIDTH * 100)
+_SPAN_EPSILON = 1e-6
 TRACK_BACKGROUND = (250, 250, 250)
 DARK_INK = (17, 17, 17)
 LIGHT_INK = (255, 255, 255)
@@ -129,9 +135,134 @@ def _hex(colour: tuple[int, int, int]) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class EntrySpan:
+    """条目在轨道上的位置（占轨道宽度的百分比）。"""
+
+    left: float
+    right: float
+    starts_at: datetime
+
+    @property
+    def visible_right(self) -> float:
+        return max(self.right, self.left + _MIN_SPAN)
+
+    def overlaps(self, other: EntrySpan) -> bool:
+        return (
+            self.left < other.visible_right - _SPAN_EPSILON
+            and other.left < self.visible_right - _SPAN_EPSILON
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SectionLayout:
+    section: VersionCalendarSection
+    rows: int
+    entries: tuple[tuple[VersionCalendarEntry, EntrySpan], ...]
+
+    @property
+    def height(self) -> int:
+        return self.rows * self.section.row_height + SECTION_GAP
+
+
+def entry_span(
+    entry: VersionCalendarEntry,
+    calendar_start: datetime,
+    calendar_end: datetime,
+) -> EntrySpan:
+    """轨道按自然日刻度画，起点 00:00；首日开放 / 末日结束的条目贴齐轨道两端。
+
+    活动多在首日 07:00 / 11:00 / 12:00 开放、末日 04:00 / 06:00 结束，按精确时刻画会让
+    同一天开放的条目参差不齐，也会和被裁到轨道起点的旧条目错开。
+    """
+    total_seconds = max(1.0, (calendar_end - calendar_start).total_seconds())
+    starts_at = max(calendar_start, datetime.fromisoformat(entry.start_at))
+    raw_end = datetime.fromisoformat(entry.end_at) if entry.end_at else calendar_end
+    ends_at = max(starts_at, min(calendar_end, raw_end))
+    if starts_at.date() == calendar_start.date():
+        left = 0.0
+    else:
+        left = (starts_at - calendar_start).total_seconds() / total_seconds * 100
+    last_day = (calendar_end - timedelta(microseconds=1)).date()
+    if ends_at >= calendar_end or ends_at.date() >= last_day:
+        right = 100.0
+    else:
+        right = (ends_at - calendar_start).total_seconds() / total_seconds * 100
+    left = max(0.0, min(100.0, left))
+    return EntrySpan(left=left, right=max(left, min(100.0, right)), starts_at=starts_at)
+
+
+def layout_sections(calendar: VersionCalendar) -> tuple[SectionLayout, ...]:
+    start = datetime.fromisoformat(calendar.starts_at)
+    end = datetime.fromisoformat(calendar.ends_at)
+    return tuple(
+        _pack_section(
+            section,
+            [
+                (entry, entry_span(entry, start, end))
+                for entry in calendar.entries
+                if entry.section == section.id
+            ],
+        )
+        for section in calendar.sections
+    )
+
+
+def version_calendar_height(layouts: tuple[SectionLayout, ...]) -> int:
+    return HEADER_HEIGHT + AXIS_HEIGHT + sum(layout.height for layout in layouts) + FOOTER_HEIGHT
+
+
+def _pack_section(
+    section: VersionCalendarSection,
+    items: list[tuple[VersionCalendarEntry, EntrySpan]],
+) -> SectionLayout:
+    """把区间压进尽量少的泳道：重叠的分到不同泳道，不重叠的共用一条。
+
+    清单里的 lane 只当排序提示：按 lane 顺序逐组放进第一条放得下的泳道；同一 lane 的条目
+    （如两期理智补给）互不重叠时整组放在一起，重叠时（数据覆盖后时间变了）拆开各自放。
+    """
+    groups: dict[int, list[int]] = {}
+    for index, (entry, _span) in enumerate(items):
+        groups.setdefault(entry.lane, []).append(index)
+    occupied: list[list[EntrySpan]] = []
+    lanes: dict[int, int] = {}
+    for lane in sorted(groups):
+        group = sorted(groups[lane], key=lambda index: items[index][1].left)
+        spans = [items[index][1] for index in group]
+        self_overlapping = any(
+            first.overlaps(second)
+            for position, first in enumerate(spans)
+            for second in spans[position + 1:]
+        )
+        units = [[index] for index in group] if self_overlapping else [group]
+        for unit in units:
+            unit_spans = [items[index][1] for index in unit]
+            target = next(
+                (
+                    lane_index
+                    for lane_index, taken in enumerate(occupied)
+                    if not any(span.overlaps(other) for span in unit_spans for other in taken)
+                ),
+                len(occupied),
+            )
+            if target == len(occupied):
+                occupied.append([])
+            occupied[target].extend(unit_spans)
+            lanes.update((index, target) for index in unit)
+    return SectionLayout(
+        section=section,
+        rows=max(1, len(occupied)),
+        entries=tuple(
+            (replace(entry, lane=lanes[index]), span)
+            for index, (entry, span) in enumerate(items)
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class PreparedVersionCalendarHtml:
     html: str
     resources: dict[str, BrowserResource]
+    height: int
 
 
 async def prepare_version_calendar_html(
@@ -143,6 +274,7 @@ async def prepare_version_calendar_html(
     return PreparedVersionCalendarHtml(
         html=render_version_calendar_html(calendar, prepared.urls),
         resources=prepared.resources,
+        height=version_calendar_height(layout_sections(calendar)),
     )
 
 
@@ -157,9 +289,9 @@ async def draw_version_calendar(calendar: VersionCalendar) -> bytes:
             output = await screenshot_web_element(
                 html_path.resolve().as_uri(),
                 ".version-calendar",
-                viewport=(CALENDAR_WIDTH, CALENDAR_HEIGHT),
+                viewport=(CALENDAR_WIDTH, prepared.height),
                 timeout_ms=20000,
-                max_height=CALENDAR_HEIGHT,
+                max_height=prepared.height,
                 device_scale_factor=1.0,
                 settle_ms=80,
                 resources=prepared.resources,
@@ -194,17 +326,9 @@ def render_version_calendar_html(
     phase_at = _phase_boundary(calendar, start, end)
     phase_left = (phase_at - start).total_seconds() / total_seconds * 100
 
-    sections = "".join(
-        _render_section(
-            section,
-            tuple(entry for entry in calendar.entries if entry.section == section.id),
-            start,
-            end,
-            total_seconds,
-            asset_urls,
-        )
-        for section in calendar.sections
-    )
+    layouts = layout_sections(calendar)
+    calendar_height = version_calendar_height(layouts)
+    sections = "".join(_render_section(layout, asset_urls) for layout in layouts)
     rendered_ticks = "".join(
         (
             f'<div class="day-tick{" major" if tick.day in {1, start.day} else ""}" '
@@ -237,7 +361,7 @@ body {{
 }}
 .version-calendar {{
   width: {CALENDAR_WIDTH}px;
-  height: {CALENDAR_HEIGHT}px;
+  height: {calendar_height}px;
   overflow: hidden;
   position: relative;
   background:
@@ -657,27 +781,16 @@ body {{
 
 
 def _render_section(
-    section: VersionCalendarSection,
-    entries: tuple[VersionCalendarEntry, ...],
-    calendar_start: datetime,
-    calendar_end: datetime,
-    total_seconds: float,
+    layout: SectionLayout,
     asset_urls: dict[str, str],
 ) -> str:
-    section_height = section.rows * section.row_height + SECTION_GAP
+    section = layout.section
     rendered_entries = "".join(
-        _render_entry(
-            entry,
-            calendar_start,
-            calendar_end,
-            total_seconds,
-            section.row_height,
-            asset_urls,
-        )
-        for entry in entries
+        _render_entry(entry, span, section.row_height, asset_urls)
+        for entry, span in layout.entries
     )
-    return f"""<section class="calendar-section" data-section="{_esc_attr(section.id)}"
-  style="--section-height:{section_height}px;--row-height:{section.row_height}px;--accent:{_esc_attr(section.accent)}">
+    return f"""<section class="calendar-section" data-section="{_esc_attr(section.id)}" data-rows="{layout.rows}"
+  style="--section-height:{layout.height}px;--row-height:{section.row_height}px;--accent:{_esc_attr(section.accent)}">
   <div class="section-ornament"></div>
   <aside class="section-label">
     <div class="section-symbol">{_esc(section.symbol)}</div>
@@ -690,18 +803,13 @@ def _render_section(
 
 def _render_entry(
     entry: VersionCalendarEntry,
-    calendar_start: datetime,
-    calendar_end: datetime,
-    total_seconds: float,
+    span: EntrySpan,
     row_height: int,
     asset_urls: dict[str, str],
 ) -> str:
-    starts_at = max(calendar_start, datetime.fromisoformat(entry.start_at))
-    raw_end = datetime.fromisoformat(entry.end_at) if entry.end_at else calendar_end
-    ends_at = min(calendar_end, raw_end)
-    left = max(0.0, min(100.0, (starts_at - calendar_start).total_seconds() / total_seconds * 100))
-    right = max(left, min(100.0, (ends_at - calendar_start).total_seconds() / total_seconds * 100))
-    width = max(0.4, right - left)
+    left = span.left
+    width = max(0.4, span.right - span.left)
+    starts_at = span.starts_at
     top = entry.lane * row_height + 4
     height = row_height - 8
     classes = " ".join(_class_token(token) for token in entry.style.split() if token)
