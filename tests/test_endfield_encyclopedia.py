@@ -1360,6 +1360,47 @@ class ItemCraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.uses[0].product.rarity, 2)
 
 
+class ItemIndexCopyTests(unittest.IsolatedAsyncioTestCase):
+    """同组同名、图标与说明都一样、游戏图鉴不收录的副本（滑索架 ``item_port_travel_pole_nop_1``）不进索引。"""
+
+    async def asyncSetUp(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+
+        encyclopedia_akedata.clear_caches()  # other tests remember the fixture's empty tables as missing
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        self.data = _snapshot()
+        rows = self.data._tables["ItemTable"]
+        moss = rows[ITEM_MOSS]
+        rows["item_pole_1"] = {**moss, "id": "item_pole_1"}
+        rows["item_pole_nop_1"] = {**moss, "id": "item_pole_nop_1"}
+        rows["item_pole_other"] = {**moss, "id": "item_pole_other", "desc": {"id": 0, "text": "另一种说明"}}
+
+    async def keys(self) -> list[str]:
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        index = await encyclopedia_items.build_item_index(self.data)
+        name = next(entry.display_name for entry in index.entries if entry.key == ITEM_MOSS)
+        return sorted(entry.key for entry in index.entries if entry.display_name == name)
+
+    async def test_unlisted_copy_of_a_listed_entry_is_dropped(self):
+        self.data._tables["WikiEntryDataTable"] = {
+            "wiki_pole": {"refItemId": "item_pole_1"}, "wiki_moss": {"refItemId": ITEM_MOSS},
+        }
+        # The copy goes; an unlisted entry with its own description stays.
+        self.assertEqual([ITEM_MOSS, "item_pole_1", "item_pole_other"], await self.keys())
+
+    async def test_entries_the_wiki_lists_twice_or_without_the_table_all_stay(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+
+        self.data._tables["WikiEntryDataTable"] = {
+            "a": {"refItemId": "item_pole_1"}, "b": {"refItemId": "item_pole_nop_1"}, "c": {"refItemId": ITEM_MOSS},
+        }
+        self.assertEqual([ITEM_MOSS, "item_pole_1", "item_pole_nop_1", "item_pole_other"], await self.keys())
+        encyclopedia_akedata.clear_caches()
+        self.data._tables["WikiEntryDataTable"] = {}
+        self.assertEqual([ITEM_MOSS, "item_pole_1", "item_pole_nop_1", "item_pole_other"], await self.keys())
+
+
 class ItemSpecTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata

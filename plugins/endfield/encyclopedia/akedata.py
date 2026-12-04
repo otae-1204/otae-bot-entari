@@ -120,6 +120,14 @@ async def fuel_items(snapshot: AkeSnapshot) -> dict:
     return await optional_table(snapshot, "FactoryFuelItemTable")
 
 
+async def wiki_item_ids(snapshot: AkeSnapshot) -> frozenset[str]:
+    """Items the in-game 图鉴 has a page for (``WikiEntryDataTable.refItemId``); empty without the table."""
+    rows = await optional_table(snapshot, "WikiEntryDataTable")
+    return frozenset(
+        str(row["refItemId"]) for row in rows.values() if isinstance(row, dict) and row.get("refItemId")
+    )
+
+
 async def building_items(snapshot: AkeSnapshot) -> dict:
     """``FactoryBuildingItemTable``: 设备物品 id → ``buildingId``。"""
     return await optional_table(snapshot, "FactoryBuildingItemTable")

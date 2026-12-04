@@ -1,7 +1,8 @@
 """物品索引与物品卡视图。
 
 `/ef 物品` 只读 `ItemTable` / `ItemTypeTable` / `ItemShowingTypeTable` /
-`UseItemTable`（判道具）/ `I18nTextTable_CN`；不读 `SkillPatchTable`。
+`UseItemTable`（判道具）/ `WikiEntryDataTable`（同名副本去重）/ `I18nTextTable_CN`；
+不读 `SkillPatchTable`。
 `/ef 物品 <名称>` 才去 `SystemJumpTable` 取获取途径。
 """
 
@@ -29,6 +30,7 @@ async def build_item_index(snapshot: AkeSnapshot) -> EncyclopediaIndex:
     type_names = await akedata.item_type_names(snapshot)
     showing_names = await akedata.showing_type_names(snapshot)
     entries: list[IndexEntry] = []
+    descriptions: dict[str, str] = {}
     redirects: set[str] = set()
     for item_id, row in rows.items():
         if not isinstance(row, dict):
@@ -47,19 +49,21 @@ async def build_item_index(snapshot: AkeSnapshot) -> EncyclopediaIndex:
         if not name:
             continue
         showing = _int(row.get("showingType"))
+        descriptions[str(item_id)] = akedata.text_of(row.get("desc"), texts)
         entries.append(
             IndexEntry(
                 kind="item",
                 key=str(item_id),
                 display_name=name,
                 extra_names=(str(item_id),),
-                summary=_summary(akedata.text_of(row.get("desc"), texts)),
+                summary=_summary(descriptions[str(item_id)]),
                 group=str(type_id) if type_id is not None else "",
                 icon_url=_icon(str(item_id), row.get("iconId")),
                 rarity=_int(row.get("rarity")) or 0,
                 subtitle=showing_names.get(showing, "") if showing else "",
             )
         )
+    entries = _drop_unlisted_copies(entries, descriptions, await akedata.wiki_item_ids(snapshot))
     entries.sort(key=lambda entry: entry.display_name)
     return EncyclopediaIndex(
         kind="item",
@@ -196,6 +200,23 @@ async def _crafting(
         if any(stack.item_id == item_id for stack in outputs):
             recipes.append(RecipeView("中枢制作", None, stacks(recipe.get("ingredients")), outputs))
     return tuple(recipes), tuple(uses.values())
+
+
+def _drop_unlisted_copies(
+    entries: list[IndexEntry], descriptions: dict[str, str], wiki_ids: frozenset[str]
+) -> list[IndexEntry]:
+    """Drop an entry the in-game 图鉴 has no page for when an entry of the same group that it does list has the same
+    name, icon and description: nothing would tell the two apart (``item_port_travel_pole_nop_1`` is the
+    unpowered, pre-placed 滑索架 next to the buildable ``item_port_travel_pole_1``). Same-name entries that the 图鉴
+    lists more than once, or not at all, all stay; so does everything without ``WikiEntryDataTable``."""
+    if not wiki_ids:
+        return entries
+
+    def look(entry: IndexEntry) -> tuple[str, str, str, str]:
+        return entry.group, entry.display_name, entry.icon_url, descriptions.get(entry.key, "")
+
+    listed = {look(entry) for entry in entries if entry.key in wiki_ids}
+    return [entry for entry in entries if entry.key in wiki_ids or look(entry) not in listed]
 
 
 def _present_types(
