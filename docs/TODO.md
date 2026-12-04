@@ -294,7 +294,7 @@
 - [x] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。（`fe33152`：筛选后净变化 = 筛选记录的获取 − 消耗；不筛选仍用首末余额差）
 - [x] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。（`211f207`，守卫 A1 基线删掉这三条）
 - [x] **档案库：存储快照里的档案名仍是原始文本**。AKEData 部分档案名带 `<@nar.mark>` 标记与零宽字符；新卡出图时已清理，但快照与文字版回退仍是原样，需确认文字版是否会露出。（已核对：档案指令的失败回执是固定文案，不含档案名；`/ef 百科` 候选列表会露出，`6c27d83` 在索引里清理）
-- [ ] **干员数据：`OperatorView.talents / potentials[].description` 仍是压扁的文本**。新干员卡改读 `detail` 里保留换行的版本，其他调用方仍拿到压扁的旧文本。
+- [x] **干员数据：`OperatorView.talents / potentials[].description` 仍是压扁的文本**。新干员卡改读 `detail` 里保留换行的版本，其他调用方仍拿到压扁的旧文本。（`f1b20f5`：视图直接带保留换行的说明，干员卡逐像素不变）
 - [x] **`plugins/endfield/rendering/cards.py` 有两个无用导入**（`typing.Any`、`MedalSnapshotView`），ruff 报 F401。（`1bb0074`）
 - [x] **账号详情：没有理智数据时统计块写「已回满」**。`account/detail/service.py` 的 `_stamina_note` 在 `dungeon.maxTs` 或 `currentTs` 缺失时也返回「已回满」，于是出现数值「--」配注释「已回满」；缺数据时应留空。（`4474ced`：缺时间戳时留空）
 - [x] **养成统计：「五类投入」五格注释全是「可折算理智」**。`investment/service.py` 建五类时不给 `note`，卡片只能用兜底词，五格重复同一句（定稿样例数据带「精英化与等级」这类注释）；应按类给出简短口径，或干脆不画注释行。另：折金票既在统计块里，又作为 `item_gold` 出现在材料明细，重复一次。（`e193ec0`：五类各写口径，折金票只留在投入总览）
@@ -363,15 +363,15 @@
   - [x] `encyclopedia/items.py` 的 `_icon()` 先拼 `item_id` 而不是 `iconId`，少量物品取图 404（如 `item_port_travel_pole_nop_1`）。（`75239c8`：物品与道具都改为优先 iconId）
   - [x] `encyclopedia/enemies.py` 的 `DISPLAY_TYPE_NAMES` 为空，敌人目录分组显示「类型0～类型4」。（`DisplayEnemyTypeTable`：0 普通 / 1 精英 / 2 领袖 / 3 进阶 / 4 头目敌人，按强度排序）
   - [x] `render_catalog_html` 没加载 `CatalogItem.icon_url`；占比低于 1% 应显示 `<1%`；组内全员相同的副标不要逐卡重复。（`0d05419`：新卡接上真图标、写 `<1%`、副标全组相同时不印）
-  - [ ] 「功能设备」里「滑索架」同名两条，新卡照数据画两张，没有区分。
+  - [x] 「功能设备」里「滑索架」同名两条，新卡照数据画两张，没有区分。（`d806968`：同组同名同图同说明时丢掉游戏图鉴不收录的副本（`travel_pole_nop_1` 是地图预置版））
 - 随机图鉴 / 图鉴条目详情
   - [x] 工业物品补接 `FactoryMachineCraftTable` + `FactoryBuildingTable`，展示生产配方与下游用途。（`d0dfeb4` 数据，`fb745f9` 卡片）
   - [x] 词条说明里内嵌的 `<image=…>` 元素图标被剥掉后残留「（//）」，应清理或换成元素名。（`00cb8a3`：换成元素名）
   - [x] 敌人无名能力改行内 `01` / `02` 编号，不印「无名能力」；表头副标隐藏内部 ID（如 `eny_0051_rodin`、`ba.frozen`）。（`fb745f9`）
 - 版本日历（自绘）
-  - [ ] `calendar/draw.py` 在暗底白字条目上叠了白色遮罩（`.entry-art-shade`），十余条标题白底白字看不见。
-  - [ ] `current.json` 的「染赤申领」指向 1.3 武器池 `weponbox_1_3_2`，被 AKEData 覆盖后在 1.4 日历里缩成细缝。
-  - [ ] 起算时间为 00:00 而活动在 11:00 / 12:00 开启：首日 / 末日条目应对齐轨道两端，并做不重叠的区间压缩排泳道。
+  - [x] `calendar/draw.py` 在暗底白字条目上叠了白色遮罩（`.entry-art-shade`），十余条标题白底白字看不见。（`4ac5774`：按条目底色算字色与遮罩）
+  - [x] `current.json` 的「染赤申领」指向 1.3 武器池 `weponbox_1_3_2`，被 AKEData 覆盖后在 1.4 日历里缩成细缝。（`e3741dc`：池表 clientTopTimeId 只是置顶期，清单给武器池补 time_id；军列、明曜同样修正）
+  - [x] 起算时间为 00:00 而活动在 11:00 / 12:00 开启：首日 / 末日条目应对齐轨道两端，并做不重叠的区间压缩排泳道。（`b39c2fe`）
 - 干员详情
   - [x] `operator_skills()` 同名覆盖、多形态条件冷却、换行与列表、主副属性、持续时间单位等取数问题（`8f64057`）。
 - 装备详情
