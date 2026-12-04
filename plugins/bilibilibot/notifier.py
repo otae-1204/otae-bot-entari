@@ -10,7 +10,6 @@ picked up again after a restart.
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
@@ -108,7 +107,7 @@ def _card_from_row(row: Any) -> BiliCard:
     if isinstance(data, (bytes, bytearray)):
         data = data.decode("utf-8")
     if isinstance(data, str) and data:
-        return BiliCard(**json.loads(data))
+        return BiliCard.from_json(data)
     card = getattr(row, "card", None)
     if callable(card):  # OutboxRow exposes a card() helper.
         card = card()

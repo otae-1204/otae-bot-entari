@@ -122,6 +122,8 @@ def detect_live(
         badge="LIVE" if obs.is_live else "ENDED",
         uid=updated.uid,
         room_id=updated.room_id,
+        # 开播卡在顶栏显示开播时间；下播时已清零，下播卡只显示时长。
+        live_started_at=started_at if obs.is_live else 0,
         live_duration_seconds=duration,
     )
     return updated, [BiliEvent(KIND_LIVE, updated.uid, card)]

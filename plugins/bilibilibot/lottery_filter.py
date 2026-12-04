@@ -142,11 +142,14 @@ def suppress_dynamic(
 ) -> bool:
     """这张卡是否属于应当跳过的抽奖动态。"""
     target = card.uid if uid is None else uid
+    # 转发原文现在单独存放（旧卡仍拼在 description 里），复核时一并检查。
+    forward = card.forward
+    quoted = f"\n{forward.title}\n{forward.text}" if forward is not None else ""
     return (
         applies_to(target, uids)
         and card.card_type == KIND_DYNAMIC
         and bool(
             card.lottery_reason
-            or text_lottery_reason(card.title + "\n" + card.description)
+            or text_lottery_reason(card.title + "\n" + card.description + quoted)
         )
     )
