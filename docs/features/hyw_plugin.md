@@ -43,6 +43,8 @@ plugins:
 
 搜索默认 `ddgs`，不需要搜索密钥。`jina` / `parallel` 需要对应的 API Key。读网页走 Jina Reader，网址会发给 Jina。
 
+`ddgs` 的每次搜索在子进程里跑（首次搜索时按需启动，全进程共用最多 3 个，命令行是 `python -c "from multiprocessing.spawn import spawn_main; ..."`）：它底层的 primp 会在并发请求时原生崩溃（`Fatal Python error: Aborted`），放在机器人进程里会把整个机器人带走。现在崩溃只让当次搜索失败（「DDGS 搜索进程异常退出」），下一次搜索自动换新进程；单次搜索超过 20 秒也按超时处理。机器人退出时（Cleanup）会结束这些子进程。
+
 ## 使用 Google 服务账号凭据（Vertex AI）
 
 把服务账号 JSON 指给 `plugins.hyw.credentials_file`，或在 `.env` / 环境里设 `GOOGLE_APPLICATION_CREDENTIALS`。文件不要提交进 Git。
