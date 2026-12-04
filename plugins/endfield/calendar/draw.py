@@ -24,6 +24,108 @@ AXIS_HEIGHT = 48
 FOOTER_HEIGHT = 104
 SECTION_GAP = 8
 SIDEBAR_WIDTH = 112
+TRACK_BACKGROUND = (250, 250, 250)
+DARK_INK = (17, 17, 17)
+LIGHT_INK = (255, 255, 255)
+
+# 条目底色：(样式标记, 渐变色标)。命中标记最多的规则生效，同数时取靠后的（同 CSS 优先级）。
+# 字色、文字阴影与插画遮罩都从首个色标（标题所在的左端）算出，不再按样式手写。
+_ENTRY_BACKGROUNDS: tuple[tuple[frozenset[str], tuple[str, ...]], ...] = (
+    (frozenset(), ("rgba(255,255,255,.97)", "rgba(225,229,229,.88) 50%", "rgba(187,196,199,.55)")),
+    (frozenset({"hero"}), ("#141b1c", "#d8f1ee 44%", "#43a7a4")),
+    (frozenset({"hero", "violet"}), ("#23162d", "#e1caf0 46%", "#b84ee8")),
+    (frozenset({"steel"}), ("#f7faf8", "#c8d1d2 58%", "#7d898c")),
+    (frozenset({"dark"}), ("#131719", "#343b3d 68%", "#181c1d")),
+    (frozenset({"region"}), ("#f0eee4", "#aa9b83 40%", "#dbd4c4")),
+    (frozenset({"region", "slate"}), ("#e2e5e4", "#87949a 48%", "#d6d9d9")),
+    (frozenset({"region", "violet"}), ("#d9d8e8", "#777ad1 54%", "#d1d4ef")),
+    (frozenset({"region", "cyan"}), ("#d9eef1", "#7bbdcc 64%", "#dceef2")),
+    (frozenset({"event", "black"}), ("#101010", "#2a2a2a 72%", "#101010")),
+    (frozenset({"gameplay", "black"}), ("#101010", "#2a2a2a 72%", "#101010")),
+    (frozenset({"event", "yellow"}), ("#ecf100", "#f4f8b2 54%", "#9d9f00")),
+    (frozenset({"story"}), ("#191220", "#8e49ac 58%", "#d6b5e3")),
+    (frozenset({"gift"}), ("#f7f7ef", "#e5e69b 64%", "#eff0dd")),
+    (frozenset({"orange"}), ("#fff2e8", "#e7652c 55%", "#fff0e4")),
+    (frozenset({"gold"}), ("#101010", "#b98218 60%", "#e5c06b")),
+    (frozenset({"supply"}), ("#171717", "#8f941a 68%", "#d8db65")),
+    (frozenset({"puzzle"}), ("#1e2d36", "#3f789b 62%", "#c2dcea")),
+    (frozenset({"gameplay"}), ("#ece8e5", "#d64035 58%", "#f0b1a5")),
+    (frozenset({"gameplay", "orange"}), ("#e8aa9c", "#ce5741 55%", "#f0c8bd")),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EntryPalette:
+    background: str
+    lead: tuple[int, int, int]
+    ink: tuple[int, int, int]
+
+    @property
+    def ink_shadow(self) -> str:
+        return "0 1px 2px rgba(0,0,0,.55)" if self.ink == LIGHT_INK else "none"
+
+    def style_vars(self) -> str:
+        return (
+            f"--entry-bg:{self.background};"
+            f"--entry-ink:{_hex(self.ink)};"
+            f"--entry-ink-shadow:{self.ink_shadow};"
+            f"--shade:{self.lead[0]},{self.lead[1]},{self.lead[2]}"
+        )
+
+
+def entry_palette(style: str) -> EntryPalette:
+    tokens = {_class_token(token) for token in style.split() if token}
+    best_size = -1
+    stops = _ENTRY_BACKGROUNDS[0][1]
+    for required, candidate in _ENTRY_BACKGROUNDS:
+        if required <= tokens and len(required) >= best_size:
+            best_size = len(required)
+            stops = candidate
+    lead = _composite(_parse_colour(stops[0].split()[0]), TRACK_BACKGROUND)
+    ink = max((DARK_INK, LIGHT_INK), key=lambda colour: contrast_ratio(colour, lead))
+    return EntryPalette(
+        background=f"linear-gradient(90deg, {', '.join(stops)})",
+        lead=lead,
+        ink=ink,
+    )
+
+
+def contrast_ratio(first: tuple[int, int, int], second: tuple[int, int, int]) -> float:
+    high, low = sorted((_luminance(first), _luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def _luminance(colour: tuple[int, int, int]) -> float:
+    def channel(value: int) -> float:
+        value_ = value / 255
+        return value_ / 12.92 if value_ <= 0.03928 else ((value_ + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = (channel(value) for value in colour)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def _parse_colour(value: str) -> tuple[float, float, float, float]:
+    text = value.strip().lower()
+    if text.startswith("#") and len(text) == 7:
+        return (int(text[1:3], 16), int(text[3:5], 16), int(text[5:7], 16), 1.0)
+    if text.startswith("rgba(") and text.endswith(")"):
+        red, green, blue, alpha = (part.strip() for part in text[5:-1].split(","))
+        return (float(red), float(green), float(blue), float(alpha))
+    raise ValueError(f"unsupported colour: {value}")
+
+
+def _composite(
+    colour: tuple[float, float, float, float],
+    backdrop: tuple[int, int, int],
+) -> tuple[int, int, int]:
+    *rgb, alpha = colour
+    return tuple(  # type: ignore[return-value]
+        round(value * alpha + base * (1 - alpha)) for value, base in zip(rgb, backdrop)
+    )
+
+
+def _hex(colour: tuple[int, int, int]) -> str:
+    return "#" + "".join(f"{value:02x}" for value in colour)
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,10 +515,9 @@ body {{
   min-width: 28px;
   overflow: visible;
   z-index: 2;
-  color: #111;
+  color: var(--entry-ink);
   border-left: 5px solid var(--entry-accent, #c90016);
-  background:
-    linear-gradient(90deg, rgba(255,255,255,.97), rgba(225,229,229,.88) 50%, rgba(187,196,199,.55));
+  background: var(--entry-bg);
   box-shadow: 0 1px 0 rgba(0,0,0,.22), 0 -1px 0 rgba(255,255,255,.68);
   isolation: isolate;
 }}
@@ -442,7 +543,7 @@ body {{
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(90deg, rgba(255,255,255,.97) 8%, rgba(255,255,255,.68) 44%, transparent 72%);
+  background: linear-gradient(90deg, rgba(var(--shade), .97) 8%, rgba(var(--shade), .68) 44%, rgba(var(--shade), 0) 72%);
 }}
 .entry-date {{
   position: absolute;
@@ -462,6 +563,7 @@ body {{
   overflow: hidden;
   text-overflow: ellipsis;
   z-index: 3;
+  text-shadow: var(--entry-ink-shadow);
 }}
 .entry-title {{
   display: inline;
@@ -476,44 +578,26 @@ body {{
   padding: 1px 4px;
   font-size: 10px;
   line-height: 1;
+  color: #111;
+  text-shadow: none;
   background: rgba(255,255,255,.8);
 }}
-.entry.hero {{
-  border-left-width: 7px;
-  background: linear-gradient(90deg, #141b1c, #d8f1ee 44%, #43a7a4);
-}}
-.entry.hero .entry-text {{ top: 22px; left: 20px; color: white; text-shadow: 0 1px 2px #000; }}
+.entry.hero {{ border-left-width: 7px; }}
+.entry.hero .entry-text {{ top: 22px; left: 20px; }}
 .entry.hero .entry-title {{ font-size: 30px; font-family: "SimSun", serif; }}
-.entry.hero .entry-subtitle {{ display: block; width: fit-content; margin: 8px 0 0; color: #111; text-shadow: none; }}
+.entry.hero .entry-subtitle {{ display: block; width: fit-content; margin: 8px 0 0; }}
 .entry.hero .entry-art {{ width: 64%; object-position: 86% 43%; }}
-.entry.hero .entry-art-shade {{ background: linear-gradient(90deg, rgba(8,14,15,.92) 2%, rgba(13,37,38,.58) 39%, transparent 74%); }}
+.entry.hero .entry-art-shade {{
+  background: linear-gradient(90deg, rgba(var(--shade), .92) 2%, rgba(var(--shade), .58) 39%, rgba(var(--shade), 0) 74%);
+}}
 .entry.violet {{ --entry-accent: #7b23b6; }}
-.entry.hero.violet {{ background: linear-gradient(90deg, #23162d, #e1caf0 46%, #b84ee8); }}
-.entry.hero.violet .entry-art-shade {{ background: linear-gradient(90deg, rgba(26,8,35,.92), rgba(64,19,78,.5) 43%, transparent 75%); }}
-.entry.steel {{ background: linear-gradient(90deg, #f7faf8, #c8d1d2 58%, #7d898c); }}
-.entry.dark {{ color: #fff; background: linear-gradient(90deg, #131719, #343b3d 68%, #181c1d); }}
-.entry.dark .entry-subtitle, .entry.black .entry-subtitle {{ color: #111; }}
 .entry.yellow {{ --entry-accent: #d7e900; }}
-.entry.region {{ background: linear-gradient(90deg, #f0eee4, #aa9b83 40%, #dbd4c4); }}
-.entry.region.slate {{ background: linear-gradient(90deg, #e2e5e4, #87949a 48%, #d6d9d9); color: #111; }}
-.entry.region.violet {{ background: linear-gradient(90deg, #d9d8e8, #777ad1 54%, #d1d4ef); color: #111; }}
-.entry.region.cyan {{ background: linear-gradient(90deg, #d9eef1, #7bbdcc 64%, #dceef2); }}
-.entry.event.black, .entry.gameplay.black {{
-  color: white;
-  background: linear-gradient(90deg, #101010, #2a2a2a 72%, #101010);
-}}
-.entry.event.yellow {{
-  background: linear-gradient(90deg, #ecf100, #f4f8b2 54%, #9d9f00);
-}}
-.entry.story {{ background: linear-gradient(90deg, #191220, #8e49ac 58%, #d6b5e3); color: white; }}
-.entry.gift {{ --entry-accent: #d9e800; background: linear-gradient(90deg, #f7f7ef, #e5e69b 64%, #eff0dd); }}
-.entry.orange {{ --entry-accent: #f14d1a; background: linear-gradient(90deg, #fff2e8, #e7652c 55%, #fff0e4); }}
+.entry.gift {{ --entry-accent: #d9e800; }}
+.entry.orange {{ --entry-accent: #f14d1a; }}
 .entry.red {{ --entry-accent: #d80018; }}
-.entry.gold {{ --entry-accent: #dba200; background: linear-gradient(90deg, #101010, #b98218 60%, #e5c06b); color: white; }}
-.entry.supply {{ --entry-accent: #cddb00; background: linear-gradient(90deg, #171717, #8f941a 68%, #d8db65); color: white; }}
-.entry.puzzle {{ --entry-accent: #65abd8; background: linear-gradient(90deg, #1e2d36, #3f789b 62%, #c2dcea); color: white; }}
-.entry.gameplay {{ background: linear-gradient(90deg, #ece8e5, #d64035 58%, #f0b1a5); color: #111; }}
-.entry.gameplay.orange {{ background: linear-gradient(90deg, #e8aa9c, #ce5741 55%, #f0c8bd); color: #3c0905; }}
+.entry.gold {{ --entry-accent: #dba200; }}
+.entry.supply {{ --entry-accent: #cddb00; }}
+.entry.puzzle {{ --entry-accent: #65abd8; }}
 .entry.gameplay.pale {{ opacity: .78; }}
 .entry.thin .entry-title {{ font-size: 16px; }}
 .entry.thin .entry-text {{ top: 4px; }}
@@ -621,6 +705,7 @@ def _render_entry(
     top = entry.lane * row_height + 4
     height = row_height - 8
     classes = " ".join(_class_token(token) for token in entry.style.split() if token)
+    palette = entry_palette(entry.style)
     accent = entry.accent or "#c90016"
     resolved_art = asset_urls.get(entry.art_url, entry.art_url)
     art = (
@@ -630,7 +715,7 @@ def _render_entry(
     )
     return f"""<article class="entry {classes}" data-source-kind="{_esc_attr(entry.source_kind)}"
   data-source-id="{_esc_attr(entry.source_id)}"
-  style="--left:{left:.5f}%;--width:{width:.5f}%;--top:{top}px;--entry-height:{height}px;--entry-accent:{_esc_attr(accent)}">
+  style="--left:{left:.5f}%;--width:{width:.5f}%;--top:{top}px;--entry-height:{height}px;--entry-accent:{_esc_attr(accent)};{palette.style_vars()}">
   {art}<div class="entry-art-shade"></div>
   <div class="entry-date">{starts_at:%m.%d}</div>
   <div class="entry-text"><span class="entry-title">{_esc(entry.title)}</span><span class="entry-subtitle">{_esc(entry.subtitle)}</span></div>

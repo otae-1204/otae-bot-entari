@@ -57,3 +57,37 @@ class EndfieldCurrencyLogCommandTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         session.send.assert_awaited_once()
+
+
+class VersionCalendarEntryPaletteTests(unittest.TestCase):
+    def test_every_manifest_entry_title_contrasts_with_its_own_shade(self):
+        from plugins.endfield.calendar import draw
+        from plugins.endfield.calendar.akedata import load_calendar_manifest
+
+        for entry in load_calendar_manifest().entries:
+            palette = draw.entry_palette(entry.style)
+            with self.subTest(title=entry.title, style=entry.style):
+                # 标题压在遮罩上，遮罩用的就是首个色标，所以两者的对比度即标题可读性。
+                self.assertGreaterEqual(draw.contrast_ratio(palette.ink, palette.lead), 4.5)
+
+    def test_dark_backgrounds_get_light_ink_and_dark_shade(self):
+        from plugins.endfield.calendar import draw
+
+        for style in ("dark yellow", "event black", "event dark red", "event story violet",
+                      "event gold thin", "event supply", "event puzzle", "gameplay black", "hero teal"):
+            palette = draw.entry_palette(style)
+            with self.subTest(style=style):
+                self.assertEqual(palette.ink, draw.LIGHT_INK)
+                self.assertLess(max(palette.lead), 64)
+        for style in ("steel", "region slate", "event yellow", "gameplay orange pale", "standard"):
+            with self.subTest(style=style):
+                self.assertEqual(draw.entry_palette(style).ink, draw.DARK_INK)
+
+    def test_rendered_shade_follows_entry_background_not_fixed_white(self):
+        from plugins.endfield.calendar import draw
+        from plugins.endfield.calendar.akedata import load_calendar_manifest
+
+        rendered = draw.render_version_calendar_html(load_calendar_manifest())
+        self.assertNotIn("rgba(255,255,255,.97) 8%", rendered)
+        self.assertIn("--entry-ink:#ffffff;", rendered)
+        self.assertIn("--shade:19,23,25", rendered)  # dark 底色 #131719
