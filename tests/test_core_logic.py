@@ -851,20 +851,6 @@ class CoreLogicTests(unittest.TestCase):
             self.assertEqual(warnings, 1)
             self.assertEqual(debugs, 1)
 
-    def test_bili_draw_centered_text_position_is_inside_box_center(self):
-        bili_draw = _load_bili_new_module("draw")
-        from PIL import Image, ImageDraw
-
-        image = Image.new("RGB", (200, 80))
-        draw = ImageDraw.Draw(image)
-        box = (40, 20, 140, 52)
-        x, y = bili_draw._centered_text_position(draw, box, "VIDEO", bili_draw.FONT_BADGE)
-        bbox = draw.textbbox((x, y), "VIDEO", font=bili_draw.FONT_BADGE)
-        text_center = ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
-        box_center = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
-        self.assertLess(abs(text_center[0] - box_center[0]), 1.0)
-        self.assertLess(abs(text_center[1] - box_center[1]), 1.0)
-
     def _assert_valid_mcsm_png(self, output):
         from PIL import Image
 

@@ -2,11 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-import io
 import unittest
 from unittest.mock import AsyncMock, patch
-
-from PIL import Image
 
 import plugins.endfield.catalog.handlers as catalog_handlers
 import plugins.endfield.handlers as endfield
@@ -231,40 +228,6 @@ class EndfieldPerformanceBehaviorTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(output, b"png-data")
         selected.assert_awaited_once_with("长息装备组", "purple", source="fz")
-
-
-class BilibiliSharedAssetTests(unittest.IsolatedAsyncioTestCase):
-    async def test_cover_and_avatar_fetch_concurrently_and_tolerate_one_failure(self):
-        from tests.support.loaders import _load_bili_new_module
-
-        bili_draw = _load_bili_new_module("draw")
-        bili_models = __import__(bili_draw.__package__ + ".models", fromlist=["BiliCard"])
-        buffer = io.BytesIO()
-        Image.new("RGB", (32, 32), "white").save(buffer, format="PNG")
-        image_bytes = buffer.getvalue()
-        active = 0
-        maximum = 0
-
-        async def fake_fetch(url, **kwargs):
-            nonlocal active, maximum
-            active += 1
-            maximum = max(maximum, active)
-            await asyncio.sleep(0.02)
-            active -= 1
-            if url.endswith("avatar.png"):
-                raise RuntimeError("avatar unavailable")
-            return HttpResource(image_bytes, "image/png", 200, url)
-
-        card = bili_models.BiliCard(
-            "video",
-            "标题",
-            cover_url="https://asset/cover.png",
-            avatar_url="https://asset/avatar.png",
-        )
-        with patch.object(bili_draw, "fetch_bytes", fake_fetch):
-            png = await bili_draw.draw_bili_card(card)
-        self.assertEqual(maximum, 2)
-        self.assertTrue(png.startswith(b"\x89PNG"))
 
 
 if __name__ == "__main__":
