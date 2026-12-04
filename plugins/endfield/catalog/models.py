@@ -93,13 +93,10 @@ class SkillDetailView:
 
 @dataclass(slots=True)
 class OperatorDetailView:
-    """The detail card's own data (AKEData): skills by form, multi-line talent and potential text."""
+    """The detail card's own data (AKEData): skills by form. Talent and potential text (with its line breaks)
+    is on ``OperatorView.talents / potentials``."""
 
     skills: list[SkillDetailView] = field(default_factory=list)
-    #: Talent effect id → description with line breaks.
-    talent_texts: dict[str, str] = field(default_factory=dict)
-    #: Potential level (1–5) → description with line breaks.
-    potential_texts: dict[int, str] = field(default_factory=dict)
     main_attribute: str = ""
     sub_attribute: str = ""
     #: Column labels of the value tables (other sources may show other levels than Lv9–M3).

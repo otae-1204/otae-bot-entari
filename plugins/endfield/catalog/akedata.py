@@ -19,7 +19,7 @@ from ..providers.repository import (
     previous_minor_snapshot,
 )
 from .models import LEVEL_COLUMNS, SkillLevelView, SkillView
-from .operator_detail import build_operator_detail
+from .operator_detail import build_operator_detail, effect_text
 from .views.common import (
     _format_fz_template,
     _format_plain_number,
@@ -129,14 +129,6 @@ def effect_values(effect: dict) -> dict:
         if key and modifier.get("attrValue") is not None:
             values[key] = modifier["attrValue"]
     return values
-
-
-def effect_description(effect: dict) -> str:
-    rendered = _format_fz_template(effect.get("desc", ""), effect_values(effect))
-    if "--" in rendered or re.search(r"\{[^{}]+\}", rendered):
-        # Reject unresolved parameters instead of publishing invented values.
-        raise AkeDataIncomplete("AKE talent/potential parameters unavailable")
-    return rendered
 
 
 def _record(bundle: dict, level: int) -> dict:
@@ -596,9 +588,9 @@ class AkeCatalog:
         view.weapon_type = WEAPON_TYPES[data["characterTable"]["weaponType"]]
         view.skills = operator_skills(data["charGrowthTable"], data["skillPatchTable"])
         effects = data["potentialTalentEffectTable"]
+        # The view's talent / potential text keeps the game's line breaks (the card and any text output read it).
         for effect in (*view.talents, *view.potentials):
-            native = effects[effect.effect_id]
-            effect.description = effect_description(native)
+            effect.description = effect_text(effects[effect.effect_id])
         view.detail = build_operator_detail(data)
         return view
 
@@ -1039,7 +1031,7 @@ class AkeCatalog:
             info = node.get("passiveSkillNodeInfo", {})
             effect = effects.get(info.get("talentEffectId"))
             if effect:
-                effect_description(effect)
+                effect_text(effect)
                 attrs["talents"].append(
                     dict(
                         name=info.get("name"),
@@ -1051,7 +1043,7 @@ class AkeCatalog:
             "potentialUnlockBundle", []
         ):
             effect = effects[potential["potentialEffectId"]]
-            effect_description(effect)
+            effect_text(effect)
             attrs["potentials"].append(
                 dict(
                     name=potential["name"],

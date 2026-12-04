@@ -16,6 +16,7 @@ from plugins.endfield.catalog.operator_detail import (
     best_value_index,
     build_operator_detail,
     build_skill_details,
+    effect_text,
     metric_display,
     skill_specs,
     split_metrics,
@@ -77,9 +78,10 @@ class JueTwoFormsTests(unittest.TestCase):
         self.assertIn("<@ba.key>阵诀·智</>：", lines)
         self.assertTrue(any(line.startswith("- ") for line in lines))
         self.assertNotIn("{", form.description)
-        talent = next(text for text in self.detail.talent_texts.values() if "阵诀·智" in text)
+        effects = FIXTURE["jue"]["potentialTalentEffectTable"]
+        talent = next(text for key, effect in effects.items() if "_talent_" in key
+                      and "阵诀·智" in (text := effect_text(effect)))
         self.assertIn("\n", talent)
-        self.assertEqual(5, len(self.detail.potential_texts))
 
     def test_head_and_body_specs(self):
         head, body, table = skill_specs(_skill(self.detail, "终结技"))

@@ -128,6 +128,11 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("+20", view.potentials[1].description)
         self.assertIn("+16", view.potentials[1].description)
         self.assertTrue(view.term_styles)
+        # Talent and potential text keeps the game's line breaks (one source for the card and text output).
+        self.assertEqual(2, len(view.potentials[0].description.split("\n")))
+        self.assertTrue(all(line.strip() for line in view.potentials[0].description.split("\n")))
+        self.assertIn("\n进入战斗时", view.talents[0].description)
+        self.assertTrue(all("{" not in e.description for e in (*view.talents, *view.potentials)))
 
     async def test_laevatain_wisd_is_not_will_and_attack_bonus_is_resolved(self):
         view = await self.catalog.operator_view("莱万汀")

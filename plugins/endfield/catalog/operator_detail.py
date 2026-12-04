@@ -272,21 +272,8 @@ def build_operator_detail(data: dict) -> OperatorDetailView:
     character = data.get("characterTable") or {}
     growth = data.get("charGrowthTable") or {}
     effects = data.get("potentialTalentEffectTable") or {}
-    talent_texts: dict[str, str] = {}
-    for node in (growth.get("talentNodeMap") or {}).values():
-        effect_id = (node.get("passiveSkillNodeInfo") or {}).get("talentEffectId")
-        if effect_id and effect_id in effects:
-            talent_texts[effect_id] = effect_text(effects[effect_id])
-    potential_texts: dict[int, str] = {}
-    for item in (data.get("characterPotentialTable") or {}).get("potentialUnlockBundle") or []:
-        level = int(item.get("level") or 0)
-        effect_id = item.get("potentialEffectId")
-        if level and effect_id in effects:
-            potential_texts[level] = effect_text(effects[effect_id])
     return OperatorDetailView(
         skills=build_skill_details(growth, data.get("skillPatchTable") or {}, effects),
-        talent_texts=talent_texts,
-        potential_texts=potential_texts,
         main_attribute=ATTRIBUTE_NAMES.get(character.get("mainAttrType"), ""),
         sub_attribute=ATTRIBUTE_NAMES.get(character.get("subAttrType"), ""),
     )

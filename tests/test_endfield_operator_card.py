@@ -19,7 +19,7 @@ from plugins.endfield.catalog.models import (
     SkillView,
     TermStyleView,
 )
-from plugins.endfield.catalog.operator_detail import build_operator_detail
+from plugins.endfield.catalog.operator_detail import build_operator_detail, effect_text
 from plugins.endfield.rendering import cards, operator
 from plugins.endfield.rendering.health import track_render_health
 
@@ -40,9 +40,13 @@ def _png(size=(44, 36), box=(8, 6, 34, 32), color=(142, 174, 32, 255)) -> bytes:
 def jue_view() -> OperatorView:
     data = FIXTURE["jue"]
     detail = build_operator_detail(data)
-    talents = [EffectView(effect_id, f"天赋{index}", "", "天赋")
-               for index, effect_id in enumerate(sorted(detail.talent_texts)[:2], 1)]
-    potentials = [EffectView(f"p{level}", f"P{level} 潜能{level}", "", "潜能") for level in range(1, 6)]
+    effects = data["potentialTalentEffectTable"]
+    talent_ids = sorted(effect_id for effect_id in effects if "_talent_" in effect_id)[:2]
+    talents = [EffectView(effect_id, f"天赋{index}", effect_text(effects[effect_id]), "天赋")
+               for index, effect_id in enumerate(talent_ids, 1)]
+    bundle = data["characterPotentialTable"]["potentialUnlockBundle"]
+    potentials = [EffectView(item["potentialEffectId"], f"P{item['level']} 潜能{item['level']}",
+                             effect_text(effects[item["potentialEffectId"]]), "潜能") for item in bundle]
     return OperatorView(
         "诀", "chr_0032_lizhiyan", "chr_0032_lizhiyan", english_name="Arcane", rarity=6, profession="术师",
         damage_type="自然", weapon_type="施术单元", species="黎博利", tags=["自然附着", "腐蚀"],

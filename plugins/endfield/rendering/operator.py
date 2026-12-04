@@ -814,20 +814,18 @@ def _panel(title: str, note: str, body: Any):
     return column(head, body, gap=12, background=PANEL, radius=18, shadow=SHADOW, padding=[20, 24, 20, 24], grow=1)
 
 
-def talents(view: OperatorView, detail: OperatorDetailView, icons: dict[str, str], context: RichContext,
-            forms: dict[str, int]):
+def talents(view: OperatorView, icons: dict[str, str], context: RichContext, forms: dict[str, int]):
     items = []
     for effect in view.talents:
-        text = detail.talent_texts.get(effect.effect_id) or effect.description
         items.append(column(
             row(icon_box(icons.get(f"talent:{effect.effect_id}"), 36, 9, 5, fallback="T"), t(effect.title, 17, weight=700), gap=11),
-            blocks(text, context, forms=forms),
+            blocks(effect.description, context, forms=forms),
             gap=8,
         ))
     return _panel("天赋效果", f"{len(view.talents)} 项", _list_items(items, pad=12))
 
 
-def potentials(view: OperatorView, detail: OperatorDetailView, context: RichContext, forms: dict[str, int]):
+def potentials(view: OperatorView, context: RichContext, forms: dict[str, int]):
     items = []
     for level, effect in enumerate(view.potentials, 1):
         match = re.match(r"^(P\d+)\s*(.*)$", effect.title.strip())
@@ -839,7 +837,7 @@ def potentials(view: OperatorView, detail: OperatorDetailView, context: RichCont
                                                   "margin": [1 - POTENTIAL_PAD, -POTENTIAL_PAD, -POTENTIAL_PAD, -POTENTIAL_PAD]}),
             column(row(t(code, 14, weight=700, color="#b07d00", tabularNumbers=True), t(name, 16, weight=700), gap=8,
                        align="baseline"),
-                   blocks(detail.potential_texts.get(level) or effect.description, context, forms=forms, gap=5),
+                   blocks(effect.description, context, forms=forms, gap=5),
                    gap=4, grow=1, shrink=1, minWidth=0),
             gap=12, align="start",
         ))
@@ -936,8 +934,7 @@ def used_terms(texts: Iterable[str], styles: dict[str, TermStyleView]) -> set[st
 def card_texts(view: OperatorView, detail: OperatorDetailView) -> list[str]:
     texts = [skill.description for skill in detail.skills]
     texts += [form.description for skill in detail.skills for form in skill.forms]
-    texts += [detail.talent_texts.get(effect.effect_id) or effect.description for effect in view.talents]
-    texts += [detail.potential_texts.get(level) or effect.description for level, effect in enumerate(view.potentials, 1)]
+    texts += [effect.description for effect in (*view.talents, *view.potentials)]
     return texts
 
 
@@ -979,8 +976,8 @@ def operator_document(view: OperatorView, art: OperatorArt) -> PortableDocument:
                    15, weight=500, color=TEXT3),
                  ef.spacer(), t(str(view.source_version or "").split("|", 1)[0], 15, weight=500, color=TEXT3),
                  padding=[0, 6])
-    bottom = share(talents(view, detail, art.icons, effect_context, forms),
-                   potentials(view, detail, effect_context, forms), gap=16, weights=(0.86, 1.14))
+    bottom = share(talents(view, art.icons, effect_context, forms),
+                   potentials(view, effect_context, forms), gap=16, weights=(0.86, 1.14))
     return b.document(
         column(hero(view, detail, art), skill_grid(detail.skills, art.icons, skill_context, detail.level_labels), bottom, footer, gap=GAP),
         title=view.name,
