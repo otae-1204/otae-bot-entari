@@ -16,6 +16,7 @@ from otae_bot.hypergryph.card_shell import (
     CHECK_SVG,
     GLYPH_DROP,
     GRID_SVG,
+    LARGE_PIXEL_RATIO,
     NORMAL,
     PIXEL_RATIO,
     WATERMARK_OVERHANG,
@@ -30,6 +31,7 @@ from otae_bot.hypergryph.card_shell import (
     bar,
     check_icon,
     column,
+    device_px,
     empty_block,
     error_block,
     frame,
@@ -46,6 +48,7 @@ from otae_bot.hypergryph.card_shell import (
     page,
     panel,
     profile,
+    rescaled,
     row,
     section_title,
     spacer,
@@ -69,8 +72,10 @@ def theme():
     return _theme
 
 
-async def render(document: PortableDocument, *, width: int = WIDTH, padding: int = 30, label: str) -> bytes:
-    return await card_shell.render(document, theme=theme(), width=width, padding=padding,
+async def render(document: PortableDocument, *, width: int = WIDTH, padding: int = 30,
+                 pixel_ratio: float = PIXEL_RATIO, label: str) -> bytes:
+    """``pixel_ratio``: ``LARGE_PIXEL_RATIO`` for a large card, whose images are baked at it too."""
+    return await card_shell.render(document, theme=theme(), width=width, padding=padding, pixel_ratio=pixel_ratio,
                                    label=f"endfield {label}")
 
 
@@ -84,6 +89,7 @@ __all__ = [
     "CHECK_SVG",
     "GLYPH_DROP",
     "GRID_SVG",
+    "LARGE_PIXEL_RATIO",
     "NORMAL",
     "PIXEL_RATIO",
     "WATERMARK_OVERHANG",
@@ -99,6 +105,7 @@ __all__ = [
     "bar",
     "check_icon",
     "column",
+    "device_px",
     "empty_block",
     "error_block",
     "frame",
@@ -117,6 +124,7 @@ __all__ = [
     "panel",
     "profile",
     "render",
+    "rescaled",
     "row",
     "section_title",
     "spacer",
