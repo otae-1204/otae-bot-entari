@@ -59,6 +59,8 @@ class StageEnemy:
     icon_url: str = ""
     level: int | None = None
     count: int | None = None
+    endless: bool = False
+    """Spawned by a repeating wave as well: no fixed number (``count`` then only counts the fixed waves)."""
     hp: int | float | None = None
     attack: int | float | None = None
     defense: int | float | None = None
@@ -265,6 +267,9 @@ class Stage:
     template_name: str = ""
     facts: tuple[StageFact, ...] = ()
     blocks: tuple[StageBlock, ...] = ()
+    text_styles: tuple[tuple[str, str], ...] = ()
+    """``summary`` and the variants' ``mechanics`` may keep the game's rich-text tags (``<@ba.vup>…</>``);
+    these are the colours (dark-ground, as the game defines them) of the tags they use, by tag id."""
 
 
 STAGE_KEY_SEPARATOR = "#"
@@ -273,11 +278,6 @@ STAGE_KEY_SEPARATOR = "#"
 def make_stage_key(title: str, entry_key: str = "") -> str:
     """One opaque key for a stage, so an article holding several stages stays addressable."""
     return f"{title}{STAGE_KEY_SEPARATOR}{entry_key}" if entry_key else title
-
-
-def split_stage_key(key: str) -> tuple[str, str]:
-    title, separator, entry_key = str(key or "").partition(STAGE_KEY_SEPARATOR)
-    return title, (entry_key if separator else "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,6 +297,12 @@ class StageCatalogItem:
     extra_titles: tuple[str, ...] = ()
     """Sibling articles merged into this stage as extra variants."""
     source: str = ""
+    series_id: str = ""
+    """The source's series this stage belongs to (AKEData ``dungeonSeriesId``): one 影拓丰碑 period, say."""
+    series_name: str = ""
+    """That series' own name as the source writes it; may be empty."""
+    category: str = ""
+    """The source's gameplay category (AKEData ``dungeonCategory``), finer than ``family_key``."""
 
     @property
     def stage_key(self) -> str:

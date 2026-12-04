@@ -101,6 +101,10 @@ class OperatorCatalogEntry:
     version: str = ""
     available_cn: bool = True
     available_asia: bool = True
+    #: In AKEData's standard gacha pool; None = unknown (observed operators, catalogs stored before the column).
+    standard_pool: bool | None = None
+    #: The profession's game order (AKEData CharProfessionTable.sortId); -1 = unknown.
+    profession_order: int = -1
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,7 +306,9 @@ class EndfieldStore:
                     version TEXT NOT NULL DEFAULT '',
                     available_cn INTEGER NOT NULL DEFAULT 1,
                     available_asia INTEGER NOT NULL DEFAULT 1,
-                    updated_at INTEGER NOT NULL
+                    updated_at INTEGER NOT NULL,
+                    standard_pool INTEGER,
+                    profession_order INTEGER NOT NULL DEFAULT -1
                 );
                 CREATE INDEX IF NOT EXISTS idx_endfield_operator_catalog_sort
                     ON operator_catalog(rarity DESC, sort_order ASC, operator_key ASC);
@@ -515,6 +521,18 @@ class EndfieldStore:
                 str(row["name"])
                 for row in self.conn.execute("PRAGMA table_info(roles)").fetchall()
             }
+            catalog_columns = {
+                str(row["name"])
+                for row in self.conn.execute("PRAGMA table_info(operator_catalog)").fetchall()
+            }
+            if "standard_pool" not in catalog_columns:
+                # 常驻卡池标记：旧目录留 NULL（未知，持有率按内置名单兜底），下次目录刷新时写入。
+                self.conn.execute("ALTER TABLE operator_catalog ADD COLUMN standard_pool INTEGER")
+            if "profession_order" not in catalog_columns:
+                # 职业的游戏内顺序：旧目录留 -1（按职业名排），下次目录刷新时写入。
+                self.conn.execute(
+                    "ALTER TABLE operator_catalog ADD COLUMN profession_order INTEGER NOT NULL DEFAULT -1"
+                )
             if "channel_name" not in role_columns:
                 # 渠道名（官服/B服）来自森空岛 binding。旧绑定没有这一列，留空后由
                 # 签到卡回退到 server_name 的地区标签，重新绑定一次即回填。
@@ -606,21 +624,6 @@ class EndfieldStore:
                 (str(key),),
             ).fetchone()
         return str(row["value"]) if row is not None else str(default)
-
-    def set_meta(self, key: str, value: str, *, updated_at: int | None = None) -> None:
-        current = int(updated_at or time.time())
-        with self._lock:
-            self.conn.execute(
-                """
-                INSERT INTO endfield_meta(key, value, updated_at)
-                VALUES(?, ?, ?)
-                ON CONFLICT(key) DO UPDATE SET
-                    value = excluded.value,
-                    updated_at = excluded.updated_at
-                """,
-                (str(key), str(value), current),
-            )
-            self.conn.commit()
 
     def _upgrade_challenge_keys(self) -> None:
         """把老主键的挑战表升级成按赛季 + 轮换区分。
@@ -885,8 +888,9 @@ class EndfieldStore:
                     """
                     INSERT INTO operator_catalog(
                         operator_key, source_id, name, rarity, profession, sort_order,
-                        source, version, available_cn, available_asia, updated_at
-                    ) VALUES(?, ?, ?, ?, ?, ?, 'akedata', ?, 1, 1, ?)
+                        source, version, available_cn, available_asia, updated_at, standard_pool,
+                        profession_order
+                    ) VALUES(?, ?, ?, ?, ?, ?, 'akedata', ?, 1, 1, ?, ?, ?)
                     ON CONFLICT(operator_key) DO UPDATE SET
                         source_id = excluded.source_id,
                         name = excluded.name,
@@ -897,7 +901,9 @@ class EndfieldStore:
                         version = excluded.version,
                         available_cn = 1,
                         available_asia = 1,
-                        updated_at = excluded.updated_at
+                        updated_at = excluded.updated_at,
+                        standard_pool = excluded.standard_pool,
+                        profession_order = excluded.profession_order
                     """,
                     [
                         (
@@ -909,6 +915,8 @@ class EndfieldStore:
                             int(entry.sort_order),
                             str(version or entry.version or ""),
                             current,
+                            None if entry.standard_pool is None else int(bool(entry.standard_pool)),
+                            int(entry.profession_order),
                         )
                         for key, entry in normalized.items()
                     ],
@@ -935,7 +943,7 @@ class EndfieldStore:
             rows = self.conn.execute(
                 """
                 SELECT operator_key, source_id, name, rarity, profession, sort_order,
-                       source, version, available_cn, available_asia
+                       source, version, available_cn, available_asia, standard_pool, profession_order
                 FROM operator_catalog
                 ORDER BY rarity DESC, sort_order ASC, operator_key ASC
                 """
@@ -952,6 +960,8 @@ class EndfieldStore:
                 version=str(row["version"]),
                 available_cn=bool(row["available_cn"]),
                 available_asia=bool(row["available_asia"]),
+                standard_pool=None if row["standard_pool"] is None else bool(row["standard_pool"]),
+                profession_order=int(row["profession_order"]),
             )
             for row in rows
         ]

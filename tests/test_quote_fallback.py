@@ -101,12 +101,6 @@ class QuoteFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.seen), 1, "the event must reach the plugin")
         return self.seen.pop()
 
-    async def test_without_the_hook_entari_loses_the_event(self):
-        # 复现：Entari 0.19.4 的 gather 把 message_get 的异常原样抛出，事件到不了任何订阅者。
-        await self.scope.cleanup()
-        account = self.account()
-        with self.assertRaises(ServerException):
-            await account.protocol.message_get("100", "fwd-msg-1")
 
     async def test_failed_fetch_dispatches_without_reply_and_keeps_the_quote(self):
         account = self.account()

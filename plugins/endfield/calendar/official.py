@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from urllib.parse import urljoin, urlparse
 
+import httpx
+
 from otae_bot.infrastructure.http.client import HttpResource, fetch_bytes, fetch_many
 
 
@@ -44,21 +46,9 @@ class OfficialVersionCalendarSource:
     """Discover the zh-CN calendar images embedded in the official site's current build."""
 
     async def current(self) -> OfficialVersionCalendar:
-        homepage = await fetch_bytes(
-            OFFICIAL_HOME_URL,
-            namespace=HTTP_NAMESPACE,
-            timeout_seconds=12.0,
-            ttl_seconds=1800.0,
-            max_bytes=2 * 1024 * 1024,
-        )
+        homepage = await _fetch_page(OFFICIAL_HOME_URL, "官网首页", 12.0, 2 * 1024 * 1024)
         layout_url = discover_layout_chunk(homepage.content.decode("utf-8", errors="replace"))
-        layout = await fetch_bytes(
-            layout_url,
-            namespace=HTTP_NAMESPACE,
-            timeout_seconds=15.0,
-            ttl_seconds=1800.0,
-            max_bytes=4 * 1024 * 1024,
-        )
+        layout = await _fetch_page(layout_url, "官网 layout 构建文件", 15.0, 4 * 1024 * 1024)
         # Regex search over the multi-MB site bundle took ~4 s on the loaded host.
         calendar = await asyncio.to_thread(
             discover_zh_cn_calendar, layout.content.decode("utf-8", errors="replace")
@@ -73,6 +63,20 @@ class OfficialVersionCalendarSource:
         for asset in calendar.assets:
             validate_calendar_resource(asset, resources.get(asset.url))
         return calendar
+
+
+async def _fetch_page(url: str, label: str, timeout_seconds: float, max_bytes: int) -> HttpResource:
+    """官网取不到（超时、HTTP 错误、空响应或超限）同样算日历暂不可用。"""
+    try:
+        return await fetch_bytes(
+            url,
+            namespace=HTTP_NAMESPACE,
+            timeout_seconds=timeout_seconds,
+            ttl_seconds=1800.0,
+            max_bytes=max_bytes,
+        )
+    except (httpx.HTTPError, ValueError) as exc:
+        raise OfficialCalendarDiscoveryError(f"{label}获取失败：{type(exc).__name__}: {exc}") from exc
 
 
 def discover_layout_chunk(homepage_html: str) -> str:

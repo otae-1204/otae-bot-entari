@@ -13,7 +13,8 @@ from ..catalog.views.common import (
     _param_list_values,
     _substitute_placeholders,
 )
-from ..providers.warfarin import WarfarinClient
+from ..providers.warfarin import WarfarinAPIError, WarfarinClient
+from ..richtext import iter_rich_tags, split_rich_lines
 from .models import (
     BossRushStageDetails,
     MonumentStageDetails,
@@ -47,6 +48,10 @@ _CATEGORY_FAMILIES: dict[str, tuple[str, str]] = {
     "dungeon_seasontower": ("war_echo", "战争回响"),
     "dungeon_actmonster": ("challenge_activity", "挑战活动"),
 }
+#: Categories left out of the catalog and stage queries. 模拟训练 (dungeon_train): its stages share
+#: one scene and their bound scripts own no spawners, so the enemies can't be told apart (owner, #1060).
+HIDDEN_CATEGORIES = frozenset({"dungeon_train"})
+
 _FAMILY_ORDER = (
     "boss_rush",
     "crisis_fragment",
@@ -67,10 +72,19 @@ _FAMILY_NAMES = {
     "challenge_activity": "挑战活动",
     "other": "其他玩法",
 }
+#: Tables naming the activities a dungeon belongs to (危机合约 重燃测试作战 …): only used to tell same-named
+#: stages apart, so a version without them still loads (the names fall back to numbers).
+ACTIVITY_TABLES = ("ActivityContingencyContractTable", "ActivityTable", "ActivityDungeonTable")
+#: A dungeon id with this suffix is the guided run of another (谷地像差 and dung01_wrdg001_guide).
+GUIDE_SUFFIX = "_guide"
+GUIDE_LABEL = "（引导）"
 AKEDATA_ASSET_BASE_URL = (
     "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites"
 )
-_RICH_TAG_RE = re.compile(r"<@[^>]+>|</>")
+_RICH_TAG_RE = re.compile(r"<[@#][^>]+>|</>")
+#: A mechanic line's own bullet (「- 」), after any opening tags: ``<@ba.info>- 敌人属性提升。</>``.
+_BULLET_RE = re.compile(r"^((?:<[@#][^>]+>)*)\s*[-•]\s*")
+_STYLE_COLOR_RE = re.compile(r"color=#([0-9a-fA-F]{6})")
 _DIFFICULTY_SUFFIX_RE = re.compile(r"[·・\s]*(?:普通|困难|困難|苦难|残酷|全限)$")
 _POISE_REC_TIME_SCALAR = "PoiseRecTimeScalar"
 _ATTRIBUTE_TYPES: dict[str, int | str] = {
@@ -127,6 +141,32 @@ class AkeDataVersion:
     updated_at: str
 
 
+@dataclass(frozen=True, slots=True)
+class SpawnerBinding:
+    """The spawner configs (``SpawnerConfig.configId``) one dungeon's own level script runs.
+
+    ``SubGameInstanceDataTable[dungeonId].bindScriptId`` names the stage's script; the scene's
+    ``LevelData`` places every spawner with its ``belongLevelScriptId`` (``own``) and lists the
+    scripts a script points at through ``LevelScriptPtr`` properties (战争回响 方阵庇护's
+    ``extraScript``, whose configs are one per difficulty: ``referenced``).
+    """
+
+    own: frozenset[str]
+    referenced: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class SceneScriptLinks:
+    """What a scene's ``LevelData`` says about its scripts: spawner configs each one owns, and the
+    scripts each one references."""
+
+    configs_by_script: dict[str, tuple[str, ...]]
+    references_by_script: dict[str, tuple[str, ...]]
+
+
+SUBGAME_TABLE_PATH = "public/Json/GameplayConfig/SubGameInstanceDataTable.json"
+
+
 class AkeDataStageSource:
     def __init__(self, client: WarfarinClient):
         self.client = client
@@ -134,17 +174,27 @@ class AkeDataStageSource:
         self._tables: dict[str, dict[str, Any]] = {}
         self._resources: dict[str, dict[str, Any] | list[Any]] = {}
         self._asset_index: dict[str, Any] | None = None
+        self._bind_scripts: dict[str, str] | None = None
+        self._scene_links: dict[str, SceneScriptLinks] = {}
         self._generation = 0
 
     def clear_caches(self) -> int:
         self._generation += 1
-        removed = len(self._tables) + len(self._resources) + int(self._asset_index is not None)
+        removed = (
+            len(self._tables)
+            + len(self._resources)
+            + int(self._asset_index is not None)
+            + int(self._bind_scripts is not None)
+            + len(self._scene_links)
+        )
         self._version = None
         # Replace containers: already running loaders may finish in the old
         # generation without repopulating the new one.
         self._tables = {}
         self._resources = {}
         self._asset_index = None
+        self._bind_scripts = None
+        self._scene_links = {}
         return removed
 
     async def catalog(self) -> StageCatalogView:
@@ -152,7 +202,8 @@ class AkeDataStageSource:
         series, dungeons, texts = await self._load_tables(
             "DungeonSeriesTable", "DungeonTable", "I18nTextTable_CN"
         )
-        return parse_akedata_catalog(version, series, dungeons, texts)
+        activities = await self._activity_names(texts)
+        return parse_akedata_catalog(version, series, dungeons, texts, activity_names=activities)
 
     async def stage(self, key: str) -> tuple[Stage, tuple[str, ...]]:
         version = await self._latest_version()
@@ -167,11 +218,14 @@ class AkeDataStageSource:
             "EnemyAttributeTemplateTable",
         )
         tables = await self._load_tables(*table_names)
-        records, _series = _resolve_stage_records(key, tables[0], tables[1])
-        if not records:
+        records, series = _resolve_stage_records(key, tables[0], tables[1])
+        if not records or _hidden(records, series):
             raise StageDataIncomplete(f"AkeData 数据源中未找到关卡“{key}”。")
         spawners_by_scene, scripts_by_scene = await self._load_stage_spawners(records)
-        buff_ids = _stage_buff_ids(records, tables[5], spawners_by_scene, scripts_by_scene)
+        bindings = await self._load_spawner_bindings(records, tables[1], spawners_by_scene)
+        buff_ids = _stage_buff_ids(
+            records, tables[5], spawners_by_scene, scripts_by_scene, bindings
+        )
         buff_table = await self._load_buffs(buff_ids)
         stage = parse_akedata_stage(
             version,
@@ -180,8 +234,107 @@ class AkeDataStageSource:
             spawners_by_scene=spawners_by_scene,
             scripts_by_scene=scripts_by_scene,
             buff_table=buff_table,
+            activity_names=await self._activity_names(tables[2]),
+            style_table=await self._load_optional_table("RichTextStyleTable"),
+            spawner_bindings=bindings,
         )
         return stage, ()
+
+    async def _load_spawner_bindings(
+        self,
+        records: tuple[dict[str, Any], ...],
+        dungeon_table: dict[str, Any],
+        spawners_by_scene: dict[str, tuple[dict[str, Any], ...]],
+    ) -> dict[str, SpawnerBinding]:
+        """Bindings for the records whose scene other dungeons share (战争回响 塔层, 资源副本, 模拟训练).
+
+        A scene of its own already holds only this stage's configs, so its (sometimes several MB of)
+        ``LevelData`` is not loaded, nor is a scene without spawner configs or one whose records bind
+        no script.  Every piece is optional: a missing table or ``LevelData`` leaves the record
+        unbound, which keeps the scene-wide behaviour.
+        """
+        scene_rows: dict[str, int] = {}
+        for row in dungeon_table.values():
+            if isinstance(row, dict) and (scene_id := str(row.get("sceneId") or "")):
+                scene_rows[scene_id] = scene_rows.get(scene_id, 0) + 1
+        shared = tuple(
+            dict.fromkeys(
+                scene_id
+                for row in records
+                if scene_rows.get(scene_id := str(row.get("sceneId") or ""), 0) > 1
+                and spawners_by_scene.get(scene_id)
+            )
+        )
+        if not shared:
+            return {}
+        generation = self._generation
+        try:
+            bind_scripts = await self._load_bind_scripts()
+            shared = tuple(
+                scene_id
+                for scene_id in shared
+                if any(
+                    str(row.get("sceneId") or "") == scene_id
+                    and str(row.get("dungeonId") or "") in bind_scripts
+                    for row in records
+                )
+            )
+            links = dict(
+                zip(shared, await asyncio.gather(*(self._load_scene_links(s) for s in shared)))
+            )
+        except (WarfarinAPIError, StageDataIncomplete) as exc:
+            logger.warning(
+                f"[endfield] AkeData spawner binding unavailable scenes={','.join(shared)} "
+                f"error={type(exc).__name__}: {exc}"
+            )
+            return {}
+        if generation != self._generation:
+            return {}
+        return stage_spawner_bindings(records, bind_scripts, links)
+
+    async def _load_bind_scripts(self) -> dict[str, str]:
+        generation = self._generation
+        cached = self._bind_scripts
+        if cached is not None:
+            return cached
+        resource = await self.client.akedata_public_json(SUBGAME_TABLE_PATH)
+        bind_scripts = parse_bind_scripts(resource)
+        if generation == self._generation:
+            self._bind_scripts = bind_scripts
+        return bind_scripts
+
+    async def _load_scene_links(self, scene_id: str) -> SceneScriptLinks:
+        generation = self._generation
+        cached = self._scene_links.get(scene_id)
+        if cached is not None:
+            return cached
+        paths = await self._asset_json_paths(f"LevelData/{scene_id}")
+        # Fetched directly, not through _load_resource: only the extract is kept in memory.
+        resources = await asyncio.gather(
+            *(self.client.akedata_public_json(f"public/Json/{path}") for path in paths)
+        )
+        links = parse_scene_script_links(resources)
+        if generation == self._generation:
+            self._scene_links[scene_id] = links
+        return links
+
+    async def _activity_names(self, text_table: dict[str, Any]) -> dict[str, str]:
+        """Dungeon id → activity name, from ``ACTIVITY_TABLES`` (cached with the other tables)."""
+        tables = await asyncio.gather(*(self._load_optional_table(name) for name in ACTIVITY_TABLES))
+        return akedata_activity_names(*tables, text_table)
+
+    async def _load_optional_table(self, name: str) -> dict[str, Any]:
+        """A table the stage data can do without: a failed fetch is logged and cached as empty for this
+        version (``clear_caches`` or a new version retries it)."""
+        generation = self._generation
+        try:
+            (table,) = await self._load_tables(name)
+        except WarfarinAPIError as exc:
+            logger.warning(f"[endfield] AkeData optional table unavailable name={name} error={exc}")
+            if generation == self._generation:
+                self._tables[name] = {}
+            return {}
+        return table if isinstance(table, dict) else {}
 
     async def _latest_version(self) -> AkeDataVersion:
         generation = self._generation
@@ -193,6 +346,8 @@ class AkeDataStageSource:
             self._tables = {}
             self._resources = {}
             self._asset_index = None
+            self._bind_scripts = None
+            self._scene_links = {}
         self._version = version
         return version
 
@@ -327,6 +482,82 @@ class AkeDataStageSource:
         }
 
 
+def parse_bind_scripts(resource: Any) -> dict[str, str]:
+    """``SubGameInstanceDataTable``: dungeon id → the level script it binds (``bindScriptId``)."""
+    table = resource.get("dataTable") if isinstance(resource, dict) else None
+    if not isinstance(table, dict):
+        raise StageDataIncomplete("AkeData SubGameInstanceDataTable 结构异常。")
+    return {
+        str(dungeon_id): str(row["bindScriptId"])
+        for dungeon_id, row in table.items()
+        if isinstance(row, dict) and row.get("bindScriptId") not in (None, "", 0)
+    }
+
+
+def parse_scene_script_links(resources: Any) -> SceneScriptLinks:
+    """Collect spawner ownership (``spawners[].belongLevelScriptId``) and ``LevelScriptPtr``
+    references (``levelScriptBriefDataDict[].properties``) over a scene's ``LevelData`` files."""
+    configs: dict[str, list[str]] = {}
+    references: dict[str, list[str]] = {}
+    for resource in resources or ():
+        if not isinstance(resource, dict):
+            continue
+        for spawner in resource.get("spawners") or ():
+            if not isinstance(spawner, dict):
+                continue
+            owner = spawner.get("belongLevelScriptId")
+            config_id = str(spawner.get("configId") or "")
+            if owner not in (None, "", 0) and config_id:
+                configs.setdefault(str(owner), []).append(config_id)
+        briefs = resource.get("levelScriptBriefDataDict")
+        for script_id, brief in (briefs.items() if isinstance(briefs, dict) else ()):
+            if not isinstance(brief, dict):
+                continue
+            for prop in brief.get("properties") or ():
+                value = prop.get("value") if isinstance(prop, dict) else None
+                if not isinstance(value, dict) or value.get("type") != "LevelScriptPtr":
+                    continue
+                for item in value.get("valueArray") or ():
+                    target = item.get("valueBit64") if isinstance(item, dict) else None
+                    if target not in (None, "", 0):
+                        references.setdefault(str(script_id), []).append(str(target))
+    return SceneScriptLinks(
+        {key: tuple(dict.fromkeys(value)) for key, value in configs.items()},
+        {key: tuple(dict.fromkeys(value)) for key, value in references.items()},
+    )
+
+
+def stage_spawner_bindings(
+    records: tuple[dict[str, Any], ...],
+    bind_scripts: dict[str, str],
+    links_by_scene: dict[str, SceneScriptLinks],
+) -> dict[str, SpawnerBinding]:
+    """Each record's ``SpawnerBinding``; records whose script owns no spawner are left out
+    (模拟训练's bound scripts only hold its tasks: the spawners belong to other scripts that
+    nothing in the data links to the dungeon)."""
+    bindings: dict[str, SpawnerBinding] = {}
+    for row in records:
+        dungeon_id = str(row.get("dungeonId") or "")
+        links = links_by_scene.get(str(row.get("sceneId") or ""))
+        script_id = bind_scripts.get(dungeon_id)
+        if links is None or not script_id:
+            continue
+        own = frozenset(links.configs_by_script.get(script_id, ()))
+        referenced: set[str] = set()
+        seen = {script_id}
+        pending = list(links.references_by_script.get(script_id, ()))
+        while pending:
+            target = pending.pop()
+            if target in seen:
+                continue
+            seen.add(target)
+            referenced.update(links.configs_by_script.get(target, ()))
+            pending.extend(links.references_by_script.get(target, ()))
+        if own or referenced:
+            bindings[dungeon_id] = SpawnerBinding(own, frozenset(referenced - own))
+    return bindings
+
+
 def parse_akedata_version(manifest: dict[str, Any]) -> AkeDataVersion:
     latest = str(manifest.get("latest") or "").strip()
     versions = manifest.get("versions") or ()
@@ -354,21 +585,26 @@ def parse_akedata_catalog(
     series_table: dict[str, Any],
     dungeon_table: dict[str, Any],
     text_table: dict[str, Any],
+    *,
+    activity_names: dict[str, str] | None = None,
 ) -> StageCatalogView:
     grouped: dict[str, list[StageCatalogItem]] = {key: [] for key in _FAMILY_ORDER}
+    names = stage_display_names(series_table, dungeon_table, text_table, activity_names)
     for series in _stage_series(series_table):
-        series_name = _translated(series.get("name"), text_table) or str(series.get("id") or "")
+        own_name = _translated(series.get("name"), text_table)
+        series_name = own_name or str(series.get("id") or "")
         for stage_key, records in _series_stage_groups(series, dungeon_table):
-            if not records:
+            if not records or _hidden(records, series):
                 continue
             family_key, family_name = _akedata_family(records[0], series)
-            name = _record_group_name(records, series_name, family_name, text_table)
+            name = names.get(stage_key) or _record_group_name(records, series_name, family_name, text_table)
             if not name:
                 continue
+            # Challenge events and tutorials carry recommendLv 0: no recommended level, not Lv.0.
             levels = [
                 level
                 for row in records
-                if (level := _optional_int(row.get("recommendLv"))) is not None
+                if (level := _optional_int(row.get("recommendLv"))) is not None and level > 0
             ]
             description = _translated(series.get("desc"), text_table)
             if not description:
@@ -386,6 +622,9 @@ def parse_akedata_catalog(
                     recommended_level=max(levels) if levels else None,
                     region=region,
                     source="akedata",
+                    series_id=str(series.get("id") or ""),
+                    series_name=own_name,
+                    category=str(records[0].get("dungeonCategory") or series.get("gameCategory") or ""),
                 )
             )
     groups = tuple(
@@ -415,16 +654,26 @@ def parse_akedata_stage(
     spawners_by_scene: dict[str, tuple[dict[str, Any], ...]] | None = None,
     scripts_by_scene: dict[str, tuple[dict[str, Any], ...]] | None = None,
     buff_table: dict[str, dict[str, Any]] | None = None,
+    activity_names: dict[str, str] | None = None,
+    style_table: dict[str, Any] | None = None,
+    spawner_bindings: dict[str, SpawnerBinding] | None = None,
 ) -> Stage:
     records, series = _resolve_stage_records(key, series_table, dungeon_table)
     if not records or series is None:
         raise StageDataIncomplete(f"AkeData 数据源中未包含关卡“{key}”的详细数据。")
     series_id = str(series.get("id") or "")
-    series_name = _translated(series.get("name"), text_table) or series_id
+    own_series_name = _translated(series.get("name"), text_table)
+    series_name = own_series_name or series_id
     representative = records[0]
     family_key, family_name = _akedata_family(representative, series)
-    name = _record_group_name(records, series_name, family_name, text_table) or str(key)
-    summary = _translated(series.get("desc"), text_table) or _translated(
+    base_name = _record_group_name(records, series_name, family_name, text_table)
+    # The catalog's name: same-named stages are told apart the same way there and here.
+    resolved = stage_display_names(series_table, dungeon_table, text_table, activity_names)
+    ids = _record_ids(records)
+    stage_key = next((group_key for group_key, group in _series_stage_groups(series, dungeon_table)
+                      if _record_ids(group) == ids), str(key))
+    name = resolved.get(stage_key) or base_name or str(key)
+    summary = _rich_translated(series.get("desc"), text_table) or _rich_translated(
         representative.get("dungeonDesc"), text_table
     )
     variants = tuple(
@@ -441,6 +690,7 @@ def parse_akedata_stage(
             buff_table or {},
             label=_variant_label(row, index, len(records), text_table),
             sort_order=index,
+            binding=(spawner_bindings or {}).get(str(row.get("dungeonId") or "")),
         )
         for index, row in enumerate(records, 1)
     )
@@ -493,7 +743,12 @@ def parse_akedata_stage(
         extension=extension,
         icon_url=_first_enemy_icon(variants),
         template_name=str(representative.get("dungeonCategory") or "DungeonTable"),
-        facts=(StageFact("关卡系列", series_name),) if series_name else (),
+        # Only a name the series really has: an unnamed series would print its internal id (indie_group_ccdg).
+        facts=(StageFact("关卡系列", own_series_name),) if own_series_name else (),
+        text_styles=_text_styles(
+            (summary, *(line for variant in variants for line in variant.mechanics or ())),
+            style_table or {},
+        ),
     )
 
 
@@ -511,6 +766,7 @@ def _variant(
     *,
     label: str = "",
     sort_order: int = 0,
+    binding: SpawnerBinding | None = None,
 ) -> StageVariant:
     dungeon_id = str(row.get("dungeonId") or "")
     hard = dungeon_id.endswith("_s")
@@ -529,7 +785,7 @@ def _variant(
         stamina_cost=_optional_int(row.get("costStamina")),
         mechanics=_mechanics(
             _substitute_placeholders(
-                _translated(row.get("featureDesc"), text_table),
+                _rich_translated(row.get("featureDesc"), text_table),
                 _param_list_values(row.get("paramList")),
             )
         ),
@@ -542,11 +798,99 @@ def _variant(
             spawners_by_scene.get(str(row.get("sceneId") or ""), ()),
             scripts_by_scene.get(str(row.get("sceneId") or ""), ()),
             buff_table,
+            binding,
         ),
         rewards=rewards,
         reward_sets=reward_sets,
-        facts=(StageFact("关卡 ID", dungeon_id),),
     )
+
+
+def akedata_activity_names(
+    contract_table: dict[str, Any],
+    activity_table: dict[str, Any],
+    activity_dungeon_table: dict[str, Any],
+    text_table: dict[str, Any],
+) -> dict[str, str]:
+    """Dungeon id → the name of the activity it is played in: ``ActivityContingencyContractTable`` (``gameId``)
+    first, then ``ActivityDungeonTable`` (``gameMap``); the name is ``ActivityTable``'s, through the i18n table
+    (indie_contract001 → 「危机合约 重燃测试作战」)."""
+    links: dict[str, str] = {}
+    for row in (contract_table or {}).values():
+        if isinstance(row, dict) and (game := str(row.get("gameId") or "")):
+            links.setdefault(game, str(row.get("activityId") or ""))
+    for activity_id, row in (activity_dungeon_table or {}).items():
+        games = row.get("gameMap") if isinstance(row, dict) else None
+        for game in games if isinstance(games, dict) else ():
+            links.setdefault(str(game), str(row.get("activityId") or activity_id))
+    names: dict[str, str] = {}
+    for game, activity_id in links.items():
+        activity = (activity_table or {}).get(activity_id)
+        name = _translated(activity.get("name"), text_table).strip() if isinstance(activity, dict) else ""
+        if name:
+            names[game] = name
+    return names
+
+
+def stage_display_names(
+    series_table: dict[str, Any],
+    dungeon_table: dict[str, Any],
+    text_table: dict[str, Any],
+    activity_names: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Stage key → its name, for the stages whose name another stage shares.
+
+    A stage played in an activity takes the activity's name (危机合约 → 「危机合约 浸蓝测试作战」); a dungeon whose id
+    ends with ``_guide`` adds 「（引导）」 (谷地像差 and 「谷地像差（引导）」). Whatever still collides is numbered in
+    the data's own order — family, series ``sortId``, the series' ``includeDungeonIds`` — 「武陵城 1 / 2 / 3」.
+    The catalog, the stage card and the query matching all use these names."""
+    activity_names = activity_names or {}
+    entries: list[tuple[int, int, str, str, tuple[str, ...]]] = []
+    for series in _stage_series(series_table):
+        own_name = _translated(series.get("name"), text_table)
+        series_name = own_name or str(series.get("id") or "")
+        for stage_key, records in _series_stage_groups(series, dungeon_table):
+            if not records:
+                continue
+            family_key, family_name = _akedata_family(records[0], series)
+            name = _record_group_name(records, series_name, family_name, text_table)
+            if name:
+                entries.append((_FAMILY_ORDER.index(family_key), len(entries), stage_key, name,
+                                _record_ids(records)))
+    entries.sort(key=lambda entry: entry[:2])
+    counts: dict[str, int] = {}
+    for entry in entries:
+        counts[entry[3]] = counts.get(entry[3], 0) + 1
+    resolved: dict[str, str] = {}
+    for _family, _order, stage_key, name, ids in entries:
+        if counts[name] < 2:
+            continue
+        activity = next((activity_names[dungeon_id] for dungeon_id in ids if activity_names.get(dungeon_id)), "")
+        if activity and activity != name:
+            resolved[stage_key] = activity
+        elif any(dungeon_id.endswith(GUIDE_SUFFIX) for dungeon_id in ids):
+            resolved[stage_key] = f"{name}{GUIDE_LABEL}"
+        else:
+            resolved[stage_key] = name
+    final = {entry[2]: resolved.get(entry[2], entry[3]) for entry in entries}
+    totals: dict[str, int] = {}
+    for value in final.values():
+        totals[value] = totals.get(value, 0) + 1
+    seen: dict[str, int] = {}
+    for _family, _order, stage_key, _name, _ids in entries:
+        value = final[stage_key]
+        if totals[value] > 1:
+            seen[value] = seen.get(value, 0) + 1
+            resolved[stage_key] = f"{value} {seen[value]}"
+    return resolved
+
+
+def _hidden(records: Any, series: Any) -> bool:
+    category = str(records[0].get("dungeonCategory") or (series or {}).get("gameCategory") or "")
+    return category in HIDDEN_CATEGORIES
+
+
+def _record_ids(records: tuple[dict[str, Any], ...]) -> tuple[str, ...]:
+    return tuple(dungeon_id for row in records if (dungeon_id := str(row.get("dungeonId") or "")))
 
 
 def _stage_series(series_table: dict[str, Any]) -> tuple[dict[str, Any], ...]:
@@ -693,16 +1037,35 @@ def _stage_name(row: dict[str, Any], text_table: dict[str, Any]) -> str:
 
 
 def _translated(reference: Any, text_table: dict[str, Any]) -> str:
+    """Localized text with the game's rich-text tags (``<@ct.key>…</>``) removed: names, catalog lines."""
+    return _RICH_TAG_RE.sub("", localized_text(reference, translations=text_table))
+
+
+def _rich_translated(reference: Any, text_table: dict[str, Any]) -> str:
+    """Localized text with its rich-text tags kept, for the detail card to draw (``Stage.text_styles``)."""
     return localized_text(reference, translations=text_table)
 
 
 def _mechanics(value: str) -> tuple[str, ...]:
-    cleaned = _RICH_TAG_RE.sub("", str(value or "")).replace("\r", "")
+    """One entry per source line, its 「- 」 bullet dropped; a tag spanning lines is closed and reopened."""
     return tuple(
         line
-        for raw in cleaned.split("\n")
-        if (line := raw.strip().lstrip("-• ").strip())
+        for raw in split_rich_lines(str(value or ""))
+        if _RICH_TAG_RE.sub("", line := _BULLET_RE.sub(r"\1", raw.strip()).strip()).strip()
     )
+
+
+def _text_styles(texts: tuple[str, ...], style_table: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    """``(tag id, #rrggbb)`` for the tags these texts use, from ``RichTextStyleTable`` (the first, dark-ground
+    ``preDef`` colour, as the catalog reads it); tags without a colour are left out."""
+    used = dict.fromkeys(tag_id for text in texts for _kind, tag_id, _inner in iter_rich_tags(text or ""))
+    styles: list[tuple[str, str]] = []
+    for tag_id in used:
+        entry = style_table.get(tag_id)
+        pre = (entry.get("preDef") or [""])[0] if isinstance(entry, dict) else ""
+        if match := _STYLE_COLOR_RE.search(str(pre or "")):
+            styles.append((tag_id, f"#{match.group(1).lower()}"))
+    return tuple(styles)
 
 
 def _rewards(
@@ -747,11 +1110,12 @@ def _enemies(
     spawner_configs: tuple[dict[str, Any], ...] = (),
     level_script_enemies: tuple[dict[str, Any], ...] = (),
     buff_table: dict[str, dict[str, Any]] | None = None,
+    binding: SpawnerBinding | None = None,
 ) -> tuple[StageEnemy, ...]:
     buff_table = buff_table or {}
     result: list[StageEnemy] = []
     for spawned in _spawned_enemies(
-        dungeon, enemy_table, spawner_configs, level_script_enemies
+        dungeon, enemy_table, spawner_configs, level_script_enemies, binding
     ):
         enemy = spawned.row
         template_id = str(enemy.get("templateId") or spawned.enemy_id)
@@ -773,6 +1137,8 @@ def _enemies(
                 defense=defense,
                 resistances=_enemy_resistances(attributes, modifiers),
                 poise=_enemy_poise(attributes, modifiers),
+                count=spawned.count,
+                endless=spawned.endless,
             )
         )
     return tuple(result)
@@ -786,6 +1152,8 @@ class _SpawnedEnemy:
     row: dict[str, Any]
     level: int | None
     library_buffs: tuple[dict[str, Any], ...]
+    count: int | None = None
+    endless: bool = False
 
 
 def _spawned_enemies(
@@ -793,6 +1161,7 @@ def _spawned_enemies(
     enemy_table: dict[str, Any],
     spawner_configs: tuple[dict[str, Any], ...] = (),
     level_script_enemies: tuple[dict[str, Any], ...] = (),
+    binding: SpawnerBinding | None = None,
 ) -> tuple[_SpawnedEnemy, ...]:
     """Expand ``DungeonTable.enemyIds`` to the concrete enemies the stage places.
 
@@ -802,8 +1171,12 @@ def _spawned_enemies(
     id becomes every placed enemy of its ``templateId``, in placement order, and several
     variants stay separate entries, each with the library buffs of its own entries.
     Only when nothing is placed does the base row stand in, as before.
+
+    With a ``binding`` (the stage's own configs, see ``SpawnerBinding``) only those configs count, so a
+    scene shared by several stages (战争回响 塔层) no longer lends this stage the other floors' variants.
     """
-    configs = _applicable_spawner_configs(spawner_configs, dungeon)
+    configs, own = _stage_spawner_configs(spawner_configs, dungeon, binding)
+    tally = _spawn_counts(configs, combined=own)
     levels = dungeon.get("enemyLevels") or ()
     spawned: list[_SpawnedEnemy] = []
     seen: set[tuple[str, int | None]] = set()
@@ -825,8 +1198,16 @@ def _spawned_enemies(
             library_buffs = _matching_spawner_buffs(
                 configs, enemy_id, enemy_table, exact_id=bool(placed)
             ) + _matching_script_buffs(level_script_enemies, enemy_id, level, enemy_table)
+            counts, endless = tally if placed and tally is not None else ({}, frozenset())
             spawned.append(
-                _SpawnedEnemy(enemy_id, enemy_table[enemy_id], level, library_buffs)
+                _SpawnedEnemy(
+                    enemy_id,
+                    enemy_table[enemy_id],
+                    level,
+                    library_buffs,
+                    counts.get(enemy_id),
+                    enemy_id in endless,
+                )
             )
     return tuple(spawned)
 
@@ -884,6 +1265,7 @@ def _stage_buff_ids(
     enemy_table: dict[str, Any],
     spawners_by_scene: dict[str, tuple[dict[str, Any], ...]],
     scripts_by_scene: dict[str, tuple[dict[str, Any], ...]] | None = None,
+    spawner_bindings: dict[str, SpawnerBinding] | None = None,
 ) -> set[str]:
     """Every BuffData id ``_enemies`` will read: the placed rows' ``bornBuffs`` (the
     variant's, not the base's) and their spawner/script library buffs."""
@@ -896,6 +1278,7 @@ def _stage_buff_ids(
             enemy_table,
             spawners_by_scene.get(scene_id, ()),
             scripts_by_scene.get(scene_id, ()),
+            (spawner_bindings or {}).get(str(row.get("dungeonId") or "")),
         ):
             buff_ids.update(
                 str(buff_id) for buff_id in spawned.row.get("bornBuffs") or () if buff_id
@@ -968,9 +1351,53 @@ def _wave_library_entries(config: dict[str, Any]) -> tuple[dict[str, Any], ...]:
     skipped — a library may list monsters the waves never place, and those must not
     contribute their ``bornBuffList``.
     """
+    return tuple(entry for _wave, entry, _action in _wave_spawn_actions(config))
+
+
+def _spawn_counts(
+    configs: tuple[dict[str, Any], ...],
+    *,
+    combined: bool = False,
+) -> tuple[dict[str, int], frozenset[str]] | None:
+    """How many of each ``enemyId`` the stage's fixed waves spawn, and which ones a repeating wave
+    keeps spawning (no upper bound); ``None`` when the configs cannot tell.
+
+    Several configs with fixed waves are alternatives (difficulties, contract variants) or belong to
+    other stages sharing the scene (模拟训练, 塔层), so summing them would overstate: counts need
+    exactly one.  A config made only of repeating waves rides along with it (影拓丰碑 毒雾求生's
+    endless hounds).  Each fixed spawn action's ``spawnCount`` adds up.  ``combined`` configs are the
+    stage's own (``SpawnerBinding``): all of them spawn, so their counts add up too.
+    """
+    fixed = [
+        config
+        for config in configs
+        if any(not wave.get("repeatable") for wave, _entry, _action in _wave_spawn_actions(config))
+    ]
+    if len(fixed) > 1 and not combined:
+        return None
+    counts: dict[str, int] = {}
+    endless: set[str] = set()
+    for config in configs:
+        for wave, entry, action in _wave_spawn_actions(config):
+            enemy_id = str(entry.get("enemyId") or "")
+            if not enemy_id:
+                continue
+            if wave.get("repeatable"):
+                endless.add(enemy_id)
+                continue
+            spawn_count = _optional_int(action.get("spawnCount"))
+            if spawn_count and spawn_count > 0:
+                counts[enemy_id] = counts.get(enemy_id, 0) + spawn_count
+    return counts, frozenset(endless)
+
+
+def _wave_spawn_actions(
+    config: dict[str, Any],
+) -> tuple[tuple[dict[str, Any], dict[str, Any], dict[str, Any]], ...]:
+    """``(wave, library entry, action)`` for every non-paused wave action that places an entry."""
     library = [row for row in config.get("enemyLibrary") or () if isinstance(row, dict)]
     by_key = {row.get("key"): row for row in library}
-    entries: list[dict[str, Any]] = []
+    entries: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for wave in (config.get("waveMap") or {}).values():
         if not isinstance(wave, dict):
             continue
@@ -984,7 +1411,7 @@ def _wave_library_entries(config: dict[str, Any]) -> tuple[dict[str, Any], ...]:
                     continue
                 library_enemy = by_key.get(action.get("libraryKey"))
                 if library_enemy is not None:
-                    entries.append(library_enemy)
+                    entries.append((wave, library_enemy, action))
     return tuple(entries)
 
 
@@ -1016,6 +1443,43 @@ def _applicable_spawner_configs(
             continue
         applicable.append(config)
     return tuple(applicable)
+
+
+def _stage_spawner_configs(
+    configs: tuple[dict[str, Any], ...],
+    row: dict[str, Any],
+    binding: SpawnerBinding | None,
+) -> tuple[tuple[dict[str, Any], ...], bool]:
+    """The scene's configs this stage uses, and whether they are known to be its own.
+
+    With a binding the stage's own configs all apply (an endless config may sit at another level
+    than ``recommendLv``: 毒雾求生 苦难's Lv.80 hounds); a referenced script's configs are one per
+    difficulty, so only those holding ``recommendLv`` do.  Scene order is kept (buffs dedup
+    first-wins).  A binding naming none of the loaded configs falls back to
+    ``_applicable_spawner_configs``.
+    """
+    if binding is not None:
+        recommend_level = _optional_int(row.get("recommendLv")) or 0
+        chosen = tuple(
+            config
+            for config in configs
+            if (config_id := str(config.get("configId") or "")) in binding.own
+            or (
+                config_id in binding.referenced
+                and (recommend_level <= 0 or recommend_level in _library_levels(config))
+            )
+        )
+        if chosen:
+            return chosen, True
+    return _applicable_spawner_configs(configs, row), False
+
+
+def _library_levels(config: dict[str, Any]) -> set[int | None]:
+    return {
+        _optional_int(entry.get("enemyLevel"))
+        for entry in config.get("enemyLibrary") or ()
+        if isinstance(entry, dict)
+    }
 
 
 def _matching_spawner_entries(

@@ -85,7 +85,9 @@ def build_fz_weapon_catalog_view(
     if weapon_type_filter and not groups:
         raise ValueError(f"FZ weapon type not found: {weapon_type_filter}")
     return WeaponCatalogView(
-        title=f"{weapon_type_filter}武器" if weapon_type_filter else "全部武器",
+        # 「长柄武器」 already ends in 武器; 「单手剑」 gets it.
+        title=(weapon_type_filter if weapon_type_filter.endswith("武器") else f"{weapon_type_filter}武器")
+        if weapon_type_filter else "全部武器",
         groups=groups,
         total_count=total_count,
         weapon_type_filter=weapon_type_filter,
@@ -96,11 +98,7 @@ def build_fz_weapon_catalog_view(
 def build_weapon_view(raw: dict[str, Any], richtext: dict[str, Any] | None = None) -> WeaponView:
     article = raw.get("article") or {}
     revision = raw.get("revision") or {}
-    content = ((revision.get("contentJson") or {}).get("content") or [{}])[0]
-    attrs = content.get("attrs") or {}
-    hero = attrs.get("hero") or {}
-    stats = attrs.get("stats") or {}
-    skills = (attrs.get("skills") or {}).get("skills") or []
+    hero, stats, skills = _fz_weapon_parts((revision.get("contentJson") or {}).get("content") or [])
     title = _first_text(article, "title")
     name = _first_text(hero, "name") or title.split("/", 1)[-1] or ""
     max_level = int(hero.get("maxLv") or 0)
@@ -112,13 +110,17 @@ def build_weapon_view(raw: dict[str, Any], richtext: dict[str, Any] | None = Non
         name=name,
         slug=_weapon_slug(title or name),
         title=title or f"武器/{name}",
-        weapon_id=_fz_weapon_id(skills),
+        weapon_id=str(hero.get("weaponId") or "") or _fz_weapon_id(skills),
         source_name="api.fz.wiki",
         english_name=_first_text(hero, "nameEn"),
         rarity=int(hero.get("rarity") or 0),
         weapon_type=_first_text(hero, "weaponType") or "未知武器",
         max_level=max_level,
         max_atk=max_atk,
+        atk_levels=_warfarin_weapon_atk_levels(
+            [{"weaponLv": row.get("lv"), "baseAtk": row.get("atk")} for row in stats.get("curve") or ()
+             if isinstance(row, dict)]
+        ),
         icon_url=_fz_asset_raw_url(hero.get("iconUrl")),
         skills=[_build_weapon_skill(skill) for skill in skills],
         rich_text_styles=richtext.get("RICH_TEXT_STYLES") or {},
@@ -154,12 +156,26 @@ def build_warfarin_weapon_view(raw: dict[str, Any]) -> WeaponView:
         weapon_type=weapon_type,
         max_level=max_level,
         max_atk=max_atk,
+        atk_levels=_warfarin_weapon_atk_levels(upgrade.get("list") or []),
         icon_url=_warfarin_weapon_icon_url(str(item.get("iconId") or basic.get("weaponId") or meta.get("id") or "")),
         skills=_build_warfarin_weapon_skills(basic.get("weaponSkillList") or [], skill_table),
         rich_text_styles=_warfarin_rich_text_styles(refs.get("richTextStyleTable") or {}),
         rich_text_links=refs.get("hyperlinkTextTable") or {},
         source_version=str(meta.get("version") or ""),
     )
+
+
+def _warfarin_weapon_atk_levels(rows: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    levels: list[tuple[int, int]] = []
+    for row in rows:
+        level, atk = row.get("weaponLv"), row.get("baseAtk")
+        if level is None or atk is None:
+            continue
+        try:
+            levels.append((int(level), round(float(atk))))
+        except (TypeError, ValueError):
+            continue
+    return sorted(levels)
 
 
 def _warfarin_weapon_max_atk(rows: list[dict[str, Any]], max_level: int) -> int | str:
@@ -186,6 +202,7 @@ def _build_warfarin_weapon_skills(skill_ids: list[Any], skill_table: dict[str, A
         first = bundle[0]
         skills.append(
             WeaponSkillView(
+                skill_id=skill_id,
                 title=clean_text(first.get("skillName")) or "技能",
                 description=str(first.get("description") or ""),
                 levels=[
@@ -255,8 +272,38 @@ def _weapon_slug(title: str) -> str:
     return slug or "weapon"
 
 
+def _fz_weapon_parts(content: list[Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """(hero, stats, skills) of an FZ weapon article, in either layout.
+
+    Older articles keep everything on the first node (``attrs.hero / stats / skills.skills``); current ones
+    (2026-11) split it into ``endfieldCardWeaponHero`` / ``…Stats`` / ``…Skills`` nodes, the skills as
+    ``wikiCardItem`` children whose ``attrs.data`` holds ``skillId`` and per-level ``desc`` / ``values``.
+    """
+    nodes = [node for node in content if isinstance(node, dict)]
+    by_type = {str(node.get("type") or ""): node for node in nodes}
+    if "endfieldCardWeaponHero" in by_type:
+        hero = by_type["endfieldCardWeaponHero"].get("attrs") or {}
+        stats = (by_type.get("endfieldCardWeaponStats") or {}).get("attrs") or {}
+        skills: list[dict[str, Any]] = []
+        for item in (by_type.get("endfieldCardWeaponSkills") or {}).get("content") or ():
+            data = ((item or {}).get("attrs") or {}).get("data") if isinstance(item, dict) else None
+            if not isinstance(data, dict):
+                continue
+            levels = [level for level in data.get("levels") or () if isinstance(level, dict)]
+            skills.append({
+                "skillId": data.get("skillId"),
+                "name": data.get("name"),
+                "description": next((level.get("desc") for level in levels if level.get("desc")), ""),
+                "levels": levels,
+            })
+        return hero, stats, skills
+    attrs = (nodes[0].get("attrs") or {}) if nodes else {}
+    return attrs.get("hero") or {}, attrs.get("stats") or {}, (attrs.get("skills") or {}).get("skills") or []
+
+
 def _build_weapon_skill(raw: dict[str, Any]) -> WeaponSkillView:
     return WeaponSkillView(
+        skill_id=str(raw.get("skillId") or ""),
         title=clean_text(raw.get("name")) or "技能",
         description=str(raw.get("description") or ""),
         levels=[

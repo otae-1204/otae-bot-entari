@@ -4,6 +4,14 @@
 
 用途：记录日常仪表盘的现行灰白设计、数据边界与离线预览方式。
 
+**渲染迁移（2026-11-26，v0.4 规范）**：改由 Afterglow render-server 出图，代码在
+`plugins/endfield/rendering/daily.py`（公共外壳 `rendering/shell.py`），版式按
+`docs/features/endfield_card_design.md` v0.4 与定稿 style_audit `C_daily_s5`：深色表头 + 7px 黄底线 +
+`DAILY` 水印，每个账号一块 8px 左条面板，理智已回满时左条与「已回满」标签用强调色。
+图标的灰度 / 正片叠底、理智图的压黑与 -8° 旋转改在 Pillow 里预先处理（`shell.baked_icon_src`）。
+预览：`scripts/render/render_endfield_daily_preview.py`（需 render-server），`mockup` 一例与定稿同数据。
+下文第二、三版的 HTML/CSS 细节已不再使用，保留作历史记录。
+
 **设计更新（2026-09-11，第二版）**：参考终末地游戏内行动手册，采用中性灰白底、
 深灰文字和固定亮黄色点缀。取消第一版的米黄/橄榄色，以及随数值变化的理智底色和进度条颜色。
 **图标更新（第三版）**：用户要求使用终末地/森空岛原图标，并明确可直接裁截图。

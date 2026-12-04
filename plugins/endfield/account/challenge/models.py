@@ -64,6 +64,35 @@ class MonumentDungeon:
     recommend_level: int = 0
     record: ChallengeRecord = ChallengeRecord()
     enemies: tuple[ChallengeEnemy, ...] = ()
+    #: a ladder tier's ``difficultyLevel`` (1–8); 0 for the 普通 / 苦难 stages
+    level: int = 0
+
+
+#: ``seriesType`` of a theme whose stages are one boss in climbing tiers (暴君武装, 1.7).
+LADDER_SERIES = "INDIE_HARD_SERIES_TYPE_STAGE_LADDER"
+
+
+@dataclass(frozen=True, slots=True)
+class MonumentLadder:
+    """One boss of a ladder theme: its tiers by level, the key ones (``keyDifficultyLevels``) and when it opens."""
+
+    id: str
+    name: str
+    tiers: tuple[MonumentDungeon, ...] = ()
+    key_levels: tuple[int, ...] = ()
+    open_ts: int = 0
+
+    @property
+    def passed(self) -> int:
+        return sum(1 for tier in self.tiers if tier.passed)
+
+    @property
+    def top(self) -> int:
+        """The highest cleared tier's level (0: none)."""
+        return max((tier.level for tier in self.tiers if tier.passed), default=0)
+
+    def is_open(self, now_ts: int | None = None) -> bool:
+        return not self.open_ts or self.open_ts <= int(time() if now_ts is None else now_ts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,14 +110,27 @@ class MonumentGroup:
     medal_plated_icon_url: str = ""
     medal_level: int = 0
     medal_plated: bool = False
+    series_type: str = ""
+    #: a ladder theme's bosses (``stages`` is then empty)
+    ladders: tuple[MonumentLadder, ...] = ()
+
+    @property
+    def is_ladder(self) -> bool:
+        return bool(self.ladders)
+
+    @property
+    def dungeons(self) -> tuple[MonumentDungeon, ...]:
+        """Every stage or tier of the theme."""
+        return (*(item for pair in self.stages for item in pair),
+                *(tier for ladder in self.ladders for tier in ladder.tiers))
 
     @property
     def total_stages(self) -> int:
-        return sum(len(pair) for pair in self.stages)
+        return len(self.dungeons)
 
     @property
     def passed_stages(self) -> int:
-        return sum(1 for pair in self.stages for item in pair if item.passed)
+        return sum(1 for item in self.dungeons if item.passed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +143,7 @@ class MonumentPayload:
         return any(
             dungeon.passed or dungeon.record.available
             for group in self.groups
-            for pair in group.stages
-            for dungeon in pair
+            for dungeon in group.dungeons
         )
 
     def current(self, now_ts: int | None = None) -> MonumentGroup | None:

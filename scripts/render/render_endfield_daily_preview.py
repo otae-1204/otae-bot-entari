@@ -2,7 +2,9 @@
 
 Usage: .venv/Scripts/python.exe scripts/render/render_endfield_daily_preview.py
        Add --stress to render 15 accounts; --avatar PATH to preview a local avatar.
-Outputs PNG, standalone HTML and browser layout checks under output/daily-dashboard.
+Outputs PNGs and a size report under output/daily-dashboard. Needs the render-server
+(otae.render.url, see docs/operations/render_server.md). The "mockup" case has the accounts of the
+approved design (style_audit C_daily_s5) for a side-by-side check.
 """
 
 from __future__ import annotations
@@ -10,34 +12,30 @@ from __future__ import annotations
 import argparse
 import asyncio
 import importlib
+import io
 import json
 import sys
 import types
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+# Load plugins/endfield as a stand-alone package: its __init__ opens the account store.
 PACKAGE = "endfield_daily_preview"
 package = types.ModuleType(PACKAGE)
 package.__path__ = [str(ROOT / "plugins/endfield")]
 sys.modules[PACKAGE] = package
 models = importlib.import_module(f"{PACKAGE}.catalog.models")
-cards = importlib.import_module(f"{PACKAGE}.rendering.cards")
+daily = importlib.import_module(f"{PACKAGE}.rendering.daily")
 
-from playwright.async_api import async_playwright
-
-from otae_bot.infrastructure.rendering.browser import close_browser
-from otae_bot.infrastructure.rendering.executor import (
-    close_image_executor,
-)
+from otae_bot.infrastructure.rendering.afterglow import close_render_client, data_uri
 
 
 def sample_accounts(avatar: Path | None) -> list:
     normal = models.DailyAccountView(
         nickname="夜岚", uid="****1024", server_name="国服", account_level=60,
-        avatar_url=cards._local_image_data_url(avatar) if avatar else "",
+        avatar_url=data_uri(avatar.read_bytes()) if avatar else "",
         stamina_current=46, stamina_max=360, stamina_recover_text="37 小时 40 分回满",
         daily_current=100, daily_max=100, weekly_current=10, weekly_max=10,
         bp_level=45, bp_max=60,
@@ -61,51 +59,6 @@ def sample_accounts(avatar: Path | None) -> list:
     ]
 
 
-async def inspect_layout(browser, path: Path) -> dict:
-    page = await browser.new_page(viewport={"width": 1280, "height": 900})
-    external_requests = []
-    page.on("request", lambda request: external_requests.append(request.url)
-            if request.url.startswith(("http:", "https:")) else None)
-    await page.route("http**/*", lambda route: route.abort())
-    try:
-        await page.goto(path.resolve().as_uri())
-        result = await page.evaluate("""() => {
-          const root = document.querySelector('.daily-dashboard-card');
-          const bounds = root.getBoundingClientRect();
-          const nodes = [...root.querySelectorAll(
-            '.daily-head,.daily-id,.daily-id strong,.daily-id span,.daily-error,' +
-            '.daily-error>span:last-child,.daily-row-head,.daily-row-label,.daily-row-value,' +
-            '.daily-sanity-value,.daily-recover')];
-          return {
-            width: bounds.width, height: bounds.height,
-            panelHeights: [...root.querySelectorAll('.daily-panel')].map(n => n.offsetHeight),
-            overflow: nodes.filter(n => n.scrollWidth > n.clientWidth + 1 ||
-              n.getBoundingClientRect().right > bounds.right + 1 ||
-              n.getBoundingClientRect().left < bounds.left - 1).map(n => n.className),
-            brokenImages: [...document.images].filter(n => !n.complete || !n.naturalWidth).length,
-            panels: root.querySelectorAll('.daily-panel').length,
-            progressWidths: [...root.querySelectorAll('.daily-bar i')].map(n => parseFloat(n.style.width)),
-            progressColors: [...new Set([...root.querySelectorAll('.daily-bar i')]
-              .map(n => getComputedStyle(n).backgroundColor))],
-            sanityBackgrounds: [...new Set([...root.querySelectorAll('.daily-sanity')]
-              .map(n => getComputedStyle(n).backgroundColor))],
-            recoveryDotColors: [...new Set([...root.querySelectorAll('.daily-recover i')]
-              .map(n => getComputedStyle(n).backgroundColor))],
-            background: getComputedStyle(root).backgroundColor,
-          };
-        }""")
-        result["externalRequests"] = external_requests
-        assert result["width"] == 1280 and result["height"] <= cards.CARD_MAX_HEIGHT, result
-        assert not result["overflow"] and not result["brokenImages"], result
-        assert not external_requests, external_requests
-        assert all(0 <= value <= 100 for value in result["progressWidths"]), result
-        for key in ("progressColors", "sanityBackgrounds", "recoveryDotColors"):
-            assert len(result[key]) <= 1, f"State-dependent color in {key}: {result[key]}"
-        return result
-    finally:
-        await page.close()
-
-
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=ROOT / "output/daily-dashboard")
@@ -125,31 +78,28 @@ async def main() -> None:
     if args.stress:
         cases["stress-15"] = [replace(accounts[0], nickname=f"管理员 {i:02d}") for i in range(1, 16)]
 
+    cases["mockup"] = [
+        replace(accounts[0], stamina_current=146, stamina_recover_text="25 小时 40 分回满", weekly_current=8),
+        accounts[1],
+        replace(accounts[2], stamina_current=12, stamina_recover_text="43 小时 0 分回满", bp_level=3),
+        replace(accounts[3], nickname="失效账号", message="登录凭据已过期，请重新绑定。"),
+    ]
+
+    from PIL import Image
+
     reports = {}
     try:
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(headless=True)
-            try:
-                for name, rows in cases.items():
-                    html_path = args.output_dir / f"{name}.html"
-                    write_temp = cards._write_temp_html
-
-                    def capture_html(document, destination=html_path, writer=write_temp):
-                        destination.write_text(document, encoding="utf-8")
-                        return writer(document)
-
-                    view = models.DailyDashboardView(accounts=rows, generated_at="2026-09-11 11:06")
-                    with patch.object(cards, "_write_temp_html", side_effect=capture_html):
-                        png = await cards.draw_daily_dashboard_card(view)
-                    (args.output_dir / f"{name}.png").write_bytes(png)
-                    reports[name] = await inspect_layout(browser, html_path)
-                    reports[name]["pngBytes"] = len(png)
-                    print(f"{name}: {json.dumps(reports[name], ensure_ascii=False)}")
-            finally:
-                await browser.close()
+        for name, rows in cases.items():
+            at = "2026-11-16 11:06" if name == "mockup" else "2026-09-11 11:06"
+            view = models.DailyDashboardView(accounts=rows, generated_at=at)
+            avatars = {row.avatar_url: row.avatar_url for row in rows if row.avatar_url}
+            png = await daily.ef.render(daily.daily_document(view, avatars), label=f"daily-preview {name}")
+            (args.output_dir / f"{name}.png").write_bytes(png)
+            with Image.open(io.BytesIO(png)) as image:
+                reports[name] = {"size": list(image.size), "pngBytes": len(png)}
+            print(f"{name}: {json.dumps(reports[name], ensure_ascii=False)}")
     finally:
-        await close_browser()
-        await close_image_executor()
+        await close_render_client()
     (args.output_dir / "validation.json").write_text(
         json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8",
     )

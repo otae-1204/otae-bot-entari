@@ -1,37 +1,42 @@
 """Render archive cards from locally cached AKEData tables, without player credentials.
 
 Run scripts/endfield/inspect_endfield_archive.py first if the version tables are not cached.
-Only public icon assets may be fetched. Never updates the bot's snapshot store.
+Only public icon assets may be fetched. Never updates the bot's snapshot store. Needs the render-server
+(otae.render.url, see docs/operations/render_server.md). plugins/endfield is loaded as a stand-alone package:
+its __init__ opens the account store.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib
 import json
 import sys
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+PACKAGE = "endfield_archive_preview"
+package = types.ModuleType(PACKAGE)
+package.__path__ = [str(ROOT / "plugins/endfield")]
+sys.modules[PACKAGE] = package
+ArchiveBaselineView = importlib.import_module(f"{PACKAGE}.catalog.models").ArchiveBaselineView
+EndfieldService = importlib.import_module(f"{PACKAGE}.catalog.service").EndfieldService
+build_akedata_archive_snapshot = importlib.import_module(f"{PACKAGE}.catalog.views.archives").build_akedata_archive_snapshot
+cards = importlib.import_module(f"{PACKAGE}.rendering.cards")
+draw_archive_progress_card = cards.draw_archive_progress_card
+draw_archive_stats_card = cards.draw_archive_stats_card
 
-from otae_bot.infrastructure.rendering.browser import close_browser
-from plugins.endfield.catalog.models import ArchiveBaselineView
-from plugins.endfield.catalog.service import EndfieldService
-from plugins.endfield.catalog.views.archives import (
-    build_akedata_archive_snapshot,
-)
-from plugins.endfield.rendering.cards import (
-    draw_archive_progress_card,
-    draw_archive_stats_card,
-)
+from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--current", default="1.5")
-    parser.add_argument("--previous", default="1.4")
+    parser.add_argument("--current", default="1.6")
+    parser.add_argument("--previous", default="1.5")
     parser.add_argument("--cache-dir", type=Path, default=ROOT / "output/endfield-archive-inspect")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "output/endfield-archive-inspect")
     args = parser.parse_args()
@@ -67,7 +72,7 @@ async def main() -> None:
                 path.write_bytes(png)
                 print(f"{path} ({len(png)} bytes)", flush=True)
     finally:
-        await close_browser()
+        await close_render_client()
 
 
 if __name__ == "__main__":

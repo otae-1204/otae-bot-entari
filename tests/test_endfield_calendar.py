@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import date
+from types import SimpleNamespace
 from unittest import mock
 
 from arclet.letoderea.exceptions import ExitState
@@ -57,3 +58,52 @@ class EndfieldCurrencyLogCommandTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         session.send.assert_awaited_once()
+
+
+
+class OfficialOnlyVersionCalendarTests(unittest.IsolatedAsyncioTestCase):
+    async def test_render_goes_straight_to_official_source(self):
+        import plugins.endfield.calendar.handlers as calendar_handlers
+
+        official = SimpleNamespace(revision="official-only-test-revision")
+        draw = mock.AsyncMock(return_value=b"\x89PNG\r\n\x1a\nofficial")
+        with (
+            mock.patch.object(
+                calendar_handlers.official_calendar_source,
+                "current",
+                new=mock.AsyncMock(return_value=official),
+            ) as current,
+            mock.patch.object(calendar_handlers, "draw_official_version_calendar", new=draw),
+        ):
+            png = await calendar_handlers._render_current_version_calendar()
+
+        self.assertEqual(png, b"\x89PNG\r\n\x1a\nofficial")
+        current.assert_awaited_once_with()
+        draw.assert_awaited_once_with(official)
+        self.assertFalse(hasattr(calendar_handlers, "calendar_source"))
+
+    async def test_official_failure_replies_data_unavailable(self):
+        from plugins.endfield.calendar.official import OfficialCalendarDiscoveryError
+        from plugins.endfield.state import official_calendar_source
+
+        session = mock.AsyncMock()
+        command = commands_module.parse_command("日历")
+        with mock.patch.object(
+            official_calendar_source,
+            "current",
+            new=mock.AsyncMock(side_effect=OfficialCalendarDiscoveryError("官网首页未暴露 layout 构建文件")),
+        ):
+            await endfield._handle_command(session, None, command)
+
+        session.send.assert_awaited_once_with("版本日历数据暂不可用，请稍后再试。")
+
+    async def test_official_page_fetch_failure_is_a_discovery_error(self):
+        import httpx
+
+        from plugins.endfield.calendar import official
+
+        for failure in (httpx.ConnectTimeout("timeout"), ValueError("HTTP resource is empty")):
+            with self.subTest(failure=type(failure).__name__):
+                with mock.patch.object(official, "fetch_bytes", new=mock.AsyncMock(side_effect=failure)):
+                    with self.assertRaises(official.OfficialCalendarDiscoveryError):
+                        await official.OfficialVersionCalendarSource().current()

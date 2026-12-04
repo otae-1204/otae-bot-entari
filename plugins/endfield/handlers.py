@@ -74,12 +74,8 @@ from .gacha.xhh import XhhAPIError
 from .catalog.models import AttendanceCardView
 from .catalog.service import format_status_quick_calc
 from .providers.registry import source_label, source_order
-from .cold_start import (
-    cold_start_command,
-    notice_before_public_data,
-    notice_default_ake_public,
-)
-from .calendar.akedata import VersionCalendarError
+from .cold_start import cold_start_command, notice_before_public_data
+from .calendar.official import OfficialCalendarDiscoveryError
 from .paths import HELP_IMAGE_PATH as ENDFIELD_HELP_IMAGE_PATH
 from .attendance import (
     format_attendance_report,
@@ -189,13 +185,12 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
         return await _handle_random_wiki(session)
     if command.action == "calendar":
         with cold_start_command(session):
-            await notice_default_ake_public()
             try:
                 png = await _render_current_version_calendar()
                 return await _finish_png(session, png)
             except ExitState:
                 raise
-            except (VersionCalendarError, WarfarinAPIError, StageDataIncomplete) as exc:
+            except OfficialCalendarDiscoveryError as exc:
                 logger.error(f"[endfield] version calendar unavailable: {exc}")
                 await session.send("版本日历数据暂不可用，请稍后再试。")
                 return
@@ -647,15 +642,6 @@ def _rest(match: Match) -> str:
     if isinstance(value, tuple):
         return " ".join(str(item) for item in value).strip()
     return str(value or "").strip()
-
-
-def _parse_operator_query(rest: str) -> str:
-    return _parse_query(rest)[1]
-
-
-def _parse_query(rest: str) -> tuple[str, str]:
-    command = parse_command(rest)
-    return command.scope, command.query
 
 
 _ownership_startup_started = False

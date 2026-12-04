@@ -109,10 +109,6 @@ class MCSMStore:
             group["admins"].append(str(user_id))
         await self._store.save_async()
 
-    def get_owner(self, group_id: str | int) -> str:
-        group = self._existing_group(group_id)
-        return str(group.get("owner", "")) if group else ""
-
     async def clear_panel(self, group_id: str | int) -> None:
         """Clear panel credentials and all instance bindings, keeping group admins."""
         group = self._existing_group(group_id)
@@ -180,13 +176,6 @@ class MCSMStore:
         await self._store.save_async()
         return True
 
-    def get_visible_instances(self, group_id: str | int) -> Dict[str, dict]:
-        return {
-            alias: inst
-            for alias, inst in self.get_group_instances(group_id).items()
-            if not inst.get("hidden")
-        }
-
     async def add_admin(self, group_id: str | int, user_id: str) -> bool:
         admins = self._group(group_id).setdefault("admins", [])
         user_id = str(user_id)
@@ -213,9 +202,3 @@ class MCSMStore:
 
     def is_admin(self, group_id: str | int, user_id: str) -> bool:
         return str(user_id) in self.get_admins(group_id)
-
-    def check_instance_permission(self, group_id: str | int, alias: str, user_id: str) -> bool:
-        return self.is_admin(group_id, user_id)
-
-    def get_all_group_ids(self) -> List[str]:
-        return list(self._store.keys())

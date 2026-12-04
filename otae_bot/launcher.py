@@ -6,10 +6,27 @@ plugins and some shared modules read their settings at import time.
 
 from __future__ import annotations
 
+import sys
+
 from otae_bot.config.settings import CONFIG_FILE, ConfigFileMissing, load_config
 
 
+def accept_console_ctrl_c() -> None:
+    """Windows: take Ctrl+C even if the parent started us with it ignored.
+
+    The "ignore Ctrl+C" flag is inherited (SSH sessions, some launchers set it); with it the bot
+    never sees the Ctrl+C that scripts/stop.bat sends for a graceful stop, and only the forced
+    kill after the grace period ends it, skipping the Cleanup hooks.
+    """
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    ctypes.WinDLL("kernel32").SetConsoleCtrlHandler(None, False)
+
+
 def run() -> int:
+    accept_console_ctrl_c()
     try:
         load_config()
     except ConfigFileMissing:

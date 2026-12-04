@@ -286,16 +286,22 @@ class FrameworkSnapshotTests(unittest.IsolatedAsyncioTestCase):
         import time
 
         from otae_bot.infrastructure import loop_watchdog
-        from otae_bot.infrastructure.rendering import browser
+        from otae_bot.infrastructure.rendering import render_stats
 
         with patch.object(loop_watchdog, "_samples", __import__("collections").deque(maxlen=10)) as samples:
             self.assertEqual(loop_watchdog.loop_lag_snapshot(), {"last": None, "max": None})
             samples.extend([(time.time() - 120, 2.0), (time.time() - 5, 0.3), (time.time(), 0.01)])
             self.assertEqual(loop_watchdog.loop_lag_snapshot(), {"last": 0.01, "max": 0.3})
-        with patch.object(browser, "_render_log", __import__("collections").deque(maxlen=10)) as log:
-            log.extend([(time.time() - 3600, 9.0, True), (time.time(), 1.0, True), (time.time(), 3.0, True), (time.time(), 5.0, False)])
-            snapshot = browser.render_timing_snapshot(time.time() - 60)
-            self.assertEqual((snapshot["count"], snapshot["failures"], snapshot["mean"]), (2, 1, 2.0))
+        with patch.object(render_stats, "_render_log", __import__("collections").deque(maxlen=10)) as log:
+            log.append((time.time() - 3600, "browser", 9.0, True))
+            render_stats.record_render("browser", 1.0, True)
+            render_stats.record_render("afterglow", 3.0, True)
+            render_stats.record_render("browser", 5.0, False)
+            since = time.time() - 60
+            snapshot = render_stats.render_timing_snapshot(since)
+            self.assertEqual((snapshot["count"], snapshot["failures"], snapshot["mean"], snapshot["p95"]), (2, 1, 2.0, 3.0))
+            snapshot = render_stats.render_timing_snapshot(since, source="browser")
+            self.assertEqual((snapshot["count"], snapshot["failures"], snapshot["mean"]), (1, 1, 1.0))
 
     def test_recent_alerts_keep_first_line_masked(self):
         from loguru import logger

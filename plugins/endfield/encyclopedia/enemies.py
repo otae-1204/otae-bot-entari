@@ -19,8 +19,13 @@ from .models import (
     IndexEntry,
 )
 
-# 附录 B.4：同目录没有带 displayType 字段的枚举表，故留空，兜底统一用「类型{n}」。
-DISPLAY_TYPE_NAMES: dict[int, str] = {}
+# displayType 的名字在 `DisplayEnemyTypeTable`（0 普通 / 1 精英 / 2 领袖 / 3 进阶 / 4 头目敌人，
+# akedata.enemy_type_names）；表缺失时兜底「类型{n}」。分组按强度排：普通、进阶、精英、头目、领袖
+# （AKEData 站点给的稀有度顺序）。
+DISPLAY_TYPE_ORDER: tuple[int, ...] = (0, 3, 1, 4, 2)
+# 第二种分组是游戏图鉴自己的阵营（WikiGroupTable / WikiEntryDataTable）；图鉴没收录的（靶标、护盾等）
+# 归到最后的「图鉴未收录」。
+UNLISTED_FACTION = ("faction_unlisted", "图鉴未收录")
 
 # 等级节点最多画几个；真实属性模板可能给几十个等级，卡上只取等距节点。
 STAT_NODE_LIMIT = 6
@@ -35,15 +40,17 @@ RESISTANCE_FIELDS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
-def display_type_name(display_type: int | None) -> str:
+def display_type_name(display_type: int | None, names: dict[int, str] | None = None) -> str:
     if display_type is None:
         return "类型未知"
-    return DISPLAY_TYPE_NAMES.get(display_type) or f"类型{display_type}"
+    return (names or {}).get(display_type) or f"类型{display_type}"
 
 
 async def build_enemy_index(snapshot: AkeSnapshot) -> EncyclopediaIndex:
     display_rows = await akedata.enemy_display_rows(snapshot)
     texts = await akedata.texts(snapshot)
+    type_names = await akedata.enemy_type_names(snapshot)
+    factions, faction_of = await akedata.enemy_factions(snapshot)
     entries: list[IndexEntry] = []
     for template_id, row in display_rows.items():
         if not isinstance(row, dict):
@@ -61,15 +68,22 @@ async def build_enemy_index(snapshot: AkeSnapshot) -> EncyclopediaIndex:
                 summary=akedata.text_of(row.get("description"), texts),
                 group=str(display_type) if display_type is not None else "",
                 icon_url=sprite_png("monstericonbig", str(template_id)),
-                subtitle=display_type_name(display_type),
+                subtitle=display_type_name(display_type, type_names),
+                facet=(faction_of.get(str(template_id)) or UNLISTED_FACTION[0]) if factions else "",
             )
         )
     entries.sort(key=lambda entry: entry.display_name)
+    facets = tuple(
+        (key, name) for key, name in (*factions, UNLISTED_FACTION) if any(e.facet == key for e in entries)
+    ) if factions else ()
     return EncyclopediaIndex(
         kind="enemy",
         revision=snapshot.revision,
         entries=tuple(entries),
-        types=_present_types(entries),
+        types=_present_types(entries, type_names),
+        facets=facets,
+        type_label="强度" if facets else "",
+        facet_label="阵营" if facets else "",
     )
 
 
@@ -80,6 +94,7 @@ async def build_enemy_view(snapshot: AkeSnapshot, template_id: str) -> EnemyView
         raise AkeDataIncomplete(f"AKE EnemyTemplateDisplayInfoTable is missing {template_id}")
     texts = await akedata.texts(snapshot)
     display_type = _int(row.get("displayType"))
+    type_names = await akedata.enemy_type_names(snapshot)
     abilities = await _abilities(snapshot, row.get("abilityDescIds"), texts)
     template_ids, attributes = await _attribute_templates(snapshot, str(template_id))
     resistances = _resistances(attributes)
@@ -93,7 +108,7 @@ async def build_enemy_view(snapshot: AkeSnapshot, template_id: str) -> EnemyView
         nickname=akedata.text_of(row.get("nickname"), texts),
         description=akedata.text_of(row.get("description"), texts),
         display_type=display_type or 0,
-        display_type_name=display_type_name(display_type),
+        display_type_name=display_type_name(display_type, type_names),
         icon_url=sprite_png("monstericonbig", str(template_id)),
         abilities=abilities,
         resistances=resistances,
@@ -222,13 +237,25 @@ def _extra_names(row: dict, texts: dict, template_id: str) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _present_types(entries: list[IndexEntry]) -> tuple[tuple[str, str], ...]:
+def _present_types(
+    entries: list[IndexEntry], names: dict[int, str] | None = None
+) -> tuple[tuple[str, str], ...]:
     seen: list[str] = []
     for entry in entries:
         if entry.group and entry.group not in seen:
             seen.append(entry.group)
-    seen.sort(key=lambda key: _int(key) if _int(key) is not None else 10**6)
-    return tuple((key, display_type_name(_int(key))) for key in seen)
+    seen.sort(key=_strength_rank)
+    return tuple((key, display_type_name(_int(key), names)) for key in seen)
+
+
+def _strength_rank(key: str) -> tuple[int, int]:
+    """普通 → 进阶 → 精英 → 头目 → 领袖, then unknown numbers in order, then non-numbers."""
+    number = _int(key)
+    if number is None:
+        return (2, 0)
+    if number in DISPLAY_TYPE_ORDER:
+        return (0, DISPLAY_TYPE_ORDER.index(number))
+    return (1, number)
 
 
 def _float(value: object) -> float | None:

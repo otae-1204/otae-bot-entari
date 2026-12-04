@@ -3,12 +3,10 @@
 Shipping one PNG per (page, artwork) pair made the repository grow with every new
 illustration. Instead the artwork is picked by aspect ratio, rendered the first time it
 is drawn, and reused from ``data/cache/help-cards`` afterwards. The pre-rendered
-``assets/image/help/<name>.png`` stays as the fallback when no browser is available.
+``assets/image/help/<name>.png`` stays as the fallback when the render-server is unavailable.
 
-Rendering goes through the shared browser in
-``otae_bot.infrastructure.rendering.browser``. Fonts and artwork are local ``file://``
-paths the browser reads directly; routing two 8 MB fonts through ``BrowserResource`` on
-every render cost about 0.7 s and produced byte-identical output.
+Rendering goes through the Afterglow render-server (``help_cards.render_page``), the same
+path as the offline ``scripts/render/render_help_cards.py``.
 """
 
 from __future__ import annotations
@@ -22,18 +20,12 @@ from pathlib import Path
 from loguru import logger
 
 from otae_bot.infrastructure.rendering import art_frame, help_cards
-from otae_bot.infrastructure.rendering.browser import screenshot_web_element
 from otae_bot.config.core import CoreSettings
 from otae_bot.config.root import PROJECT_ROOT
 from otae_bot.config.settings import core_settings
-from .temp_files import write_temp_html
 
 #: Runtime cache location; override with ``otae.help_cache_path`` in entari.yml.
 DEFAULT_CACHE_PATH = CoreSettings().help_cache_path
-
-#: Matches the offline pipeline in ``scripts/render/render_help_cards.py``.
-DEVICE_SCALE_FACTOR = 1
-VIEWPORT_HEIGHT = 900
 
 _locks: dict[str, asyncio.Lock] = {}
 
@@ -96,7 +88,7 @@ async def cached_help_image(
             return cached
         try:
             content = await _render(page, art, theme)
-        except Exception as exc:  # any browser failure falls back to the shipped PNG
+        except Exception as exc:  # any render failure falls back to the shipped PNG
             logger.warning(f"[help] 渲染 {page.id}/{art.id} 失败，改用静态帮助图：{type(exc).__name__}: {exc}")
             return fallback
         _write_atomic(target, content)
@@ -132,22 +124,11 @@ async def _render(
     art: help_cards.Artwork,
     theme: help_cards.HelpTheme,
 ) -> bytes:
-    """Render one page/artwork pair to PNG bytes, byte-identical to the offline pipeline."""
-    html_path = await write_temp_html(help_cards.render_html(page, art, theme))
-    try:
-        png = await screenshot_web_element(
-            html_path.as_uri(),
-            ".page",
-            viewport=(theme.page_width, VIEWPORT_HEIGHT),
-            max_height=theme.max_height,
-            device_scale_factor=DEVICE_SCALE_FACTOR,
-            strict_max_height=True,
-            wait_for_images=True,
-            wait_for_fonts=True,
-            settle_ms=0,
-        )
-    finally:
-        html_path.unlink(missing_ok=True)
+    """Render one page/artwork pair to PNG bytes, the same as the offline pipeline."""
+    png, report = await help_cards.render_page(page, art, theme)
+    problems = help_cards.layout_problems(report, theme)
+    if problems:
+        raise ValueError("; ".join(problems))
     return help_cards.finalize_png(png, help_cards.spec_digest(page, art, theme))
 
 

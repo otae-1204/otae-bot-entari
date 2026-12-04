@@ -15,6 +15,7 @@ from .models import (
 )
 
 BEIJING = timezone(timedelta(hours=8))
+OVERCOLLECTED_WARNING = "部分已收集数大于总量，已保留原值并标注，请以游戏内记录为准。"
 
 
 def build_exploration_view(
@@ -75,9 +76,7 @@ def build_exploration_view(
         if any(
             progress.inconsistent for level in levels for progress in level.collections
         ):
-            warnings.append(
-                "部分已收集数大于总量，已保留原值并标注，请以游戏内记录为准。"
-            )
+            warnings.append(OVERCOLLECTED_WARNING)
         regions.append(
             ExplorationRegion(
                 region_id=region_id,

@@ -44,7 +44,7 @@ copy .env.example .env
 | 直接启动 | `.venv\Scripts\python.exe bot.py` 或 `.venv\Scripts\python.exe -m otae_bot`（同一入口 `otae_bot/launcher.py`） |
 | Windows 脚本 | `scripts\start.bat`：先检查同目录下是否已有 bot 进程，有则拒绝启动 |
 | Windows 热重载 | `scripts\start-reload.bat`：用 watchfiles 监视 `bot.py plugins .env entari.yml`，改动后重启 |
-| 停止（Windows） | `scripts\stop.bat`：结束本目录下的 bot 与 watchfiles 进程 |
+| 停止（Windows） | `scripts\stop.bat`：先向本目录 bot 的控制台发 Ctrl+C，让它跑完 Cleanup（关闭客户端、落盘缓存写入），20 秒内没退出再强制结束 bot 与 watchfiles 进程 |
 
 工作目录必须是项目根目录：`entari.yml`、`.env`、`data/`、`.runtime/` 都按相对路径找。生产部署见 [部署](deploy.md)。
 
@@ -60,7 +60,7 @@ copy .env.example .env
 日志里应能看到：
 
 - `Entari version …`；
-- 20 条 `loaded plugin 'plugins.<目录名>'`（`plugins/` 下 20 个插件目录；`entari_plugin_server` 等框架插件另计）；
+- 19 条 `loaded plugin 'plugins.<目录名>'`（`plugins/` 下 19 个插件目录；`entari_plugin_server` 等框架插件另计）；
 - 每个账号上线时 `account added: …`，随后本项目的 `[runtime] account <平台>:<账号> is in N groups`（群列表取到了）。
 
 没有任何连接时会警告 `[config] entari.yml declares no connection (basic.network / plugins.server)`。连不上的排查见 [故障排查](troubleshooting.md)。

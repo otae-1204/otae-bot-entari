@@ -8,11 +8,8 @@ each render opens a page in a pooled context keyed by device scale factor, so re
 in different slots run in parallel and a slow card no longer holds up everyone else.
 """
 
-from typing import Any, Literal, TypeVar
-from otae_bot.config.paths import TEMP_PATH
+from typing import Any, TypeVar
 from otae_bot.config.settings import core_settings, system_proxy
-import base64
-from pathlib import Path
 import asyncio
 import heapq
 import itertools
@@ -23,10 +20,11 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
-from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 
 from loguru import logger
+
+from otae_bot.infrastructure.rendering.render_stats import BROWSER, record_render
 
 
 # 一次截图等渲染槽位超过这么久就记一条告警（槽位是跨用户、跨插件共用的）。
@@ -391,7 +389,7 @@ async def _run_on_browser(
         ok = True
         return result
     finally:
-        _render_log.append((time.time(), time.perf_counter() - queued, ok))
+        record_render(BROWSER, time.perf_counter() - queued, ok)
         if marks:
             waited = marks[0] - queued
             timing = _timing.get()
@@ -401,20 +399,6 @@ async def _run_on_browser(
                 timing.calls += 1
             if waited > QUEUE_WAIT_WARNING_SECONDS:
                 logger.warning(f"[browser] queue_wait={waited:.3f}s before {name}")
-
-
-#: (wall time, seconds including queue wait, succeeded) of recent browser renders.
-_render_log: deque[tuple[float, float, bool]] = deque(maxlen=4000)
-
-
-def render_timing_snapshot(since: float = 0.0) -> dict:
-    """Count, mean and p95 seconds of browser renders finished after ``since`` (wall time)."""
-    durations = sorted(seconds for at, seconds, ok in _render_log if at >= since and ok)
-    failures = sum(1 for at, _, ok in _render_log if at >= since and not ok)
-    if not durations:
-        return {"count": 0, "failures": failures, "mean": None, "p95": None}
-    p95 = durations[min(len(durations) - 1, int(len(durations) * 0.95))]
-    return {"count": len(durations), "failures": failures, "mean": sum(durations) / len(durations), "p95": p95}
 
 
 def browser_queue_snapshot() -> dict:
@@ -497,19 +481,15 @@ async def screenshot_web_element(
     wait_for_fonts: bool = False,
     resource_wait_timeout_ms: int = 5000,
     screenshot_timeout_ms: int | None = None,
-    screenshot_backend: Literal["playwright", "cdp"] = "playwright",
     priority: RenderPriority = RenderPriority.INTERACTIVE,
 ) -> bytes:
     """Screenshot a single page element using the shared browser."""
-    if screenshot_backend not in {"playwright", "cdp"}:
-        raise ValueError(f"Unsupported screenshot backend: {screenshot_backend}")
     resource_map = dict(resources or {})
     overflow = tuple(overflow_selectors)
 
-    async def job(page, context):
+    async def job(page, _context):
         return await _screenshot_on_page(
             page,
-            context,
             web_url,
             selector,
             viewport,
@@ -524,7 +504,6 @@ async def screenshot_web_element(
             wait_for_fonts,
             resource_wait_timeout_ms,
             screenshot_timeout_ms,
-            screenshot_backend,
         )
 
     return await _run_on_browser(
@@ -537,7 +516,6 @@ async def screenshot_web_element(
 
 async def _screenshot_on_page(
     page,
-    context,
     web_url: str,
     selector: str,
     viewport: tuple[int, int],
@@ -552,7 +530,6 @@ async def _screenshot_on_page(
     wait_for_fonts: bool,
     resource_wait_timeout_ms: int,
     screenshot_timeout_ms: int | None,
-    screenshot_backend: Literal["playwright", "cdp"],
 ) -> bytes:
     await page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
     await _install_routes(page, web_url, resources)
@@ -613,18 +590,6 @@ async def _screenshot_on_page(
 
     box = await locator.bounding_box()
     if not box:
-        if screenshot_backend == "cdp":
-            return await _capture_cdp_screenshot(
-                context,
-                page,
-                {
-                    "x": 0,
-                    "y": 0,
-                    "width": target_width,
-                    "height": target_height,
-                },
-                device_scale_factor,
-            )
         kwargs = {"type": "png", "full_page": True}
         if screenshot_timeout_ms is not None:
             kwargs["timeout"] = max(1, int(screenshot_timeout_ms))
@@ -636,74 +601,10 @@ async def _screenshot_on_page(
         "width": max(1, min(box["width"], target_width - max(0, box["x"]))),
         "height": max(1, min(box["height"], target_height)),
     }
-    if screenshot_backend == "cdp":
-        return await _capture_cdp_screenshot(context, page, clip, device_scale_factor)
     kwargs = {"clip": clip, "type": "png"}
     if screenshot_timeout_ms is not None:
         kwargs["timeout"] = max(1, int(screenshot_timeout_ms))
     return await page.screenshot(**kwargs)
-
-
-async def evaluate_web_page(
-    web_url: str,
-    script: str,
-    *,
-    viewport: tuple[int, int] = (1280, 900),
-    device_scale_factor: float = 2.0,
-    timeout_ms: int = 15000,
-    wait_for_images: bool = True,
-    wait_for_fonts: bool = True,
-    resource_wait_timeout_ms: int = 5000,
-    priority: RenderPriority = RenderPriority.INTERACTIVE,
-) -> Any:
-    """Load a page in the shared browser and return the JSON result of ``script``.
-
-    Meant for layout measurement before screenshots: it takes a render slot like
-    :func:`screenshot_web_element` and applies the same request routing, so measured
-    sizes match what a screenshot would see.
-    """
-
-    async def job(page, _context):
-        return await _evaluate_on_page(
-            page,
-            web_url,
-            script,
-            viewport,
-            timeout_ms,
-            wait_for_images,
-            wait_for_fonts,
-            resource_wait_timeout_ms,
-        )
-
-    return await _run_on_browser(
-        job,
-        device_scale_factor=device_scale_factor,
-        priority=priority,
-        name="evaluate_web_page",
-    )
-
-
-async def _evaluate_on_page(
-    page,
-    web_url: str,
-    script: str,
-    viewport: tuple[int, int],
-    timeout_ms: int,
-    wait_for_images: bool,
-    wait_for_fonts: bool,
-    resource_wait_timeout_ms: int,
-) -> Any:
-    await page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
-    await _install_routes(page, web_url, {})
-    await page.goto(web_url, wait_until="domcontentloaded", timeout=timeout_ms)
-    if wait_for_images or wait_for_fonts:
-        await _settle_page_resources(
-            page,
-            wait_for_images=wait_for_images,
-            wait_for_fonts=wait_for_fonts,
-            timeout_ms=resource_wait_timeout_ms,
-        )
-    return await page.evaluate(script)
 
 
 async def _settle_page_resources(
@@ -754,30 +655,6 @@ async def _settle_page_resources(
     )
 
 
-async def _capture_cdp_screenshot(context, page, clip: dict[str, float], device_scale_factor: float) -> bytes:
-    """Capture Chromium pixels without Playwright's unbounded document.fonts.ready wait."""
-    session = await context.new_cdp_session(page)
-    try:
-        result = await session.send(
-            "Page.captureScreenshot",
-            {
-                "format": "png",
-                "fromSurface": True,
-                "captureBeyondViewport": True,
-                "clip": {
-                    "x": float(clip["x"]),
-                    "y": float(clip["y"]),
-                    "width": float(clip["width"]),
-                    "height": float(clip["height"]),
-                    "scale": max(0.1, float(device_scale_factor)),
-                },
-            },
-        )
-        return base64.b64decode(result["data"])
-    finally:
-        await session.detach()
-
-
 def _launch_candidates(proxy_conf) -> list[dict]:
     """Launch options in order: Playwright's pinned Chromium, then system Chrome / Edge."""
     candidates = []
@@ -799,19 +676,3 @@ async def _launch_browser(playwright, proxy_conf):
         except Exception:
             continue
     raise RuntimeError("No browser found. Install Chrome/Edge or run: playwright install chromium")
-
-
-def _save_png(path: Path, png: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
-
-
-async def WebImageBuilders(fill_name: str = None, web_url: str = None, **kwargs):
-    """截图指定网页并保存（使用系统 Chrome/Edge，无需额外安装浏览器）."""
-    fill_name = fill_name or kwargs.get("fillName")
-    web_url = web_url or kwargs.get("webUrl")
-    if not fill_name or not web_url:
-        raise TypeError("WebImageBuilders requires fill_name/web_url")
-
-    png = await screenshot_web_element(web_url, "body")
-    await asyncio.to_thread(_save_png, Path(TEMP_PATH) / f"{fill_name}.png", png)

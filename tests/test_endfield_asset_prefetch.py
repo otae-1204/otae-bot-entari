@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock, Mock, patch
 from otae_bot.infrastructure.http.client import HttpResource
 import plugins.endfield.account.handlers as account_handlers
 from plugins.endfield import caches, handlers
-from plugins.endfield.account import draw as account_draw
+from plugins.endfield.rendering import cards
 from plugins.endfield.account import prefetch
-from plugins.endfield.account.detail.draw import _account_detail_icon_urls
+from plugins.endfield.rendering.account_detail import image_urls as _account_detail_icon_urls
 from plugins.endfield.account.detail.service import build_account_detail_view
 from plugins.endfield.cold_start import (
     ACCOUNT_UI_ASSET_NAMESPACE,
@@ -193,22 +193,22 @@ class BrokerWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(lines[-1].startswith("缓存策略"))
 
-    async def test_account_overview_borrows_other_namespaces_and_reports_network_counts(self):
+    async def test_card_assets_borrow_other_namespaces_and_report_network_counts(self):
         from otae_bot.infrastructure.http.assets import BatchResult, BatchStats
         from plugins.endfield.rendering.health import track_render_health
 
         url = "https://bbs.hycdn.cn/image/overview.png"
 
         async def fake_fetch(urls, **kwargs):
-            self.assertEqual(kwargs["disk_aliases"], shared_image_namespaces(ACCOUNT_UI_ASSET_NAMESPACE))
+            self.assertEqual(kwargs["disk_aliases"], shared_image_namespaces(REMOTE_ASSET_NAMESPACE))
             return BatchResult(
                 {url: HttpResource(b"img", "image/png", 200, url)},
                 {},
                 BatchStats(requested=1, network=1, revalidated=1, refill=0),
             )
 
-        with track_render_health() as health, patch.object(account_draw, "fetch_many_resilient", fake_fetch):
-            prepared = await account_draw._prepare_assets([url], inline=True)
+        with track_render_health() as health, patch.object(cards, "fetch_many_resilient", fake_fetch):
+            prepared = await cards._prepare_assets([url], inline=True)
         self.assertTrue(prepared.urls[url].startswith("data:image/png;base64,"))
         self.assertEqual((health.network, health.revalidated, health.refill), (1, 1, 0))
 

@@ -43,10 +43,6 @@ def _event_time(event: ResetEvent) -> datetime:
     return event.effective_at or event.announced_at or datetime.min.replace(tzinfo=timezone.utc)
 
 
-def _post_time(post: TiboPost) -> datetime:
-    return post.source_time or post.last_seen_at or datetime.min.replace(tzinfo=timezone.utc)
-
-
 def _format_duration(delta: timedelta) -> str:
     seconds = max(0, int(delta.total_seconds()))
     days, seconds = divmod(seconds, 86400)

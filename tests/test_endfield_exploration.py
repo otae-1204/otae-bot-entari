@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
-import re
+import threading
 import unittest
 from copy import deepcopy
 from dataclasses import replace
@@ -11,25 +12,23 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from lxml import html
-
 import plugins.endfield.account.handlers as account_handlers
 from plugins.endfield import handlers
 from plugins.endfield.account.client import EndfieldAPIError
-from plugins.endfield.account.exploration import draw, version
+from plugins.endfield.account.exploration import artwork, thumbnails, version
 from plugins.endfield.account.exploration.models import (
     CollectionProgress,
     ExplorationRegion,
 )
 from plugins.endfield.account.exploration.service import build_exploration_view
 from plugins.endfield.account.exploration.thumbnails import (
-    MapThumbnail,
-    MapTile,
     match_thumbnails,
 )
 from plugins.endfield.account.store import EndfieldRole, EndfieldStore
 from plugins.endfield.catalog.commands import parse_command
 from plugins.endfield.providers.akedata import AKEDATA_TIMEOUT_SECONDS
+from plugins.endfield.rendering import exploration as card
+from plugins.endfield.rendering.account_base import region_color
 
 FIXTURE = Path(__file__).parent / "fixtures/endfield/exploration/screenshot.json"
 
@@ -156,18 +155,10 @@ class ExplorationParsingTests(unittest.TestCase):
         detail["domain"][1]["levels"].append({"levelId": "map01_lv003"})
         self.assertEqual(build(detail).regions[1].name, "Wuling")
         self.assertEqual(build(detail).regions[1].levels[-1].name, "阿伯莉采石场")
-        doc = html.fromstring(draw.render_exploration_html(build(production_detail())))
+        # Region bars take the theme colour by domain ID; unknown maps fall back to the theme's neutral grey.
         self.assertEqual(
-            doc.xpath('//tr[@class="group"]//b/text()'),
-            ["New Domain", "武陵", "四号谷地"],
-        )
-        self.assertEqual(
-            [node.get("style") for node in doc.xpath("//tbody")],
-            [
-                "--region-color:#ffd000",
-                "--region-color:#6bffff",
-                "--region-color:#c1ff55",
-            ],
+            [region_color(region) for region in build(production_detail()).regions],
+            ["#848b91", "#51b8ba", "#8cb847"],
         )
 
     def test_future_regions_and_names_are_not_hardcoded(self):
@@ -321,276 +312,6 @@ class ExplorationParsingTests(unittest.TestCase):
         )
 
 
-# Data rows, excluding the parent-region group rows.
-DATA_ROWS = '//tbody/tr[not(@class="group")]'
-
-
-class ExplorationRenderingTests(unittest.TestCase):
-    def test_table_headers_and_row_values_follow_the_reference(self):
-        doc = html.fromstring(
-            draw.render_exploration_html(replace(build(), version="1.5"))
-        )
-        # Each parent region's head row carries the six column labels with icons.
-        heads = doc.xpath('//tr[@class="group"]')
-        for head in heads:
-            self.assertEqual(
-                [
-                    node.text_content()
-                    for node in head.xpath('.//span[@class="group-col"]')
-                ],
-                ["储藏箱", "醚质", "工业点数", "维修灵感点", "装备模板箱", "塔晶"],
-            )
-            self.assertEqual(len(head.xpath('.//img[@class="collection-icon"]')), 6)
-        row = doc.xpath(DATA_ROWS)[3]
-        self.assertEqual(row.xpath("./td/strong/text()"), ["26", "16", "4", "2", "8"])
-        self.assertEqual(
-            row.xpath("./td/small/text()"), ["/ 26", "/ 16", "/ 4", "/ 2", "/ 8"]
-        )
-        self.assertEqual(row.xpath('./td[@class="absent"]/text()'), ["—"])
-        self.assertEqual(len(doc.xpath(DATA_ROWS)), 13)
-        self.assertEqual(len(doc.xpath("//table")), 1)
-        self.assertFalse(doc.xpath("//thead"))
-        # Zebra rows restart under each group head.
-        self.assertEqual(
-            [row.get("class") for row in doc.xpath(DATA_ROWS)],
-            [None, "alt"] * 5 + [None] + [None, "alt"],
-        )
-        self.assertEqual(doc.xpath('//span[@class="game-version"]/text()'), ["V1.5"])
-        # The header badge carries the version; the footer no longer repeats it.
-        self.assertEqual(
-            [
-                node.text_content()
-                for node in doc.xpath('//div[@class="header-bottom"]/span')
-            ],
-            ["游戏版本 V1.5"],
-        )
-        self.assertNotIn("V1.5", doc.xpath("//footer")[0].text_content())
-        # Each group's side bar takes its parent region's theme colour.
-        self.assertEqual(
-            [node.get("style") for node in doc.xpath("//tbody")],
-            ["--region-color:#6bffff", "--region-color:#c1ff55"],
-        )
-        self.assertFalse(
-            doc.xpath('//*[@class="region-head" or @class="region-number"]')
-        )
-        # Each parent region is named once, in a group row above its rows.
-        self.assertEqual(
-            doc.xpath('//tr[@class="group"]//b/text()'), ["武陵", "四号谷地"]
-        )
-        self.assertEqual(
-            doc.xpath('//tr[@class="group"]//em/text()'), ["11 个地区", "2 个地区"]
-        )
-        self.assertFalse(doc.xpath('//small[@class="area-parent"]'))
-
-    def test_summary_marks_left_out_cells_and_the_legend_explains_once(self):
-        view = build()
-        levels = list(view.regions[0].levels)
-        values = list(levels[2].collections)
-        values[3] = CollectionProgress(None, 5)
-        levels[2] = replace(levels[2], collections=tuple(values))
-        values = list(levels[3].collections)
-        values[0] = CollectionProgress(19, 26)
-        levels[3] = replace(levels[3], collections=tuple(values))
-        regions = (replace(view.regions[0], levels=tuple(levels)), *view.regions[1:])
-        doc = html.fromstring(
-            draw.render_exploration_html(replace(view, regions=regions))
-        )
-        summary = doc.xpath('//div[@class="exploration-summary"]')[0]
-        # One row: the wider overall tile first, then the six category tiles.
-        self.assertFalse(summary.xpath(".//h2"))
-        overall = summary.xpath('./div[starts-with(@class,"overall-cell")]')[0]
-        tiles = summary.xpath('./div[starts-with(@class,"stat-cell")]')
-        self.assertEqual(len(tiles), 6)
-        self.assertNotIn("已收满", summary.text_content())
-        # Overall progress leaves out the area with an unknown cell; the flag sits
-        # in the label row, the percentage below it.
-        self.assertEqual(
-            overall.xpath('.//span[@class="overall-label"]//text()'), ["收集度", "?1"]
-        )
-        self.assertEqual(
-            overall.xpath('.//b[@class="overall-value"]//text()'), ["99", "%"]
-        )
-        # By default a thin badge-yellow track under the text fills the same share.
-        self.assertEqual(overall.get("class"), "overall-cell badge-progress")
-        self.assertEqual(
-            overall.xpath('./span[@class="overall-badge"]/i/@style'), ["width:99%"]
-        )
-        # The track spans the text column (no negative inset) on a visible grey.
-        badge_css = re.search(r"\.overall-badge\{([^}]*)\}", draw._css()).group(1)
-        self.assertIn("height:3px", badge_css)
-        self.assertIn("background:#4a5258", badge_css)
-        self.assertNotIn("margin:8px -6px", badge_css)
-        # The gauge variant sweeps the same share of its arc instead.
-        with patch.object(draw, "OVERALL_PROGRESS", "arc"):
-            gauge = html.fromstring(
-                draw.render_exploration_html(replace(view, regions=regions))
-            ).xpath('//div[@class="overall-cell arc-progress"]')[0]
-        self.assertFalse(gauge.xpath(".//span[@class='overall-edge']"))
-        self.assertEqual(
-            gauge.xpath('.//circle[@class="on"]/@stroke-dasharray'),
-            [f"{draw.ARC_LENGTH * 99 / 100:.2f} 200"],
-        )
-
-        def overall_for(style, source):
-            with patch.object(draw, "OVERALL_PROGRESS", style):
-                doc = html.fromstring(draw.render_exploration_html(source))
-            return doc.xpath(f'//div[@class="overall-cell {style}-progress"]')[0]
-
-        partial = replace(view, regions=regions)
-        # "spine" fills the left spine upwards; "edge" fills the tile's top hairline.
-        spine = overall_for("spine", partial)
-        self.assertEqual(
-            spine.xpath('./span[@class="overall-spine"]/i/@style'), ["height:99%"]
-        )
-        edge = overall_for("edge", partial)
-        self.assertEqual(
-            edge.xpath('./span[@class="overall-edge"]/i/@style'), ["width:99%"]
-        )
-        # "chip" draws no bar: a chip on the figure's line names the state.
-        level = view.regions[0].levels[0]
-        unknown = replace(
-            view,
-            regions=(
-                replace(
-                    view.regions[0],
-                    levels=(
-                        replace(level, collections=(CollectionProgress(None, 5),) * 6),
-                    ),
-                ),
-            ),
-        )
-        for source, state, text in (
-            (partial, "short", "未收满"),
-            (build(), "full", "已收满"),
-            (unknown, "unknown", "数据不全"),
-        ):
-            chip = overall_for("chip", source)
-            self.assertEqual(
-                chip.xpath(f'./b/em[@class="overall-chip {state}"]/text()'), [text]
-            )
-            self.assertFalse(chip.xpath(".//i"))
-        self.assertEqual(
-            tiles[0].xpath('.//b[@class="stat-value"]//text()'), ["675", "/ 682"]
-        )
-        # The known part is still summed; the flag counts the cells left out.
-        self.assertEqual(
-            tiles[3].xpath('.//b[@class="stat-value"]//text()'), ["5", "/ 5", "?1"]
-        )
-        # No grey note lines under the values any more.
-        self.assertFalse(doc.xpath('//div[contains(@class,"stat-cell")]/i'))
-        self.assertIn(
-            "概况合计未计入 N 个数据不全的地区",
-            doc.xpath('//div[@class="legend"]')[0].text_content(),
-        )
-        plain = html.fromstring(draw.render_exploration_html(build()))
-        self.assertFalse(plain.xpath('//em[@class="flag"]'))
-        self.assertNotIn(
-            "未计入", plain.xpath('//div[@class="legend"]')[0].text_content()
-        )
-
-    def test_long_summary_sums_shrink_and_move_the_flag_to_its_own_line(self):
-        view = build()
-        done, rest = view.regions[0].levels[:2]
-        done = replace(
-            done,
-            collections=(CollectionProgress(1200, 1200), CollectionProgress(682, 682))
-            + done.collections[2:],
-        )
-        rest = replace(
-            rest,
-            collections=(CollectionProgress(None, 5), CollectionProgress(None, 3))
-            + rest.collections[2:],
-        )
-        regions = (replace(view.regions[0], levels=(done, rest)),)
-        doc = html.fromstring(
-            draw.render_exploration_html(replace(view, regions=regions))
-        )
-        tiles = doc.xpath('//div[starts-with(@class,"stat-cell")]')
-        # Nine digits with a flag: smaller figures, flag on its own line.
-        self.assertEqual(tiles[0].get("class"), "stat-cell compact stacked")
-        self.assertEqual(
-            tiles[0].xpath('./span[@class="stat-flags"]/em/text()'), ["?1"]
-        )
-        self.assertFalse(tiles[0].xpath('.//b[@class="stat-value"]/em'))
-        # Seven digits: smaller figures, flag still beside them.
-        self.assertEqual(tiles[1].get("class"), "stat-cell compact")
-        self.assertEqual(
-            tiles[1].xpath('.//b[@class="stat-value"]//text()'),
-            ["682", "/ 682", "?1"],
-        )
-        # Short sums keep the regular size.
-        self.assertEqual(
-            [tile.get("class") for tile in tiles[2:]], ["stat-cell"] * 4
-        )
-
-    def test_html_escapes_identity_and_region_names(self):
-        view = replace(
-            build(),
-            nickname='<script>alert("x")</script>',
-            uid='<img src="x">',
-            version="<iframe>",
-            regions=(
-                ExplorationRegion(
-                    "x",
-                    "<b>地区</b>",
-                    (replace(build().regions[0].levels[0], name="<b>地区</b>"),),
-                ),
-            ),
-        )
-        doc = html.fromstring(draw.render_exploration_html(view))
-        self.assertFalse(doc.xpath("//script|//iframe|//img[@src='x']"))
-        self.assertIn("<b>地区</b>", doc.text_content())
-        self.assertEqual(
-            doc.xpath('//span[@class="group-name"]//text()'),
-            ["<b>地区</b>", "1 个地区"],
-        )
-        self.assertIn("V<iframe>", doc.text_content())
-
-    def test_pagination_keeps_all_rows_and_empty_regions(self):
-        original = build()
-        rows = tuple(
-            replace(original.regions[0].levels[0], level_id=str(i), name=f"区域{i}")
-            for i in range(75)
-        )
-        view = replace(
-            original,
-            regions=(
-                ExplorationRegion("future", "未来", rows),
-                ExplorationRegion("empty", "未解锁", ()),
-            ),
-        )
-        pages = draw.paginate_exploration(view)
-        self.assertEqual(len(pages), 4)
-        self.assertEqual(
-            [
-                row.level_id
-                for page in pages
-                for region in page.regions
-                for row in region.levels
-            ],
-            [str(i) for i in range(75)],
-        )
-        self.assertEqual(pages[-1].regions[-1].name, "未解锁")
-        self.assertTrue(all(page.level_count <= 24 for page in pages))
-        self.assertEqual(len(draw.paginate_exploration(replace(view, regions=()))), 1)
-        last_page = html.fromstring(
-            draw.render_exploration_html(pages[-1], page_number=4, page_count=4)
-        )
-        self.assertIn("未解锁暂无地区明细", last_page.text_content())
-        badge = last_page.xpath('//span[@class="version-label"]')[0]
-        self.assertEqual(badge.text_content(), "版本未知")
-        self.assertEqual(
-            last_page.xpath('//span[@class="page-label"]/text()'), ["04 / 04"]
-        )
-        self.assertEqual(
-            last_page.xpath('//span[@class="overall-label"]/text()'), ["本页收集度"]
-        )
-        # Regions without a theme colour fall back to the signature yellow.
-        self.assertEqual(
-            last_page.xpath("//tbody/@style"), ["--region-color:#ffd000"] * 2
-        )
-
-
 class ExplorationVersionTests(unittest.IsolatedAsyncioTestCase):
     async def test_manifest_game_version_and_missing_or_invalid_labels(self):
         for latest, expected in (
@@ -644,7 +365,7 @@ class ExplorationVersionTests(unittest.IsolatedAsyncioTestCase):
 class ExplorationAsyncTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         artwork = patch.object(
-            draw, "fetch_exploration_thumbnails", AsyncMock(return_value={})
+            card, "fetch_exploration_thumbnails", AsyncMock(return_value={})
         )
         artwork.start()
         self.addCleanup(artwork.stop)
@@ -717,6 +438,37 @@ class ExplorationAsyncTests(unittest.IsolatedAsyncioTestCase):
                 )
         return session, store, fetch, render, send
 
+    async def test_packaged_artwork_is_read_off_event_loop(self):
+        # 清单与地区 PNG 都是本地同步读取（带缓存，进程首次查询才真读）；
+        # 建视图与配官方缩略图都要放在线程里，不能占住事件循环。
+        loop_thread = threading.get_ident()
+        reads = []
+
+        class SpyPath(type(artwork.ARTWORK_DIR)):
+            def read_text(self, *args, **kwargs):
+                reads.append(threading.get_ident())
+                return super().read_text(*args, **kwargs)
+
+            def read_bytes(self):
+                reads.append(threading.get_ident())
+                return super().read_bytes()
+
+        def clear():
+            for cached in (artwork.artwork_manifest, artwork.artwork_levels, artwork.artwork_url):
+                cached.cache_clear()
+
+        clear()
+        self.addCleanup(clear)
+        with patch.object(artwork, "ARTWORK_DIR", SpyPath(artwork.ARTWORK_DIR)):
+            _, _, _, render, _ = await self.run_command()
+            self.assertTrue(reads)  # the view build loaded the manifest
+            before = len(reads)
+            with patch.object(thumbnails, "fetch_json", AsyncMock()):
+                result = await thumbnails.fetch_exploration_thumbnails(render.await_args.args[0])
+        self.assertTrue(result)
+        self.assertGreater(len(reads), before)  # the official thumbnails loaded PNGs
+        self.assertNotIn(loop_thread, reads)
+
     async def test_full_dispatch_uses_primary_account_and_one_detail_fetch(self):
         _, store, fetch, render, send = await self.run_command()
         store.resolve_role.assert_called_once_with("caller", "")
@@ -788,36 +540,6 @@ class ExplorationAsyncTests(unittest.IsolatedAsyncioTestCase):
         _, _, _, render, _ = await self.run_command(game_version="")
         render.assert_awaited_once()
         self.assertEqual(render.await_args.args[0].version, "")
-
-    async def test_height_limit_retries_with_smaller_pages_without_dropping_rows(self):
-        view = build()
-        capture = AsyncMock(
-            side_effect=[
-                RuntimeError("Screenshot element height 13000 exceeds limit 12000"),
-                b"p1",
-                b"p2",
-            ]
-        )
-        with patch.object(draw, "_draw_gallery_catalog", capture):
-            result = await draw.draw_exploration_cards(view)
-        self.assertEqual(result, (b"p1", b"p2"))
-        docs = [
-            html.fromstring(call.args[0].html) for call in capture.await_args_list[1:]
-        ]
-        self.assertEqual(sum(len(doc.xpath(DATA_ROWS)) for doc in docs), 13)
-        self.assertTrue(all(doc.xpath('//tr[@class="group"]') for doc in docs))
-
-    async def test_non_height_render_errors_are_not_hidden(self):
-        with (
-            patch.object(
-                draw,
-                "_draw_gallery_catalog",
-                AsyncMock(side_effect=RuntimeError("browser disconnected")),
-            ) as capture,
-            self.assertRaisesRegex(RuntimeError, "browser disconnected"),
-        ):
-            await draw.draw_exploration_cards(build())
-        capture.assert_awaited_once()
 
 
 class ExplorationThumbnailTests(unittest.TestCase):
@@ -923,30 +645,21 @@ class ExplorationThumbnailTests(unittest.TestCase):
         files["https://evil.test/map02_lv006_1_1.png"] = {}
         self.assertEqual(match_thumbnails(build(), tree, index), {})
 
-    def test_html_places_complete_art_before_name_and_missing_tile_falls_back(self):
+    def test_complete_art_is_stitched_and_a_missing_tile_falls_back(self):
+        from PIL import Image
+
         tree, index = self.metadata()
         view = build()
         thumbs = match_thumbnails(view, tree, index)
-        urls = {
-            tile.url: "data:image/png;base64,AA=="
-            for thumb in thumbs.values()
-            for tile in thumb.tiles
-        }
-        doc = html.fromstring(
-            draw.render_exploration_html(view, thumbnails=thumbs, assets=urls)
-        )
-        row = doc.xpath(DATA_ROWS)[4]
-        self.assertEqual(len(row.xpath(".//img")), 4)
-        self.assertEqual(
-            row.xpath('.//div[@class="area-name"]/span[last()]/span/text()'), ["藏剑谷"]
-        )
-        self.assertEqual(len(doc.xpath(DATA_ROWS)), 13)
-        urls.pop(next(iter(urls)))
-        doc = html.fromstring(
-            draw.render_exploration_html(view, thumbnails=thumbs, assets=urls)
-        )
-        self.assertFalse(doc.xpath('//span[contains(@class,"map-thumb")]//img'))
-        self.assertEqual(len(doc.xpath('//span[contains(@class,"map-missing")]')), 13)
+        buffer = io.BytesIO()
+        Image.new("RGBA", (8, 8), (90, 90, 90, 255)).save(buffer, format="PNG")
+        contents = {tile.url: buffer.getvalue() for thumb in thumbs.values() for tile in thumb.tiles}
+        key = (view.regions[0].region_id, view.regions[0].levels[4].level_id)
+        art = card.prepare_art(thumbs, contents)
+        self.assertEqual(list(art.thumbnails), [key])
+        self.assertEqual(art.official, set())
+        contents.pop(next(iter(contents)))
+        self.assertEqual(card.prepare_art(thumbs, contents).thumbnails, {})
 
 
 class ExplorationThumbnailAsyncTests(unittest.IsolatedAsyncioTestCase):
@@ -1097,34 +810,6 @@ class ExplorationThumbnailAsyncTests(unittest.IsolatedAsyncioTestCase):
             )
             fetch.assert_not_awaited()
 
-    async def test_prepared_html_uses_shared_resources_and_health_for_missing_tiles(
-        self,
-    ):
-        from plugins.endfield.rendering import cards
-        from plugins.endfield.rendering.health import track_render_health
-
-        view = build()
-        key = (view.regions[0].region_id, view.regions[0].levels[0].level_id)
-        thumb = MapThumbnail(1, 1, (MapTile("https://example.test/map.png", 0, 0),))
-        with (
-            patch.object(
-                cards, "fetch_many_resilient", AsyncMock(return_value=({}, {}))
-            ),
-            patch.object(draw, "note_remote_assets", AsyncMock()),
-            track_render_health() as health,
-        ):
-            prepared = await draw.prepare_exploration_html(
-                view, thumbnails={key: thumb}
-            )
-            self.assertFalse(health.complete)
-            self.assertFalse(
-                html.fromstring(prepared.html).xpath(
-                    '//span[contains(@class,"map-thumb")]//img'
-                )
-            )
-            self.assertEqual(prepared.resources, {})
-
-
 class ExplorationOfficialArtworkTests(unittest.TestCase):
     def test_packaged_images_keep_source_hashes_and_all_six_headers(self):
         from plugins.endfield.account.exploration.artwork import (
@@ -1143,15 +828,17 @@ class ExplorationOfficialArtworkTests(unittest.TestCase):
                     hashlib.sha256((ARTWORK_DIR / filename).read_bytes()).hexdigest(),
                     info["sha256"],
                 )
-        doc = html.fromstring(draw.render_exploration_html(build()))
-        # Six in the summary, then six in each of the two group heads.
-        self.assertEqual(len(doc.xpath('//img[@class="collection-icon"]')), 18)
-        self.assertTrue(
-            all(
-                node.get("src", "").startswith("data:image/png;base64,")
-                for node in doc.xpath('//img[@class="collection-icon"]')
-            )
-        )
+        # Six in the summary, then six in each of the two region bars, baked as PNG silhouettes.
+        doc = card.exploration_document(build()).to_dict()
+
+        def walk(node):
+            yield node
+            for child in node.get("children", ()):
+                yield from walk(child)
+
+        icons = [node for node in walk(doc["root"]) if node.get("type") == "Image"]
+        self.assertEqual(len(icons), 18)
+        self.assertTrue(all(node["src"].startswith("data:image/png;base64,") for node in icons))
 
 
 if __name__ == "__main__":

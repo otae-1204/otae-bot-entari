@@ -114,30 +114,28 @@ class HelpSpecTests(unittest.TestCase):
         self.assertNotEqual(base, edited)
         self.assertNotEqual(base, other_art)
 
-    def test_html_escapes_text_and_never_reaches_the_network(self):
+    def test_document_keeps_text_plain_and_uses_only_local_art(self):
         gallery = help_cards.load_gallery()
         page = help_cards.parse_page(_page(
             subtitle='<script>alert(1)</script>',
             columns=[[{"heading": "A&B", "access": "需绑定", "notes": ["<注>"],
                        "items": [{"cmd": "/x <y>", "desc": "说明", "badge": "仅私聊"}]}]],
         ))
-        document = help_cards.render_html(page, gallery.artworks["okhands"])
-        self.assertNotIn("<script>", document)
-        self.assertIn("&lt;script&gt;", document)
-        self.assertIn("/x &lt;y&gt;", document)
-        self.assertIn('class="badge">仅私聊<', document)
-        self.assertIn("object-position:50.0% 20.0%", document)
+        art = gallery.artworks["okhands"]
+        document = json.dumps(help_cards.page_document(page, art).to_dict(), ensure_ascii=False)
+        for shown in ("<script>alert(1)</script>", "/x <y>", "仅私聊", "A&B", "<注>", '"focus": {"x": 0.5, "y": 0.2}'):
+            self.assertIn(shown, document)
+        self.assertIn(f'"src": "/{art.path.relative_to(help_cards.PROJECT_ROOT).as_posix()}"', document)
         self.assertNotIn("http://", document)
         self.assertNotIn("https://", document)
+        self.assertNotIn("file:", document)
 
     def test_layout_problems_are_reported(self):
         theme = help_cards.HelpTheme()
-        good = {"width": theme.page_width, "height": 900, "escaped": [], "titleClear": True,
-                "footClear": True, "fontsLoaded": True, "brokenImages": [], "externalRequests": []}
+        good = {"width": theme.page_width, "height": 900}
         self.assertEqual(help_cards.layout_problems(good, theme), [])
-        bad = dict(good, escaped=["/ef 很长"], footClear=False, fontsLoaded=False,
-                   height=theme.max_height + 1, brokenImages=["okhands"])
-        self.assertEqual(len(help_cards.layout_problems(bad, theme)), 5)
+        bad = dict(good, width=theme.page_width + 1, height=theme.max_height + 1)
+        self.assertEqual(len(help_cards.layout_problems(bad, theme)), 2)
 
     def test_gallery_rejects_bad_entries(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -357,19 +355,17 @@ class SharedFrameTests(unittest.TestCase):
         from plugins.changelog import presentation as changelog_views
         from plugins.changelog import rendering as changelog_rendering
 
-        theme = help_cards.HelpTheme()
         art = art_frame.shared_gallery().artworks["cafe"]
-        help_html = help_cards.render_html(help_cards.load_pages()[0], art, theme)
-        changelog_html = changelog_rendering.page_html(changelog_views.help_pages()[0], art)
-        self.assertIn(art_frame.frame_css(theme, art), help_html)
-        self.assertIn(
-            art_frame.frame_css(theme, art, min_card_height=changelog_rendering.MIN_CARD_HEIGHT),
-            changelog_html,
-        )
-        standee = f'<div class="window"><img alt="cafe" src="{art.path.resolve().as_uri()}"></div>'
-        self.assertIn(standee, help_html)
-        self.assertIn(standee, changelog_html)
+        help_doc = help_cards.page_document(help_cards.load_pages()[0], art).to_dict()
+        changelog_doc = art_card.card_document(changelog_rendering.to_card(changelog_views.help_pages()[0]), art).to_dict()
 
+        def frame(document):
+            banner, card = document["root"]["children"]
+            return banner["background"], card["background"][0], card["style"]["border"], card["children"][1]
+
+        self.assertEqual(frame(help_doc), frame(changelog_doc))
+        window = frame(help_doc)[3]
+        self.assertEqual(window["background"][0]["src"], "/" + art.path.relative_to(help_cards.PROJECT_ROOT).as_posix())
 
 if __name__ == "__main__":
     unittest.main()

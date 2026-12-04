@@ -74,11 +74,6 @@ def i18n_loaded_path() -> str | None:
     return _i18n_loaded_path
 
 
-def i18n_loaded_request_path() -> str | None:
-    """Kept for callers of the old refresh-token paths; table reads no longer carry one."""
-    return _i18n_loaded_path
-
-
 def i18n_process_warm() -> bool:
     return _i18n_loaded_path is not None
 

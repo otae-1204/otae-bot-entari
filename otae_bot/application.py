@@ -16,6 +16,7 @@ from otae_bot.infrastructure.loop_watchdog import (
     start_loop_watchdog,
 )
 from otae_bot.infrastructure.recent_alerts import install_recent_alerts
+from otae_bot.infrastructure.rendering.afterglow import probe_render_server
 from otae_bot.lifecycle import acquire_run_lock, close_shared_resources
 from otae_bot.pipeline.command_input import install_command_input_normalizers
 from otae_bot.pipeline.feature_gate import install_group_feature_gates
@@ -57,6 +58,8 @@ def create_app() -> EventLoginEntari:
     install_group_feature_gates()
     install_command_usage_recorders()
     listen(Startup)(start_loop_watchdog)
+    # The render-server is a separate long-lived process: a missing one only costs a warning.
+    listen(Startup)(probe_render_server)
     listen(Cleanup)(close_loop_watchdog)
     listen(Cleanup)(close_shared_resources)
     listen(Cleanup)(close_command_usage)

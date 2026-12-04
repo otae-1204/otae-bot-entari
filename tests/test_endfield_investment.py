@@ -2,12 +2,9 @@ from __future__ import annotations
 
 from fractions import Fraction
 from hashlib import md5
-from dataclasses import replace
 import unittest
 
 from plugins.endfield.account.detail.names import AccountDetailNameMap
-from plugins.endfield.account.investment.draw import _render_detail_html, _render_summary_html
-from plugins.endfield.account.investment.models import InvestmentResourceView
 from plugins.endfield.account.investment.service import (
     InvestmentCatalog,
     _CharacterSpec,
@@ -139,7 +136,14 @@ class InvestmentCalculationTests(unittest.TestCase):
         self.assertEqual(view.equipped_weapon_count, 1)
         self.assertEqual(view.character_exp, 30)
         self.assertEqual(view.weapon_exp, 50)
-        self.assertEqual(view.resources[0].item_id, "item_gold")
+        # 折金票 sits in the stat block (view.gold), not again among the materials.
+        self.assertGreater(view.gold, 0)
+        self.assertNotIn("item_gold", {item.item_id for item in view.resources})
+        self.assertEqual(
+            [(category.label, category.note) for category in view.categories],
+            [("干员升级", "等级经验与折金票"), ("干员突破 / 成长节点", "精英化与天赋、基建节点"),
+             ("技能升级", "技能等级与专精"), ("武器升级", "武器经验与折金票"), ("武器突破", "突破材料与折金票")],
+        )
         resource_counts = {item.item_id: item.count for item in view.resources}
         self.assertEqual(resource_counts["mat_break"], 2)
         self.assertEqual(resource_counts["mat_passive"], 5)
@@ -416,33 +420,3 @@ class InvestmentCalculationTests(unittest.TestCase):
         self.assertIs(spec.nodes[md5(spaceship_id.encode()).hexdigest()], spec.nodes[spaceship_id])
 
 
-class InvestmentRenderTests(unittest.TestCase):
-    def test_resource_tile_shows_per_item_rate(self):
-        view = build_account_investment_view(
-            {"base": {"name": "璐﹀彿"}, "chars": []}, uid="****1234", catalog=_catalog()
-        )
-        view = replace(
-            view,
-            resources=(
-                InvestmentResourceView(
-                    "item_char_skill_specialize_1",
-                    "超距辉映管",
-                    6,
-                    stamina_cost=40 / 3,
-                ),
-            ),
-        )
-        detail = _render_detail_html(view, {})
-        self.assertIn("13.3 理智/个", detail)
-        self.assertNotIn("80.0 理智/份", detail)
-
-    def test_both_cards_keep_materials_and_coverage_note(self):
-        view = build_account_investment_view(
-            {"base": {"name": "账号"}, "chars": []}, uid="****1234", catalog=_catalog()
-        )
-        summary = _render_summary_html(view, {})
-        detail = _render_detail_html(view, {})
-        self.assertIn("账号养成统计", summary)
-        self.assertIn("材料明细 / 干员排行", detail)
-        self.assertIn("当前档案没有可展示的资源投入", detail)
-        self.assertIn("当前档案可见养成投入", summary)

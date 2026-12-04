@@ -52,13 +52,3 @@ class PlayerData(TypedDict):
     description: str
     recent_2_week_play_time: str
     game_data: List[GameData]
-
-
-class DrawPlayerStatusData(TypedDict):
-    game_name: str
-    game_time: str
-    last_play_time: str
-    game_header: bytes
-    achievements: List[Achievements]
-    completed_achievement_number: int
-    total_achievement_number: int

@@ -111,8 +111,14 @@ def _kind_for(item: CurrencyLogItem) -> str:
 
 
 def aggregate_currency_logs(
-    items: Iterable[CurrencyLogItem], currency_type: int
+    items: Iterable[CurrencyLogItem], currency_type: int, *, change_type: int = 0
 ) -> CurrencyLogSummary:
+    """Totals for one resource.
+
+    ``change_type`` is the 获取 / 消耗 filter the records were selected with. Unfiltered, the net change is the
+    balance difference across the records; filtered, the balances still carry the other type's changes, so
+    the net change is the filtered records' 获取 − 消耗.
+    """
     ordered = tuple(
         sorted(
             (item for item in items if item.currency_type == currency_type),
@@ -147,7 +153,10 @@ def aggregate_currency_logs(
     if ordered:
         opening = ordered[0].after - signed_delta(ordered[0])
         closing = ordered[-1].after
-    net = closing - opening if opening is not None and closing is not None else gained - consumed
+    if int(change_type) in {1, 2} or opening is None or closing is None:
+        net = gained - consumed
+    else:
+        net = closing - opening
     reason_rows = tuple(
         CurrencyReasonSummary(
             reason_code=str(row["reason_code"]),

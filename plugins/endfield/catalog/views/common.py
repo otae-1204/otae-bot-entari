@@ -154,8 +154,17 @@ def _substitute_placeholders(text: Any, values: Any) -> str:
     return re.sub(r"\{([^{}]+)\}", replace, text)
 
 
+#: Inline element icons in term texts (「冻结 = 其他法术附着（<image=…fire>/<image=…cryst>/…）」): the element's
+#: name takes the icon's place, so the sentence keeps its meaning once images are stripped.
+_ELEMENT_IMAGE_RE = re.compile(
+    r'<image="BuffIcon/icon_(?:energy_fusion|infliction)_(fire|cryst|pulse|nature|natural|phy|physical)"[^>]*>'
+)
+_ELEMENT_IMAGE_NAMES = {"fire": "灼热", "cryst": "寒冷", "pulse": "电磁", "nature": "自然", "natural": "自然",
+                        "phy": "物理", "physical": "物理"}
+
+
 def _clean_fz_rich_text(value: Any) -> str:
-    text = str(value or "")
+    text = _ELEMENT_IMAGE_RE.sub(lambda match: _ELEMENT_IMAGE_NAMES[match.group(1)], str(value or ""))
     protected: list[str] = []
 
     def protect(match: re.Match[str]) -> str:

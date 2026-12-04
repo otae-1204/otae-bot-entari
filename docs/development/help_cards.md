@@ -12,7 +12,7 @@
 | `scripts/render/render_help_cards.py` | 命令行：出图、校验、写入正式资源、检查是否过期 |
 | `otae_bot/infrastructure/rendering/help_runtime.py` | 运行时按比例挑插画、出图并缓存到 `data/cache/help-cards/` |
 | `otae_bot/infrastructure/rendering/help_images.py` | 比例与可见度的几何计算 |
-| `assets/image/help/<file>.png` | 每页的静态回退图（无浏览器时使用） |
+| `assets/image/help/<file>.png` | 每页的静态回退图（render-server 不可用时使用） |
 
 ## 版式
 
@@ -42,10 +42,10 @@
 
 挑中的插画第一次发送时现场渲染，结果连同 spec 摘要一起写进 `data/cache/help-cards/<页面>.<插画>.png`；
 之后命中缓存直接发送。摘要对不上（改了文案、换了插画或主题参数）会自动重渲染。
-渲染走 `screenshot_web_element`，字体与插画都是本地 `file://` 路径，由浏览器直接读取，页面不访问网络，出图与离线管线逐像素一致。（以前字体经 `BrowserResource` 拦截注入，每张多花约 0.7 秒，出图完全相同，已去掉。）
+渲染走 Afterglow render-server（`help_cards.render_page`，见 [render_server.md](../operations/render_server.md)）：面板是 Afterglow 节点，插画以 `/assets/image/help/art/…` 交给 render-server 从仓库根读取，不访问网络，出图与离线管线一致。
 写入缓存前只给 PNG 加上 spec 摘要，不再用 `optimize=True` 重新压缩：那一步只省约 6% 体积，却让每张多花近 2 秒。
 同一张图并发只渲染一次。缓存目录由 `entari.yml` 的 `otae.help_cache_path` 指定。
-渲染不可用时（没有浏览器）回退到仓库里的静态回退图。
+渲染不可用时（render-server 没起来或出错）回退到仓库里的静态回退图。
 
 ## 添加插画
 
@@ -104,22 +104,17 @@
 
 ## 出图
 
-在项目根目录运行（需要已安装 Playwright Chromium，或本机的 Chrome/Edge）：
+在项目根目录运行（需要 render-server 在 `otae.render.url` 上运行）：
 
 ```powershell
 .venv/Scripts/python.exe scripts/render/render_help_cards.py --stress          # 全部页面出图到 data/help/previews 并校验
 .venv/Scripts/python.exe scripts/render/render_help_cards.py --page endfield   # 只出某几页，可重复
 .venv/Scripts/python.exe scripts/render/render_help_cards.py --write           # 校验全部通过后写入 assets/image/help
-.venv/Scripts/python.exe scripts/render/render_help_cards.py --check           # 不开浏览器，只列出过期、缺失或多余的图片
+.venv/Scripts/python.exe scripts/render/render_help_cards.py --check           # 不出图，只列出过期、缺失或多余的图片
 ```
 
-`data/help/previews/` 保存每张图的 HTML、PNG 和 `validation.json`，这些预览和校验产物不纳入 Git；通过 `--write` 发布的正式图片仍位于 `assets/image/help/`。校验在浏览器实际排版后进行，检查：
-
-- 文字是否超出所在面板或标题条；
-- 标题和副标题是否撞上标题条右侧的圆点装饰；
-- 面板注释是否压住正文；
-- 字体、插画是否加载成功，页面是否试图访问网络；
-- 宽度是否等于主题宽度、高度是否超过 `HelpTheme.max_height`。
+`data/help/previews/` 保存每张图的 PNG 和 `validation.json`，这些预览和校验产物不纳入 Git；通过 `--write` 发布的正式图片仍位于 `assets/image/help/`。校验检查出图宽度是否等于主题宽度、高度是否超过 `HelpTheme.max_height`。
+文字不会溢出：标题与副标题限一行（超长截断加省略号，并限宽避开右侧圆点装饰），面板文字在各自栏宽内换行，注释排在正文之后。
 
 `--stress` 会给每页额外加一个超长命令、超长说明和超长备注的分区再校验一遍，但不会写入正式资源。
 任何一张图校验失败都不会写入 `assets/`。全量 `--write` 还会清理 `assets/image/help/variants/` 下的历史变体图。
@@ -130,7 +125,7 @@
 `HelpTheme` 参数和 `TEMPLATE_VERSION` 计算得出。`tests/test_help_cards.py` 会逐张比对：
 只改了配置或插画却没重新出图时，测试会失败并提示重新运行 `--write`。
 运行时缓存用同一个摘要判断是否需要重渲染。
-修改 `help_cards.py` 里的 HTML/CSS 后，要把 `TEMPLATE_VERSION` 加一再出图。
+修改 `help_cards.py` 里的面板（`page_panel`）或外框后，要把 `TEMPLATE_VERSION` 加一再出图。
 
 ## 修改帮助文案时
 
@@ -147,7 +142,8 @@
 - 选图：`art_frame.candidates(高度, 图库, 主题)`，立绘窗门槛与 help 相同；高度未知时给整个图库。
   高度要渲染后才知道的卡片（如更新日志），先随机挑一张出图，量出高度后不合格再重挑重出，
   见 `plugins/changelog/rendering.py`。
-- 渲染：一般直接用 `art_card.render_card(ArtCard(标题, 副标题, 面板 HTML, css))`，它负责离线文档、CSP、随机插画和按高度重挑，见 `docs/features/status_and_usage_stats.md`。
-- 外框：`font_face_css(主题)` + `frame_css(主题, 插画, min_card_height=…)` 放进 `<style>`，
-  页面用 `frame_body(标题, subtitle_html(副标题), 插画, 面板内容, 主题)` 生成；截图选择器为 `.page`。
-  卡片只写面板内容和它的样式，类名加自己的前缀，避免和外框的 `.page`、`.card`、`.panel` 等冲突。
+- 渲染：一般直接用 `art_card.render_card(ArtCard(标题, 副标题, panel=面板节点))`，它负责套外框、随机插画和按高度重挑，见 `docs/features/status_and_usage_stats.md`。
+- 外框：`art_frame.frame_document(标题, 副标题, 插画, 面板节点, 主题, min_card_height=…)` 生成 Afterglow 文档，
+  主题 `art_frame.afterglow_theme()`（`art_theme.json`）、`afterglow_profile()`，经 render-server 出图。
+- 面板：用 Afterglow 节点写，常用部件在 `art_panel.py`（统计条、小节标题、状态行与徽标、标签、计量条、SVG 柱状图、
+  双栏、页脚）；行高用 `art_panel.line_height(像素, 字号)`，渲染器会把每行行高向上取整。

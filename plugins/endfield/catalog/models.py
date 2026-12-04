@@ -54,6 +54,56 @@ class TermStyleView:
 
 
 @dataclass(slots=True)
+class SkillMetricRow:
+    """One row of a skill's value table: a value per level column (``LEVEL_COLUMNS``)."""
+
+    name: str
+    values: list[str]
+    #: Index into ``SkillDetailView.forms``; -1 for a value every form shares.
+    form: int = -1
+    #: A cooldown: the smallest value is the best one.
+    cooldown: bool = False
+
+
+@dataclass(slots=True)
+class SkillFormView:
+    """A skill form (``conditionId`` of the skill group, e.g. 诀's 阵诀·智 / 阵诀·意)."""
+
+    condition_id: str
+    name: str
+    icon_id: str = ""
+    description: str = ""
+
+
+@dataclass(slots=True)
+class SkillDetailView:
+    skill_id: str
+    title: str
+    category: str
+    icon_id: str = ""
+    #: Rich text with its original line breaks and ``- `` list items.
+    description: str = ""
+    #: Fixed values of the card head, e.g. ``("技力消耗", "100")``.
+    header_specs: list[tuple[str, str]] = field(default_factory=list)
+    #: Every value in the official order; same-named values of different forms stay apart.
+    metrics: list[SkillMetricRow] = field(default_factory=list)
+    forms: list[SkillFormView] = field(default_factory=list)
+    icon_fallbacks: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
+class OperatorDetailView:
+    """The detail card's own data (AKEData): skills by form. Talent and potential text (with its line breaks)
+    is on ``OperatorView.talents / potentials``."""
+
+    skills: list[SkillDetailView] = field(default_factory=list)
+    main_attribute: str = ""
+    sub_attribute: str = ""
+    #: Column labels of the value tables (other sources may show other levels than Lv9–M3).
+    level_labels: list[str] = field(default_factory=lambda: [label for _, label in LEVEL_COLUMNS])
+
+
+@dataclass(slots=True)
 class OperatorView:
     name: str
     slug: str
@@ -75,6 +125,8 @@ class OperatorView:
     term_styles: dict[str, TermStyleView] = field(default_factory=dict)
     source_version: str = ""
     source_name: str = ""
+    #: AKEData only: the detail card's per-form skill data (other sources leave it empty).
+    detail: OperatorDetailView | None = None
 
 
 @dataclass(slots=True)
@@ -88,6 +140,7 @@ class WeaponSkillView:
     title: str
     description: str = ""
     levels: list[WeaponSkillLevelView] = field(default_factory=list)
+    skill_id: str = ""                 # SkillPatchTable id: ``sk_wpn_*`` is the weapon's own (专精) skill
 
 
 @dataclass(slots=True)
@@ -101,6 +154,8 @@ class WeaponView:
     rarity: int = 0
     weapon_type: str = "未知武器"
     operator_names: list[str] = field(default_factory=list)
+    operators: list[tuple[str, str]] = field(default_factory=list)   # (character id, name), recommendation order
+    atk_levels: list[tuple[int, int]] = field(default_factory=list)  # (weapon level, base attack), every level
     max_level: int = 0
     max_atk: int | str = "--"
     icon_url: str = ""
@@ -125,6 +180,8 @@ class OperatorCatalogItemView:
     element_icon_url: str = ""
     profession_icon_url: str = ""
     weapon_type_icon_url: str = ""
+    #: added in the current minor version
+    is_new: bool = False
 
 
 @dataclass(slots=True)
@@ -169,6 +226,8 @@ class WeaponCatalogItemView:
     terms_main: list[str] = field(default_factory=list)
     terms_sub: list[str] = field(default_factory=list)
     terms_skill: list[str] = field(default_factory=list)
+    #: added in the current minor version
+    is_new: bool = False
 
 
 @dataclass(slots=True)
@@ -194,6 +253,7 @@ class EquipmentStatView:
     value: str
     values: list[str] = field(default_factory=list)
     icon_key: str = ""
+    is_base: bool = False              # the base 防御力 line: not forged, shown in the header
 
 
 @dataclass(slots=True)
@@ -202,6 +262,8 @@ class EquipmentPieceView:
     slot_type: str = "装备"
     icon_url: str = ""
     equipment_id: str = ""
+    rarity: int = 0
+    stat_labels: list[str] = field(default_factory=list)   # its forge stats, for the small icons
 
 
 @dataclass(slots=True)
@@ -248,6 +310,8 @@ class EquipmentCatalogItemView:
     attributes: list[EquipmentCatalogAttributeView] = field(default_factory=list)
     main_attribute: str = ""
     sub_attribute: str = ""
+    #: added in the current minor version
+    is_new: bool = False
 
 
 @dataclass(slots=True)
@@ -287,6 +351,8 @@ class LoadoutEquipmentView:
     equipment_id: str = ""
     suit_name: str = ""
     stats: list[EquipmentStatView] = field(default_factory=list)
+    #: each stat's forge level, aligned with ``stats`` (``None``: a line that isn't forged)
+    stat_forges: list[int | None] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -324,6 +390,12 @@ class LoadoutView:
     main_attribute: str
     sub_attribute: str
     weapon_type: str
+    #: the weapon's base attack at its level
+    weapon_attack: int = 0
+    #: (name, level) of each weapon skill as applied
+    weapon_skills: list[tuple[str, int]] = field(default_factory=list)
+    #: (suit name, pieces required) of each suit whose set effect is active
+    active_suits: list[tuple[str, int]] = field(default_factory=list)
     operator_icon_url: str = ""
     weapon_icon_url: str = ""
     operator_id: str = ""

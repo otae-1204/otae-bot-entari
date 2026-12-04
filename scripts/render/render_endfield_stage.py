@@ -1,24 +1,39 @@
+"""Render Endfield stage cards (catalog, detail, overview) from live AKEData.
+
+Usage: .venv/bin/python scripts/render/render_endfield_stage.py [罗丹 ...] [--variant 四级] [--overview] [--catalog]
+
+Needs the network and the render-server. plugins/endfield is loaded as a stand-alone package: its __init__ would
+open the account store.
+"""
+
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib
 import json
 import sys
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+PACKAGE = "endfield_stage_render"
+package = types.ModuleType(PACKAGE)
+package.__path__ = [str(ROOT / "plugins/endfield")]
+sys.modules[PACKAGE] = package
+WarfarinClient = importlib.import_module(f"{PACKAGE}.providers.warfarin").WarfarinClient
+score_candidate = importlib.import_module(f"{PACKAGE}.catalog.commands").score_candidate
+draw_stage_catalog_cards = importlib.import_module(f"{PACKAGE}.rendering.stage_catalog").draw_stage_catalog_cards
+draw_stage_card = importlib.import_module(f"{PACKAGE}.rendering.stage_detail").draw_stage_card
+EndfieldStageService = importlib.import_module(f"{PACKAGE}.stages.service").EndfieldStageService
 
-from plugins.endfield.providers.warfarin import WarfarinClient
-from plugins.endfield.catalog.commands import score_candidate
-from plugins.endfield.stages.draw import draw_stage_card, draw_stage_catalog_cards
-from plugins.endfield.stages.service import EndfieldStageService
 from otae_bot.infrastructure.http.client import close_http_client
-from otae_bot.infrastructure.rendering.browser import close_browser
+from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Render Endfield stage cards from live FZ Wiki data.")
+    parser = argparse.ArgumentParser(description="Render Endfield stage cards from live AKEData.")
     parser.add_argument("stage", nargs="*", help="Stage names; empty renders the catalog only.")
     parser.add_argument("--variant", default="", help="Variant selector for the first stage.")
     parser.add_argument("--overview", action="store_true", help="Render the overview card instead.")
@@ -80,7 +95,7 @@ async def async_main() -> None:
         print(json.dumps({"ok": True, "outputs": outputs}, ensure_ascii=False, indent=2))
     finally:
         await close_http_client()
-        await close_browser()
+        await close_render_client()
 
 
 if __name__ == "__main__":

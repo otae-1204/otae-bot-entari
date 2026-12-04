@@ -512,10 +512,13 @@ def _dynamic_has_content(item: dict[str, Any]) -> bool:
     description = card.description.strip()
     if description in {"-", "--", "—"}:
         description = ""
+    forward = card.forward
     return bool(
         card.cover_url.strip()
         or description
         or card.title not in {"", "发布了新动态", "Bilibili"}
+        # 转发的原文不再拼进 description，原动态有内容也算有内容。
+        or (forward is not None and bool(forward.title or forward.text or forward.cover_url))
     )
 
 

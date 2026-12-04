@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "id": "minecraft-biomes",
+  "tokens": {
+    "colors": {
+      "background": "#151c18",
+      "surface": "#1e2722",
+      "surfaceMuted": "#18201c",
+      "text": "#f4f8f5",
+      "textMuted": "#98a89e",
+      "border": "#2d3a32",
+      "primary": "#78e068",
+      "label": "#26332b",
+      "onLabel": "#ffffff",
+      "info": "#70f0ff",
+      "success": "#78e068",
+      "warning": "#f5ce5b",
+      "danger": "#f06e6e",
+      "chart1": "#78e068",
+      "chart2": "#f5ce5b",
+      "chart3": "#70f0ff",
+      "chart4": "#e89855",
+      "chart5": "#98a89e",
+      "chart6": "#f06e6e"
+    },
+    "spaces": {
+      "none": 0,
+      "xs": 4,
+      "sm": 8,
+      "md": 16,
+      "lg": 24,
+      "xl": 32
+    },
+    "radii": {
+      "none": 0,
+      "xs": 6,
+      "sm": 10,
+      "md": 14,
+      "lg": 18,
+      "xl": 22,
+      "full": 999
+    },
+    "shadows": {
+      "none": "none",
+      "panel": "none",
+      "head": "none",
+      "sm": "none",
+      "md": "none",
+      "lg": "none"
+    },
+    "fonts": {
+      "families": {
+        "body": "Minecraft AE",
+        "heading": "Minecraft AE",
+        "number": "Minecraft AE",
+        "mono": "Minecraft AE",
+        "code": "Minecraft AE"
+      },
+      "sizes": {
+        "xs": 16,
+        "sm": 16,
+        "md": 16,
+        "lg": 24,
+        "xl": 32
+      },
+      "weights": {
+        "normal": 400,
+        "medium": 400,
+        "bold": 400,
+        "heavy": 400
+      },
+      "lineHeights": {
+        "tight": 1.0,
+        "normal": 1.2,
+        "loose": 1.35
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@ renderer.  No real account, credential, or network call is involved.
 from __future__ import annotations
 
 import asyncio
+import re
 import base64
 import contextlib
 import hashlib
@@ -838,12 +839,6 @@ class ArknightsCipherTests(unittest.TestCase):
         self.assertIn("未配置", message)
         self.assertIn("ARKNIGHTS_CREDENTIAL_KEY", message)
 
-    def test_only_the_arknights_key_is_read(self):
-        source = (ROOT / "plugins/arknights/crypto.py").read_text(encoding="utf-8")
-        code = source.split('"""', 2)[2]  # skip the module docstring that explains why
-        self.assertNotIn("ENDFIELD_CREDENTIAL_KEY", code)
-        self.assertEqual(crypto.KEY_ENV_NAME, "ARKNIGHTS_CREDENTIAL_KEY")
-
 
 # -------------------------------------------------------------------- store
 
@@ -1360,49 +1355,35 @@ class ArknightsRendererTests(unittest.TestCase):
             generated_at="2026-01-01 00:00",
         )
 
-    def test_html_escapes_all_user_controlled_text(self):
-        html = cards_module.render_attendance_card_html(self._view())
-        self.assertNotIn("<script>", html)
-        self.assertIn("&lt;script&gt;", html)
-        self.assertIn("&amp; &lt;b&gt;", html)
-        self.assertIn("&lt;img src=", html)
-        self.assertIn("&quot;", html)
+    def _document(self, view=None) -> str:
+        attendance = sys.modules[f"{PACKAGE}.rendering.attendance"]
+        return attendance.attendance_document(view or self._view()).model_dump_json(by_alias=True)
 
-    def test_html_contains_no_remote_resources(self):
-        html = cards_module.render_attendance_card_html(self._view())
-        self.assertNotIn("http://", html)
-        self.assertNotIn("https://", html)
-        self.assertNotIn("evil.example", html)
-        from lxml import html as lxml_html
-        images = lxml_html.fromstring(html).findall('.//img')
-        self.assertEqual(len(images), 1)
-        self.assertEqual(images[0].get('src'), cards_module.reward_icon_url("合成玉"))
-        self.assertIn(cards_module._URL_PLACEHOLDER, html)
+    def test_user_controlled_text_stays_text(self):
+        # The Afterglow document carries text as data: markup in a nickname is shown, never interpreted.
+        texts = re.findall(r'"(?:content|text)":"((?:[^"\\]|\\.)*)"', self._document())
+        self.assertIn("<script>alert('x')</script>", texts)
+        self.assertIn("乙 & <b>", texts)
 
-    def test_html_renders_statuses_and_rewards(self):
-        html = cards_module.render_attendance_card_html(self._view())
-        self.assertIn("status-success", html)
-        self.assertIn("status-already", html)
-        self.assertIn("status-failed", html)
-        self.assertIn("合成玉", html)
-        self.assertIn("× 500", html)
-        self.assertIn("今日已签到，无需重复签到", html)
+    def test_document_contains_no_remote_resources(self):
+        document = self._document()
+        self.assertNotIn("http://", document)
+        self.assertNotIn("https://", document)
+        self.assertNotIn("evil.example", document)
+        sources = re.findall(r'"src":"([^"]*)"', document)
+        self.assertTrue(all(src.startswith("data:") for src in sources))
+        self.assertEqual(document.count('"alt":"合成玉"'), 1)
+        self.assertIn(cards_module._URL_PLACEHOLDER, document)
+
+    def test_document_renders_statuses_and_rewards(self):
+        document = self._document()
+        for expected in ("签到成功", "今日已签到", "签到失败", "合成玉", "× 500", "今日已签到，无需重复签到"):
+            self.assertIn(expected, document)
 
     def test_empty_roster_renders_a_placeholder(self):
-        html = cards_module.render_attendance_card_html(
-            models_module.AttendanceCardView(roles=(), generated_at="2026-01-01 00:00")
-        )
-        self.assertIn("没有可签到的角色", html)
+        document = self._document(models_module.AttendanceCardView(roles=(), generated_at="2026-01-01 00:00"))
+        self.assertIn("没有可签到的角色", document)
 
-    def test_long_roster_is_capped_with_a_notice(self):
-        roles = tuple(
-            models_module.AttendanceRoleView(nickname=f"角色{index}", uid="****0000")
-            for index in range(cards_module.MAX_CARD_ROWS + 5)
-        )
-        html = cards_module.render_attendance_card_html(
-            models_module.AttendanceCardView(roles=roles, generated_at="x")
-        )
-        self.assertIn(f"仅显示前 {cards_module.MAX_CARD_ROWS} 个角色", html)
 
     def test_text_report_is_the_full_fallback_and_masks_uids(self):
         text = models_module.format_attendance_report(self._view(), reveal_uid=False)

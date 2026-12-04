@@ -43,14 +43,6 @@ def _load_endfield_module(module_name: str):
         return _load_module(f"{pkg_name}.rendering.cards", "plugins/endfield/rendering/cards.py")
     if module_name == "service":
         return _load_module(f"{pkg_name}.catalog.service", "plugins/endfield/catalog/service.py")
-    if module_name == "version_calendar":
-        return _load_module(f"{pkg_name}.calendar.akedata", "plugins/endfield/calendar/akedata.py")
-    if module_name == "version_calendar_draw":
-        _load_endfield_module("version_calendar")
-        return _load_module(
-            f"{pkg_name}.calendar.draw",
-            "plugins/endfield/calendar/draw.py",
-        )
     if module_name == "official_calendar":
         return _load_module(
             f"{pkg_name}.calendar.official",
@@ -71,13 +63,15 @@ commands = _load_endfield_module("commands")
 models = sys.modules["endfield_for_test.catalog.models"]
 aliases = sys.modules["endfield_for_test.catalog.aliases"]
 
-render_operator_card_html = draw.render_operator_card_html
-render_weapon_card_html = draw.render_weapon_card_html
-render_equipment_card_html = draw.render_equipment_card_html
-render_equipment_catalog_card_html = draw.render_equipment_catalog_card_html
-render_operator_catalog_card_html = draw.render_operator_catalog_card_html
-render_weapon_catalog_card_html = draw.render_weapon_catalog_card_html
-render_loadout_card_html = draw.render_loadout_card_html
+operator_card = importlib.import_module("endfield_for_test.rendering.operator")
+
+
+def _document_text(document) -> str:
+    """An Afterglow document as JSON, inline images cut short."""
+    import json
+    import re
+
+    return re.sub(r'(data:[^,"]+,)[^"]*', r"\1…", json.dumps(document.to_dict(), ensure_ascii=False))
 LEVEL_COLUMNS = models.LEVEL_COLUMNS
 build_operator_view = service.build_operator_view
 build_weapon_view = service.build_weapon_view
@@ -681,100 +675,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertIn("/ef 版本日历", text)
         self.assertIn("/ef 日常", text)
 
-    def test_current_version_calendar_manifest_is_data_driven_and_complete(self):
-        calendar_module = _load_endfield_module("version_calendar")
-        calendar_draw = _load_endfield_module("version_calendar_draw")
-
-        calendar = calendar_module.load_calendar_manifest()
-        self.assertEqual((calendar.version, calendar.title), ("1.4", "向渊行"))
-        self.assertEqual(
-            {entry.section for entry in calendar.entries},
-            {"gacha", "claim", "region", "event", "gameplay"},
-        )
-        self.assertEqual(len(calendar.entries), 29)
-        self.assertIn("临渊望北", {entry.title for entry in calendar.entries})
-        self.assertIn("六方巧境", {entry.title for entry in calendar.entries})
-        self.assertFalse(hasattr(calendar, "image_path"))
-        self.assertEqual(
-            calendar_draw.HEADER_HEIGHT
-            + calendar_draw.AXIS_HEIGHT
-            + sum(
-                section.rows * section.row_height + calendar_draw.SECTION_GAP
-                for section in calendar.sections
-            )
-            + calendar_draw.FOOTER_HEIGHT,
-            calendar_draw.CALENDAR_HEIGHT,
-        )
-
-        rendered_html = calendar_draw.render_version_calendar_html(calendar)
-        self.assertIn('class="version-calendar"', rendered_html)
-        self.assertIn('data-section="gacha"', rendered_html)
-        self.assertIn('data-source-id="special_1_4_1"', rendered_html)
-        self.assertIn(">08.09</b>", rendered_html)
-
-    def test_version_calendar_hydrates_times_names_and_assets_from_akedata(self):
-        calendar_module = _load_endfield_module("version_calendar")
-        calendar = calendar_module.load_calendar_manifest()
-        version = calendar_module.AkeDataVersion("1.4-test", "public/test/TableCfg", "")
-        activities = {
-            "activity_char_trial_v1d4_1": {
-                "name": {"id": "activity-name"},
-                "timeId": "trial-time",
-                "tabImg": "activity_tab_character_trial_lizhiyan",
-            },
-        }
-        times = {
-            "trial-time": {
-                "timeRangeList": [
-                    {
-                        "openTime": "2026/07/17 12:00:00",
-                        "closeTime": "2026/08/08 04:00:00",
-                    }
-                ]
-            },
-            "pool-time": {
-                "timeRangeList": [
-                    {
-                        "openTime": "2026/07/18 12:00:00",
-                        "closeTime": "2026/08/07 04:00:00",
-                    }
-                ]
-            },
-        }
-        char_pools = {
-            "special_1_4_1": {
-                "name": {"id": "pool-name"},
-                "upCharIds": ["chr_0032_lizhiyan"],
-            }
-        }
-        texts = {
-            "activity-name": "作战演练",
-            "pool-name": "Ake 卡池名",
-        }
-
-        hydrated = calendar_module.hydrate_calendar_from_akedata(
-            calendar,
-            version,
-            activities,
-            times,
-            char_pools,
-            {},
-            texts,
-        )
-        trial = next(
-            entry
-            for entry in hydrated.entries
-            if entry.source_id == "activity_char_trial_v1d4_1"
-        )
-        pool = next(entry for entry in hydrated.entries if entry.source_id == "special_1_4_1")
-
-        self.assertEqual(hydrated.revision, "1.4-test")
-        self.assertEqual(trial.title, "诀")
-        self.assertEqual(trial.start_at, "2026-07-17T12:00:00+08:00")
-        self.assertIn("activity_tab_character_trial_lizhiyan.png", trial.art_url)
-        self.assertEqual(pool.title, "Ake 卡池名")
-        self.assertIn("icon_chr_0032_lizhiyan.png", pool.art_url)
-
     def test_official_calendar_discovers_current_zh_cn_asset_mapping(self):
         calendar_module = _load_endfield_module("official_calendar")
         homepage = (
@@ -830,15 +730,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertIn("margin-left: auto", rendered_html)
         self.assertIn("transform: translateX(-4px)", rendered_html)
         self.assertNotIn("PIL", rendered_html)
-
-    def test_plugin_tries_complete_ake_calendar_then_preserves_official_fallback(self):
-        source = (ROOT / "plugins/endfield/calendar/handlers.py").read_text(encoding="utf-8")
-
-        self.assertLess(source.index("calendar_source.current_ake_primary()"), source.index("official_calendar_source.current()"))
-        self.assertIn("official_calendar_source.current()", source)
-        self.assertIn("draw_official_version_calendar(official)", source)
-        self.assertIn("official calendar unavailable, use AkeData fallback", source)
-        self.assertIn("calendar_source.current()", source)
 
     def test_plugin_help_uses_endfield_help_image_with_text_fallback(self):
         source = (ROOT / "plugins/endfield/handlers.py").read_text(encoding="utf-8")
@@ -2060,6 +1951,8 @@ class EndfieldServiceTests(unittest.TestCase):
             [(row.label, row.value) for row in view.equipment[0].stats],
             [("力量", "10"), ("攻击力", "10")],
         )
+        # The hidden 防御力 line is forged too: each shown line keeps its own level.
+        self.assertEqual(view.equipment[0].stat_forges, [1, 3])
         self.assertEqual({row.key: row.value for row in view.primary_stats}["Def"], "50")
         self.assertEqual({row.key: row.value for row in view.ability_stats}["Str"], "40")
 
@@ -2121,6 +2014,69 @@ class EndfieldServiceTests(unittest.TestCase):
         view = build_fz_loadout_view(operator, weapon, [(equipment, 3, ())])
 
         self.assertEqual({row.key: row.value for row in view.ability_stats}["Str"], "1436")
+
+    def test_loadout_adds_flat_weapon_main_attribute_value(self):
+        # 「主能力值+{mainattr}」 is a flat value; read as a percentage it multiplied the ability by 133.
+        operator = _sample_loadout_operator()
+
+        def view_with(skills):
+            weapon = copy.deepcopy(_sample_loadout_weapon())
+            weapon["revision"]["contentJson"]["content"][0]["attrs"]["skills"]["skills"] = skills
+            return build_fz_loadout_view(operator, weapon, [])
+
+        flat = [
+            {
+                "name": "主能力提升·大",
+                "description": "主能力值<@ba.vup>+{mainattr}</>",
+                "zeroPotentialMaxLevel": 9,
+                "levels": [{"level": 9, "values": {"mainattr": 132}}],
+            }
+        ]
+        plain = {row.key: int(row.value) for row in view_with([]).ability_stats}
+        boosted = {row.key: int(row.value) for row in view_with(flat).ability_stats}
+        self.assertEqual(boosted["Str"] - plain["Str"], 132)
+        self.assertEqual(boosted["Will"], plain["Will"])
+
+    def test_loadout_merges_qualifying_fragments_into_their_effect(self):
+        weapon = copy.deepcopy(_sample_loadout_weapon())
+        weapon["revision"]["contentJson"]["content"][0]["attrs"]["skills"]["skills"] = [
+            {
+                "name": "测试技能",
+                "description": (
+                    "攻击力+{atk:0%}。击败敌人时，持续时间+{extra}秒。（最多+{cap}秒）。"
+                    "该效果每{cd}秒最多触发一次。<@ba.info>同名效果无法叠加。</>"
+                ),
+                "zeroPotentialMaxLevel": 9,
+                "levels": [{"level": 9, "values": {"atk": 0.1, "extra": 1, "cap": 7, "cd": 120}}],
+            }
+        ]
+        view = build_fz_loadout_view(_sample_loadout_operator(), weapon, [])
+        effects = [effect for effect in view.effects if "测试技能" in effect.source]
+        self.assertEqual(
+            [(effect.active, effect.description) for effect in effects],
+            [
+                (True, "攻击力+10%"),
+                (
+                    False,
+                    "击败敌人时，持续时间+1秒（最多+7秒）；该效果每120秒最多触发一次；"
+                    "<@ba.info>同名效果无法叠加</>",
+                ),
+            ],
+        )
+
+    def test_loadout_reports_weapon_skills_attack_and_active_suits(self):
+        suit = {"suitName": "测试套", "equipCnt": 3, "bonus": {"description": "", "levels": []}}
+        gears = []
+        for part in ("Body", "Hand", "EDC"):
+            equipment = _sample_loadout_equipment(part)
+            equipment["revision"]["contentJson"]["content"][0]["attrs"]["suit"] = suit
+            gears.append((equipment, 3, ()))
+        view = build_fz_loadout_view(_sample_loadout_operator(), _sample_loadout_weapon(), gears)
+        self.assertEqual(view.weapon_attack, 200)
+        self.assertEqual(view.weapon_skills, [("力量提升", 9), ("攻击提升", 9), ("条件效果", 5)])
+        self.assertEqual(view.active_suits, [("测试套", 3)])
+        two = build_fz_loadout_view(_sample_loadout_operator(), _sample_loadout_weapon(), gears[:2])
+        self.assertEqual(two.active_suits, [])
 
     def test_equipment_composite_fixed_values_ignore_incorrect_percent_flag(self):
         equipment = _sample_loadout_equipment("Hand")
@@ -2560,27 +2516,6 @@ class EndfieldServiceTests(unittest.TestCase):
             self.assertEqual(draw._equipment_attribute_icon_filename(label), filename)
             self.assertTrue((ROOT / "assets/image/endfield/equipment" / filename).is_file())
 
-    def test_loadout_card_html_shows_static_and_triggered_effects(self):
-        view = build_fz_loadout_view(
-            _sample_loadout_operator(),
-            _sample_loadout_weapon(),
-            [(_sample_loadout_equipment("Body"), 2, ())],
-        )
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_loadout_card_html(view))
-        self.assertIn("终末地 · 配装模拟器", html)
-        self.assertIn("干员 · LEVEL 90 · 潜能 5", html)
-        self.assertIn('class="loadout-item-stats"', html)
-        self.assertIn(".loadout-overview{display:grid;grid-template-columns:420px 1fr;align-items:start", html)
-        self.assertIn(".weapon-visual{width:105px;height:105px", html)
-        self.assertIn(".weapon-visual img{display:block;width:auto;height:auto;max-width:92%;max-height:92%", html)
-        self.assertIn("力量", html)
-        self.assertIn("常驻 / 无触发条件效果", html)
-        self.assertIn("条件 / 触发效果", html)
-        self.assertIn("最终异常效果", html)
-        self.assertIn("源石技艺附带效果增益", html)
-        self.assertIn("499", html)
-
     def test_clean_text_removes_warfarin_rich_text_tags(self):
         self.assertEqual(clean_text("造成<#ba.damage>物理伤害</>。"), "造成物理伤害。")
 
@@ -2761,17 +2696,12 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(rows["阵诀·智诀明伤害倍率"], ["1152%", "1232%", "1328%", "1440%"])
         self.assertEqual(rows["阵诀·意诀明伤害倍率"], ["288%", "308%", "332%", "360%"])
 
-        common, groups = draw.skill_metric_row_groups(skill)
-        self.assertEqual([group[0] for group in groups], ["阵诀·智", "阵诀·意"])
-        self.assertEqual([row[1] for row in groups[0][2]], ["集束打击倍率", "诀明伤害倍率"])
-        self.assertEqual([row[1] for row in groups[1][2]], ["集束打击倍率", "诀明伤害倍率"])
-        self.assertNotIn("阵诀·智集束打击倍率", [name for name, _ in common])
-
-        html = draw.metric_table(skill)
-        self.assertIn('<span class="metric-group-name">阵诀·智</span>', html)
-        self.assertIn('<span class="metric-group-note">智识值 ≥ 意志值</span>', html)
-        self.assertIn('<span class="metric-group-name">阵诀·意</span>', html)
-        self.assertIn('<div class="metric-name">诀明伤害倍率</div>', html)
+        skill.form_descriptions = [("阵诀·智", "智"), ("阵诀·意", "意")]
+        detail = operator_card.detail_from_view(models.OperatorView("诀", "", "", skills=[skill]))
+        rows = [(row.form, row.name) for row in detail.skills[0].metrics]
+        self.assertEqual(sorted([(-1, "破晦阵伤害倍率"), (0, "集束打击倍率"), (1, "集束打击倍率"), (0, "诀明伤害倍率"), (1, "诀明伤害倍率")]),
+                         sorted(rows))
+        self.assertEqual(["阵诀·智", "阵诀·意"], [form.name for form in detail.skills[0].forms])
 
     def test_single_form_skill_keeps_flat_metric_table(self):
         skill = models.SkillView(
@@ -2783,11 +2713,11 @@ class EndfieldServiceTests(unittest.TestCase):
             ],
         )
 
-        common, groups = draw.skill_metric_row_groups(skill)
+        detail = operator_card.detail_from_view(models.OperatorView("单", "", "", skills=[skill]))
 
-        self.assertEqual(common, draw.skill_metric_rows(skill))
-        self.assertEqual(groups, [])
-        self.assertNotIn("metric-group", draw.metric_table(skill))
+        self.assertEqual([], detail.skills[0].forms)
+        self.assertEqual([("阵诀·智伤害倍率", -1), ("失衡值", -1)],
+                         [(row.name, row.form) for row in detail.skills[0].metrics])
 
     def test_warfarin_combo_uses_condition_descriptions_when_group_desc_is_empty(self):
         skill_id = "chr_0032_lizhiyan_combo_skill"
@@ -2822,12 +2752,9 @@ class EndfieldServiceTests(unittest.TestCase):
             skill.form_descriptions,
             [("阵诀·智", "命中后返还技力。"), ("阵诀·意", "施放时牵引敌人。")],
         )
-        html = draw.skill_form_descriptions(skill, {}, {})
-        self.assertIn('<div class="skill-form-name">阵诀·智</div>', html)
-        self.assertIn('<div class="skill-form-text">命中后返还技力。</div>', html)
-        self.assertIn('<div class="skill-form-name">阵诀·意</div>', html)
-        self.assertIn('<div class="skill-form-text">施放时牵引敌人。</div>', html)
-        self.assertNotIn("- ", html)
+        forms = operator_card.detail_from_view(models.OperatorView("诀", "", "", skills=[skill])).skills[0].forms
+        self.assertEqual([("阵诀·智", "命中后返还技力。"), ("阵诀·意", "施放时牵引敌人。")],
+                         [(form.name, form.description) for form in forms])
 
     def test_warfarin_arcane_effect_placeholders_and_expressions_are_resolved(self):
         potential = {
@@ -2868,34 +2795,17 @@ class EndfieldServiceTests(unittest.TestCase):
 
         self.assertEqual(rendered, "重击会造成17点失衡。")
 
-    def test_render_operator_card_html_contains_fixed_columns_and_values(self):
+    def test_operator_card_document_contains_fixed_columns_and_values(self):
         view = build_operator_view(_sample_operator())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_operator_card_html(view))
+        text = _document_text(operator_card.operator_document(view, operator_card.OperatorArt(
+            terms={"ba.airborne": "data:image/png;base64,AA"})))
 
         for _, label in LEVEL_COLUMNS:
-            self.assertIn(label, html)
-        self.assertIn("干员数据详表", html)
-        self.assertIn("技能效果与倍率", html)
-        self.assertIn("破飞霞", html)
-        self.assertIn("处决攻击倍率", html)
-        self.assertIn("下落攻击倍率", html)
-        self.assertIn("归穹宇", html)
-        self.assertIn("冽风霜", html)
-        self.assertIn("见天河", html)
-        self.assertIn("所需能量", html)
-        self.assertIn("冷却", html)
-        self.assertIn("天赋效果", html)
-        self.assertIn("潜能效果", html)
-        self.assertIn("120%", html)
-        self.assertIn("最后一段倍率", html)
-        self.assertIn("term-icon", html)
-        self.assertIn("物理伤害", html)
-        self.assertIn("击飞", html)
-        self.assertIn("寒冷附着", html)
-        self.assertIn(draw.normalize_rich_color("#30d6e0"), html)
-        self.assertIn("归穹宇", html)
-        self.assertNotIn("S01", html)
+            self.assertIn(label, text)
+        for shown in ("破飞霞", "处决攻击倍率", "下落攻击倍率", "归穹宇", "冽风霜", "见天河", "所需能量", "冷却",
+                      "天赋效果", "潜能效果", "120%", "物理伤害", "击飞", "寒冷附着"):
+            self.assertIn(shown, text)
+        self.assertNotIn("S01", text)
 
     def test_build_fz_equipment_view_extracts_reference_card_fields(self):
         view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
@@ -2915,40 +2825,18 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("+16%", service.clean_text(view.suit_description))
         self.assertEqual(view.suit_required_count, 3)
         self.assertEqual([piece.name for piece in view.suit_pieces], ["长息护手"])
-        self.assertEqual(view.acquisition, "装备制造")
+        self.assertEqual(view.acquisition, "装备蓝图宝箱")
         self.assertEqual(view.source_version, "2026-07-19")
 
-    def test_render_equipment_card_html_contains_reference_layout(self):
-        view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_card_html(view))
+    def test_equipment_card_document_contains_the_r7_layout(self):
+        from plugins.endfield.rendering import equipment as equipment_card
 
-        self.assertIn('class="equipment-card"', html)
-        self.assertIn("装备属性", html)
-        self.assertIn("装备套组效果", html)
-        self.assertIn("长息轻护甲", html)
-        self.assertIn("+56", html)
-        self.assertIn("+12.3%", html)
-        self.assertIn("0锻", html)
-        self.assertIn("1锻", html)
-        self.assertIn("2锻", html)
-        self.assertIn("3锻", html)
-        self.assertIn("+143", html)
-        self.assertIn("+16%", html)
-        self.assertIn('class="equipment-stat-value strong">+143</strong>', html)
-        self.assertIn('class="equipment-stat-value strong">+16%</strong>', html)
-        self.assertIn("margin-top:auto", html)
-        self.assertIn("长息护手", html)
-        self.assertIn("font-size:60px", html)
-        self.assertIn("font-size:25px", html)
-        self.assertIn("grid-template-columns:repeat(4,minmax(0,1fr))", html)
-        self.assertEqual(html.count('class="equipment-stat-icon-img"'), 3)
-        self.assertIn("data:image/png;base64,", draw.equipment_stat_icon("Def", "防御力"))
+        view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
+        document = equipment_card.equipment_document(view).model_dump_json(by_alias=True)
+
+        for expected in ("装备属性", "0锻", "1锻", "2锻", "3锻", "+143", "+16%", "长息护手", "当前", "同套组"):
+            self.assertIn(expected, document)
         self.assertTrue((ROOT / "assets/image/endfield/equipment/icon_attribute_will.png").exists())
-        self.assertNotIn("获取方式", html)
-        self.assertNotIn("终末地百科", html)
-        self.assertNotIn("equipment-id", html)
-        self.assertNotIn('class="rarity-star"', html)
 
     def test_build_fz_equipment_view_groups_equipment_without_suit_effect(self):
         raw = _sample_fz_equipment()
@@ -3091,12 +2979,6 @@ class EndfieldServiceTests(unittest.TestCase):
             [(attribute.label, attribute.role) for attribute in view.groups[0].items[0].attributes],
             [("力量", "main"), ("敏捷", "sub"), ("终结技充能效率", "")],
         )
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
-        self.assertEqual(html.count('<span class="catalog-attr-role">主</span>'), 2)
-        self.assertEqual(html.count('<span class="catalog-attr-role">副</span>'), 2)
-        self.assertIn('title="主属性 力量"', html)
-        self.assertIn('title="副属性 敏捷"', html)
 
     def test_equipment_attribute_catalog_view_fetches_details_and_suit_effects(self):
         details = _sample_fz_equipment_details()
@@ -3227,58 +3109,31 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual([group.name for group in view.groups], ["\u72ec\u7acb\u88c5\u5907\u5957\u7ec4"])
         self.assertEqual(view.total_count, 2)
 
-    def test_render_equipment_catalog_card_html_has_groups_and_attribute_icons(self):
+    def test_equipment_catalog_document_has_suits_effects_and_pieces(self):
+        from plugins.endfield.rendering import equipment_catalog
+
         view = build_fz_equipment_catalog_view(_sample_fz_equipment_catalog())
         service._apply_fz_equipment_catalog_suit_effects(view, [_sample_fz_equipment()])
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
+        self.assertTrue(equipment_catalog.is_overview(view))
+        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
+        for expected in ("装备图鉴", "金色装备", "长息装备组", "3件套", "+16%"):
+            self.assertIn(expected, document)
+        self.assertNotIn("巡行信使护甲", document)
 
-        self.assertIn('class="equipment-catalog-card"', html)
-        self.assertIn("全部装备套组", html)
-        self.assertIn("金色装备", html)
-        self.assertIn("长息装备组", html)
-        self.assertIn("长息轻护甲", html)
-        self.assertNotIn("巡行信使护甲", html)
-        self.assertIn("catalog-attr-icon", html)
-        self.assertEqual(html.count('class="equipment-catalog-item rarity-5"'), 2)
-        self.assertIn('class="catalog-suit-effect"', html)
-        self.assertIn("3件套", html)
-        self.assertIn('<span class="vup"><strong>+16%</strong></span>', html)
-        self.assertNotIn('title="\u9632\u5fa1\u529b ', html)
-        self.assertNotIn('<span>\u9632\u5fa1\u529b</span>', html)
+    def test_equipment_attribute_catalog_document_marks_main_and_sub(self):
+        from plugins.endfield.rendering import equipment_catalog
 
-    def test_render_equipment_attribute_catalog_card_html_marks_main_and_sub(self):
         view = service.build_fz_equipment_attribute_catalog_view(
             _sample_fz_equipment_catalog(),
             _sample_fz_equipment_details(),
             commands.parse_equipment_attribute_filters("力量"),
         )
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
-
-        self.assertIn('<div class="catalog-title">力量</div>', html)
-        self.assertIn("按 力量 筛选", html)
-        self.assertIn('class="catalog-attribute has-role role-main"', html)
-        self.assertIn('class="catalog-attribute has-role role-sub"', html)
-        self.assertIn('<span class="catalog-attr-role">主</span>', html)
-        self.assertIn('<span class="catalog-attr-role">副</span>', html)
-        self.assertIn('title="主属性 力量"', html)
-        self.assertIn('title="副属性 力量"', html)
-        self.assertIn("width:1040px", html)
-        self.assertIn("Lv70", html)
-
-    def test_equipment_attribute_catalog_widens_with_result_count(self):
-        view = service.build_fz_equipment_attribute_catalog_view(
-            _sample_fz_equipment_catalog(),
-            _sample_fz_equipment_details(),
-            commands.parse_equipment_attribute_filters("力量"),
-        )
-
-        self.assertEqual(draw.equipment_catalog_layout(view), (1040, 4))
-        view.total_count = 16
-        self.assertEqual(draw.equipment_catalog_layout(view), (1260, 5))
-        view.total_count = 40
-        self.assertEqual(draw.equipment_catalog_layout(view), (1900, 8))
+        self.assertFalse(equipment_catalog.is_overview(view))
+        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
+        self.assertIn('"力量"', document)
+        self.assertIn('"主"', document)
+        self.assertIn('"副"', document)
+        self.assertIn("Lv.70", document)
 
     def test_equipment_attribute_query_is_wired_into_the_handler(self):
         source = "\n".join(
@@ -3292,14 +3147,14 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("get_equipment_attribute_catalog_view(filters, rarity_filter, source=source)", source)
         self.assertIn('{scope, "equipment_catalog", "equipment_attribute"}', source)
 
-    def test_render_specific_equipment_catalog_uses_compact_four_column_layout(self):
+    def test_specific_equipment_catalog_is_the_detail_level(self):
+        from plugins.endfield.rendering import equipment_catalog
+
         view = build_fz_equipment_catalog_view(_sample_fz_equipment_catalog())
         view.title = view.groups[0].name
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_equipment_catalog_card_html(view))
-
-        self.assertIn("width:1040px", html)
-        self.assertIn("grid-template-columns:repeat(4,minmax(0,1fr))", html)
+        self.assertFalse(equipment_catalog.is_overview(view))
+        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
+        self.assertNotIn('"主"', document)          # roles only when an attribute filter judged them
 
     def test_build_fz_operator_catalog_groups_by_element_then_profession(self):
         view = build_fz_operator_catalog_view(_sample_fz_operator_catalog())
@@ -3314,24 +3169,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(filtered.total_count, 1)
         self.assertEqual(filtered.elements[0].professions[0].items[0].name, "秋栗")
 
-    def test_render_operator_catalog_card_html_has_reference_gallery_structure(self):
-        view = build_fz_operator_catalog_view(_sample_fz_operator_catalog())
-        view.elements[1].professions[1].items[0].rarity = 6
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_operator_catalog_card_html(view))
-
-        self.assertIn('class="operator-catalog-card"', html)
-        self.assertIn("默认按元素分类", html)
-        self.assertIn("物理", html)
-        self.assertIn("灼热", html)
-        self.assertIn("术师", html)
-        self.assertIn("object-fit:contain", html)
-        self.assertNotIn(".operator-portrait::after", html)
-        self.assertIn("background:transparent", html)
-        self.assertIn("#f8f9f6", html)
-        self.assertLess(html.index("秋栗"), html.index("狼卫"))
-        self.assertEqual(html.count('class="operator-catalog-item rarity-'), 3)
-
     def test_build_fz_weapon_catalog_groups_by_weapon_type(self):
         view = build_fz_weapon_catalog_view(_sample_fz_weapon_catalog())
 
@@ -3344,19 +3181,11 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(filtered.total_count, 1)
         self.assertEqual(filtered.groups[0].items[0].name, "工业零点一")
 
-    def test_render_weapon_catalog_card_html_has_reference_gallery_structure(self):
-        view = build_fz_weapon_catalog_view(_sample_fz_weapon_catalog())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_weapon_catalog_card_html(view))
-
-        self.assertIn('class="weapon-catalog-card"', html)
-        self.assertIn("按武器类型分类", html)
-        self.assertIn("ATK 505", html)
-        self.assertIn("切骨", html)
-        self.assertIn("#f8f9f6", html)
-        self.assertNotIn('class="weapon-type-icon"', html)
-        self.assertNotIn("weapon-substrate-icon", html)
-        self.assertEqual(html.count('class="weapon-catalog-item rarity-'), 2)
+    def test_weapon_catalog_title_does_not_repeat_wu_qi(self):
+        raw = _sample_fz_weapon_catalog()
+        for entry in raw["revision"]["contentJson"]["content"][0]["attrs"]["roster"]["entries"]:
+            entry["weaponType"] = "长柄武器"
+        self.assertEqual(build_fz_weapon_catalog_view(raw, "长柄武器").title, "长柄武器")
 
     def test_build_weapon_view_extracts_fz_wiki_weapon_data(self):
         view = build_weapon_view(_sample_weapon(), _sample_richtext())
@@ -3389,7 +3218,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("ba.physicalvul", view.rich_text_links)
 
     def test_weapon_level_text_evaluates_scaled_max_placeholder(self):
-        view = models.WeaponView("使命必达", "mission-must-be-done", "武器/使命必达")
         template = (
             "自然伤害<@ba.vup>+{nature_dmg_up:0.0%}</>。"
             "每有一个被<#ba.airborne>击飞</>的敌人，全队造成的法术伤害额外"
@@ -3403,35 +3231,26 @@ class EndfieldServiceTests(unittest.TestCase):
             "duration": 15.0,
         }
 
-        html = draw.render_weapon_level_text(template, values, view, {})
-        plain = draw._weapon_level_plain_text(template, values)
+        from plugins.endfield.catalog.weapon_detail import passive_skill
 
-        self.assertIn("22.4%", html)
-        self.assertIn("4.9%", html)
-        self.assertIn("14.7%", html)
-        self.assertNotIn("--", html)
-        self.assertNotIn("spell_dmg_up2*max_stack", html)
-        self.assertEqual(
-            plain,
-            "自然伤害+22.4%。每有一个被击飞的敌人，全队造成的法术伤害额外+4.9%，最多+14.7%。",
-        )
+        skill = models.WeaponSkillView("测试", template, [models.WeaponSkillLevelView(1, values)], "sk_wpn_test")
+        text = passive_skill(skill).text
 
-    def test_render_weapon_card_html_contains_preview_layout_and_rich_icons(self):
+        self.assertIn("22.4%", text)
+        self.assertIn("4.9%", text)
+        self.assertIn("14.7%", text)
+        self.assertNotIn("--", text)
+        self.assertNotIn("spell_dmg_up2*max_stack", text)
+
+    def test_weapon_card_document_contains_the_r6_layout(self):
+        from plugins.endfield.rendering import weapon as weapon_card
+
         view = build_weapon_view(_sample_weapon(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_weapon_card_html(view))
+        document = weapon_card.weapon_document(view).model_dump_json(by_alias=True)
 
-        self.assertIn("weapon-card", html)
-        self.assertIn("武器数据详表", html)
-        self.assertIn("赤缨", html)
-        self.assertIn("Amaranthine Tassel", html)
-        self.assertIn("力量提升·大", html)
-        self.assertIn("攻击提升·大", html)
-        self.assertIn("巧技·赤断", html)
-        self.assertIn("Lv9", html)
-        self.assertIn("frontend-level-list long", html)
-        self.assertIn("term-icon", html)
-        self.assertNotIn(">S1<", html)
+        for expected in ("赤缨", "Amaranthine Tassel", "力量提升·大", "攻击提升·大", "巧技·赤断", "专精技能",
+                         "属性词条", "Lv9"):
+            self.assertIn(expected, document)
 
     def test_build_fz_operator_view_extracts_supported_schema(self):
         view = service.build_fz_operator_view(
@@ -3584,12 +3403,12 @@ class EndfieldServiceTests(unittest.TestCase):
                 ("阵诀·意", "施放时牵引敌人。"),
             ],
         )
-        html = draw.skill_form_descriptions(skill, draw.merged_term_styles(view), {})
-        self.assertIn('<div class="skill-form-name">阵诀·智</div>', html)
-        self.assertIn("命中", html)
-        self.assertIn("囹圄", html)
-        self.assertIn('<div class="skill-form-name">阵诀·意</div>', html)
-        self.assertNotIn("- ", html)
+        text = _document_text(operator_card.operator_document(view, operator_card.OperatorArt()))
+        self.assertIn("阵诀·智", text)
+        self.assertIn("命中", text)
+        self.assertIn("囹圄", text)
+        self.assertIn("阵诀·意", text)
+        self.assertNotIn("<@ba.key>", text)
 
     def test_fz_multiform_skill_metrics_are_kept_by_condition(self):
         raw = _sample_fz_operator()
@@ -3622,13 +3441,13 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(rows["阵诀·智攻击倍率"], ["106%", "107%", "108%", "109%"])
         self.assertEqual(rows["阵诀·意攻击倍率"], ["206%", "207%", "208%", "209%"])
         self.assertEqual(rows["失衡值"], ["10", "10", "10", "10"])
-        common, groups = draw.skill_metric_row_groups(parsed)
-        common_rows = dict(common)
-        self.assertEqual(common_rows["技力消耗"], ["100"] * 4)
-        self.assertEqual(common_rows["失衡值"], ["10"] * 4)
-        self.assertEqual([group[0] for group in groups], ["阵诀·智", "阵诀·意"])
-        self.assertEqual([row[1] for row in groups[0][2]], ["攻击倍率"])
-        self.assertEqual([row[1] for row in groups[1][2]], ["攻击倍率"])
+        parsed.form_descriptions = [("阵诀·智", "智"), ("阵诀·意", "意")]
+        detail = operator_card.detail_from_view(models.OperatorView("诀", "", "", skills=[parsed]))
+        rows = {(row.form, row.name): row.values for row in detail.skills[0].metrics}
+        self.assertEqual(rows[(-1, "技力消耗")], ["100"] * 4)
+        self.assertEqual(rows[(-1, "失衡值")], ["10"] * 4)
+        self.assertEqual(rows[(0, "攻击倍率")], ["106%", "107%", "108%", "109%"])
+        self.assertEqual(rows[(1, "攻击倍率")], ["206%", "207%", "208%", "209%"])
 
     def test_fz_skill_metric_rows_keep_specific_param_table_rows(self):
         raw = _sample_fz_operator()
@@ -3799,101 +3618,26 @@ class EndfieldServiceTests(unittest.TestCase):
             self.assertNotIn("{", effect.description)
             self.assertNotIn("}", effect.description)
 
-    def test_render_fz_operator_card_html_uses_mastery_level_labels(self):
+    def test_fz_operator_card_document_uses_mastery_level_labels(self):
         view = service.build_fz_operator_view(_sample_fz_operator(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_operator_card_html(view))
+        detail = operator_card.detail_from_view(view)
+        text = _document_text(operator_card.operator_document(view, operator_card.OperatorArt()))
 
-        self.assertIn("Lv7", html)
-        self.assertIn("Lv8", html)
-        self.assertIn("Lv9", html)
-        self.assertNotIn("Lv10", html)
-        self.assertIn("<span>M1</span>", html)
-        self.assertNotIn("<span>M2</span>", html)
-        self.assertNotIn("<span>M3</span>", html)
-        self.assertIn("攻击倍率", html)
-        self.assertNotIn("atk_scale", html)
-        self.assertIn("所需能量 <strong>80</strong>", html)
-        self.assertIn("冷却 <strong>10s</strong>", html)
-        self.assertIn("种族", html)
-        self.assertIn("黎博利", html)
-        ultimate_html = html[html.index('<div class="skill-name">协议ε·70.41κ</div>'):]
-        ultimate_html = ultimate_html[: ultimate_html.index("</article>")]
-        self.assertNotIn('<div class="metric-name">所需能量</div>', ultimate_html)
-        self.assertNotIn('<div class="metric-name">冷却</div>', ultimate_html)
-        self.assertIn(draw.normalize_rich_color("#9eb7ff"), html)
-        self.assertIn(draw.normalize_rich_color("#33c2ff"), html)
-        self.assertIn(draw.normalize_rich_color("#ffcc00"), html)
-        self.assertIn("term-icon", html)
-        self.assertNotIn("&lt;@ba.vup", html)
-        self.assertNotIn("<@ba.vup", html)
-        self.assertNotIn("margin-top: auto", html)
-        self.assertIn(f"left: {draw.OPERATOR_ACCENT_LEFT}px", html)
-        self.assertIn(f"min-height: {draw.OPERATOR_RAIL_HEIGHT}px", html)
-        self.assertIn("height: auto", html)
-        self.assertIn("align-content: start", html)
-        self.assertNotIn("align-content: space-between", html)
-        self.assertNotIn("flex: 1 1 auto", html)
-        self.assertIn("align-self: start", html)
-        self.assertIn("Math.ceil(rail.scrollHeight) + 56", html)
-        self.assertNotIn("max-height: calc(100% - 56px)", html)
-        self.assertNotIn("min-height: 244px", html)
+        self.assertEqual(["Lv7", "Lv8", "Lv9", "M1"], detail.level_labels)
+        self.assertNotIn("M2", text)
+        self.assertNotIn("M3", text)
+        self.assertIn("攻击倍率", text)
+        self.assertNotIn("atk_scale", text)
+        ultimate = next(skill for skill in detail.skills if skill.title == "协议ε·70.41κ")
+        self.assertEqual([("所需能量", "80"), ("冷却", "10s")], ultimate.header_specs)
+        self.assertNotIn("所需能量", [row.name for row in ultimate.metrics])
+        self.assertIn("黎博利", text)
+        self.assertNotIn("<@ba.vup", text)
 
     def test_rich_colors_preserve_source_values(self):
         self.assertEqual(draw.normalize_rich_color("#9eb7ff"), "#9eb7ff")
         self.assertEqual(draw.normalize_rich_color("FFCC00"), "#ffcc00")
         self.assertEqual(draw.normalize_rich_color("currentColor"), "currentColor")
-
-    def test_metric_label_width_uses_three_display_width_buckets(self):
-        short = models.SkillView("short", "短", levels=[models.SkillLevelView("Lv1", 1, {"倍率": "1"})])
-        medium = models.SkillView("medium", "中", levels=[models.SkillLevelView("Lv1", 1, {"处决攻击倍率": "1"})])
-        long = models.SkillView("long", "长", levels=[models.SkillLevelView("Lv1", 1, {"终结技期间燃烧失衡值": "1"})])
-        self.assertEqual(draw.metric_label_width(short), 92)
-        self.assertEqual(draw.metric_label_width(medium), 108)
-        self.assertEqual(draw.metric_label_width(long), 124)
-
-    def test_weapon_width_uses_all_four_complexity_buckets(self):
-        def weapon(description, *, skills=3):
-            return models.WeaponView(
-                name="测试",
-                slug="test",
-                title="武器/测试",
-                skills=[
-                    models.WeaponSkillView(
-                        f"技能{index}",
-                        description,
-                        [models.WeaponSkillLevelView(level, {}) for level in range(1, 10)],
-                    )
-                    for index in range(skills)
-                ],
-            )
-
-        self.assertEqual(draw.weapon_card_width(weapon("短文本", skills=2)), 1360)
-        self.assertEqual(draw.weapon_card_width(weapon("中" * 30)), 1440)
-        self.assertEqual(draw.weapon_card_width(weapon("长" * 40)), 1520)
-        self.assertEqual(draw.weapon_card_width(weapon("极长" * 25)), 1600)
-
-    def test_weapon_operator_names_keep_owner_box_compact(self):
-        self.assertEqual(draw.weapon_operator_names([]), "通用")
-        self.assertEqual(draw.weapon_operator_names(["弭弗"]), "弭弗")
-        self.assertEqual(draw.weapon_operator_names(["弭弗", "余烬", "昼雪"]), "弭弗、余烬、昼雪")
-        self.assertEqual(draw.weapon_operator_names(["余烬", "昼雪", "别礼", "大潘"]), "余烬、昼雪等4名")
-
-    def test_portrait_override_and_analysis_stay_within_bounds(self):
-        override = asyncio.run(draw._portrait_layout(models.OperatorView("莱万汀", "", ""), b"ignored"))
-        self.assertEqual(override, draw.PortraitLayout(50.0, 46.0, 1.12))
-        buffer = io.BytesIO()
-        Image.new("RGBA", (120, 200), (0, 0, 0, 0)).save(buffer, format="PNG")
-        image = Image.open(io.BytesIO(buffer.getvalue()))
-        for x in range(35, 85):
-            for y in range(30, 180):
-                image.putpixel((x, y), (255, 80, 60, 255))
-        rendered = io.BytesIO()
-        image.save(rendered, format="PNG")
-        layout = draw._analyze_portrait_layout(rendered.getvalue())
-        self.assertTrue(35 <= layout.x <= 65)
-        self.assertTrue(30 <= layout.y <= 58)
-        self.assertTrue(1.05 <= layout.scale <= 1.18)
 
     def test_png_container_optimization_is_lossless(self):
         buffer = io.BytesIO()
@@ -4108,14 +3852,16 @@ class EndfieldSlugResolutionTests(unittest.TestCase):
         self.assertEqual(asyncio.run(svc.find_weapon_operator_names(view)), ["弭弗"])
 
     def test_weapon_card_uses_generic_owner_when_relation_lookup_fails(self):
-        view = build_weapon_view(_sample_weapon(), _sample_richtext())
-        with patch.object(draw, "fetch_many_resilient", AsyncMock(return_value={})):
-            html = asyncio.run(render_weapon_card_html(view))
+        from plugins.endfield.rendering import weapon as weapon_card
 
-        self.assertIn("所属干员", html)
-        self.assertIn("通用", html)
-        self.assertNotIn("稀有度", html)
-        self.assertEqual(html.count('class="rarity-star"'), view.rarity)
+        view = build_weapon_view(_sample_weapon(), _sample_richtext())
+        view.operator_names, view.operators = [], []
+        document = weapon_card.weapon_document(view).model_dump_json(by_alias=True)
+
+        self.assertIn("推荐干员", document)
+        self.assertIn("通用", document)
+        self.assertNotIn("稀有度", document)
+        self.assertEqual(document.count(weapon_card.star_src()), view.rarity)
 
     def test_operator_view_falls_back_to_warfarin_when_fz_fails(self):
         client = _FakeWarfarinClient(
@@ -4293,17 +4039,16 @@ async def main():
         sent = await dialog('/ef 干员 甲', '1', private=False, quote=True)
         assert sent[1:] == ['卡片图片生成失败，请稍后再试。'], sent
 
-    # 版本日历：冷启动提示经会话发出，再发图；两类失败文案
-    async def cold_notice():
+    # 版本日历：出图途中（官网素材冷下载）的冷启动提示经会话发出，再发图；两类失败文案
+    async def cold_render():
         await cold_start.send_cold_start_notice()
+        return PNG
 
-    with patch.object(ef, 'notice_default_ake_public', cold_notice), \
-         patch.object(ef, '_render_current_version_calendar', AsyncMock(return_value=PNG)):
+    with patch.object(ef, '_render_current_version_calendar', cold_render):
         sent = await say('/ef 日历')
         assert sent[0] == cold_start.COLD_START_NOTICE and len(sent) == 2 and is_image(sent[1]), sent
-    with patch.object(ef, 'notice_default_ake_public', AsyncMock()), \
-         patch.object(ef_catalog, 'notice_default_ake_public', AsyncMock()):
-        with patch.object(ef, '_render_current_version_calendar', AsyncMock(side_effect=ef.VersionCalendarError('x'))):
+    with patch.object(ef_catalog, 'notice_default_ake_public', AsyncMock()):
+        with patch.object(ef, '_render_current_version_calendar', AsyncMock(side_effect=ef.OfficialCalendarDiscoveryError('x'))):
             assert await say('/ef calendar') == ['版本日历数据暂不可用，请稍后再试。']
         with patch.object(ef, '_render_current_version_calendar', AsyncMock(side_effect=RuntimeError('x'))):
             assert await say('/ef 版本日历') == ['版本日历图生成失败，请稍后再试。']
@@ -4392,7 +4137,6 @@ async def main():
              patch.object(ef_account, 'fetch_account_detail_name_map', AsyncMock(return_value=None)), \
              patch.object(ef_account, 'build_account_detail_view', return_value=SimpleNamespace(main_mission='主线')), \
              patch.object(ef_account, 'build_account_base_view', return_value=SimpleNamespace()), \
-             patch.object(ef, 'notice_default_ake_public', AsyncMock()), \
              patch.object(ef_account, 'notice_default_ake_public', AsyncMock()), \
              patch.object(ef_account, '_render_account_pages', AsyncMock(return_value=(PNG, PNG))):
             sent = await dialog('/ef 账号', '1', quote=True)

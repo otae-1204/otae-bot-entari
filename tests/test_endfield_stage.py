@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
@@ -8,29 +9,25 @@ import plugins.endfield.catalog.handlers as catalog_handlers
 import plugins.endfield.stages.handlers as stage_handlers
 import plugins.endfield.handlers as endfield
 from plugins.endfield.catalog import commands
-from plugins.endfield.stages import draw as stage_draw
-from plugins.endfield.stages.draw import (
-    _stage_icon_urls,
-    render_stage_card_html,
-    render_stage_catalog_html,
-)
+from plugins.endfield.rendering import stage_detail
 from plugins.endfield.stages.models import (
-    CrisisContractStageDetails,
+    BossRushStageDetails,
     MonumentStageDetails,
     Stage,
     StageCardView,
     StageCatalogGroup,
     StageCatalogItem,
     StageCatalogView,
-    StageEnemyPoise,
+    StageEnemy,
     StageEnemyResistance,
     StageSourceRef,
     StageVariant,
-    WarEchoStageDetails,
 )
 from plugins.endfield.stages.akedata import (
+    ACTIVITY_TABLES,
     AkeDataStageSource,
     AkeDataVersion,
+    SpawnerBinding,
     _applicable_spawner_configs,
     _buff_modifiers,
     _enemy_metrics,
@@ -45,9 +42,14 @@ from plugins.endfield.stages.akedata import (
     _stage_buff_ids,
     _translated,
     _wave_library_entries,
+    akedata_activity_names,
     parse_akedata_catalog,
     parse_akedata_stage,
+    parse_scene_script_links,
+    stage_display_names,
+    stage_spawner_bindings,
 )
+from plugins.endfield.providers.warfarin import WarfarinAPIError
 from plugins.endfield.stages.service import (
     EndfieldStageService,
     StageMatch,
@@ -55,7 +57,17 @@ from plugins.endfield.stages.service import (
     _match_item,
     select_variant,
 )
-from plugins.endfield.stages.fz import _localized, parse_enemy_resistances, parse_fz_stage
+
+
+def _card_texts(view: StageCardView) -> list[str]:
+    """Every text the stage card draws, in document order."""
+    def walk(node):
+        yield node
+        for child in node.get("children", ()):
+            yield from walk(child)
+
+    root = stage_detail.stage_document(view).to_dict()["root"]
+    return [node.get("content", "") for node in walk(root) if node.get("type") == "Text"]
 
 
 def _resistance_models() -> tuple[StageEnemyResistance, ...]:
@@ -72,61 +84,41 @@ def _resistance_models() -> tuple[StageEnemyResistance, ...]:
 from plugins.endfield.providers.registry import source_order
 
 
-def _article(title: str, content: list[dict], *, description: str = "测试说明") -> dict:
-    return {
-        "article": {
-            "title": title,
-            "description": description,
-            "categories": ["副本", "危境再现"] if title.startswith("危境再现/") else ["能量淤积点"],
-            "currentRevisionId": "revision-1",
-            "updatedAt": "2026-07-24T01:02:03Z",
-        },
-        "revision": {
-            "id": "revision-1",
-            "createdAt": "2026-07-24T01:02:03Z",
-            "contentJson": {"type": "doc", "content": content},
-        },
-    }
-
-
-def _boss_fixture() -> dict:
-    depths = []
-    for order, (label, level) in enumerate((("一级", 40), ("二级", 60), ("三级", 80), ("四级", 90)), 1):
-        depths.append(
-            {
-                "dungeonId": f"rodin-{order}",
-                "depthLabel": label,
-                "recommendLv": level,
-                "flavor": f"{label}客观机制说明",
-                "enemies": [
-                    {
-                        "enemyId": "rodin",
-                        "name": "罗丹",
-                        "level": level,
-                        "hp": order * 1000,
-                        "atk": order * 100,
-                        "def": 100,
-                    }
-                ],
-            }
+def _boss_stage() -> Stage:
+    """A four-depth boss stage whose variants carry sort orders 1-4."""
+    variants = tuple(
+        StageVariant(
+            id=f"rodin-{index}",
+            label=label,
+            sort_order=index,
+            recommended_level=level,
+            mechanics=(f"{label}客观机制说明",),
+            enemies=(
+                StageEnemy(
+                    "rodin",
+                    "罗丹",
+                    level=level,
+                    hp=index * 1000,
+                    attack=index * 100,
+                    defense=100,
+                    article_title="敌人/罗丹",
+                ),
+            ),
         )
-    return _article(
-        "危境再现/罗丹",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "hero": {
-                        "bossName": "罗丹",
-                        "intro": "协议空间中的领袖敌人重战关卡。",
-                        "seriesId": "boss-rush-rodin",
-                        "seriesName": "危境再现·罗丹",
-                        "depthCount": 4,
-                    },
-                    "depths": {"depths": depths},
-                },
-            }
-        ],
+        for index, (label, level) in enumerate((("一级", 40), ("二级", 60), ("三级", 80), ("四级", 90)), 1)
+    )
+    return Stage(
+        "boss-rush-rodin",
+        "罗丹",
+        ("危境再现/罗丹", "危境再现·罗丹"),
+        "boss_rush",
+        "危境再现",
+        "协议空间中的领袖敌人重战关卡。",
+        "",
+        "",
+        StageSourceRef("FZ Wiki", "危境再现/罗丹", "revision-1", "2026-07-24T01:02:03Z"),
+        variants,
+        BossRushStageDetails("罗丹", "boss-rush-rodin", "危境再现·罗丹", 4),
     )
 
 
@@ -138,47 +130,6 @@ _RESISTANCE_ROWS = [
     {"element": "Natural", "elementLabel": "自然", "percent": 100.0, "scalar": 1.0, "color": "9EDC23"},
     {"element": "Ether", "elementLabel": "超域", "percent": 100.0, "scalar": 1.0, "color": "A678E8"},
 ]
-
-
-_POISE_GROUP = {
-    "key": "poise",
-    "label": "失衡",
-    "rows": [
-        {"label": "失衡值上限", "value": 280.0, "format": "scalar", "attrType": "MaxPoise"},
-        {
-            "label": "失衡承伤倍率",
-            "value": 1.75,
-            "format": "multiplier",
-            "attrType": "BreakingAttackDamageTakenScalar",
-        },
-        {"label": "失衡恢复时间", "value": 11.0, "format": "seconds", "attrType": "PoiseRecTime"},
-    ],
-}
-
-
-def _enemy_article_fixture(*, knots: list | None = None) -> dict:
-    """A standalone `敌人/<name>` article — the only place poise knots are published."""
-    return {
-        "article": {"title": "敌人/碾骨先锋", "categories": ["敌人", "普通敌人"], "currentRevisionId": "enemy-r1"},
-        "revision": {
-            "id": "enemy-r1",
-            "contentJson": {
-                "type": "doc",
-                "content": [
-                    {"type": "endfieldCardEnemyHero", "attrs": {"name": "碾骨先锋"}},
-                    {
-                        "type": "endfieldCardEnemyStats",
-                        "attrs": {
-                            "curve": [{"level": 1, "hp": 166, "atk": 26, "def": 100}],
-                            "groups": [dict(_POISE_GROUP)],
-                            "poiseKnots": [0.25, 0.5, 0.75] if knots is None else knots,
-                        },
-                    },
-                    {"type": "endfieldCardEnemyResistances", "attrs": {"rows": list(_RESISTANCE_ROWS)}},
-                ],
-            },
-        },
-    }
 
 
 def _akedata_fixture() -> tuple[AkeDataVersion, tuple[dict, ...]]:
@@ -319,284 +270,6 @@ def _balance_resistance_buff() -> dict:
     }
 
 
-def _shared_flavor_fixture() -> dict:
-    """Depth flavor repeats the stage intro, exactly like the live FZ entries."""
-    intro = "极度危险的协议空间。想要进入其中的话，就做好全方位的准备吧。"
-    icon = "https://assets.fz.wiki/boss.png"
-    rows = (("一级", 60, 247504, 2395, "“你将重逢毫无情感的毁灭。”"), ("二级", 80, 595357, 3604, "“你将窥见冰冷过去的一角。”"))
-    depths = [
-        {
-            "dungeonId": f"trinity-{order}",
-            "depthLabel": label,
-            "recommendLv": level,
-            "flavor": f"{intro}\n{quote}",
-            "enemies": [
-                {
-                    "enemyId": "trinity",
-                    "name": "三位一体",
-                    "iconUrl": icon,
-                    "level": level,
-                    "hp": hp,
-                    "atk": atk,
-                    "def": 100,
-                    "resistances": list(_RESISTANCE_ROWS),
-                    "groups": [dict(_POISE_GROUP)],
-                }
-            ],
-        }
-        for order, (label, level, hp, atk, quote) in enumerate(rows, 1)
-    ]
-    return _article(
-        "危境再现/三位一体",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "hero": {
-                        "bossName": "三位一体",
-                        "intro": intro,
-                        "seriesId": "trinity",
-                        "seriesName": "危境再现·三位一体",
-                        "depthCount": 2,
-                        "iconUrl": icon,
-                    },
-                    "depths": {"depths": depths},
-                },
-            }
-        ],
-    )
-
-
-def _energy_fixture(*, include_tables: bool = True) -> dict:
-    content = [
-        {
-            "type": "paragraph",
-            "content": [
-                {"type": "text", "text": "强度：普通 · 推荐等级：50 · 地区：四号谷地"}
-            ],
-        },
-        {
-            "type": "paragraph",
-            "content": [{"type": "text", "text": "能量淤积于此，激活后会有敌人出现。"}],
-        },
-    ]
-    if include_tables:
-        content.extend(
-            [
-                {
-                    "type": "wikiIndexTable",
-                    "attrs": {
-                        "columns": [
-                            {"key": "name"},
-                            {"key": "rarity"},
-                            {"key": "skill"},
-                        ],
-                        "entries": [{"name": "无瑕基质·切骨", "rarity": 5, "skill": "切骨"}],
-                    },
-                },
-                {
-                    "type": "wikiIndexTable",
-                    "attrs": {
-                        "columns": [
-                            {"key": "name"},
-                            {"key": "weaponType"},
-                            {"key": "maxLv"},
-                        ],
-                        "entries": [{"name": "不知归", "weaponType": "单手剑", "maxLv": 90}],
-                    },
-                },
-                {
-                    "type": "wikiIndexTable",
-                    "attrs": {
-                        "columns": [
-                            {"key": "name"},
-                            {"key": "wave"},
-                            {"key": "cond"},
-                            {"key": "count"},
-                            {"key": "level"},
-                        ],
-                        "entries": [
-                            {
-                                "enemyId": "enemy-1",
-                                "name": "碾骨先锋",
-                                "title": "敌人/碾骨先锋",
-                                "wave": 1,
-                                "cond": "立即",
-                                "time": 1,
-                                "count": 2,
-                                "level": 50,
-                            }
-                        ],
-                    },
-                },
-            ]
-        )
-    return _article("能量淤积点·供能高地", content)
-
-
-def _crisis_contract_fixture() -> dict:
-    return _article(
-        "危机合约",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "templateName": "危机合约",
-                    "overview": {"title": "危机合约 重燃测试作战", "intro": "仅展示客观活动规则。"},
-                    "board": {
-                        "activityId": "activity-contract-0",
-                        "contracts": [
-                            {
-                                "tagId": 102801,
-                                "name": {"zh": "队列：萎缩"},
-                                "desc": {"zh": "干员主能力值降低。"},
-                                "score": 1,
-                                "level": 1,
-                                "groupId": 1028,
-                                "lockIds": ["102802"],
-                                "conflictId": "c1028",
-                            }
-                        ],
-                        "unlockRegions": [{"label": "指标集Ⅰ", "score": 1}],
-                        "dungeon": {
-                            "dungeonId": "indie-contract-1",
-                            "recommendLv": 80,
-                            "desc": "包含连续波次战斗。",
-                            "featureDesc": "敌人由天使构成。",
-                            "configs": [
-                                {
-                                    "configId": "standard",
-                                    "label": "标准",
-                                    "waves": [
-                                        {
-                                            "waveIdx": "001",
-                                            "enemies": [
-                                                {"enemyId": "angel", "name": "大角天使", "level": 60},
-                                                {"enemyId": "angel", "name": "大角天使", "level": 60},
-                                            ],
-                                        }
-                                    ],
-                                    "enemies": [
-                                        {
-                                            "enemyId": "angel",
-                                            "name": "大角天使",
-                                            "level": 60,
-                                            "baseAttrs": {"MaxHp": 24750, "Atk": 1198, "Def": 100},
-                                        }
-                                    ],
-                                }
-                            ],
-                        },
-                    },
-                    "levels": {
-                        "title": "等级奖励",
-                        "levels": [
-                            {
-                                "level": 1,
-                                "score": 25,
-                                "rewards": [{"itemId": "coin", "name": {"zh": "晶化硬币"}, "count": 15}],
-                            }
-                        ],
-                    },
-                    "tasks": {
-                        "title": "作战任务",
-                        "groups": [
-                            {
-                                "groupId": "weekly",
-                                "name": {"zh": "每周任务"},
-                                "tasks": [
-                                    {
-                                        "taskId": "task-1",
-                                        "desc": {"zh": "完成指定指标组合。"},
-                                        "rewards": [{"itemId": "coin", "name": {"zh": "晶化硬币"}, "count": 500}],
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                    "shop": {
-                        "title": "机密圣所",
-                        "currencyName": {"zh": "晶化硬币"},
-                        "shops": [
-                            {
-                                "shopId": "shop-1",
-                                "name": {"zh": "常设兑换"},
-                                "goods": [
-                                    {
-                                        "items": [{"itemId": "sticker", "name": {"zh": "贴纸"}, "count": 1}],
-                                        "actualPrice": 200,
-                                        "currencyName": {"zh": "晶化硬币"},
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                },
-            }
-        ],
-    )
-
-
-def _war_echo_fixture() -> dict:
-    return _article(
-        "活动/战争回响/谵妄赛季",
-        [
-            {
-                "type": "wikiTemplateInstance",
-                "attrs": {
-                    "templateName": "战争回响",
-                    "overview": {
-                        "name": {"zh": "谵妄赛季"},
-                        "desc": "赛季制常驻战斗挑战。",
-                        "ranks": [{"stars": 1}, {"stars": 9}],
-                    },
-                    "cycles": {
-                        "cycles": [
-                            {
-                                "week": 1,
-                                "name": {"zh": "谵妄轮换Ⅰ"},
-                                "themes": [{"groupId": "tower-1", "name": {"zh": "野性旧事"}}],
-                            }
-                        ]
-                    },
-                    "stages": {
-                        "themes": [
-                            {
-                                "groupId": "tower-1",
-                                "name": {"zh": "野性旧事"},
-                                "featureLines": ["击败敌人时恢复技力。"],
-                                "difficulties": [
-                                    {
-                                        "gameId": "tower-normal",
-                                        "star": 1,
-                                        "label": "普通",
-                                        "recommendLv": 60,
-                                        "flavor": "野兽徘徊于战争遗迹。",
-                                        "enemies": [
-                                            {"enemyId": "beast", "name": "撕裂牙兽", "level": 60, "count": 2, "hp": 1000}
-                                        ],
-                                        "waves": [{"wave": 1, "entries": [{"name": "撕裂牙兽", "count": 2}]}],
-                                        "rewards": [{"itemId": "gold", "name": {"zh": "折金票"}, "count": 25000}],
-                                    },
-                                    {
-                                        "gameId": "tower-hard",
-                                        "star": 2,
-                                        "label": "困难",
-                                        "recommendLv": 75,
-                                        "enemies": [],
-                                        "waves": [],
-                                        "rewards": [],
-                                    },
-                                ],
-                            }
-                        ]
-                    },
-                },
-            }
-        ],
-    )
-
-
 class EndfieldStageCommandTests(unittest.TestCase):
     def test_stage_and_dungeon_aliases_are_equivalent(self):
         stage = commands.parse_command("关卡 罗丹 三级")
@@ -639,77 +312,10 @@ class EndfieldStageCommandTests(unittest.TestCase):
 
 
 class EndfieldStageSourceTests(unittest.TestCase):
-    def test_boss_depths_become_ordered_variants(self):
-        stage = parse_fz_stage(_boss_fixture())
-        self.assertEqual(stage.name, "罗丹")
-        self.assertEqual([item.label for item in stage.variants], ["一级", "二级", "三级", "四级"])
-        self.assertEqual([item.sort_order for item in stage.variants], [1, 2, 3, 4])
-        self.assertEqual(stage.variants[-1].enemies[0].hp, 4000)
-        self.assertIsNone(stage.variants[-1].rewards)
 
-    def test_energy_tables_are_typed(self):
-        stage = parse_fz_stage(_energy_fixture())
-        variant = stage.variants[0]
-        self.assertEqual(stage.location, "四号谷地")
-        self.assertEqual(variant.recommended_level, 50)
-        self.assertEqual(variant.rewards[0].name, "无瑕基质·切骨")
-        self.assertEqual(variant.extension.weapon_references, ("不知归",))
-        self.assertEqual(variant.extension.waves[0].enemy.count, 2)
-
-    def test_missing_energy_tables_stay_unknown(self):
-        stage = parse_fz_stage(_energy_fixture(include_tables=False))
-        variant = stage.variants[0]
-        self.assertIsNone(variant.rewards)
-        self.assertIsNone(variant.enemies)
-        self.assertIsNone(variant.extension.matrices)
-        self.assertIsNone(variant.extension.waves)
-
-    def test_boss_resistances_are_read_inline(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        rows = stage.variants[0].enemies[0].resistances
-        self.assertEqual([(row.label, row.percent) for row in rows][:2], [("物理", 80.0), ("灼热", 100.0)])
-        self.assertFalse(rows[0].is_standard)
-        self.assertEqual(rows[0].reduction, 20.0)
-        self.assertTrue(rows[1].is_standard)
-
-    def test_absent_resistance_field_stays_unknown(self):
-        stage = parse_fz_stage(_boss_fixture())
-        self.assertIsNone(stage.variants[0].enemies[0].resistances)
-
-    def test_enemy_article_resistance_card_is_parsed(self):
-        rows = parse_enemy_resistances(_enemy_article_fixture())
-        self.assertEqual([(row.label, row.percent) for row in rows][:2], [("物理", 80.0), ("灼热", 100.0)])
-        self.assertIsNone(parse_enemy_resistances({"revision": {"contentJson": {"content": []}}}))
-
-    def test_crisis_contract_sections_are_typed_and_enemy_counts_are_merged(self):
-        stage = parse_fz_stage(_crisis_contract_fixture(), family_key="crisis_contract")
-        self.assertIsInstance(stage.extension, CrisisContractStageDetails)
-        self.assertEqual(stage.name, "危机合约 重燃测试作战")
-        self.assertEqual(stage.extension.activity_id, "activity-contract-0")
-        self.assertEqual(stage.extension.level_scores, (25,))
-        self.assertEqual(stage.extension.metrics[0].lock_ids, ("102802",))
-        self.assertEqual(stage.extension.task_groups[0].task_ids, ("task-1",))
-        self.assertEqual(stage.extension.shops[0].goods_count, 1)
-        self.assertEqual(stage.variants[0].enemies[0].count, 2)
-        self.assertEqual(stage.variants[0].enemies[0].hp, 24750)
-        self.assertEqual(stage.variants[0].waves[0].enemy.count, 2)
-        self.assertEqual([block.key for block in stage.blocks], ["contracts", "levels", "tasks", "shop"])
-
-    def test_war_echo_season_cycles_and_difficulties_are_typed(self):
-        stage = parse_fz_stage(
-            _war_echo_fixture(), entry_key="tower-1", family_key="war_echo"
-        )
-        self.assertIsInstance(stage.extension, WarEchoStageDetails)
-        self.assertEqual(stage.name, "野性旧事")
-        self.assertEqual(stage.extension.season_name, "谵妄赛季")
-        self.assertEqual((stage.extension.week_count, stage.extension.max_stars), (1, 9))
-        self.assertEqual(stage.extension.cycles[0].stage_group_ids, ("tower-1",))
-        self.assertEqual([variant.label for variant in stage.variants], ["普通", "困难"])
-        self.assertEqual(stage.variants[0].waves[0].enemy.name, "撕裂牙兽")
-        self.assertEqual(stage.variants[0].rewards[0].quantity_text, "×25,000")
 
     def test_default_variant_uses_sort_order(self):
-        stage = parse_fz_stage(_boss_fixture())
+        stage = _boss_stage()
         shuffled = Stage(
             stage.id,
             stage.name,
@@ -727,7 +333,7 @@ class EndfieldStageSourceTests(unittest.TestCase):
         self.assertEqual(select_variant(shuffled, "三级").recommended_level, 80)
 
     def test_invalid_variant_lists_valid_labels(self):
-        stage = parse_fz_stage(_boss_fixture())
+        stage = _boss_stage()
         with self.assertRaises(StageVariantNotFound) as raised:
             select_variant(stage, "五级")
         self.assertEqual(raised.exception.valid_labels, ("一级", "二级", "三级", "四级"))
@@ -743,7 +349,6 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
             ),
             "中文关卡",
         )
-        self.assertEqual(_localized({"zh-CN": "中文标题", "en": "English Title"}), "中文标题")
 
     def test_level_script_enemies_are_normalized_as_spawner_instances(self):
         config = _enemy_instance_config(
@@ -787,6 +392,180 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         item = catalog.groups[0].items[0]
         self.assertEqual((item.name, item.region, item.recommended_level), ("撼山雾火", "山中见犼", 90))
         self.assertEqual((item.stage_key, item.source), ("indie_hard022", "akedata"))
+        self.assertEqual((item.series_id, item.series_name, item.category),
+                         ("indie_group_h06", "山中见犼", "dungeon_highdifficulty"))
+
+    def test_catalog_drops_level_zero_and_numbers_shared_names(self):
+        version, _ = _akedata_fixture()
+        texts = {"1": "危机合约", "2": "生存特训", "3": "城堡准则"}
+        series = {
+            "indie_group_ccdg": {"id": "indie_group_ccdg", "gameCategory": "dungeon_contract", "sortId": 1,
+                                 "name": {"id": 0, "text": ""},
+                                 "includeDungeonIds": ["indie_contract001", "indie_contract002"]},
+            "dung01_group_activity01": {"id": "dung01_group_activity01", "gameCategory": "dungeon_actmonster",
+                                        "sortId": 1, "name": {"id": 2, "text": ""},
+                                        "includeDungeonIds": ["dung01_actmonster06"]},
+        }
+        dungeons = {
+            "indie_contract001": {"dungeonId": "indie_contract001", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "indie_contract002": {"dungeonId": "indie_contract002", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "dung01_actmonster06": {"dungeonId": "dung01_actmonster06", "dungeonCategory": "dungeon_actmonster",
+                                    "dungeonName": {"id": 3}, "recommendLv": 0},
+        }
+        catalog = parse_akedata_catalog(version, series, dungeons, texts)
+        groups = {group.key: group for group in catalog.groups}
+        contracts = groups["crisis_contract"].items
+        self.assertEqual([(item.title, item.name) for item in contracts],
+                         [("indie_contract001", "危机合约 1"), ("indie_contract002", "危机合约 2")])
+        challenge = groups["challenge_activity"].items[0]
+        self.assertEqual((challenge.name, challenge.recommended_level), ("城堡准则", None))
+        self.assertEqual((challenge.series_id, challenge.series_name, challenge.category),
+                         ("dung01_group_activity01", "生存特训", "dungeon_actmonster"))
+
+    def test_catalog_leaves_out_simulation_training(self):
+        """模拟训练 (dungeon_train) is not listed (owner #1060): its enemies can't be told apart."""
+        version, _ = _akedata_fixture()
+        texts = {"1": "攻势截断", "2": "基础训练", "3": "城堡准则"}
+        series = {
+            "dung_group_train01": {"id": "dung_group_train01", "gameCategory": "dungeon_train", "sortId": 1,
+                                   "name": {"id": 2, "text": ""}, "includeDungeonIds": ["dung_train01"]},
+            "dung01_group_activity01": {"id": "dung01_group_activity01", "gameCategory": "dungeon_actmonster",
+                                        "sortId": 2, "name": {"id": 3, "text": ""},
+                                        "includeDungeonIds": ["dung01_actmonster06"]},
+        }
+        dungeons = {
+            "dung_train01": {"dungeonId": "dung_train01", "dungeonCategory": "dungeon_train",
+                             "dungeonName": {"id": 1}, "recommendLv": 1},
+            "dung01_actmonster06": {"dungeonId": "dung01_actmonster06", "dungeonCategory": "dungeon_actmonster",
+                                    "dungeonName": {"id": 3}, "recommendLv": 0},
+        }
+        catalog = parse_akedata_catalog(version, series, dungeons, texts)
+        titles = [item.title for group in catalog.groups for item in group.items]
+        self.assertEqual(titles, ["dung01_actmonster06"])
+
+    @staticmethod
+    def _same_named_tables():
+        texts = {"1": "危机合约", "4": "谷地像差", "5": "武陵城", "6": "危机合约 重燃测试作战",
+                 "7": "危机合约 浸蓝测试作战"}
+        series = {
+            "indie_group_ccdg": {"id": "indie_group_ccdg", "gameCategory": "dungeon_contract", "sortId": 1,
+                                 "name": {"id": 0, "text": ""},
+                                 "includeDungeonIds": ["indie_contract001", "indie_contract002"]},
+            "dung01_group_wrdg001": {"id": "dung01_group_wrdg001", "gameCategory": "dungeon_weeklyraid",
+                                     "sortId": 2, "name": {"id": 4, "text": ""},
+                                     "includeDungeonIds": ["dung01_wrdg001", "dung01_wrdg001_guide"]},
+            **{f"dung_group_wuling0{index}": {"id": f"dung_group_wuling0{index}", "gameCategory": "dungeon_wuling_A",
+                                              "sortId": 3 + index, "name": {"id": 0, "text": ""},
+                                              "includeDungeonIds": [f"dung_wuling_0{index}"]}
+               for index in (1, 2, 3)},
+        }
+        dungeons = {
+            "indie_contract001": {"dungeonId": "indie_contract001", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "indie_contract002": {"dungeonId": "indie_contract002", "dungeonCategory": "dungeon_contract",
+                                  "dungeonName": {"id": 1}, "recommendLv": 80},
+            "dung01_wrdg001": {"dungeonId": "dung01_wrdg001", "dungeonCategory": "dungeon_weeklyraid",
+                               "dungeonName": {"id": 4}},
+            "dung01_wrdg001_guide": {"dungeonId": "dung01_wrdg001_guide", "dungeonCategory": "dungeon_weeklyraid",
+                                     "dungeonName": {"id": 4}},
+            **{f"dung_wuling_0{index}": {"dungeonId": f"dung_wuling_0{index}", "dungeonCategory": "dungeon_wuling_A",
+                                         "dungeonName": {"id": 5}} for index in (1, 2, 3)},
+        }
+        contracts = {
+            "activity_contingency_contract_0": {"activityId": "activity_contingency_contract_0",
+                                                "gameId": "indie_contract001"},
+            "activity_contingency_contract_1": {"activityId": "activity_contingency_contract_1",
+                                                "gameId": "indie_contract002"},
+        }
+        activities = {
+            "activity_contingency_contract_0": {"id": "activity_contingency_contract_0", "name": {"id": 6}},
+            "activity_contingency_contract_1": {"id": "activity_contingency_contract_1", "name": {"id": 7}},
+        }
+        activity_dungeons = {
+            "activity_contingency_contract_1": {"activityId": "activity_contingency_contract_1",
+                                                "gameMap": {"indie_contract002": {"gameId": "indie_contract002"}}},
+        }
+        return series, dungeons, texts, akedata_activity_names(contracts, activities, activity_dungeons, texts)
+
+    def test_same_named_stages_take_activity_names_guide_suffix_or_numbers(self):
+        version, _ = _akedata_fixture()
+        series, dungeons, texts, activities = self._same_named_tables()
+        self.assertEqual(activities, {"indie_contract001": "危机合约 重燃测试作战",
+                                      "indie_contract002": "危机合约 浸蓝测试作战"})
+        catalog = parse_akedata_catalog(version, series, dungeons, texts, activity_names=activities)
+        names = {item.title: item.name for group in catalog.groups for item in group.items}
+        self.assertEqual(names, {
+            "indie_contract001": "危机合约 重燃测试作战",
+            "indie_contract002": "危机合约 浸蓝测试作战",
+            "dung01_wrdg001": "谷地像差",
+            "dung01_wrdg001_guide": "谷地像差（引导）",
+            "dung_wuling_01": "武陵城 1",
+            "dung_wuling_02": "武陵城 2",
+            "dung_wuling_03": "武陵城 3",
+        })
+        # Without the activity tables the contracts fall back to numbers; the rest is unchanged.
+        fallback = stage_display_names(series, dungeons, texts)
+        self.assertEqual((fallback["indie_contract001"], fallback["indie_contract002"]), ("危机合约 1", "危机合约 2"))
+        self.assertEqual(fallback["dung01_wrdg001_guide"], "谷地像差（引导）")
+
+    def test_stage_detail_uses_the_catalog_name(self):
+        version, tables = _akedata_fixture()
+        series, dungeons, texts, activities = self._same_named_tables()
+        rest = tables[3:]
+        for key, name in (("indie_contract002", "危机合约 浸蓝测试作战"), ("dung01_wrdg001_guide", "谷地像差（引导）"),
+                          ("dung01_wrdg001", "谷地像差"), ("dung_wuling_02", "武陵城 2")):
+            stage = parse_akedata_stage(version, key, series, dungeons, texts, *rest, activity_names=activities)
+            self.assertEqual(stage.name, name)
+            self.assertIn(name, stage.aliases)
+
+    def test_stage_facts_carry_no_internal_ids(self):
+        version, tables = _akedata_fixture()
+        series, dungeons, texts, activities = self._same_named_tables()
+        contract = parse_akedata_stage(version, "indie_contract001", series, dungeons, texts, *tables[3:],
+                                       activity_names=activities)
+        # An unnamed series (indie_group_ccdg) gets no 关卡系列 fact; no variant carries its dungeon id.
+        self.assertEqual(contract.facts, ())
+        self.assertEqual([variant.facts for variant in contract.variants], [()])
+        guided = parse_akedata_stage(version, "dung01_wrdg001_guide", series, dungeons, texts, *tables[3:])
+        self.assertEqual([(fact.label, fact.value) for fact in guided.facts], [("关卡系列", "谷地像差")])
+
+    def test_short_forms_and_exact_names_pick_one_same_named_stage(self):
+        def item(title, name, family="other", family_name="其他玩法"):
+            return StageCatalogItem(title, name, family, family_name, "r", "u", source="akedata")
+
+        items = (item("indie_contract001", "危机合约 重燃测试作战", "crisis_contract", "危机合约"),
+                 item("indie_contract002", "危机合约 浸蓝测试作战", "crisis_contract", "危机合约"),
+                 item("dung01_wrdg001", "谷地像差"), item("dung01_wrdg001_guide", "谷地像差（引导）"))
+
+        service = EndfieldStageService(AsyncMock())
+        source = AsyncMock()
+        source.catalog.return_value = StageCatalogView(
+            (StageCatalogGroup("all", "全部", items),), "AkeData", "r", "u")
+        service.sources = {"akedata": source}
+
+        def resolve(query):
+            matches = asyncio.run(service.discover_matches(query))
+            return commands.choose_candidate([
+                commands.EndfieldCandidate("stage", match.key, match.display_name, score, match.source,
+                                           mode=match.mode)
+                for match in matches
+                if (score := commands.score_candidate(match.query_text, match.display_name, match.title))
+                >= commands.CANDIDATE_SCORE_THRESHOLD])
+
+        for query, title, mode in (("危机合约 浸蓝", "indie_contract002", "detail"),
+                                   ("危机合约 重燃 总览", "indie_contract001", "overview"),
+                                   ("谷地像差", "dung01_wrdg001", "detail"),
+                                   ("谷地像差（引导）", "dung01_wrdg001_guide", "detail"),
+                                   ("谷地像差 引导", "dung01_wrdg001_guide", "detail")):
+            best, _ = resolve(query)
+            self.assertIsNotNone(best, query)
+            self.assertEqual((best.key, best.mode), (title, mode), query)
+        # The family alone still lists both contracts.
+        best, listed = resolve("危机合约")
+        self.assertIsNone(best)
+        self.assertEqual(len(listed), 2)
 
     def test_normal_and_hard_dungeons_become_typed_variants(self):
         version, tables = _akedata_fixture()
@@ -823,7 +602,8 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         )
         self.assertEqual(
             stage.variants[0].mechanics,
-            ("击败敌人时，恢复15点技力。", "战技伤害+60%。"),
+            # The tag stays for the card to colour; only the 「- 」 bullets go.
+            ("击败敌人时，恢复15点技力。", "战技伤害<@ba.vup>+60%</>。"),
         )
 
     def test_mechanics_keep_placeholders_the_row_cannot_resolve(self):
@@ -968,12 +748,11 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         self.assertEqual((enemy.poise.damage_scalar, enemy.poise.recover_scalar), (1.5, 1.8))
         self.assertIsNone(enemy.poise.knots)
 
-        html = render_stage_card_html(StageCardView(stage, "detail", stage.variants[-1]))
-        self.assertIn("<span>失衡值上限</span><b>980</b>", html)
-        self.assertIn("<span>失衡恢复时间</span><b>10s</b>", html)
-        self.assertIn("<span>处决承伤系数</span><b>1.50</b>", html)
-        self.assertIn("<span>失衡恢复时间系数</span><b>1.80</b>", html)
-        self.assertNotIn("失衡节点", html)
+        texts = _card_texts(StageCardView(stage, "detail", stage.variants[-1]))
+        for label, value in (("失衡值上限", "980"), ("失衡恢复时间", "10s"), ("处决承伤系数", "1.50×"),
+                             ("恢复时间系数", "1.80×")):
+            self.assertEqual(texts[texts.index(label) + 1], value)
+        self.assertNotIn("失衡节点", texts)
 
     def test_ritual_vortex_hard_applies_both_spawner_hp_buffs(self):
         enemy = {
@@ -1589,10 +1368,9 @@ class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
         # The variant's own bornBuffs apply too, not the base row's.
         self.assertEqual(hard.enemies[0].poise.recover_scalar, 1.8)
 
-        html = render_stage_card_html(StageCardView(stage, "detail", hard))
-        self.assertIn("<span>生命</span><b>2,905,574.76</b>", html)
-        self.assertIn("<span>攻击</span><b>3,304</b>", html)
-        self.assertIn("<span>防御</span><b>100</b>", html)
+        texts = _card_texts(StageCardView(stage, "detail", hard))
+        for label, value in (("生命", "2,905,574.76"), ("攻击", "3,304"), ("防御", "100")):
+            self.assertEqual(texts[texts.index(label) + 1], value)
 
     def test_normal_stats_use_the_variant_without_the_hard_spawner_buffs(self):
         normal, _hard = self._stage().variants
@@ -1619,9 +1397,9 @@ class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
                 (self.SIBLING_ID, 90, 2641431.6, 4130, 100),
             ],
         )
-        html = render_stage_card_html(StageCardView(stage, "detail", hard))
-        self.assertIn("<span>生命</span><b>2,905,574.76</b>", html)
-        self.assertIn("<span>生命</span><b>2,641,431.60</b>", html)
+        texts = _card_texts(StageCardView(stage, "detail", hard))
+        self.assertIn("2,905,574.76", texts)
+        self.assertIn("2,641,431.60", texts)
 
     def test_stage_without_variant_rows_keeps_the_base_row(self):
         # The waves place the base id itself: template + spawner buffs, as before.
@@ -1670,11 +1448,11 @@ class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
         self.assertEqual([item.enemy_id for item in spawned], [self.VARIANT_ID])
 
     def test_fractional_stats_render_with_two_decimals(self):
-        self.assertEqual(stage_draw._amount(2905574.76), "2,905,574.76")
-        self.assertEqual(stage_draw._amount(2476342.8), "2,476,342.80")
-        self.assertEqual(stage_draw._amount(3304), "3,304")
-        self.assertEqual(stage_draw._amount(1000.0), "1,000")
-        self.assertEqual(stage_draw._amount(None), "")
+        self.assertEqual(stage_detail.amount(2905574.76), "2,905,574.76")
+        self.assertEqual(stage_detail.amount(2476342.8), "2,476,342.80")
+        self.assertEqual(stage_detail.amount(3304), "3,304")
+        self.assertEqual(stage_detail.amount(1000.0), "1,000")
+        self.assertEqual(stage_detail.amount(None), "")
 
 
 class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
@@ -1859,7 +1637,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         client.akedata_asset_index.return_value = {
             "schemaVersion": 2,
             "datasets": {
@@ -1916,12 +1694,13 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         source = AkeDataStageSource(client)
         catalog = await source.catalog()
         stage, unreachable = await source.stage(catalog.groups[0].items[0].stage_key)
         self.assertEqual((stage.name, unreachable), ("撼山雾火", ()))
-        self.assertEqual(client.akedata_table.await_count, len(names))
+        # The three activity tables (same-named stages) and RichTextStyleTable are fetched once too.
+        self.assertEqual(client.akedata_table.await_count, len(names) + len(ACTIVITY_TABLES) + 1)
         self.assertTrue(
             all(call.args[0] == version.table_cfg_path for call in client.akedata_table.await_args_list)
         )
@@ -2027,6 +1806,8 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
                     ]
                 }
             },
+            # Both variants share the scene, so the source looks up their bound scripts (none here).
+            "public/Json/GameplayConfig/SubGameInstanceDataTable.json": {"dataTable": {}},
         }
         client = AsyncMock()
         client.akedata_manifest.return_value = {
@@ -2034,7 +1815,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         client.akedata_asset_index.return_value = {
             "schemaVersion": 2,
             "datasets": {
@@ -2052,9 +1833,9 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
         source = AkeDataStageSource(client)
         stage, _ = await source.stage("indie_hard022")
         self.assertEqual(stage.variants[-1].enemies[0].hp, 2476342.8)
-        self.assertEqual(client.akedata_public_json.await_count, 2)
+        self.assertEqual(client.akedata_public_json.await_count, 3)
         await source.stage("indie_hard022")
-        self.assertEqual(client.akedata_public_json.await_count, 2)
+        self.assertEqual(client.akedata_public_json.await_count, 3)
         self.assertEqual(client.akedata_asset_index.await_count, 1)
 
     async def test_missing_optional_spawner_files_keep_stage_query_available(self):
@@ -2081,7 +1862,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "updatedAt": version.updated_at,
             "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
         }
-        client.akedata_table.side_effect = lambda path, name: table_map[name]
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
         client.akedata_asset_index.return_value = {
             "schemaVersion": 2,
             "datasets": {"json": {"files": {}}},
@@ -2095,9 +1876,298 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
         client.akedata_public_json.assert_not_awaited()
 
 
+class EndfieldAkeDataSharedSceneTests(unittest.TestCase):
+    """战争回响 floors share one scene (indie_tower001); each floor's bound level script owns its
+    spawner configs.  Expanding by ``templateId`` over the whole scene used to list the other floors'
+    variants too (战争简史 残酷 showed two 酸液源石虫) and gave no counts."""
+
+    SCENE_ID = "fixture_tower"
+    BASE_ID = "eny_fixture_slime"
+    OWN_ID = "eny_fixture_slime"
+    FOREIGN_ID = "eny_fixture_slime_race002"
+    EXTRA_ID = "eny_fixture_prism_floor10"
+
+    @classmethod
+    def _enemy_table(cls) -> dict:
+        return {
+            cls.BASE_ID: {"enemyId": cls.BASE_ID, "templateId": cls.BASE_ID},
+            cls.FOREIGN_ID: {"enemyId": cls.FOREIGN_ID, "templateId": cls.BASE_ID},
+            cls.EXTRA_ID: {"enemyId": cls.EXTRA_ID, "templateId": "eny_fixture_prism"},
+        }
+
+    @staticmethod
+    def _config(config_id: str, level: int, placements: tuple, *, repeatable: bool = False) -> dict:
+        """A SpawnerConfig whose one wave spawns ``count`` of each ``(enemy_id, count)``."""
+        return {
+            "configId": config_id,
+            "enemyLibrary": [
+                {"key": f"K{index}", "enemyId": enemy_id, "enemyLevel": level, "bornBuffList": []}
+                for index, (enemy_id, _count) in enumerate(placements)
+            ],
+            "waveMap": {
+                "1": {
+                    "repeatable": repeatable,
+                    "groupMap": {
+                        "1": {
+                            "actionMap": {
+                                str(index): {
+                                    "$type": "Beyond.Gameplay.SpawnerActions"
+                                    "+SpawnMonsterFromTemplateV2, Gameplay.Beyond",
+                                    "libraryKey": f"K{index}",
+                                    "spawnCount": count,
+                                }
+                                for index, (_enemy_id, count) in enumerate(placements)
+                            }
+                        }
+                    },
+                }
+            },
+        }
+
+    @classmethod
+    def _scene_configs(cls) -> tuple[dict, ...]:
+        """Scene order as loaded (alphabetical): another floor's 残酷 config, this floor's two
+        configs, an orphan placed by no dungeon, and a referenced script's per-difficulty extras."""
+        return (
+            cls._config("sc_fixture_tower_23", 90, ((cls.FOREIGN_ID, 6),)),
+            cls._config("sc_fixture_tower_56", 90, ((cls.OWN_ID, 2),)),
+            cls._config("sc_fixture_tower_57", 90, ((cls.OWN_ID, 1),)),
+            cls._config("sc_fixture_tower_88", 90, ((cls.OWN_ID, 4),)),
+            cls._config("sc_fixture_tower_x60", 60, ((cls.EXTRA_ID, 1),), repeatable=True),
+            cls._config("sc_fixture_tower_x90", 90, ((cls.EXTRA_ID, 1),), repeatable=True),
+        )
+
+    @classmethod
+    def _level_data(cls) -> list[dict]:
+        def ptr(kind: str, *values: int) -> dict:
+            return {"type": kind, "valueArray": [{"valueBit64": value} for value in values]}
+
+        return [
+            {
+                "sceneId": cls.SCENE_ID,
+                "spawners": [
+                    {"spawnerId": 23, "belongLevelScriptId": 11, "configId": "sc_fixture_tower_23"},
+                    {"spawnerId": 56, "belongLevelScriptId": 28, "configId": "sc_fixture_tower_56"},
+                    {"spawnerId": 57, "belongLevelScriptId": 28, "configId": "sc_fixture_tower_57"},
+                ],
+                "levelScriptBriefDataDict": {
+                    "28": {"properties": [{"key": "extraScript", "value": ptr("LevelScriptPtr", 9)},
+                                          {"key": "startEntity", "value": ptr("EntityPtr", 2)}]},
+                },
+            },
+            {
+                "sceneId": cls.SCENE_ID,
+                "spawners": [
+                    {"spawnerId": 60, "belongLevelScriptId": 9, "configId": "sc_fixture_tower_x60"},
+                    {"spawnerId": 90, "belongLevelScriptId": 9, "configId": "sc_fixture_tower_x90"},
+                ],
+                "levelScriptBriefDataDict": {
+                    # A reference cycle must not loop.
+                    "9": {"properties": [{"key": "back", "value": ptr("LevelScriptPtr", 28)}]},
+                },
+            },
+        ]
+
+    @classmethod
+    def _floor(cls, dungeon_id: str = "fixture_floor08_ex") -> dict:
+        return {
+            "dungeonId": dungeon_id,
+            "sceneId": cls.SCENE_ID,
+            "enemyIds": [cls.BASE_ID, cls.EXTRA_ID],
+            "enemyLevels": [90, 90],
+            "recommendLv": 90,
+        }
+
+    def _binding(self):
+        links = parse_scene_script_links(self._level_data())
+        floor = self._floor()
+        unbound = {**self._floor("fixture_train01"), "sceneId": self.SCENE_ID}
+        bindings = stage_spawner_bindings(
+            (floor, unbound),
+            {"fixture_floor08_ex": "28", "fixture_train01": "77"},
+            {self.SCENE_ID: links},
+        )
+        self.assertEqual(set(bindings), {"fixture_floor08_ex"})
+        return bindings["fixture_floor08_ex"]
+
+    def test_binding_collects_owned_and_referenced_configs(self):
+        binding = self._binding()
+        self.assertEqual(binding.own, {"sc_fixture_tower_56", "sc_fixture_tower_57"})
+        self.assertEqual(binding.referenced, {"sc_fixture_tower_x60", "sc_fixture_tower_x90"})
+
+    def test_bound_stage_lists_only_its_own_variants_with_counts(self):
+        spawned = _spawned_enemies(
+            self._floor(), self._enemy_table(), self._scene_configs(), (), self._binding()
+        )
+        # Own configs add up (2 + 1); the referenced script's extra is the 残酷 one, endless.
+        self.assertEqual(
+            [(item.enemy_id, item.count, item.endless) for item in spawned],
+            [(self.OWN_ID, 3, False), (self.EXTRA_ID, None, True)],
+        )
+
+    def test_unbound_stage_keeps_the_scene_wide_expansion(self):
+        spawned = _spawned_enemies(self._floor(), self._enemy_table(), self._scene_configs())
+        self.assertEqual(
+            [(item.enemy_id, item.count) for item in spawned],
+            [(self.FOREIGN_ID, None), (self.OWN_ID, None), (self.EXTRA_ID, None)],
+        )
+
+    def test_owned_configs_apply_at_any_level_referenced_ones_only_at_the_stage_level(self):
+        # 毒雾求生 苦难: the stage's own endless hounds sit at Lv.80 while recommendLv is 90.
+        hound = "eny_fixture_hound"
+        enemies = {hound: {"enemyId": hound, "templateId": hound}}
+        dungeon = {"dungeonId": "d", "enemyIds": [hound], "enemyLevels": [90], "recommendLv": 90}
+        configs = (
+            self._config("main", 90, ((hound, 2),)),
+            self._config("endless", 80, ((hound, 1),), repeatable=True),
+            self._config("other_difficulty", 60, ((hound, 5),)),
+        )
+        binding = SpawnerBinding(frozenset({"main", "endless"}), frozenset({"other_difficulty"}))
+        [spawned] = _spawned_enemies(dungeon, enemies, configs, (), binding)
+        self.assertEqual((spawned.count, spawned.endless), (2, True))
+        [unbound] = _spawned_enemies(dungeon, enemies, configs)
+        self.assertEqual((unbound.count, unbound.endless), (2, False))
+
+    def test_binding_naming_no_loaded_config_falls_back(self):
+        binding = SpawnerBinding(frozenset({"sc_not_exported"}))
+        bound = _spawned_enemies(self._floor(), self._enemy_table(), self._scene_configs(), (), binding)
+        unbound = _spawned_enemies(self._floor(), self._enemy_table(), self._scene_configs())
+        self.assertEqual(bound, unbound)
+
+    def test_buff_preload_follows_the_binding(self):
+        foreign = self._config("sc_fixture_tower_23", 90, ((self.FOREIGN_ID, 6),))
+        foreign["enemyLibrary"][0]["bornBuffList"] = [{"buffId": "buff_foreign_floor"}]
+        configs = (foreign, *self._scene_configs()[1:])
+        spawners = {self.SCENE_ID: configs}
+        records = (self._floor(),)
+        self.assertIn("buff_foreign_floor", _stage_buff_ids(records, self._enemy_table(), spawners))
+        self.assertNotIn(
+            "buff_foreign_floor",
+            _stage_buff_ids(
+                records, self._enemy_table(), spawners, None, {"fixture_floor08_ex": self._binding()}
+            ),
+        )
+
+
+class EndfieldAkeDataSharedSceneSourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_source_binds_shared_scene_stages_through_subgame_and_level_data(self):
+        version, fixture_tables = _akedata_fixture()
+        tables = list(fixture_tables)
+        # Both fixture variants share one scene, as 战争回响 floors do.
+        tables[1] = {
+            dungeon_id: {**row, "sceneId": "fixture_tower"} for dungeon_id, row in tables[1].items()
+        }
+        names = (
+            "DungeonSeriesTable",
+            "DungeonTable",
+            "I18nTextTable_CN",
+            "RewardTable",
+            "ItemTable",
+            "EnemyTable",
+            "EnemyTemplateDisplayInfoTable",
+            "EnemyAttributeTemplateTable",
+        )
+        table_map = dict(zip(names, tables))
+        hard_id = "indie_hard022_s"
+        normal_id = "indie_hard022"
+        enemy_id = tables[1][hard_id]["enemyIds"][0]
+        level = tables[1][hard_id]["enemyLevels"][0]
+        config = EndfieldAkeDataSharedSceneTests._config
+        resource_map = {
+            "public/Json/SpawnerConfig/fixture_tower/a.json": config("sc_a", level, ((enemy_id, 2),)),
+            "public/Json/SpawnerConfig/fixture_tower/b.json": config("sc_b", level, ((enemy_id, 5),)),
+            "public/Json/GameplayConfig/SubGameInstanceDataTable.json": {
+                "dataTable": {hard_id: {"bindScriptId": 101}, normal_id: {"bindScriptId": 102}}
+            },
+            "public/Json/LevelData/fixture_tower/fixture_tower_lv_data_sub_battle.json": {
+                "spawners": [
+                    {"spawnerId": 1, "belongLevelScriptId": 101, "configId": "sc_a"},
+                    {"spawnerId": 2, "belongLevelScriptId": 102, "configId": "sc_b"},
+                ]
+            },
+        }
+        files = {
+            path.removeprefix("public/Json/"): {"size": 1, "md5": "0" * 32}
+            for path in resource_map
+            if "/fixture_tower/" in path
+        }
+        client = AsyncMock()
+        client.akedata_manifest.return_value = {
+            "latest": version.id,
+            "updatedAt": version.updated_at,
+            "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
+        }
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
+        client.akedata_asset_index.return_value = {
+            "schemaVersion": 2,
+            "datasets": {"json": {"files": files}},
+        }
+        client.akedata_public_json.side_effect = lambda path: resource_map[path]
+
+        source = AkeDataStageSource(client)
+        stage, _ = await source.stage(hard_id)
+        hard = next(item for item in stage.variants if item.id == hard_id)
+        self.assertEqual([enemy.count for enemy in hard.enemies], [2])
+        fetched = client.akedata_public_json.await_count
+        await source.stage(hard_id)
+        self.assertEqual(client.akedata_public_json.await_count, fetched)
+        self.assertGreater(source.clear_caches(), 0)
+
+    async def test_missing_subgame_table_keeps_the_stage_available(self):
+        version, fixture_tables = _akedata_fixture()
+        tables = list(fixture_tables)
+        tables[1] = {
+            dungeon_id: {**row, "sceneId": "fixture_tower"} for dungeon_id, row in tables[1].items()
+        }
+        names = (
+            "DungeonSeriesTable",
+            "DungeonTable",
+            "I18nTextTable_CN",
+            "RewardTable",
+            "ItemTable",
+            "EnemyTable",
+            "EnemyTemplateDisplayInfoTable",
+            "EnemyAttributeTemplateTable",
+        )
+        table_map = dict(zip(names, tables))
+        hard_id = "indie_hard022_s"
+        enemy_id = tables[1][hard_id]["enemyIds"][0]
+        level = tables[1][hard_id]["enemyLevels"][0]
+        config = EndfieldAkeDataSharedSceneTests._config
+        resources = {
+            "public/Json/SpawnerConfig/fixture_tower/a.json": config("sc_a", level, ((enemy_id, 2),)),
+            "public/Json/SpawnerConfig/fixture_tower/b.json": config("sc_b", level, ((enemy_id, 5),)),
+        }
+
+        async def public_json(path):
+            if path in resources:
+                return resources[path]
+            raise WarfarinAPIError("AkeData 返回结构异常")
+
+        client = AsyncMock()
+        client.akedata_manifest.return_value = {
+            "latest": version.id,
+            "updatedAt": version.updated_at,
+            "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
+        }
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
+        client.akedata_asset_index.return_value = {
+            "schemaVersion": 2,
+            "datasets": {"json": {"files": {
+                path.removeprefix("public/Json/"): {"size": 1, "md5": "0" * 32} for path in resources
+            }}},
+        }
+        client.akedata_public_json.side_effect = public_json
+
+        stage, _ = await AkeDataStageSource(client).stage(hard_id)
+        hard = next(item for item in stage.variants if item.id == hard_id)
+        # Unbound: two fixed configs are alternatives, so no count.
+        self.assertEqual([enemy.count for enemy in hard.enemies], [None])
+
+
 class EndfieldStageCatalogTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_service_defaults_to_akedata_and_rejects_fz(self):
-        parsed = parse_fz_stage(_boss_fixture())
+        parsed = _boss_stage()
         stage = replace(
             parsed,
             source=StageSourceRef("AkeData", "DungeonSeriesTable/fixture", "ake-r1"),
@@ -2214,446 +2284,6 @@ class EndfieldStageIntegrationTests(unittest.IsolatedAsyncioTestCase):
             (candidates[0].key, candidates[0].source, candidates[0].score),
             ("indie_hard022", "akedata", 100),
         )
-
-
-class EndfieldStageDrawTests(unittest.TestCase):
-    def test_detail_html_marks_unknown_fields_without_fabricating_zero(self):
-        stage = parse_fz_stage(_energy_fixture(include_tables=False))
-        html = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertIn("数据源暂未提供该项资料", html)
-        self.assertNotIn("理智消耗</span><b>0", html)
-        self.assertIn("revision-1", html)
-
-    def test_unreachable_enemy_article_is_reported_as_retryable_not_missing(self):
-        stage = parse_fz_stage(_energy_fixture())
-        self.assertIsNone(stage.variants[0].extension.waves[0].enemy.resistances)
-        html = render_stage_card_html(
-            StageCardView(stage, "detail", stage.variants[0], unreachable_enemies=("敌人/碾骨先锋",))
-        )
-        # A failed fetch must not be reported as "the source does not publish this".
-        self.assertIn("本次未能取得，稍后重试", html)
-        self.assertNotIn("数据源暂未提供该项资料：敌人元素抗性", html)
-
-    def test_detail_rail_lists_every_variant_and_marks_the_selected_one(self):
-        stage = parse_fz_stage(_boss_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[-1]))
-        for label in ("一级", "二级", "三级", "四级"):
-            self.assertIn(f"<b>{label}</b>", detail)
-        self.assertIn('<div class="variant-tab active"><b>四级</b>', detail)
-
-    def test_detail_compares_variant_metrics_side_by_side(self):
-        stage = parse_fz_stage(_boss_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[2]))
-        self.assertIn("变体对比", detail)
-        self.assertIn('<tr class="is-current"><th scope="row">三级</th>', detail)
-        for hp in ("1,000", "2,000", "3,000", "4,000"):
-            self.assertIn(f"<td>{hp}</td>", detail)
-
-    def test_description_shared_with_the_stage_is_not_printed_twice(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertEqual(detail.count("极度危险的协议空间。"), 1)
-        self.assertIn("“你将重逢毫无情感的毁灭。”", detail)
-
-    def test_boss_icon_is_requested_and_rendered_when_available(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        self.assertIn("https://assets.fz.wiki/boss.png", _stage_icon_urls(stage))
-        detail = render_stage_card_html(
-            StageCardView(stage, "detail", stage.variants[0]),
-            {"https://assets.fz.wiki/boss.png": "https://endfield.local/assets/boss"},
-        )
-        self.assertIn('<img class="hero-icon" src="https://endfield.local/assets/boss"', detail)
-
-    def test_boss_card_shows_visible_elements_the_fz_way(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        for label in ("物理", "灼热", "电磁", "寒冷", "自然"):
-            self.assertIn(f"<span>{label}</span>", detail)
-        self.assertIn("<b>抗 20%</b>", detail)
-        self.assertIn("<em>受伤 80%</em>", detail)
-        self.assertIn("<b>标准</b>", detail)
-        self.assertIn("<em>受伤 100%</em>", detail)
-
-    def test_ether_resistance_is_hidden_everywhere(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertNotIn("超域", detail)
-        self.assertEqual(detail.count('class="resist-cell'), 5)
-
-        energy = parse_fz_stage(_energy_fixture())
-        waves = tuple(
-            replace(wave, enemy=replace(wave.enemy, resistances=_resistance_models()))
-            for wave in energy.variants[0].extension.waves
-        )
-        variant = replace(
-            energy.variants[0], extension=replace(energy.variants[0].extension, waves=waves)
-        )
-        matrix = render_stage_card_html(
-            StageCardView(replace(energy, variants=(variant,)), "detail", variant)
-        )
-        self.assertNotIn("超域", matrix)
-        self.assertEqual(matrix.count("<th style="), 5)
-
-    def test_percent_is_never_relabelled_as_resistance(self):
-        """FZ publishes damage taken; calling 80% a resistance would invert the meaning."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertNotIn("抗性 80%", detail)
-        self.assertNotIn("抗 80%", detail)
-
-    def test_element_colour_from_source_is_sanitised(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        poisoned = replace(
-            stage.variants[0].enemies[0].resistances[0], color="red;background:url(x)"
-        )
-        enemy = replace(stage.variants[0].enemies[0], resistances=(poisoned,))
-        variant = replace(stage.variants[0], enemies=(enemy,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertNotIn("background:url", detail)
-        self.assertIn("--el:#8a9296", detail)
-
-    def test_boss_card_shows_poise_values_and_knots(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        boss = replace(
-            stage.variants[0].enemies[0],
-            poise=StageEnemyPoise(
-                max_value=280.0, damage_scalar=1.75, recover_seconds=11.0, knots=(0.25, 0.5, 0.75)
-            ),
-        )
-        variant = replace(stage.variants[0], enemies=(boss,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("<span>失衡值上限</span><b>280</b>", detail)
-        self.assertIn("<span>处决承伤系数</span><b>1.75</b>", detail)
-        self.assertIn("<span>失衡恢复时间</span><b>11s</b>", detail)
-        self.assertIn("<span>失衡节点</span><b>25% · 50% · 75%</b>", detail)
-
-    def test_enemy_without_knots_says_none_rather_than_omitting(self):
-        """[] means the source says this enemy has no knots; None means it never said."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        boss = replace(
-            stage.variants[0].enemies[0], poise=StageEnemyPoise(max_value=80.0, knots=())
-        )
-        variant = replace(stage.variants[0], enemies=(boss,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("<span>失衡节点</span><b>无</b>", detail)
-
-        silent = replace(stage.variants[0].enemies[0], poise=StageEnemyPoise(max_value=80.0))
-        quiet_variant = replace(stage.variants[0], enemies=(silent,))
-        quiet = render_stage_card_html(
-            StageCardView(replace(stage, variants=(quiet_variant,)), "detail", quiet_variant)
-        )
-        self.assertNotIn("失衡节点", quiet)
-
-    def test_multi_enemy_stage_gets_a_poise_table(self):
-        stage = parse_fz_stage(_energy_fixture())
-        base = stage.variants[0].extension.waves[0]
-        waves = (
-            replace(
-                base,
-                enemy=replace(
-                    base.enemy,
-                    name="甲",
-                    poise=StageEnemyPoise(max_value=320.0, damage_scalar=1.5, knots=(0.5,)),
-                ),
-            ),
-            replace(base, enemy=replace(base.enemy, enemy_id="e2", name="乙", poise=None)),
-        )
-        variant = replace(
-            stage.variants[0], extension=replace(stage.variants[0].extension, waves=waves)
-        )
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("敌人失衡", detail)
-        self.assertIn("节点为失衡条上的刻度位置", detail)
-        self.assertIn("<td>320</td>", detail)
-        self.assertIn("<td>50%</td>", detail)
-        self.assertIn("1 个敌人数据源暂未提供", detail)
-
-    def test_vulnerable_and_unknown_rows_render_without_inverting_meaning(self):
-        """percent > 100 is damage taken above normal, i.e. a weakness — never a resistance."""
-        rows = (
-            StageEnemyResistance("Fire", "灼热", percent=120.0, scalar=1.2, color="FF623D"),
-            StageEnemyResistance("Cryst", "寒冷", percent=None, scalar=None, color="21C6D0"),
-        )
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        enemy = replace(stage.variants[0].enemies[0], resistances=rows)
-        variant = replace(stage.variants[0], enemies=(enemy,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("<b>易伤 20%</b>", detail)
-        self.assertIn("<em>受伤 120%</em>", detail)
-        self.assertNotIn("抗 20%", detail)
-        self.assertIn("<b>未提供</b>", detail)
-        self.assertIn("<em>受伤未提供</em>", detail)
-
-    def test_matrix_columns_join_on_element_code_not_label(self):
-        stage = parse_fz_stage(_energy_fixture())
-        base = stage.variants[0].extension.waves[0]
-        labelled = StageEnemyResistance("Physical", "物理", percent=80.0, scalar=0.8, color="888888")
-        unlabelled = StageEnemyResistance("Physical", "Physical", percent=100.0, scalar=1.0, color="888888")
-        waves = (
-            replace(base, enemy=replace(base.enemy, name="甲", resistances=(labelled,))),
-            replace(base, enemy=replace(base.enemy, enemy_id="e2", name="乙", resistances=(unlabelled,))),
-        )
-        variant = replace(
-            stage.variants[0], extension=replace(stage.variants[0].extension, waves=waves)
-        )
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertEqual(detail.count("<th style="), 1)
-        self.assertNotIn('class="resist-none"', detail)
-
-    def test_boss_with_explicitly_empty_resistances_says_so(self):
-        """() means the source published no rows; None means we never got an answer."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        empty = replace(stage.variants[0].enemies[0], resistances=())
-        variant = replace(stage.variants[0], enemies=(empty,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("来源明确标注暂无元素抗性", detail)
-        self.assertNotIn("数据源暂未提供该项资料：敌人元素抗性", detail)
-
-    def test_boss_with_absent_resistances_is_marked_unprovided(self):
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        absent = replace(stage.variants[0].enemies[0], resistances=None)
-        variant = replace(stage.variants[0], enemies=(absent,))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("数据源暂未提供该项资料：敌人元素抗性", detail)
-        self.assertNotIn("来源明确标注暂无元素抗性", detail)
-
-    def test_matrix_note_separates_empty_from_unprovided(self):
-        stage = parse_fz_stage(_energy_fixture())
-        base = stage.variants[0].extension.waves[0]
-        waves = (
-            replace(base, enemy=replace(base.enemy, name="有抗性", resistances=_resistance_models())),
-            replace(base, enemy=replace(base.enemy, enemy_id="e2", name="来源为空", resistances=())),
-            replace(base, enemy=replace(base.enemy, enemy_id="e3", name="未提供", resistances=None)),
-        )
-        variant = replace(
-            stage.variants[0], extension=replace(stage.variants[0].extension, waves=waves)
-        )
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("1 个敌人来源标注暂无抗性", detail)
-        self.assertIn("1 个敌人数据源暂未提供", detail)
-
-    def test_overview_renders_the_matrix_and_never_doubles_the_strip(self):
-        multi = parse_fz_stage(_energy_fixture())
-        waves = tuple(
-            replace(wave, enemy=replace(wave.enemy, resistances=_resistance_models()))
-            for wave in multi.variants[0].extension.waves
-        )
-        variant = replace(
-            multi.variants[0], extension=replace(multi.variants[0].extension, waves=waves)
-        )
-        overview = render_stage_card_html(
-            StageCardView(replace(multi, variants=(variant,)), "overview")
-        )
-        self.assertIn("敌人元素抗性", overview)
-        self.assertEqual(overview.count('class="resist-table"'), 1)
-
-        solo = parse_fz_stage(_shared_flavor_fixture())
-        single = replace(solo, variants=(solo.variants[0],))
-        card = render_stage_card_html(StageCardView(single, "overview"))
-        self.assertEqual(card.count('class="resist-strip"'), 1)
-
-    def test_resistances_appear_once_when_a_stage_has_several_bosses(self):
-        """A lone boss shows a strip; more than one falls back to the matrix so nothing renders twice."""
-        stage = parse_fz_stage(_shared_flavor_fixture())
-        boss = stage.variants[0].enemies[0]
-        variant = replace(stage.variants[0], enemies=(boss, replace(boss, name="第二头目")))
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertEqual(detail.count('class="resist-strip"'), 0)
-        self.assertEqual(detail.count('class="resist-table"'), 1)
-        self.assertIn('<th scope="row">第二头目</th>', detail)
-
-        solo = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertEqual(solo.count('class="resist-strip"'), 1)
-        self.assertEqual(solo.count('class="resist-table"'), 0)
-
-    def test_multi_enemy_stage_gets_a_resistance_matrix(self):
-        stage = parse_fz_stage(_energy_fixture())
-        rows = tuple(
-            replace(wave, enemy=replace(wave.enemy, resistances=_resistance_models()))
-            for wave in stage.variants[0].extension.waves
-        )
-        extension = replace(stage.variants[0].extension, waves=rows)
-        variant = replace(stage.variants[0], extension=extension)
-        detail = render_stage_card_html(
-            StageCardView(replace(stage, variants=(variant,)), "detail", variant)
-        )
-        self.assertIn("敌人元素抗性", detail)
-        self.assertIn("数值为受到该元素伤害的比例", detail)
-        self.assertIn('<th scope="row">碾骨先锋</th>', detail)
-        self.assertIn('class="resist-lo"', detail)
-        self.assertIn('class="resist-std"', detail)
-
-    def test_energy_waves_are_grouped_by_wave(self):
-        stage = parse_fz_stage(_energy_fixture())
-        detail = render_stage_card_html(StageCardView(stage, "detail", stage.variants[0]))
-        self.assertIn("第 1 波", detail)
-        self.assertIn("立即", detail)
-        self.assertIn("×2", detail)
-
-    def test_overview_and_catalog_html(self):
-        stage = parse_fz_stage(_boss_fixture())
-        overview = render_stage_card_html(StageCardView(stage, "overview"))
-        self.assertIn("一级", overview)
-        self.assertIn("四级", overview)
-        self.assertIn("各变体说明", overview)
-        catalog = StageCatalogView(
-            (
-                StageCatalogGroup(
-                    "resource",
-                    "资源副本",
-                    (
-                        StageCatalogItem(
-                            "副本/资源",
-                            "资源副本",
-                            "resource",
-                            "资源副本",
-                            "r1",
-                            "2026-07-24",
-                            queryable=False,
-                        ),
-                    ),
-                ),
-            ),
-            "FZ Wiki",
-            "catalog-r1",
-            "2026-07-24",
-        )
-        catalog_html = render_stage_catalog_html(catalog)
-        self.assertIn("资料待完善", catalog_html)
-        self.assertIn("catalog-r1", catalog_html)
-
-
-def _big_catalog(groups: int, per_group: int) -> StageCatalogView:
-    return StageCatalogView(
-        groups=tuple(
-            StageCatalogGroup(
-                f"family-{group}",
-                f"玩法族 {group}",
-                tuple(
-                    StageCatalogItem(
-                        f"副本/关卡 {group}-{index}",
-                        f"关卡 {group}-{index}",
-                        f"family-{group}",
-                        f"玩法族 {group}",
-                        "r1",
-                        "2026-07-27",
-                        queryable=index % 5 != 0,
-                    )
-                    for index in range(per_group)
-                ),
-            )
-            for group in range(groups)
-        ),
-        source="FZ Wiki",
-        revision="catalog-r1",
-        updated_at="2026-07-27",
-    )
-
-
-class EndfieldStageCatalogPaginationTests(unittest.IsolatedAsyncioTestCase):
-    def test_pages_stay_within_budget_and_keep_every_item(self):
-        catalog = _big_catalog(4, 30)
-
-        pages = stage_draw._paginate_catalog(catalog, 25)
-
-        self.assertGreater(len(pages), 1)
-        for page in pages:
-            self.assertLessEqual(sum(len(group.items) for group in page.groups), 25)
-        names = [item.name for page in pages for group in page.groups for item in group.items]
-        self.assertEqual(names, [item.name for group in catalog.groups for item in group.items])
-
-    def test_every_page_reports_whole_catalog_totals(self):
-        catalog = _big_catalog(4, 30)
-
-        pages = stage_draw._paginate_catalog(catalog, 25)
-
-        for index, page in enumerate(pages, start=1):
-            self.assertEqual(page.family_count, 4)
-            self.assertEqual(page.queryable_count, catalog.queryable_count)
-            self.assertEqual(page.pending_count, catalog.pending_count)
-            self.assertEqual((page.page_number, page.page_count), (index, len(pages)))
-
-    def test_a_family_split_across_pages_is_marked_continued(self):
-        pages = stage_draw._paginate_catalog(_big_catalog(1, 60), 25)
-
-        self.assertEqual(pages[0].groups[0].name, "玩法族 0")
-        self.assertTrue(all(group.name.endswith("（续）") for group in pages[1].groups))
-
-    def test_page_marker_only_appears_once_paginated(self):
-        single = render_stage_catalog_html(_big_catalog(1, 4))
-        self.assertNotIn("第 1 / ", single)
-
-        pages = stage_draw._paginate_catalog(_big_catalog(1, 60), 25)
-        self.assertIn(f"第 1 / {len(pages)} 张", render_stage_catalog_html(pages[0]))
-
-    async def test_one_image_while_the_catalog_fits(self):
-        renderer = AsyncMock(return_value=b"single")
-
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            pages = await stage_draw.draw_stage_catalog_cards(_big_catalog(2, 5))
-
-        self.assertEqual(pages, (b"single",))
-        self.assertEqual(renderer.await_count, 1)
-
-    async def test_splits_only_after_a_height_overflow(self):
-        renderer = AsyncMock(side_effect=[
-            RuntimeError("Screenshot element height 14007px exceeds limit 12000px"),
-            b"page-1",
-            b"page-2",
-        ])
-
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            pages = await stage_draw.draw_stage_catalog_cards(_big_catalog(2, 120))
-
-        self.assertEqual(pages, (b"page-1", b"page-2"))
-        self.assertEqual(renderer.await_args_list[1].args[0].page_count, 2)
-
-    async def test_a_non_height_render_error_is_not_swallowed(self):
-        renderer = AsyncMock(side_effect=RuntimeError("browser crashed"))
-
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            with self.assertRaisesRegex(RuntimeError, "browser crashed"):
-                await stage_draw.draw_stage_catalog_cards(_big_catalog(2, 5))
-
-        self.assertEqual(renderer.await_count, 1)
-
-    async def test_a_budget_that_still_overflows_falls_through_to_a_smaller_one(self):
-        overflow = RuntimeError("Screenshot element height 14007px exceeds limit 12000px")
-
-        async def render(page):
-            # Only pages of at most 50 entries fit; pages of one budget render in parallel.
-            if sum(len(group.items) for group in page.groups) > 50:
-                raise overflow
-            return f"{page.page_number}/{page.page_count}".encode()
-
-        renderer = AsyncMock(side_effect=render)
-        with patch.object(stage_draw, "draw_stage_catalog_card", renderer):
-            pages = await stage_draw.draw_stage_catalog_cards(_big_catalog(1, 160))
-
-        self.assertEqual(pages, (b"1/4", b"2/4", b"3/4", b"4/4"))
-        budgets = [call.args[0].page_count for call in renderer.await_args_list]
-        self.assertEqual(budgets[0], 1)  # the single image is tried first
-        self.assertEqual(budgets[-4:], [4, 4, 4, 4])  # 120 and 80 overflowed, 50 fits
 
 
 if __name__ == "__main__":

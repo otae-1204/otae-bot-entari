@@ -41,7 +41,7 @@ class RuntimeAccountTests(unittest.IsolatedAsyncioTestCase):
         runtime.clear_account(first)
         # Another account is still online, so there is still a default.
         self.assertIs(ready.get_bot(), second)
-        self.assertTrue(runtime.is_online())
+        self.assertEqual(runtime.get_bots(), [second])
         runtime.clear_account(first)
         runtime.clear_account(second)
         self.assertIsNone(runtime.get_account())

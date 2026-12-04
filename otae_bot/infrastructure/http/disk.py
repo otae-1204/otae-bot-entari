@@ -60,18 +60,31 @@ VERIFY_INTERVAL_SECONDS = 24 * 3600.0
 READ_BATCH_KEYS = 400
 
 
-def public_image_request(url, namespace, headers, params, kind):
-    if kind != "bytes" or not namespace.startswith("endfield-") or params:
-        return False
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.query or parts.username or parts.password:
-        return False
-    prefixes = {
+# 可以存磁盘的公共图片：命名空间前缀 -> {主机: 路径前缀}。
+_PUBLIC_IMAGE_HOSTS: dict[str, dict[str, str]] = {
+    "endfield-": {
         "data.akedata.wiki": "/public/images/",
         "static.warfarin.wiki": "/v4/",
         "assets.fz.wiki": "/",
         "bbs.hycdn.cn": "/image/",
-    }
+    },
+    # Minecraft 正版玩家头像（按 UUID 寻址的公共图片）。
+    "minecraft-avatars": {"mc-heads.net": "/avatar/"},
+}
+
+
+def public_image_request(url, namespace, headers, params, kind):
+    if kind != "bytes" or params:
+        return False
+    prefixes = next(
+        (hosts for start, hosts in _PUBLIC_IMAGE_HOSTS.items() if namespace.startswith(start)),
+        None,
+    )
+    if prefixes is None:
+        return False
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.query or parts.username or parts.password:
+        return False
     prefix = prefixes.get(parts.hostname)
     if prefix is None or not parts.path.startswith(prefix):
         return False

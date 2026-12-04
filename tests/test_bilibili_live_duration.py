@@ -10,8 +10,8 @@ assertion of the old suite:
 * one poller integration test drives a real temporary database through
   开播 → 进行中 → 下播 → 新一场 with a recording send, so the "start, poll,
   restart, end, next session" sequence is still covered end to end;
-* the API start parsing, the mid-stream subscription routes, the card rendering
-  and the "other card types" checks are unchanged.
+* the API start parsing and the mid-stream subscription routes are unchanged;
+  the header duration text is checked in tests/test_bilibili_card_rendering.py.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from PIL import ImageDraw
 
 from tests.support.bilibili import asyncio_test, live_obs, open_store
 from tests.support.loaders import _load_bili_new_module, _load_bili_subpackage, _load_module
@@ -58,7 +57,6 @@ def bili():
         notifier=in_package("notifier"),
         store=sys.modules[package + ".store"],
         models=sys.modules[package + ".models"],
-        draw=in_package("draw"),
         api=in_package("api"),
     )
 
@@ -133,7 +131,7 @@ def test_api_start_uses_beijing_timezone_and_rejects_invalid_values(
 ):
     monkeypatch.setattr(time, "time", lambda: NOW)
     assert (
-        bili.api.BiliApi._live_start_timestamp(
+        bili.api.live_api.live_start_timestamp(
             {"live_status": status, "live_time": live_time}
         )
         == expected
@@ -162,10 +160,6 @@ def test_subscribing_mid_stream_keeps_api_start_in_both_resolution_routes(
     assert target.live_started_at == START
     assert target.live_last_seen_at == NOW
     assert target.is_live
-    client._live_room = _async_return(room)
-    latest = asyncio.run(client.latest_live_state(target))
-    assert latest.live_started_at == START
-    assert latest.live_last_seen_at == NOW
 
 
 def test_existing_database_migrates_without_losing_subscriptions_and_persists_timing(
@@ -337,46 +331,3 @@ async def test_failed_poll_does_not_advance_last_seen_or_send_end(bili, tmp_path
         assert await store.outbox_count() == 0
     finally:
         await store.close()
-
-
-@pytest.mark.parametrize(
-    "seconds,text",
-    [
-        (None, "本次直播时长未知"),
-        (-1, "本次直播时长未知"),
-        (59, "本次直播不足 1 分钟"),
-        (60, "本次直播约 1 分钟"),
-        (3599, "本次直播约 59 分钟"),
-        (3600, "本次直播约 1 小时"),
-        (90061, "本次直播约 25 小时 1 分钟"),
-    ],
-)
-def test_duration_is_rendered_in_header_without_overflow(
-    bili, monkeypatch, seconds, text
-):
-    rendered = []
-    original = ImageDraw.ImageDraw.text
-
-    def capture(draw, xy, content, **kwargs):
-        if content == text:
-            rendered.append(
-                draw.textbbox(
-                    xy, content, font=kwargs["font"], anchor=kwargs.get("anchor")
-                )
-            )
-        return original(draw, xy, content, **kwargs)
-
-    monkeypatch.setattr(ImageDraw.ImageDraw, "text", capture)
-    card = bili.models.BiliCard("live_off", "直播结束", live_duration_seconds=seconds)
-    bili.draw._render_bili_card(card, None, None)
-    assert len(rendered) == 1
-    left, top, right, bottom = rendered[0]
-    assert 48 <= left < right <= 852
-    assert 90 <= top < bottom < 154
-
-
-@pytest.mark.parametrize("kind", ["video", "live_on"])
-def test_other_card_types_do_not_show_previous_duration(bili, kind):
-    card = bili.models.BiliCard(kind, "标题", live_duration_seconds=8280)
-    assert "时长" not in bili.draw._status_hint(card, bili.draw._STYLES[kind])
-    assert "小时" not in bili.draw._status_hint(card, bili.draw._STYLES[kind])

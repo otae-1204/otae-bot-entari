@@ -21,7 +21,13 @@ from plugins.endfield.catalog.models import (
     WeaponView,
 )
 from plugins.endfield.catalog.service import EndfieldService
-from plugins.endfield.rendering import cards
+
+
+#: a 1×1 transparent PNG
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d4944415478da63f8ffff3f0005fe02fe0def46b80000000049454e44ae426082"
+)
 
 
 def loadout_view():
@@ -413,43 +419,23 @@ class LoadoutCacheTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_missing_required_assets_mark_image_incomplete(self):
+        from plugins.endfield.rendering import challenge_common as cc
+        from plugins.endfield.rendering import loadout
+
         view = replace(loadout_view(), operator_id="char_test")
-        resolver = AsyncMock(
-            return_value=(cards._PreparedAssets({}, {}, {}, {}), {}, {})
-        )
-        with patch.object(cards, "_resolve_asset_groups", resolver):
-            self.assertFalse((await cards.prepare_loadout_card_html(view)).complete)
-            self.assertTrue(
-                (await cards.prepare_loadout_card_html(loadout_view())).complete
-            )
+        self.assertFalse(loadout.complete(view, cc.ChallengeArt()))
+        # Nothing to load (no ids, no equipment) is complete.
+        self.assertTrue(loadout.complete(loadout_view(), cc.ChallengeArt()))
 
     async def test_successful_fallback_asset_is_complete(self):
-        view = replace(loadout_view(), operator_id="char_test")
-        resolver = AsyncMock(
-            return_value=(
-                cards._PreparedAssets({}, {}, {}, {}),
-                {"operator": "fallback"},
-                {},
-            )
-        )
-        with patch.object(cards, "_resolve_asset_groups", resolver):
-            self.assertTrue((await cards.prepare_loadout_card_html(view)).complete)
+        from plugins.endfield.rendering import challenge_common as cc
+        from plugins.endfield.rendering import loadout
 
-    async def test_existing_draw_api_still_returns_identical_bytes(self):
-        prepared = cards.PreparedCardHtml("<div></div>", {}, 1500, complete=False)
-        with (
-            patch.object(
-                cards, "prepare_loadout_card_html", AsyncMock(return_value=prepared)
-            ),
-            patch.object(
-                cards, "_draw_gallery_catalog", AsyncMock(return_value=b"png")
-            ),
-        ):
-            self.assertEqual(await cards.draw_loadout_card(loadout_view()), b"png")
-            self.assertEqual(
-                await cards.draw_loadout_card_with_status(loadout_view()),
-                (b"png", False),
-            )
+        view = replace(loadout_view(), operator_id="char_test")
+        fallback = loadout.operator_urls(view)[-1]
+        art = cc.ChallengeArt({fallback: PNG})
+        self.assertEqual(loadout.first_url(art, loadout.operator_urls(view)), fallback)
+        self.assertTrue(loadout.complete(view, art))
 
 
 class InvestmentConcurrencyTests(unittest.IsolatedAsyncioTestCase):

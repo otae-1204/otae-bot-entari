@@ -116,9 +116,11 @@ def build_fz_loadout_view(
         forge_levels = _loadout_equipment_forge_levels(stat_rows, default_enhance, forge_overrides)
         forge_index = 0
         equipment_stats: list[EquipmentStatView] = []
+        stat_forges: list[int | None] = []
         for row in stat_rows:
             if isinstance(row, dict):
-                if bool(row.get("enhances", True)):
+                forged = bool(row.get("enhances", True))
+                if forged:
                     enhance = forge_levels[forge_index]
                     forge_index += 1
                 else:
@@ -136,6 +138,7 @@ def build_fz_loadout_view(
                 stat = _build_loadout_equipment_stat(row, enhance, main_attribute, sub_attribute)
                 if stat is not None:
                     equipment_stats.append(stat)
+                    stat_forges.append(enhance if forged else None)
         suit = attrs.get("suit") if isinstance(attrs.get("suit"), dict) else {}
         suit_name = _first_text(suit, "suitName", "name") or _first_text(hero, "suitName")
         required = _to_int(_first_value(suit, "equipCnt", "requiredCount"))
@@ -151,10 +154,11 @@ def build_fz_loadout_view(
                 equipment_id=str(suit.get("selfEquipId") or _first_value(hero, "id", "equipId") or ""),
                 suit_name=suit_name,
                 stats=equipment_stats,
+                stat_forges=stat_forges,
             )
         )
 
-    _apply_loadout_weapon_skills(
+    weapon_skills = _apply_loadout_weapon_skills(
         weapon_attrs.get("skills"),
         weapon_potential,
         weapon_skill_levels,
@@ -172,9 +176,11 @@ def build_fz_loadout_view(
         multipliers,
         effects,
     )
+    active_suits: list[tuple[str, int]] = []
     for suit_name, suit in suits.items():
         required = _to_int(_first_value(suit, "equipCnt", "requiredCount"))
         if suit_counts.get(suit_name, 0) >= required:
+            active_suits.append((suit_name, required))
             _apply_loadout_set_effect(
                 suit_name,
                 suit,
@@ -184,6 +190,10 @@ def build_fz_loadout_view(
                 effects,
             )
 
+    for flat_key, attribute in (("MainFlat", main_key), ("SubFlat", sub_key)):
+        flat = additions.pop(flat_key, 0.0)
+        if flat:
+            additions[attribute] = additions.get(attribute, 0.0) + flat
     main_percent = additions.pop("MainPercent", 0.0)
     if main_percent:
         base_multipliers[main_key] = base_multipliers.get(main_key, 0.0) + main_percent
@@ -253,6 +263,9 @@ def build_fz_loadout_view(
         main_attribute=main_attribute,
         sub_attribute=sub_attribute,
         weapon_type=weapon_type,
+        weapon_attack=int(weapon_attack),
+        weapon_skills=weapon_skills,
+        active_suits=active_suits,
         operator_icon_url=_fz_asset_raw_url(_first_text(operator_hero, "iconUrl", "avatarUrl", "icon")),
         weapon_icon_url=_fz_asset_raw_url(_first_text(weapon_hero, "iconUrl", "icon")),
         operator_id=str(_first_value(operator_hero, "id", "charId", "operatorId") or ""),
@@ -459,7 +472,9 @@ def _apply_loadout_weapon_skills(
     effects: list[LoadoutEffectView],
     *,
     source: str,
-) -> None:
+) -> list[tuple[str, int]]:
+    """Apply the weapon's skills at their levels; returns each skill's name and level."""
+    applied: list[tuple[str, int]] = []
     overrides = dict(skill_levels)
     skills = _unwrap_fz_list(raw, "skills", "items", "list")
     for skill_index, skill in enumerate(skills, 1):
@@ -486,6 +501,9 @@ def _apply_loadout_weapon_skills(
             continue
         values = selected.get("values") if isinstance(selected.get("values"), dict) else {}
         description = _first_text(skill, "description", "desc")
+        name = _first_text(skill, "name", "title") or "武器效果"
+        level = _to_int(selected.get("level"))
+        applied.append((name, level))
         _apply_loadout_description(
             description,
             values,
@@ -493,11 +511,12 @@ def _apply_loadout_weapon_skills(
             final_additions,
             multipliers,
             effects,
-            f"{source} · {_first_text(skill, 'name', 'title') or '武器效果'} Lv.{_to_int(selected.get('level'))}",
+            f"{source} · {name} Lv.{level}",
         )
     unknown_indices = sorted(set(overrides) - set(range(1, len(skills) + 1)))
     if unknown_indices:
         raise ValueError(f"武器技能序号超出范围：武器技能{unknown_indices[0]}（该武器共有{len(skills)}个技能）")
+    return applied
 
 
 def _apply_loadout_operator_effects(
@@ -553,6 +572,25 @@ def _apply_loadout_set_effect(
     )
 
 
+_EFFECT_FRAGMENT_RE = re.compile(r"^(?:（[^（）]*）|该效果每|同名效果)")
+
+
+def _loadout_clauses(description: str) -> list[tuple[str, str]]:
+    """The description's sentences, each with the fragments that only qualify it (「（最多+{x}秒）」,
+    「该效果每{cd}秒最多触发一次」) as a display tail: such a fragment is neither an effect of its own nor a stat."""
+    result: list[tuple[str, str]] = []
+    for part in (part.strip() for part in re.split(r"[。；\n]+", description) if part.strip()):
+        plain = re.sub(r"<[^>]+>", "", part).strip()
+        if result and (not plain or _EFFECT_FRAGMENT_RE.match(plain)):
+            # (an empty one is a tag closed after the full stop: 「<@ba.info>同名效果无法叠加。</>」)
+            clause, tail = result[-1]
+            joiner = "" if not plain or plain.startswith("（") else "；"
+            result[-1] = (clause, f"{tail}{joiner}{part}")
+        else:
+            result.append((part, ""))
+    return result
+
+
 def _apply_loadout_description(
     description: str,
     values: dict[str, Any],
@@ -564,12 +602,12 @@ def _apply_loadout_description(
 ) -> None:
     if not description or not values:
         return
-    for clause in (part.strip() for part in re.split(r"[。；\n]+", description) if part.strip()):
+    for clause, tail in _loadout_clauses(description):
         keys = [str(key) for key in values if re.search(rf"\b{re.escape(str(key))}\b", clause, flags=re.I)]
         if not keys:
             continue
         triggered = _loadout_clause_is_triggered(clause)
-        rendered = _format_fz_template(clause, values)
+        rendered = _format_fz_template(clause + tail, values)
         resolved: list[tuple[str, float]] = []
         for key in keys:
             value = _to_float(_case_insensitive_get(values, key))
@@ -607,6 +645,24 @@ def _loadout_clause_is_triggered(clause: str) -> bool:
 
 
 def _loadout_effect_target(key: str, clause: str, *, allow_label_fallback: bool) -> str:
+    """The panel stat a description value feeds. 主能力 / 副能力 come as a percentage (「副能力+{x:0.0%}」:
+    ``MainPercent`` / ``SubPercent``) or as a flat value (the weapons' 「主能力值+{mainattr}」: ``MainFlat`` /
+    ``SubFlat``); treating the flat 132 as a percentage multiplied the ability by 133."""
+    target = _loadout_effect_target_raw(key, clause, allow_label_fallback=allow_label_fallback)
+    if target in {"MainPercent", "SubPercent"} and not _placeholder_is_percent(key, clause):
+        return "MainFlat" if target == "MainPercent" else "SubFlat"
+    return target
+
+
+def _placeholder_is_percent(key: str, clause: str) -> bool:
+    """Whether ``{key:…}`` in the template is formatted as a percentage (``{x:0.0%}``)."""
+    match = re.search(r"\{\s*" + re.escape(str(key)) + r"\s*(?::([^{}]*))?\}", clause, flags=re.I)
+    if match is None:
+        return "%" in _clean_fz_rich_text(clause)
+    return "%" in (match.group(1) or "")
+
+
+def _loadout_effect_target_raw(key: str, clause: str, *, allow_label_fallback: bool) -> str:
     lowered = _alias_key(key).lower()
     plain = _clean_fz_rich_text(clause)
     if lowered == "dmg_taken_down":

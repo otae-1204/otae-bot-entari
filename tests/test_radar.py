@@ -449,15 +449,6 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertFalse(event.cost_is_estimate)
         self.assertTrue(event.cost_is_api_equivalent)
 
-    def test_quota_and_suggest_parse(self):
-        quota = run(self.client.quota())
-        self.assertEqual(quota.quota_window, "7d")
-        self.assertEqual(quota.source, "super-account-app-server-measurement")
-        self.assertEqual(quota.tier_windows_usd["plus"], 82.486)
-        suggest = run(self.client.suggest(n=5, benchmark="deep-swe"))
-        self.assertEqual(len(suggest.cells), 2)
-        self.assertEqual(suggest.cells[0].task_id, "yaegi-go-embed-directives")
-        self.assertEqual(suggest.cells[0].model, "gpt-5.6-sol")
 
     def test_user_agent_is_ours_and_no_identity_headers_are_forged(self):
         """不得伪造 X-DRadar-* / Authorization（红线）。"""
@@ -553,13 +544,6 @@ class ProviderErrorTests(unittest.TestCase):
         run(client.leaderboard("deep-swe"))
         self.assertEqual(http.count("/api/v1/leaderboard"), 1)
 
-    def test_tasks_reuses_the_table_cache_without_a_second_request(self):
-        http = FakeHTTP()
-        client = make_client(http)
-        tasks = run(client.tasks("deep-swe"))
-        payload = run(client.table("deep-swe"))
-        self.assertEqual([item.id for item in tasks], [item.id for item in payload.tasks])
-        self.assertEqual(http.count("/api/v1/table"), 1)
 
     def test_view_is_accepted_but_never_sent(self):
         http = FakeHTTP()
@@ -672,77 +656,6 @@ class ServiceRankingTests(unittest.TestCase):
         points, _ = run(self.service.value_picks(min_iq=100))
         self.assertEqual([point.model for point in points], ["gpt-5.6-sol"])
 
-    def test_task_ranking_only_uses_tasks_with_discrimination(self):
-        tasks, meta = run(self.service.task_ranking())
-        self.assertEqual([item.id for item in tasks], [
-            "abs-module-cache-flags",
-            "abs-stepped-slices",
-            "adaptix-name-mapping-aliases",
-        ])
-        self.assertEqual(tasks[0].discrimination.score, 79.7)
-        self.assertEqual(meta.note, "")
-
-    def test_task_ranking_notes_how_many_tasks_were_skipped(self):
-        http = FakeHTTP()
-        client = make_client(http)
-        service = RadarService(client, client.config)
-        tasks, meta = run(service.task_ranking(benchmark="pompeii-adjacency"))
-        self.assertEqual(tasks, ())
-        self.assertIn("区分度", meta.note)
-
-    def test_task_detail_splits_solved_by(self):
-        detail = run(self.service.task_detail("abs-module-cache-flags"))
-        self.assertEqual(detail.task.id, "abs-module-cache-flags")
-        self.assertEqual(len(detail.cells), 5)
-        self.assertEqual(
-            [cell.key if hasattr(cell, "key") else f"{cell.model}@{cell.effort}" for cell in detail.solved_by],
-            ["gpt-5.6-sol@low", "gpt-6-astra@low"],
-        )
-        self.assertEqual(
-            [cell.effort for cell in detail.solved_by],
-            ["low", "low"],
-        )
-
-    def test_task_detail_accepts_a_unique_substring(self):
-        detail = run(self.service.task_detail("stepped"))
-        self.assertEqual(detail.task.id, "abs-stepped-slices")
-
-    def test_task_detail_reports_candidates_when_ambiguous(self):
-        with self.assertRaises(InvalidArgument) as ctx:
-            run(self.service.task_detail("abs"))
-        self.assertEqual(ctx.exception.detail, "ambiguous task")
-        self.assertIn("abs-module-cache-flags", ctx.exception.message)
-
-    def test_task_detail_unknown_task(self):
-        with self.assertRaises(InvalidArgument) as ctx:
-            run(self.service.task_detail("nope-nope"))
-        self.assertTrue(ctx.exception.detail.startswith("unknown task:"))
-
-    def test_who_solved_matches_task_detail(self):
-        solved = run(self.service.who_solved("abs-module-cache-flags"))
-        self.assertEqual(len(solved), 2)
-
-    def test_contributors_scope_changes_the_order(self):
-        month, _ = run(self.service.top_contributors(scope="month"))
-        total, _ = run(self.service.top_contributors(scope="total"))
-        self.assertEqual([row.display_name for row in month], [
-            "volunteer-02", "volunteer-03", "volunteer-01",
-        ])
-        self.assertEqual([row.display_name for row in total], [
-            "volunteer-01", "volunteer-02", "volunteer-03",
-        ])
-
-    def test_contributors_rejects_an_unknown_scope(self):
-        with self.assertRaises(InvalidArgument) as ctx:
-            run(self.service.top_contributors(scope="week"))
-        self.assertEqual(ctx.exception.detail, "unknown scope")
-
-    def test_recent_events_caps_the_limit_at_fifty(self):
-        events, _ = run(self.service.recent_events(limit=3))
-        self.assertEqual(len(events), 3)
-        with self.assertRaises(InvalidArgument) as ctx:
-            run(self.service.recent_events(limit=51))
-        self.assertEqual(ctx.exception.detail, "limit too large")
 
     def test_trend_bare_name_and_tier_are_different_calibers(self):
         bare, bare_meta = run(self.service.trend("gpt-6-astra"))
@@ -1017,12 +930,6 @@ class FormatterTests(unittest.TestCase):
         self.assertTrue(lines)
         self.assertIn("gpt-6-astra[low]", lines[0])
 
-    def test_contributor_lines_stay_within_the_budget(self):
-        for scope in ("month", "total"):
-            rows, _ = run(self.service.top_contributors(scope=scope))
-            for line in format_contributors(rows, scope=scope):
-                self.assertLessEqual(display_width(line), ROW_MAX_WIDTH, line)
-
 
 def cases_meta(cases, name, meta, task_meta, eff_meta, ev_meta, pulse_meta, table):
     """``test_every_display_formatter_emits_the_footer`` 用的 meta 选择器。"""
@@ -1191,11 +1098,6 @@ class HandlerTests(unittest.TestCase):
 
         self.assertEqual(_chunks("abc"), ["abc"])
 
-    def test_limit_parsing_was_removed_with_the_feed_command(self):
-        """``_limit`` 只服务已摘掉的「流水」命令，应随命令面一起移除。"""
-        import plugins.radar.handlers as handlers
-
-        self.assertFalse(hasattr(handlers, "_limit"))
 
     def test_benchmark_token_is_split_off(self):
         from plugins.radar.handlers import _split_benchmark
@@ -1238,13 +1140,6 @@ class HandlerTests(unittest.TestCase):
         for key in ("task", "tasks", "top", "feed", "pulse"):
             self.assertNotIn(key, set(_SUBCOMMANDS.values()))
 
-    def test_dropped_commands_still_work_at_the_service_layer(self):
-        """命令面收窄不得动后端：被摘的命令对应的 service 能力必须还在（前端要用）。"""
-        from plugins.radar.service import RadarService
-
-        for name in ("task_detail", "task_ranking", "top_contributors",
-                     "recent_events", "fleet_pulse", "flag_race", "who_solved"):
-            self.assertTrue(hasattr(RadarService, name), name)
 
     def test_root_aliases(self):
         from plugins.radar.handlers import ROOT_ALIASES

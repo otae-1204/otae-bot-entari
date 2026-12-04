@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import (
     Any,
     Iterable,
-    Sequence,
 )
 
 from ...account.i18n import (
@@ -265,20 +265,6 @@ def build_medal_id_index(medals: Iterable[MedalItemView]) -> dict[str, MedalItem
     return index
 
 
-def resolve_medal_wall(
-    wall: Sequence[MedalWallItemView],
-    medals: Iterable[MedalItemView],
-) -> list[tuple[MedalWallItemView, MedalItemView | None]]:
-    """奖章墙 × 全量快照：逐格配出 AKEData 奖章记录（未收录时为 ``None``）。
-
-    预留接口：供后续「展示奖章统计」使用，目前只有测试调用。
-
-    返回顺序与 ``wall`` 一致（即森空岛展示位顺序），便于直接统计展示位的奖章构成。
-    """
-    index = build_medal_id_index(medals)
-    return [(item, index.get(item.medal_id)) for item in wall]
-
-
 def build_fz_medal_item(
     detail_raw: dict[str, Any],
     roster_entry: dict[str, Any] | None = None,
@@ -373,6 +359,20 @@ def _i18n_text(i18n: dict[str, Any], obj: Any) -> str:
     return localized_text(obj, translations=i18n)
 
 
+# 游戏文案里的行内标记：图标 ``<image="Common/…" width=30 height=30>`` / ``<image>…</image>``、
+# 按键提示 ``<action=…>``、样式标签 ``<@x>…</>`` / ``<#x>…</>``。卡片只印文字。
+_MEDAL_MARKUP_RE = re.compile(r"<image>.*?</image>|<(?:image|action)\b[^>]*>|<[@#][A-Za-z0-9_.-]+>|</>")
+
+
+def plain_medal_text(text: str) -> str:
+    """去掉奖章描述 / 条件里的游戏行内标记，保留文字与换行。
+
+    例：「洗尽浊蓝」的条件「…指标总计20<image="Common/icon_contingency_contract_entry_black" …>及以上的挑战」
+    → 「…指标总计20及以上的挑战」。
+    """
+    return _MEDAL_MARKUP_RE.sub("", text or "").strip()
+
+
 def _tier_text(d: dict, lv, default: str = "") -> str:
     """按等级取档位文本，兼容 int/str key（snapshot JSON round-trip 后 key 为 str）。"""
     return d.get(lv) or d.get(str(lv)) or default
@@ -428,13 +428,13 @@ def build_akedata_medal_snapshot(
             if al <= 0:
                 continue
             achieve_levels.append(al)
-            tier_desc[al] = _i18n_text(i18n, li.get("completeDesc"))
+            tier_desc[al] = plain_medal_text(_i18n_text(i18n, li.get("completeDesc")))
             seen: set[str] = set()
             cond_texts: list[str] = []
             for c in li.get("conditions") or []:
                 if not isinstance(c, dict):
                     continue
-                t = _i18n_text(i18n, c.get("desc"))
+                t = plain_medal_text(_i18n_text(i18n, c.get("desc")))
                 if t and t not in seen:
                     seen.add(t)
                     cond_texts.append(t)
@@ -447,7 +447,7 @@ def build_akedata_medal_snapshot(
         for c in entry.get("plateConditions") or []:
             if not isinstance(c, dict):
                 continue
-            t = _i18n_text(i18n, c.get("desc"))
+            t = plain_medal_text(_i18n_text(i18n, c.get("desc")))
             if t and t not in plate_seen:
                 plate_seen.add(t)
                 plate_texts.append(t)

@@ -77,6 +77,14 @@ class RandomWikiCommandTests(unittest.TestCase):
                 self.assertEqual(parse_command(text).action, action)
 
 
+#: tables read through ``encyclopedia.akedata.optional_table`` (sorted)
+OPTIONAL_TABLES = (
+    "DisplayEnemyTypeTable", "FactoryBuildingItemTable", "FactoryBuildingTable", "FactoryFuelItemTable",
+    "FactoryHubCraftTable", "FactoryMachineCraftTable", "PrtsAllItem", "RichContentTable", "WikiEntryDataTable",
+    "WikiGroupTable",
+)
+
+
 class RandomWikiCatalogTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.data = AkeSnapshot(
@@ -87,12 +95,21 @@ class RandomWikiCatalogTests(unittest.IsolatedAsyncioTestCase):
                 Path(__file__).parent / "fixtures/endfield_akedata_1_5_3.json"
             ).read_bytes()
         )
+        # Optional tables the 1.5.3 fixture predates are absent, as a missing table is live (optional_table
+        # treats an empty one alike), rather than requested past the network guard.
+        for name in OPTIONAL_TABLES:
+            self.data._tables.setdefault(name, {})
         for patcher in (
             patch.object(repository, "snapshot", AsyncMock(return_value=self.data)),
             patch.object(
                 repository,
                 "_get",
                 side_effect=AssertionError("Unexpected network request"),
+            ),
+            # The catalogs' NEW baseline would read the live manifest.
+            patch(
+                "plugins.endfield.catalog.akedata.previous_minor_snapshot",
+                AsyncMock(return_value=None),
             ),
         ):
             patcher.start()

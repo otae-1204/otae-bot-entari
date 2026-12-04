@@ -46,9 +46,53 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
             repository, "_get", side_effect=AssertionError("Unexpected network request")
         )
         self.network.start()
+        # The NEW marks' baseline (the previous minor's tables) comes from the live manifest.
+        self.baseline = patch(
+            "plugins.endfield.catalog.akedata.previous_minor_snapshot",
+            AsyncMock(return_value=None),
+        )
+        self.baseline.start()
 
     async def asyncTearDown(self):
+        self.baseline.stop()
         self.network.stop()
+
+    async def test_catalogs_mark_what_the_current_minor_version_added(self):
+        previous = AkeSnapshot("1.5.2@1-1", "public/1.5.2/1-1/TableCfg", "fixture")
+        previous._tables = {
+            name: {key: value for key, value in list(self.data._tables[name].items())[1:]}
+            for name in ("CharGrowthTable", "WeaponBasicTable", "EquipTable")
+        }
+        with patch(
+            "plugins.endfield.catalog.akedata.previous_minor_snapshot",
+            AsyncMock(return_value=previous),
+        ):
+            operators = await self.catalog.operator_catalog()
+            weapons = await self.catalog.weapon_catalog()
+        new_operators = [i.operator_id for e in operators.elements for p in e.professions for i in p.items if i.is_new]
+        new_weapons = [i.weapon_id for g in weapons.groups for i in g.items if i.is_new]
+        self.assertEqual(new_operators, [next(iter(self.data._tables["CharGrowthTable"]))])
+        self.assertEqual(new_weapons, [next(iter(self.data._tables["WeaponBasicTable"]))])
+        # Without a baseline nothing is marked.
+        plain = await self.catalog.weapon_catalog()
+        self.assertFalse(any(i.is_new for g in plain.groups for i in g.items))
+
+    async def test_previous_minor_snapshot_picks_the_last_earlier_minor(self):
+        manifest = {"versions": [
+            {"id": "1.7.2@3-5", "tableCfgPath": "public/1.7.2/3-5/TableCfg", "publishedAt": "2026-11-27"},
+            {"id": "1.7.2@2-3", "tableCfgPath": "public/1.7.2/2-3/TableCfg", "publishedAt": "2026-11-20"},
+            {"id": "1.6.4@9-13", "tableCfgPath": "public/1.6.4/9-13/TableCfg", "publishedAt": "2026-11-10"},
+            {"id": "1.6.4@8-12", "tableCfgPath": "public/1.6.4/8-12/TableCfg", "publishedAt": "2026-11-01"},
+            {"id": "1.6.3@7-5", "tableCfgPath": "public/1.6.3/7-5/TableCfg", "publishedAt": "2026-10-01"},
+        ]}
+        current = AkeSnapshot("1.7.2@3-5", "public/1.7.2/3-5/TableCfg", "shared")
+        with patch.object(repository, "fetch_akedata_manifest", AsyncMock(return_value=manifest)):
+            previous = await repository.previous_minor_snapshot(current)
+            first = await repository.previous_minor_snapshot(
+                AkeSnapshot("1.6.3@7-5", "public/1.6.3/7-5/TableCfg", "shared")
+            )
+        self.assertEqual((previous.version, previous.table_path), ("1.6.4@9-13", "public/1.6.4/9-13/TableCfg"))
+        self.assertIsNone(first)
 
     async def test_light_catalog_deduplicates_admin_without_reading_character_table(
         self,
@@ -84,6 +128,11 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("+20", view.potentials[1].description)
         self.assertIn("+16", view.potentials[1].description)
         self.assertTrue(view.term_styles)
+        # Talent and potential text keeps the game's line breaks (one source for the card and text output).
+        self.assertEqual(2, len(view.potentials[0].description.split("\n")))
+        self.assertTrue(all(line.strip() for line in view.potentials[0].description.split("\n")))
+        self.assertIn("\n进入战斗时", view.talents[0].description)
+        self.assertTrue(all("{" not in e.description for e in (*view.talents, *view.potentials)))
 
     async def test_laevatain_wisd_is_not_will_and_attack_bonus_is_resolved(self):
         view = await self.catalog.operator_view("莱万汀")
@@ -128,7 +177,7 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1000", view.suit_description)
         self.assertEqual(view.source_name, "AKEData")
         self.assertTrue(view.term_styles)
-        self.assertEqual(view.acquisition, "装备制造")
+        self.assertEqual(view.acquisition, "装备蓝图宝箱")
 
     def test_known_shared_icon_precedes_guessed_variant_id(self):
         primary = item_icon_urls("item_equip_t4_suit_usp02_hand_01")[0]
@@ -386,6 +435,27 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "武器类型不匹配"):
             await self.catalog.loadout("提弗洛斯", "熔铸火焰", [])
 
+    async def test_loadout_passes_battle_tags_and_skills_to_the_calculator(self):
+        # Without them every AKEData loadout had no 导电 / 腐蚀 / 碎甲 status effects.
+        from plugins.endfield.catalog import akedata
+
+        captured = {}
+        real = akedata.build_fz_loadout_view
+
+        def capture(operator, weapon, gears, **options):
+            captured.update(operator["revision"]["contentJson"]["content"][0]["attrs"])
+            return real(operator, weapon, gears, **options)
+
+        with patch.object(akedata, "build_fz_loadout_view", capture):
+            await self.catalog.loadout("莱万汀", "熔铸火焰", [])
+        self.assertEqual(captured["hero"]["tags"], ["大量伤害", "燃烧"])
+        skills = captured["skills"]
+        self.assertEqual(len({skill["id"] for skill in skills}), len(skills))
+        self.assertEqual(len(skills), len({skill["name"] for skill in skills}))
+        burning = next(skill for skill in skills if skill["name"] == "燃烬")
+        self.assertEqual(burning["levels"][0]["level"], 1)
+        self.assertIn("atk_scale", burning["levels"][-1]["values"])
+
     async def test_native_service_cache_mutation_isolation_and_clear(self):
         service = EndfieldService(SimpleNamespace())
         with patch.object(service, "ake_catalog", AsyncMock(return_value=self.catalog)):
@@ -488,27 +558,6 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(second.shared_revision, "a")
             self.assertEqual((await repository.snapshot()).shared_revision, "b")
             self.assertEqual(fetch.await_count, 2)
-
-    async def test_calendar_with_stale_coverage_is_not_current_ake(self):
-        from plugins.endfield.calendar import akedata as calendar
-
-        source = calendar.AkeDataVersionCalendarSource(SimpleNamespace())
-        with (
-            patch.object(
-                calendar,
-                "load_calendar_manifest",
-                return_value=SimpleNamespace(version="1.4"),
-            ),
-            patch.object(
-                source,
-                "_latest_version",
-                AsyncMock(return_value=SimpleNamespace(id="1.5.3@9913107-5")),
-            ),
-            patch.object(source, "_load_tables", AsyncMock()) as tables,
-        ):
-            with self.assertRaisesRegex(calendar.VersionCalendarError, "未覆盖"):
-                await source.current_ake_primary()
-            tables.assert_not_awaited()
 
     async def test_shared_revision_invalidates_normalized_view_cache(self):
         service = EndfieldService(SimpleNamespace())

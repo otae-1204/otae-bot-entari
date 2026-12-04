@@ -2,13 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import importlib
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from plugins.endfield.medals.store import (
-    MedalSnapshotStore,
     _dict_to_snapshot,
     _snapshot_to_dict,
 )
@@ -64,22 +61,22 @@ class MedalStoreRoundTripTest(unittest.TestCase):
         self.assertEqual(snap.version, "")
         self.assertEqual(snap.level_counts, {})
 
+    def test_stored_markup_is_cleaned_on_load(self):
+        """旧快照里「洗尽浊蓝」条件带的 <image=…> 标记读出时就清掉。"""
+        raw_condition = (
+            "在「危机合约 浸蓝测试作战」中，成功达成指标总计20"
+            '<image="Common/icon_contingency_contract_entry_black" width=30 height=30>及以上的挑战'
+        )
+        snap = _dict_to_snapshot({"medals": [{
+            "medal_id": "achv_event_contingency_contract_1", "name": "“洗尽浊蓝”",
+            "condition": raw_condition, "tier_cond": {"1": raw_condition},
+            "description": "<@ba.x>污秽</>的蓝色",
+        }]})
+        medal = snap.medals[0]
+        self.assertEqual(medal.condition, "在「危机合约 浸蓝测试作战」中，成功达成指标总计20及以上的挑战")
+        self.assertEqual(medal.tier_cond, {"1": medal.condition})
+        self.assertEqual(medal.description, "污秽的蓝色")
 
-class MedalSnapshotStoreTest(unittest.IsolatedAsyncioTestCase):
-    # current/baseline 的存取契约与档案共用 test_endfield_archive.SnapshotStoreTest。
-    async def test_persists_across_restart(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = str(Path(d) / "snap.json")
-            store = MedalSnapshotStore(path)
-            await store.replace_current(_make_snapshot(["x"], version="restart-test"))
-            await store.replace_baseline(MedalBaselineView(version="1.3", ids=["x"]))
-            reopened = MedalSnapshotStore(path)  # 模拟进程重启重新 _load
-            cur = reopened.load_current_view()
-            self.assertEqual(cur.version, "restart-test")
-            self.assertEqual([m.medal_id for m in cur.medals], ["x"])
-            bl = reopened.load_baseline_view()
-            self.assertEqual(bl.version, "1.3")
-            self.assertEqual(set(bl.ids), {"x"})
 
 
 class MedalDiffTest(unittest.TestCase):
@@ -311,47 +308,15 @@ class MedalMissingTest(unittest.TestCase):
         )
         self.assertEqual(view.wall, [])
 
-    def test_medal_wall_resolves_back_to_akedata_records(self):
-        """奖章墙能按 id 还原出 AKEData 奖章记录（后续「展示奖章统计」依赖这条链路）。
+    def test_medal_id_index_skips_ids_without_the_achv_prefix(self):
+        """森空岛只回 hex id（hex == md5(achv_id)）；索引忽略非 achv_ 前缀，避免把 FZ 兜底条目的 id 当 achv_id 哈希。"""
+        from plugins.endfield.catalog.views.medals import build_medal_id_index
 
-        森空岛只回 hex id，hex == md5(achv_id)，故无需任何图像识别即可关联到奖章元数据。
-        """
-        from plugins.endfield.catalog.views.medals import (
-            build_medal_id_index,
-            resolve_medal_wall,
-        )
-
-        service = EndfieldService.__new__(EndfieldService)
         snapshot = self._snapshot([
             MedalItemView(medal_id="achv_x", name="X 奖章", category_name="章节奖章", max_level=3),
             MedalItemView(medal_id="achv_y", name="Y 奖章", category_name="技艺奖章", max_level=1),
             MedalItemView(medal_id="achv_z", name="Z 奖章", max_level=1),
         ])
-        hex_x = hashlib.md5(b"achv_x").hexdigest()
-        hex_y = hashlib.md5(b"achv_y").hexdigest()
-        # 快照里没有的章（活动已下架/新章）：应配出 None 而不是报错
-        unknown = hashlib.md5(b"achv_not_in_snapshot").hexdigest()
-        raw_progress = {"data": {"detail": {"achieve": {
-            "achieveMedals": [
-                {"achievementData": {"id": hex_x, "name": "X"}, "level": 1, "isPlated": True},
-                {"achievementData": {"id": hex_y, "name": "Y"}, "level": 1, "isPlated": False},
-                {"achievementData": {"id": unknown, "name": "?"}, "level": 1, "isPlated": False},
-            ],
-            "display": {"1": hex_x, "2": hex_y, "3": unknown},
-        }}}}
-        view = service.build_medal_missing_view(
-            raw_progress, snapshot, nickname="t", uid="u", server_name="s"
-        )
-        resolved = resolve_medal_wall(view.wall, snapshot.medals)
-        self.assertEqual(
-            [(wall.slot, medal.medal_id if medal else None) for wall, medal in resolved],
-            [(1, "achv_x"), (2, "achv_y"), (3, None)],
-        )
-        # 顺序与 wall 一致，便于按展示位统计
-        self.assertEqual([wall.slot for wall, _ in resolved], [1, 2, 3])
-        named = {medal.name for _, medal in resolved if medal}
-        self.assertEqual(named, {"X 奖章", "Y 奖章"})
-        # 索引忽略非 achv_ 前缀，避免把 FZ 兜底条目的 id 当 achv_id 哈希
         self.assertEqual(len(build_medal_id_index(snapshot.medals)), 3)
         self.assertEqual(len(build_medal_id_index([MedalItemView(medal_id="nomad_id", name="兜底")])), 0)
 
@@ -648,6 +613,27 @@ class AkedataMedalSnapshotTest(unittest.TestCase):
         self.assertEqual(snap.level_counts, {3: 2})
         self.assertEqual(snap.upgradable_count, 1)
         self.assertEqual(snap.platable_count, 1)
+
+    def test_build_akedata_snapshot_strips_inline_markup(self):
+        """AKEData 文案里的图标 / 按键 / 样式标记不进快照（线上「洗尽浊蓝」条件露出 <image=…>）。"""
+        from plugins.endfield.catalog.service import build_akedata_medal_snapshot
+
+        achievement, type_table, i18n = self._tables()
+        i18n.update({
+            "3001": '成功达成指标总计20<image="Common/icon_contingency_contract_entry_black" width=30 height=30>及以上的挑战',
+            "3002": "按住<image=\"KeyIcon/icon_key_alt\" scale=1.3>点击<action=common_interact><@gd.key>此处</>",
+            "3003": "<image>Reading/collection_ldz_sun</image>多行\n描述",
+        })
+        achievement["achv_test_single"]["levelInfos"]["3"].update({
+            "completeDesc": {"id": "3003"},
+            "conditions": [{"desc": {"id": "3001"}}, {"desc": {"id": "3002"}}],
+        })
+        achievement["achv_test_single"]["plateConditions"] = [{"desc": {"id": "3001"}}]
+        medal = next(m for m in build_akedata_medal_snapshot(achievement, type_table, i18n).medals
+                     if m.medal_id == "achv_test_single")
+        self.assertEqual(medal.condition, "成功达成指标总计20及以上的挑战；按住点击此处")
+        self.assertEqual(medal.description, "多行\n描述")
+        self.assertEqual(medal.plate_condition, "成功达成指标总计20及以上的挑战")
 
     def test_akedata_snapshot_plugs_into_md5_association(self):
         """AKEData 快照（achv_id 主键）与森空岛 hex 经 md5 关联，缺章判定正确。"""

@@ -413,10 +413,6 @@ def _configs(plan: Plan, directory: Path | None, root: Path) -> None:
                 plan.peek_state = file
                 plan.report.append(f"{relative} -> data/peek/state.json（运行时状态，迁移）")
             continue
-        if name == "eft_helper" and isinstance(content, dict):
-            if "use_proxy" in content:
-                _set(plan.yml, (P, "plugins.eft_helper", "use_proxy"), bool(content.pop("use_proxy")))
-                plan.report.append(f"{relative} use_proxy -> entari.yml plugins.eft_helper.use_proxy")
         if content:
             plan.yml_comments.append(f"# {relative}: {json.dumps(content, ensure_ascii=False)}")
             plan.report.append(f"{relative} -> 无插件读取的内容，原样写成 entari.yml 末尾的注释")

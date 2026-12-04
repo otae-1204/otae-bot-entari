@@ -149,8 +149,12 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_legacy_snapshots_are_refreshed_without_manual_migration(self):
-        await self.medals.replace_current(MedalSnapshotView(version="1.5", total_count=1, fetched_at=NOW))
-        await self.archives.replace_current(ArchiveSnapshotView(version="1.5", total_count=1, fetched_at=NOW))
+        await self.medals.replace_current_and_baseline(
+            MedalSnapshotView(version="1.5", total_count=1, fetched_at=NOW), None
+        )
+        await self.archives.replace_current_and_baseline(
+            ArchiveSnapshotView(version="1.5", total_count=1, fetched_at=NOW), None
+        )
         self.assertEqual(await self.refresher.ensure_fresh(), {"medal": True, "archive": True})
 
     async def test_hotfix_refreshes_totals_but_keeps_previous_game_version(self):
@@ -498,7 +502,6 @@ class PinnedProviderTest(unittest.IsolatedAsyncioTestCase):
             "/public/1.5.3/10506507-7/TableCfg/I18nTextTable_CN.json",
         )
         self.assertTrue(akedata.i18n_process_warm())
-        self.assertEqual(akedata.i18n_loaded_request_path(), akedata.i18n_loaded_path())
         with (
             patch.object(cold_start, "fetch_akedata_manifest", AsyncMock(return_value=pinned)),
             patch.object(
@@ -612,6 +615,48 @@ class CollectionLifecycleTest(unittest.IsolatedAsyncioTestCase):
                     session, "unbound", parse_command(text), None, group=False,
                 )
                 ensure.assert_not_awaited()
+
+    async def test_archive_queries_read_local_snapshot_off_event_loop(self):
+        @asynccontextmanager
+        async def claim(role):
+            yield
+
+        loop_thread = threading.get_ident()
+        role = SimpleNamespace(nickname="test", masked_uid="123", server_name="官服", server_id="1")
+        store = state_module.archive_store
+        for action, text in (("archive", "档案"), ("archive_progress", "档案 收集")):
+            reads = []
+            snapshot = SimpleNamespace(version="new")
+
+            def load(name, value=None):
+                reads.append((name, threading.get_ident()))
+                return value
+
+            with (
+                self.subTest(action=action),
+                patch.object(state_module.collection_refresher, "ensure_fresh", AsyncMock()),
+                patch.object(store, "load_current_view", side_effect=lambda: load("current", snapshot)),
+                patch.object(store, "load_baseline_view", side_effect=lambda: load("baseline")),
+                patch.object(state_module.account_store, "resolve_role", return_value=role),
+                patch.object(state_module.account_store, "decrypt_token", return_value="token"),
+                patch.object(archive_handlers.ROLE_TASKS, "claim", side_effect=claim),
+                patch.object(state_module.official_client, "endfield_card_detail", AsyncMock(return_value={})),
+                patch.object(state_module.service, "build_archive_diff"),
+                patch.object(state_module.service, "build_archive_progress_view"),
+                patch.object(archive_handlers, "draw_archive_stats_card", AsyncMock(return_value=(b"png",))),
+                patch.object(archive_handlers, "draw_archive_progress_card", AsyncMock(return_value=(b"png",))),
+                patch.object(archive_handlers, "_finish_pngs", AsyncMock()) as finish,
+            ):
+                session = SimpleNamespace(send=AsyncMock())
+                handler = getattr(archive_handlers, f"_handle_{action}")
+                if action == "archive":
+                    await handler(session, parse_command(text))
+                else:
+                    await handler(session, "user", parse_command(text), None, group=False)
+                finish.assert_awaited_once()
+                expected = ["current", "baseline"] if action == "archive" else ["current"]
+                self.assertEqual([name for name, _ in reads], expected)
+                self.assertTrue(all(thread != loop_thread for _, thread in reads))
 
     def test_collections_have_no_timer_or_startup_hook(self):
         self.assertNotIn("endfield_collection_snapshot_refresh", handlers.timer._jobs)

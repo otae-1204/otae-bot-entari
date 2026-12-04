@@ -132,7 +132,8 @@ def match_official_thumbnails(view: ExplorationView) -> ThumbnailMap:
 async def fetch_exploration_thumbnails(view: ExplorationView) -> ThumbnailMap:
     if not view.level_count:
         return {}
-    official = match_official_thumbnails(view)
+    # Packaged PNGs are read and base64-encoded on first use; keep that off the loop.
+    official = await asyncio.to_thread(match_official_thumbnails, view)
     missing = replace(
         view,
         regions=tuple(

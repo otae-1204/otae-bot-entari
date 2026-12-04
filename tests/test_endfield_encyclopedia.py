@@ -32,7 +32,7 @@ from plugins.endfield.encyclopedia import (
     terms as encyclopedia_terms,
 )
 from plugins.endfield.encyclopedia import term_values
-from plugins.endfield.encyclopedia.models import TermView
+from plugins.endfield.encyclopedia.models import IndexEntry, TermView
 from plugins.endfield.providers import repository
 from plugins.endfield.providers.repository import AkeDataIncomplete, AkeSnapshot
 from plugins.endfield.providers.warfarin import WarfarinAPIError
@@ -73,13 +73,26 @@ def _fixture_pickle() -> bytes:
 
 
 def _tables() -> dict:
-    return pickle.loads(_fixture_pickle())
+    tables = pickle.loads(_fixture_pickle())
+    # The fixture predates these tables: empty means "missing" (类型{n}, no 阵营 grouping).
+    for name in ("DisplayEnemyTypeTable", "WikiGroupTable", "WikiEntryDataTable", "FactoryMachineCraftTable",
+                 "FactoryBuildingTable", "FactoryFuelItemTable", "FactoryBuildingItemTable",
+                 "FactoryHubCraftTable", "PrtsAllItem", "RichContentTable"):
+        tables.setdefault(name, {})
+    return tables
 
 
 def _snapshot(*, shared: str = "fixture") -> AkeSnapshot:
     snapshot = AkeSnapshot("1.5.3@9885010-4", "public/1.5.3/9885010-4/TableCfg", shared)
     snapshot._tables = _tables()
     return snapshot
+
+
+def _entry_json(view) -> str:
+    """An entry card's Afterglow document as JSON text (no render-server), for content checks."""
+    from plugins.endfield.rendering import ency_entry
+
+    return ency_entry.entry_document(view).model_dump_json(by_alias=True)
 
 
 def _archive_snapshot() -> ArchiveSnapshotView:
@@ -704,11 +717,27 @@ class EndfieldEncyclopediaEnemyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.abilities[0].description, "周期性发射探测波。")
 
     async def test_display_type_falls_back_to_type_number(self):
-        self.assertEqual(encyclopedia_enemies.DISPLAY_TYPE_NAMES, {})
         self.assertEqual(encyclopedia_enemies.display_type_name(0), "类型0")
         self.assertEqual(encyclopedia_enemies.display_type_name(None), "类型未知")
         view = await encyclopedia_enemies.build_enemy_view(self.data, ENEMY_PROBE)
         self.assertEqual((view.display_type, view.display_type_name), (0, "类型0"))
+
+    async def test_display_type_names_come_from_display_enemy_type_table(self):
+        self.data._tables["DisplayEnemyTypeTable"] = {
+            str(number): {"name": {"id": 0, "text": name}}
+            for number, name in enumerate(("普通敌人", "精英敌人", "领袖敌人", "进阶敌人", "头目敌人"))
+        }
+        view = await encyclopedia_enemies.build_enemy_view(self.data, ENEMY_PROBE)
+        self.assertEqual(view.display_type_name, "普通敌人")
+        index = await encyclopedia_enemies.build_enemy_index(self.data)
+        self.assertEqual(index.types[0], ("0", "普通敌人"))
+        entries = [IndexEntry(kind="enemy", key=str(n), display_name=str(n), group=str(n)) for n in range(5)]
+        names = {0: "普通敌人", 1: "精英敌人", 2: "领袖敌人", 3: "进阶敌人", 4: "头目敌人"}
+        self.assertEqual([name for _key, name in encyclopedia_enemies._present_types(entries, names)],
+                         ["普通敌人", "进阶敌人", "精英敌人", "头目敌人", "领袖敌人"])
+        for query in ("普通敌人", "普通"):
+            catalog = [c for c in encyclopedia_service.candidates(index, "enemy", query) if c.reason == "type"]
+            self.assertEqual([(c.kind, c.key) for c in catalog], [("enemy_catalog", "0")])
 
     async def test_distributions_are_localized_and_counted_by_raw_ids(self):
         view = await encyclopedia_enemies.build_enemy_view(self.data, ENEMY_PROBE)
@@ -849,9 +878,9 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
 
     def test_mention_only_sources_are_hidden_from_the_card(self):
         view = TermView(term_id="ba.probe", name="测试词条", mention_total=3)
-        html = catalog_handlers.encyclopedia_draw._term_sources(view)
-        self.assertIn("暂无直接来源", html)
-        self.assertIn("3 处技能文本提及", html)
+        document = _entry_json(view)
+        self.assertIn("暂无直接来源", document)
+        self.assertIn("3 处技能文本提及", document)
 
     async def test_equipment_and_talent_references_become_sources(self):
         sources = await encyclopedia_terms.term_sources(self.data)
@@ -918,24 +947,22 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_term_html_has_no_image_tag_level_or_multiplier(self):
         view = await encyclopedia_terms.build_term_view(self.data, "ba.physicalvul")
-        document = catalog_handlers.encyclopedia_draw.render_term_html(view, {})
+        document = _entry_json(view)
         for forbidden in ("<image=", "Lv1", "倍率", "源石技艺"):
             self.assertNotIn(forbidden, document)
         self.assertIn("物理脆弱", document)
-        # 没有确认数值的词条不画数值区（样式表里始终有 .val-table，只看正文）。
-        body = document.split("<body>", 1)[1]
-        self.assertNotIn("val-table", body)
+        # 没有确认数值的词条不画数值区。
+        self.assertNotIn("效果数值", document)
 
     async def test_term_html_draws_level_values_and_grouped_sources(self):
         view = await encyclopedia_terms.build_term_view(self.data, TERM_BURNING)
-        document = catalog_handlers.encyclopedia_draw.render_term_html(view, {})
-        self.assertIn("val-table", document)
+        document = _entry_json(view)
+        self.assertIn("效果数值", document)
         for level in ("Lv1", "Lv2", "Lv3", "Lv4"):
             self.assertIn(level, document)
-        # 数值与单位拆开渲染：24<em>%</em>。
-        self.assertIn("24<em>%</em>", document)
-        self.assertIn("ENDFIELD · NOTES", document)
-        self.assertNotIn("CODEX", document)
+        # 数值与单位拆成两段：「24」与「%」。
+        self.assertIn('"24"', document)
+        self.assertIn("ENDFIELD / AKEDATA", document)
         self.assertNotIn("<image=", document)
 
 
@@ -989,12 +1016,13 @@ class EndfieldEncyclopediaArchiveTests(unittest.IsolatedAsyncioTestCase):
         session.send.assert_awaited_once_with(commands.format_not_found("all", "zzz"))
         self.assertNotIn("/ef 档案 刷新", session.send.await_args.args[0])
 
-    async def test_archive_card_renders_without_opening_an_ake_snapshot(self):
+    async def test_archive_card_still_renders_when_the_body_is_unavailable(self):
+        """目录信息只取 archive_store；正文要开 AkeSnapshot，取不到时照样出卡。"""
         drawer = AsyncMock(return_value=b"png")
         candidate = commands.EndfieldCandidate(
             "archive_entry", "nar_1", "终末地物资", 100, "akedata", revision="1.5"
         )
-        with patch.object(repository, "snapshot", side_effect=AssertionError("must not open AkeSnapshot")):
+        with patch.object(repository, "snapshot", side_effect=AkeDataIncomplete("AKE manifest unavailable")):
             with patch.object(catalog_handlers.encyclopedia_draw, "draw_archive_entry_card", drawer):
                 pages = await catalog_handlers._render_candidate(candidate, "")
         self.assertEqual(pages, (b"png",))
@@ -1122,7 +1150,7 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
         return HttpResource(b"png-bytes", "image/png", 200, url)
 
     async def _render_with_icon(self, *, icon_available: bool):
-        from plugins.endfield.rendering import cards
+        from plugins.endfield.rendering import cards, ency_entry
 
         data = _snapshot()
 
@@ -1133,8 +1161,8 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(repository, "snapshot", AsyncMock(return_value=data)):
             with patch.object(cards, "fetch_many_resilient", fetch_many):
                 with patch.object(
-                    catalog_handlers.encyclopedia_draw,
-                    "screenshot_web_element",
+                    ency_entry.sc,
+                    "render",
                     AsyncMock(return_value=b"png-bytes"),
                 ):
                     await endfield._CARD_CACHE.clear()
@@ -1163,22 +1191,20 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_catalog_drawer_returns_a_tuple_of_pages(self):
         from plugins.endfield.encyclopedia import draw as encyclopedia_draw
+        from plugins.endfield.rendering import ency_catalog
 
-        with patch.object(
-            encyclopedia_draw, "draw_catalog_card", AsyncMock(return_value=b"page")
-        ):
-            view = encyclopedia_service.build_archive_catalog(
-                catalog_handlers.encyclopedia_archives.build_entries(_archive_snapshot()), "1.5"
-            )
+        view = encyclopedia_service.build_archive_catalog(
+            catalog_handlers.encyclopedia_archives.build_entries(_archive_snapshot()), "1.5"
+        )
+        with patch.object(ency_catalog.sc, "render", AsyncMock(return_value=b"page")):
             pages = await encyclopedia_draw.draw_catalog_cards(view)
         self.assertEqual(pages, (b"page",))
-        self.assertEqual(encyclopedia_draw.CATALOG_PAGE_BUDGETS, (24, 18, 12, 6))
 
     async def test_archive_entry_html_uses_only_snapshot_fields(self):
         from plugins.endfield.encyclopedia import draw as encyclopedia_draw
 
         entry = catalog_handlers.encyclopedia_archives.entry_view(_archive_snapshot(), "nar_1")
-        document = encyclopedia_draw.render_archive_entry_html(entry, {})
+        document = _entry_json(entry)
         self.assertIn("终末地物资", document)
         self.assertIn("中枢档案", document)
         self.assertNotIn("描述", document)
@@ -1269,5 +1295,179 @@ class EndfieldEncyclopediaHelpTests(unittest.TestCase):
             self.assertIn(command, entries)
 
 
+class ArchiveEntryNameTests(unittest.TestCase):
+    def test_index_names_drop_redaction_markup_and_zero_width_spaces(self):
+        from plugins.endfield.encyclopedia import archives
+
+        raw = "<@nar.mark>​■​■</>文明<@nar.mark>​■</>保护协定"
+        view = ArchiveSnapshotView(
+            items=[ArchiveItemView(item_id="nar_x", name=raw, page_name="中枢档案", category_name="调查报告")],
+            version="test-markup",
+            fetched_at=2,
+        )
+        (entry,) = archives.build_entries(view)
+        self.assertEqual(entry.display_name, "■■文明■保护协定")
+        self.assertEqual(archives.entry_view(view, "nar_x").name, raw)  # the entry card still draws the tags
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class EncyclopediaIconTests(unittest.TestCase):
+    def test_item_and_prop_icons_follow_the_icon_id(self):
+        from plugins.endfield.encyclopedia import items, props
+
+        for module in (items, props):
+            self.assertTrue(module._icon("item_port_travel_pole_nop_1", "item_port_travel_pole_1")
+                            .endswith("/itemiconbig/item_port_travel_pole_1.png"))
+            self.assertTrue(module._icon("item_x", "").endswith("/itemiconbig/item_x.png"))
+
+
+class TermImageTextTests(unittest.TestCase):
+    def test_element_icons_become_element_names(self):
+        from plugins.endfield.catalog.views.common import _clean_fz_rich_text
+
+        text = ('<@ba.key>冻结</> = 其他法术附着（<image="BuffIcon/icon_energy_fusion_fire" scale=1.25>/'
+                '<image="BuffIcon/icon_energy_fusion_pulse" scale=1.25>/<image="BuffIcon/icon_infliction_nature" '
+                'scale=1.25>）+ 寒冷附着<image="BuffIcon/icon_battle_frozen" scale=1.3>')
+        self.assertEqual(_clean_fz_rich_text(text), "<@ba.key>冻结</> = 其他法术附着（灼热/电磁/自然）+ 寒冷附着")
+
+
+class ItemCraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recipes_and_downstream_uses_come_from_machine_crafting(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        encyclopedia_akedata.clear_caches()  # other tests remember the fixture's empty tables as missing
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        data = _snapshot()
+        moss = data._tables["ItemTable"][ITEM_MOSS]
+        data._tables["ItemTable"]["item_moss_powder"] = {**moss, "iconId": "", "rarity": 2}
+        data._tables["FactoryBuildingTable"] = {"grinder_1": {"name": {"id": 0, "text": "粉碎机"}}}
+        data._tables["FactoryMachineCraftTable"] = {
+            "make": {"machineId": "grinder_1", "progressRound": 2, "sortId": 1,
+                     "ingredients": [{"group": [{"id": "item_moss_powder", "count": 2}]}],
+                     "outcomes": [{"group": [{"id": ITEM_MOSS, "count": 1}]}]},
+            "use": {"machineId": "grinder_1", "progressRound": 4, "sortId": 2,
+                    "ingredients": [{"group": [{"id": ITEM_MOSS, "count": 1}]}],
+                    "outcomes": [{"group": [{"id": "item_moss_powder", "count": 3}]}]},
+        }
+        view = await encyclopedia_items.build_item_view(data, ITEM_MOSS)
+        self.assertEqual([(r.machine, r.seconds, [(i.item_id, i.count) for i in r.inputs]) for r in view.recipes],
+                         [("粉碎机", 2.0, [("item_moss_powder", 2)])])
+        self.assertEqual([(u.product.item_id, u.machine) for u in view.uses], [("item_moss_powder", "粉碎机")])
+        self.assertEqual(view.uses[0].product.rarity, 2)
+
+
+class ItemIndexCopyTests(unittest.IsolatedAsyncioTestCase):
+    """同组同名、图标与说明都一样、游戏图鉴不收录的副本（滑索架 ``item_port_travel_pole_nop_1``）不进索引。"""
+
+    async def asyncSetUp(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+
+        encyclopedia_akedata.clear_caches()  # other tests remember the fixture's empty tables as missing
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        self.data = _snapshot()
+        rows = self.data._tables["ItemTable"]
+        moss = rows[ITEM_MOSS]
+        rows["item_pole_1"] = {**moss, "id": "item_pole_1"}
+        rows["item_pole_nop_1"] = {**moss, "id": "item_pole_nop_1"}
+        rows["item_pole_other"] = {**moss, "id": "item_pole_other", "desc": {"id": 0, "text": "另一种说明"}}
+
+    async def keys(self) -> list[str]:
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        index = await encyclopedia_items.build_item_index(self.data)
+        name = next(entry.display_name for entry in index.entries if entry.key == ITEM_MOSS)
+        return sorted(entry.key for entry in index.entries if entry.display_name == name)
+
+    async def test_unlisted_copy_of_a_listed_entry_is_dropped(self):
+        self.data._tables["WikiEntryDataTable"] = {
+            "wiki_pole": {"refItemId": "item_pole_1"}, "wiki_moss": {"refItemId": ITEM_MOSS},
+        }
+        # The copy goes; an unlisted entry with its own description stays.
+        self.assertEqual([ITEM_MOSS, "item_pole_1", "item_pole_other"], await self.keys())
+
+    async def test_entries_the_wiki_lists_twice_or_without_the_table_all_stay(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+
+        self.data._tables["WikiEntryDataTable"] = {
+            "a": {"refItemId": "item_pole_1"}, "b": {"refItemId": "item_pole_nop_1"}, "c": {"refItemId": ITEM_MOSS},
+        }
+        self.assertEqual([ITEM_MOSS, "item_pole_1", "item_pole_nop_1", "item_pole_other"], await self.keys())
+        encyclopedia_akedata.clear_caches()
+        self.data._tables["WikiEntryDataTable"] = {}
+        self.assertEqual([ITEM_MOSS, "item_pole_1", "item_pole_nop_1", "item_pole_other"], await self.keys())
+
+
+class ItemSpecTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+
+        encyclopedia_akedata.clear_caches()
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        self.data = _snapshot()
+
+    async def test_fuel_items_show_power_and_duration(self):
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        self.data._tables["FactoryFuelItemTable"] = {ITEM_MOSS: {"powerProvide": 1100, "progressRound": 40}}
+        view = await encyclopedia_items.build_item_view(self.data, ITEM_MOSS)
+        self.assertEqual((view.spec_title, view.specs), ("供电参数", (("供电功率", "1100"), ("持续时间", "40 秒"))))
+
+    async def test_machines_show_power_area_recipes_and_hub_cost(self):
+        from plugins.endfield.encyclopedia import items as encyclopedia_items
+
+        self.data._tables["FactoryBuildingItemTable"] = {ITEM_MOSS: {"buildingId": "furnance_1"}}
+        self.data._tables["FactoryBuildingTable"] = {"furnance_1": {
+            "name": {"id": 0, "text": "精炼炉"}, "needPower": True, "powerConsume": 5,
+            "range": {"width": 3, "depth": 3}}}
+        self.data._tables["FactoryMachineCraftTable"] = {
+            f"r{n}": {"machineId": "furnance_1", "ingredients": [], "outcomes": []} for n in range(2)}
+        self.data._tables["FactoryHubCraftTable"] = {"furnance": {
+            "ingredients": [{"id": ITEM_PROBE_MATERIAL, "count": 5}], "outcomes": [{"id": ITEM_MOSS, "count": 1}]}}
+        view = await encyclopedia_items.build_item_view(self.data, ITEM_MOSS)
+        self.assertEqual((view.spec_title, view.specs),
+                         ("设备参数", (("耗电", "5"), ("占地", "3×3"), ("可加工配方", "2 条"))))
+        self.assertEqual([(r.machine, r.seconds, [(i.item_id, i.count) for i in r.inputs]) for r in view.recipes],
+                         [("中枢制作", None, [(ITEM_PROBE_MATERIAL, 5)])])
+
+
+class ArchiveContentTests(unittest.IsolatedAsyncioTestCase):
+    def test_blocks_keep_images_alignment_breaks_and_strikes(self):
+        from plugins.endfield.encyclopedia.archives import content_blocks
+
+        blocks = content_blocks([
+            "<image>Reading/document_hubBase_intro</image>",
+            '<image frameCount="18" frameRate="3">Reading/reading_c40_gif01</image>',
+            "<@nar.center><@nar.key>三光归位</></>\n<@nar.left>-10/23-</>",
+            "<@nar.enter></>",
+            "来了一位叫<s>胡</s>孤光的姐姐",
+            "<@nar.enter></>",
+        ])
+        self.assertEqual([(b.kind, b.align) for b in blocks],
+                         [("image", ""), ("image", ""), ("text", "center"), ("text", ""), ("break", ""), ("text", "")])
+        self.assertTrue(blocks[0].image_url.endswith("/reading/document_hubBase_intro.png"))
+        self.assertTrue(blocks[1].image_url.endswith("/reading/reading_c40_gif01_001.png"))
+        self.assertEqual(blocks[2].text, "<@nar.key>三光归位</>")
+        self.assertEqual(blocks[5].text, "来了一位叫<@strike>胡</>孤光的姐姐")
+
+    async def test_with_content_reads_rich_content_through_prts_all_item(self):
+        from plugins.endfield.encyclopedia import akedata as encyclopedia_akedata
+        from plugins.endfield.encyclopedia import archives
+        from plugins.endfield.encyclopedia.models import ArchiveEntryView
+
+        encyclopedia_akedata.clear_caches()
+        self.addCleanup(encyclopedia_akedata.clear_caches)
+        data = _snapshot()
+        data._tables["PrtsAllItem"] = {"nar_1": {"contentId": "text_1"}}
+        data._tables["RichContentTable"] = {"text_1": {
+            "title": {"id": 0, "text": "终末地物资"},
+            "contentList": [{"content": {"id": 0, "text": "日期：<@nar.mark>■■</>月"}}]}}
+        view = await archives.with_content(data, ArchiveEntryView("nar_1", "终末地物资"))
+        self.assertEqual(view.content_title, "")  # same as the name
+        self.assertEqual([(b.kind, b.text) for b in view.content], [("text", "日期：<@nar.mark>■■</>月")])
+        missing = await archives.with_content(data, ArchiveEntryView("nar_2", "别的"))
+        self.assertEqual(missing.content, ())
+

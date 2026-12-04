@@ -1,20 +1,18 @@
-"""抽卡分析图 v3 前端：宽度、重构侧栏与两栏折叠、排序、保底格、记录行、按实测高度分页、渲染入口与回退。"""
+"""抽卡分析图 v3 的版面模型（gacha/draw.py）：重构侧栏与两栏折叠、排序、保底格、记录行、分页纯函数。
+
+出图（Afterglow 文档、按版面算高度、入口与回退）见 tests/test_endfield_gacha_analysis_card.py。"""
 
 from __future__ import annotations
 
 import importlib
 import importlib.util
-import re
 import sys
 import types
 import unittest
 from dataclasses import replace
-from io import BytesIO
 from itertools import accumulate
 from pathlib import Path
 from unittest import mock
-
-from PIL import Image
 
 from otae_bot.config import settings
 
@@ -45,7 +43,6 @@ if PACKAGE not in sys.modules:
 
 store_module = _load(f"{PACKAGE}.account.store", "plugins/endfield/account/store.py")
 gacha_module = _load(f"{PACKAGE}.gacha.service", "plugins/endfield/gacha/service.py")
-cards_module = _load(f"{PACKAGE}.rendering.cards", "plugins/endfield/rendering/cards.py")
 draw = _load(f"{PACKAGE}.gacha.draw", "plugins/endfield/gacha/draw.py")
 models = sys.modules[f"{PACKAGE}.gacha.models"]
 
@@ -57,8 +54,6 @@ NextReward = models.NextReward
 GachaRecord = store_module.GachaRecord
 TS = 1_790_000_000
 DAY = 86_400
-# 三个池格的标题（不含卡池总数格）：kicker 用 <small>，标题是 .metric-title 里唯一的 <span>
-SUMMARY_TITLE = r'<div class="metric-head"><div class="metric-title"><small>[^<]*</small><span>([^<]+)</span>'
 
 
 def _role(nickname: str = "示例玩家"):
@@ -112,21 +107,8 @@ def _fake_measure(columns, rows, *, row=50.0, head=110.0, head_cont=60.0, base=2
         for key, items in rows.items()
     }
     heads = {(index, cont): 70.0 for index in range(len(columns)) for cont in (False, True)}
-    return draw.GachaMeasure(pools, 6.0, 60.0, 60.0, 40.0, 50.0, 30.0, 50.0, heads, overhead_first, overhead_cont)
-
-
-def _raw_measure(view, *, row=50.0):
-    """MEASURE_JS 形状的合成结果（不启动浏览器）。"""
-    columns, rows = _layout(view)
-    full = {key: {"total": 20 + 110 + row * len(items) + 6 * max(len(items) - 1, 0), "head": 110.0,
-                  "rows": [row] * len(items)} for key, items in rows.items()}
-    count = len(columns)
-    return {
-        "first": {"card": 3000.0, "cols": [2480.0, 2300.0, 2200.0][:count], "heads": [70.0] * count},
-        "cont": {"card": 500.0, "cols": [240.0] * count, "heads": [72.0] * count},
-        "blocks": {"divider": 60.0, "divider_cont": 60.0, "note": 40.0, "empty": 50.0, "hint": 30.0, "done": 50.0},
-        "full": full, "cont_heads": {key: 60.0 for key in rows}, "row_gap": 6.0,
-    }
+    return draw.GachaMeasure(pools, 6.0, 10.0, 60.0, 60.0, 40.0, 50.0, 30.0, 50.0, heads, overhead_first,
+                             overhead_cont)
 
 
 def _heavy_view(*, pools_per_column: int = 14, sixes: int = 9, rerun: bool = True):
@@ -198,9 +180,7 @@ class GachaColumnLayoutTests(unittest.TestCase):
             shares = {column.spec.key: column.spec.share for column in columns}
             self.assertEqual(shares["special"], shares["weapon"])
             self.assertLess(shares["rerun"], shares["special"])
-            style = draw._grid_style(columns)
-            self.assertEqual(style.count("minmax(0,"), 3)
-            self.assertIn(f"minmax(0,{draw.SIDE_COLUMN_SHARE:g}fr)", style)
+            self.assertEqual(shares["rerun"], draw.SIDE_COLUMN_SHARE)
 
     def test_no_rerun_collapses_to_two_columns_on_both_sides(self):
         pools = [pool for pool in self.ALL_KINDS if pool.kind_key != "rerun"]
@@ -214,7 +194,7 @@ class GachaColumnLayoutTests(unittest.TestCase):
                 self.assertEqual(set(keys[0][1]), {"joint_a", "standard", "beginner", "collab"})
                 self.assertEqual(columns[0].sections[1].spec.divider, "其他寻访")
                 self.assertEqual(set(keys[1][0]), {"weponbox_a", "rerun_wpn_a", "weaponbox_constant_a", "odd"})
-                self.assertEqual(draw._grid_style(columns), "grid-template-columns:minmax(0,1fr) minmax(0,1fr)")
+                self.assertEqual([column.spec.share for column in columns], [1.0, 1.0])
                 self.assertFalse(any(section.spec.empty == "暂无重构寻访记录"
                                      for column in columns for section in column.sections))
 
@@ -229,12 +209,17 @@ class GachaColumnLayoutTests(unittest.TestCase):
             mapped = {kind for column in columns for section in column.sections for kind in section.kinds}
             self.assertEqual(mapped, registry - ({"rerun"} if name == "two" else set()), name)
 
-    def test_kind_label_is_hidden_only_for_special_pools(self):
+    def test_kind_label_is_hidden_where_the_column_title_says_it(self):
         columns = draw.build_gacha_columns(_view([pool for pool in self.ALL_KINDS if pool.kind_key != "rerun"]))
         special, other = columns[0].sections
         self.assertFalse(special.spec.show_kind)
         self.assertTrue(other.spec.show_kind)
         self.assertTrue(all(section.spec.show_kind for section in columns[1].sections))
+        rerun, other = _column(draw.build_gacha_columns(_view(self.ALL_KINDS)), "rerun").sections
+        self.assertFalse(rerun.spec.show_kind)
+        self.assertTrue(other.spec.show_kind)
+        card = rerun.cards[0]
+        self.assertNotIn("重构寻访", draw.pool_head(card, show_kind=rerun.spec.show_kind).meta)
 
     def test_current_first_then_series_adjacent_newest_period_first(self):
         view = _view([
@@ -267,12 +252,10 @@ class GachaColumnLayoutTests(unittest.TestCase):
             view = gacha_module.build_gacha_analysis(_role(), records(pool_id, version), [], pool_rules=rules)
             cards = _column(draw.build_gacha_columns(view), "rerun").sections[0].cards
             layouts.append([(card.pool.series_index, card.featured, card.pool.series_inherited_to) for card in cards])
-            pieces = [draw.render_pool_piece(card, draw.render_pool_rows(card), 0, 1, cont=False, open_end=False,
-                                             show_kind=True) for card in cards]
-            self.assertIn("第 2 期", pieces[0])
-            self.assertIn("累计已继承至第 2 期", pieces[1])
-            self.assertEqual(pieces[0].count("CURRENT"), 1)
-            self.assertNotIn("CURRENT", pieces[1])
+            heads = [draw.pool_head(card, show_kind=True) for card in cards]
+            self.assertIn("第 2 期", heads[0].meta)
+            self.assertIn("累计已继承至第 2 期", heads[1].meta)
+            self.assertEqual([head.current for head in heads], [True, False])
         self.assertEqual(layouts[0], layouts[1])
         self.assertEqual(layouts[0], [(2, True, 0), (1, False, 2)])
 
@@ -334,10 +317,10 @@ class GachaPityCellTests(unittest.TestCase):
                                   keepsake_progress=20, keepsake_claims=1))
         self.assertEqual([cell.label for cell in cells], ["距小保底", "距大保底", "距下次信物"])
         self.assertEqual(cells[0].value, "13 抽")
-        self.assertIn("特许间共享继承", cells[0].notes)
-        self.assertTrue(any("软保底" in note for note in cells[0].notes))
-        self.assertEqual((cells[1].value, cells[1].notes[0]), ("53 抽", "进度 67/120"))
-        self.assertEqual((cells[2].value, cells[2].notes), ("220 抽", ("进度 260/480", "已赠 1 次")))
+        # 每格只留一行说明（定稿删掉了「特许间共享继承」这类固定规则说明）；软保底仍要写出来
+        self.assertEqual(cells[0].note, "进度 67/80 · 第 66 抽起软保底")
+        self.assertEqual((cells[1].value, cells[1].note), ("53 抽", "进度 67/120"))
+        self.assertEqual((cells[2].value, cells[2].note), ("220 抽", "进度 260/480 · 已赠 1 次"))
 
     def test_rerun_is_two_by_two_with_large_pity_rush_and_inherited_keepsake(self):
         cells = self._cells(_pool(
@@ -346,22 +329,19 @@ class GachaPityCellTests(unittest.TestCase):
             large_pity_up_name="示例重构UP", rush_thresholds=(30, 60, 90), rush_claimed=3, rush_used=2,
             series_total=260, series_inherited_total=200, keepsake_progress=20, keepsake_claims=1,
         ))
-        self.assertEqual([cell.label for cell in cells], ["距六星保底", "距大保底", "加急招募", "距下次信物"])
-        self.assertEqual(cells[1].value, "已消耗")
-        self.assertIn("第120抽获得示例重构UP", cells[1].notes)
-        self.assertEqual(cells[2].value, "已领完")
-        self.assertIn("已获 3/3 次 · 未用 1", cells[2].notes)
-        self.assertEqual(cells[3].notes, ("累计 260/480", "含继承 200 抽"))
-        html = draw._pity_grid(cells)
-        self.assertIn('class="pity-grid pity-four"', html)
-        self.assertNotIn("待确认", html)
+        # 加急招募在定稿里统一写作「免费十连」
+        self.assertEqual([cell.label for cell in cells], ["距六星保底", "距大保底", "免费十连", "距下次信物"])
+        self.assertEqual((cells[1].value, cells[1].note), ("已消耗", "第120抽获得示例重构UP"))
+        self.assertEqual((cells[2].value, cells[2].note), ("已领完", "已获 3/3 次 · 未用 1"))
+        self.assertEqual(cells[3].note, "累计 260/480 · 含继承 200 抽")
+        self.assertFalse(any("待确认" in cell.value for cell in cells))
 
     def test_rerun_rush_countdown(self):
         cells = self._cells(_pool("rerun_x#1", "绚丽异彩", "rerun", current=True, small_pity_limit=80,
                                   rush_thresholds=(30, 60, 90), rush_claimed=2, rush_used=2, series_total=64,
                                   rush_next_threshold=90, rush_next_remaining=26))
-        self.assertEqual((cells[2].label, cells[2].value), ("距加急招募", "26 抽"))
-        self.assertEqual(cells[2].notes, ("累计 64/90", "已获 2/3 次"))
+        self.assertEqual((cells[2].label, cells[2].value), ("距下次免费十连", "26 抽"))
+        self.assertEqual(cells[2].note, "累计 64/90 · 已获 2/3 次")
 
     def test_weapon_limited_two_cells_and_weapon_rerun_two_by_two(self):
         limited = self._cells(_pool(
@@ -378,10 +358,10 @@ class GachaPityCellTests(unittest.TestCase):
                           NextReward("weapon_box", "武库赠礼", 42, 16, "次申领")),
         ))
         self.assertEqual([cell.label for cell in rerun], ["距小保底", "距大保底", "距武库赠礼", "距点绘赠礼"])
-        self.assertEqual((rerun[0].value, rerun[0].notes[0]), ("2 次十连", "进度 2/4"))
-        self.assertEqual((rerun[1].value, rerun[1].notes[0]), ("已触发", "第40抽获得UP"))
-        self.assertEqual((rerun[2].value, rerun[2].notes), ("16 次申领", ("累计 26/42", "含继承 10 次")))
-        self.assertEqual((rerun[3].value, rerun[3].notes[0]), ("8 次申领", "累计 26/34"))
+        self.assertEqual((rerun[0].value, rerun[0].note), ("2 次十连", "进度 2/4"))
+        self.assertEqual((rerun[1].value, rerun[1].note), ("已触发", "第40抽获得UP"))
+        self.assertEqual((rerun[2].value, rerun[2].note), ("16 次申领", "累计 26/42 · 含继承 10 次"))
+        self.assertEqual((rerun[3].value, rerun[3].note), ("8 次申领", "累计 26/34 · 含继承 10 次"))
 
     def test_history_constant_and_other_pools_have_no_cells(self):
         self.assertEqual(self._cells(_pool("special_b#0", "特许旧", "special")), [])
@@ -395,7 +375,7 @@ class GachaPityCellTests(unittest.TestCase):
 
 
 class GachaRowTests(unittest.TestCase):
-    def test_rows_order_labels_and_one_data_row_per_record(self):
+    def test_rows_order_labels_and_one_key_per_record(self):
         pool = _pool(
             "rerun_x#2", "绚丽异彩", "rerun", current=True, since=7,
             six_stars=(_six("示例重构UP", 120, labels=("大保底",), up="up"), _six("示例常驻角色", 60, labels=("歪",))),
@@ -405,15 +385,19 @@ class GachaRowTests(unittest.TestCase):
         )
         card = draw._gacha_cards([pool])[0]
         rows = draw.render_pool_rows(card)
-        kinds = [re.search(r'data-kind="(\w+)"', row).group(1) for row in rows]
-        self.assertEqual(kinds, ["current", "six", "six", "gift", "free", "free"])
-        self.assertEqual(len({re.search(r'data-row="([^"]+)"', row).group(1) for row in rows}), len(rows))
-        self.assertIn("累计第240抽赠送信物", rows[3])
-        self.assertIn("加急招募 · 未出六星", rows[4])
-        self.assertIn("累计 60 抽获得 · 不计保底", rows[4])
-        self.assertIn("加急招募 · 免费六星", rows[5])
-        self.assertIn("pity-hit-large", rows[1])
-        self.assertIn("pity-hit-miss", rows[2])
+        self.assertEqual([row.kind for row in rows], ["current", "six", "six", "gift", "free", "free"])
+        self.assertEqual(len({row.key for row in rows}), len(rows))
+        self.assertEqual((rows[0].title, rows[0].value), ("当前累计", "7 抽"))
+        self.assertEqual(rows[3].detail, "累计第240抽赠送信物")
+        self.assertEqual(rows[3].value, "第240抽")
+        # 加急招募也写「免费十连」；小保底 / 大保底不再标，歪了的标在名字后
+        self.assertEqual(rows[4].title, "免费十连 · 未出六星")
+        self.assertIn("累计 60 抽获得 · 不计保底", rows[4].detail)
+        self.assertEqual(rows[5].title, "免费十连 · 免费六星")
+        self.assertEqual([row.miss for row in rows[1:3]], [False, True])
+        self.assertEqual(rows[1].fraction, 0.625)
+        self.assertEqual(draw.render_pool_rows(draw._gacha_cards([replace(pool, since_six_star=1)])[0])[0].fraction,
+                         0.08)
 
     def test_weapon_gift_labels_follow_kind_and_gift_kind(self):
         gifts = (KeepsakeGift("艺术暴君", "w", TS, 180, gift_kind="up_weapon", claim_count=18),
@@ -422,129 +406,25 @@ class GachaRowTests(unittest.TestCase):
                                          keepsake_gifts=gifts)])[0]
         limited = draw._gacha_cards([_pool("weponbox#0", "限时", "weapon_limited", item_type="武器",
                                            keepsake_gifts=gifts[:1])])[0]
-        rerun_rows = "".join(draw.render_pool_rows(rerun))
-        self.assertIn("累计第18次申领赠送点绘赠礼", rerun_rows)
-        self.assertIn("累计第10次申领赠送武库赠礼", rerun_rows)
-        self.assertIn("累计第18次申领赠送UP武器", "".join(draw.render_pool_rows(limited)))
+        details = [row.detail for row in draw.render_pool_rows(rerun)]
+        self.assertIn("累计第18次申领赠送点绘赠礼", details)
+        self.assertIn("累计第10次申领赠送武库赠礼", details)
+        self.assertEqual(draw.render_pool_rows(limited)[0].detail, "累计第18次申领赠送UP武器")
+        self.assertEqual(draw.render_pool_rows(limited)[0].fallback, "赠送")
 
     def test_empty_pool_has_a_placeholder_row(self):
         rows = draw.render_pool_rows(draw._gacha_cards([_pool("beginner#0", "启程寻访", "beginner")])[0])
-        self.assertEqual(len(rows), 1)
-        self.assertIn("本池记录中尚无六星", rows[0])
+        self.assertEqual([(row.kind, row.title) for row in rows], [("empty", "本池记录中尚无六星")])
 
-    def test_long_names_wrap_instead_of_ellipsis(self):
-        self.assertNotIn("text-overflow", draw.GACHA_CSS)
-        self.assertNotIn("line-clamp", draw.GACHA_CSS)
-        self.assertIn("overflow-wrap:anywhere", draw.GACHA_CSS)
-        meta = draw._meta(("重构寻访", "第 2 期", "12 个付费六星"))
-        self.assertEqual(meta.count('class="mp"'), 3)
-        self.assertNotIn(" · <", meta)       # 「·」贴着前一段，不会出现在行首
-
-
-class GachaTypographyTests(unittest.TestCase):
-    def test_css_only_uses_weights_the_bundled_font_has(self):
-        weights = set(re.findall(r"font-weight:\s*(\d+)", draw.GACHA_CSS))
-        self.assertTrue(weights)
-        self.assertLessEqual(weights, {"400", "500", "700"})
-        self.assertIsNone(re.search(r"font-weight:\s*(800|850|900|950)", draw.GACHA_CSS))
-        self.assertIn("font-synthesis:none", draw.GACHA_CSS)
-
-    def test_harmonyos_font_face_is_embedded_and_first_in_the_stack(self):
-        family = draw.GACHA_FONT_FAMILY
-        self.assertIn(f"font-family:'{family}','Microsoft YaHei','PingFang SC','Noto Sans SC',Arial,sans-serif",
-                      draw.GACHA_CSS)
-        faces = draw.gacha_font_face_css()
-        self.assertEqual(re.findall(rf'@font-face\{{font-family:"{family}";font-weight:(\d+)', faces),
-                         ["400", "500", "700"])
-        for _weight, name in draw.GACHA_FONT_FILES:
-            path = draw.GACHA_FONT_DIR / name
-            self.assertTrue(name.startswith("HarmonyOS_Sans_SC_") and path.is_file(), path)
-            self.assertIn(f'url("{path.resolve().as_uri()}")', faces)
-        self.assertNotIn("data:font", faces)
-        document = draw._document("<div></div>")
-        self.assertLess(document.index("@font-face"), document.index(draw.GACHA_CSS))
-
-    def test_missing_font_files_fall_back_to_the_system_stack(self):
-        draw.gacha_font_face_css.cache_clear()
-        try:
-            with mock.patch.object(draw, "GACHA_FONT_DIR", Path("/nonexistent/fonts")):
-                self.assertEqual(draw.gacha_font_face_css(), "")
-                self.assertIn("'Microsoft YaHei'", draw._document("<div></div>"))
-        finally:
-            draw.gacha_font_face_css.cache_clear()
-
-    def test_summary_small_text_is_at_least_12px(self):
-        sizes = [
-            float(size)
-            for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", draw.GACHA_CSS)
-            if re.search(r"\.(total|metric|expectation)", selectors)
-            for size in re.findall(r"font-size:([\d.]+)px", body)
-        ]
-        self.assertTrue(sizes)
-        self.assertGreaterEqual(min(sizes), 12)
-
-    def test_summary_titles_are_dark_bold_and_share_one_heading_block(self):
-        rules = {selectors.strip(): body for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", draw.GACHA_CSS)}
-
-        def size(selector: str) -> float:
-            return float(re.search(r"font-size:([\d.]+)px", rules[selector]).group(1))
-
-        title = rules[".metric-title span"]
-        self.assertIn("font-weight:700", title)
-        self.assertIn("color:#181818", title)
-        self.assertGreaterEqual(size(".metric-title span"), 18)
-        # 层级：标题明显大于下方副标题与期望行标签，kicker 最小
-        self.assertGreater(size(".metric-title span"), size(".total>small,.metric>small") + 4)
-        self.assertGreater(size(".metric-title span"), size(".expectation-label strong"))
-        self.assertLess(size(".metric-title small"), size(".metric-title span"))
-        # 总数与标题底边对齐，而不是标题贴在大数字底下当说明文字
-        self.assertIn("align-items:flex-end", rules[".total-head,.metric-head"])
-        self.assertIn("line-height:1", rules[".total-head strong,.metric-head strong"])
-
-        view = _view([
-            _pool("special_a#0", "特许", "special", current=True),
-            _pool("rerun_a#1", "重构", "rerun", series_key="rerun:a"),
-            _pool("weponbox_a#0", "限时", "weapon_limited", item_type="武器"),
-        ])
-        columns, _ = _layout(view)
-        summary = draw._summary_html(view, columns)
-        self.assertEqual(re.findall(r'<div class="metric-title"><small>[^<]+</small><span>([^<]+)</span>', summary),
-                         ["卡池总数", "特许寻访", "武器申领", "重构寻访"])
-        self.assertIn('<div class="total-head"><div class="metric-title">', summary)
-
-    def test_total_tile_is_built_like_the_pool_tiles(self):
-        """卡池总数格与池格同构：总数在标题行右侧，下面一行两段小字，再下面是角色 / 武器两个分项块；没有沉底的大数字。"""
-        free_six = FreePullBatch(TS, 10, (_six("免费六星", 0),), source="free_ten")
-        view = _view([
-            _pool("special_a#0", "特许", "special", current=True, total=130, paid=120, free_pull_count=10,
-                  sixes=3, free_batches=(free_six,)),
-            _pool("rerun_a#1", "重构", "rerun", series_key="rerun:a", total=60, paid=60, sixes=1),
-            _pool("standard#0", "基础寻访", "standard", total=50, paid=50, sixes=2),
-            _pool("weponbox_a#0", "限时", "weapon_limited", item_type="武器", total=40, paid=40, sixes=2),
-        ], paid_total=270, free_pull_count=10)
-        columns, _ = _layout(view)
-        history = replace(view, xhh_imported_at=TS, recorded_total=250, history_missing_count=30)
-        cases = {"plain": (view, ["付费 270", "免费 10"]), "xhh": (history, ["逐抽明细 250", "统计补齐 30"])}
-        for name, (case, caption) in cases.items():
-            with self.subTest(name):
-                summary = draw._summary_html(case, columns)
-                total = summary.split('<div class="total">', 1)[1].split('<div class="metric">', 1)[0]
-                self.assertIn('<div class="total-head"><div class="metric-title"><small>全部卡池 · 累计抽数</small>'
-                              '<span>卡池总数</span></div><strong>280</strong></div>', total)
-                self.assertEqual(total.count("<strong>280</strong>"), 1)
-                small = re.search(r"</div><small>(.*?)</small><div class=\"expectation-summary\">", total).group(1)
-                self.assertEqual(re.findall(r'<span class="mp">([^<]+)</span>', small), caption)
-                rows = re.findall(r'<div class="expectation-label"><strong>([^<]+)</strong><small>([^<]+)</small></div>'
-                                  r'<div class="expectation-values">(.*?)</div>', total)
-                self.assertEqual(
-                    [(label, scope, [re.sub(r"<[^>]+>", "", span) for span in re.findall(r"<span>(.*?)</span>", body)])
-                     for label, scope, body in rows],
-                    [("角色寻访", "全部角色池", ["累计 240 抽", "六星 7 个"]),       # 特许 3+免费 1、重构 1、常驻 2
-                     ("武器申领", "全部武器池", ["累计 40 抽", "六星 2 个"])],
-                )
-        rules = {selectors.strip(): body for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", draw.GACHA_CSS)}
-        self.assertNotIn(".total>strong", rules)
-        self.assertNotIn("margin-top:auto", rules[".total"])
+    def test_pool_head_drops_the_paid_six_star_count(self):
+        card = draw._gacha_cards([_pool("weponbox#0", "月映申领", "weapon_limited", item_type="武器", sixes=3,
+                                        free_pull_count=0, paid=60, total=60, since=26)])[0]
+        head = draw.pool_head(card, show_kind=True)
+        self.assertEqual(head.meta, f"限时申领 · {draw._date(TS)}")
+        self.assertNotIn("付费六星", head.meta)
+        self.assertEqual(head.lines, ("付费 60 · 免费 0", "垫抽 26"))
+        cont = draw.pool_head(card, show_kind=True, rows=12, start=4, end=9, cont=True, prev_page=1)
+        self.assertEqual((cont.meta, cont.lines, cont.cont), ("接第 1 页 · 第 5–9 / 12 条", ("全池合计",), True))
 
 
 class GachaPaginationTests(unittest.TestCase):
@@ -672,173 +552,6 @@ class GachaPaginationTests(unittest.TestCase):
                 for unit in units:
                     if unit.kind == "card" and unit.end - unit.start < len(rows[unit.card.key]):
                         self.assertGreaterEqual(len(rows[unit.card.key]), draw.SPLIT_MIN_ROWS)
-
-
-class GachaRenderTests(unittest.IsolatedAsyncioTestCase):
-    async def _render(self, view, *, shell=None, measure=None):
-        documents = []
-
-        async def fake_shell(document):
-            documents.append(document)
-            return b"png"
-
-        evaluate = mock.AsyncMock(return_value=measure if measure is not None else _raw_measure(view))
-        shell_mock = mock.AsyncMock(side_effect=shell or fake_shell)
-        with (
-            mock.patch.object(draw, "evaluate_web_page", evaluate),
-            mock.patch.object(draw, "_draw_gacha_shell", shell_mock),
-            mock.patch.object(draw, "_write_temp_html", mock.AsyncMock(return_value=Path("/nonexistent/gacha-measure.html"))),
-            mock.patch.object(draw, "schedule_temp_file_cleanup"),
-            # 浏览器已打桩：字体声明由 GachaTypographyTests 覆盖。
-            mock.patch.object(draw, "gacha_font_face_css", return_value=""),
-        ):
-            pages = await draw.draw_gacha_analysis_cards(view, uid="****1234")
-        return pages, documents, evaluate, shell_mock
-
-    async def test_measures_once_then_one_screenshot_per_page(self):
-        view = _heavy_view()
-        pages, documents, evaluate, shell = await self._render(view)
-        self.assertGreater(len(pages), 1)
-        evaluate.assert_awaited_once()
-        self.assertEqual(shell.await_count, len(pages))
-        expected_records = sum(len(pool.six_stars) + len(pool.keepsake_gifts) + len(pool.free_batches)
-                               for pool in view.pools)
-        rendered = [match for document in documents for match in re.findall(r'data-kind="(six|gift|free)"', document)]
-        self.assertEqual(len(rendered), expected_records)
-        for number, document in enumerate(documents, start=1):
-            self.assertNotIn("text-overflow", document)
-            self.assertNotIn("pool-more", document)
-            self.assertNotIn("fold-", document)
-            self.assertIn(f"第 {number}/{len(documents)} 页", document)
-            if number == 1:
-                self.assertIn('class="summary"', document)
-                self.assertNotIn("抽卡分析（续）", document)
-            else:
-                self.assertNotIn('class="summary"', document)
-                self.assertIn("抽卡分析（续）", document)
-                self.assertIn("（续）</em>", document)
-
-    async def test_summary_has_four_tiles_rerun_expectation_and_weapon_constant(self):
-        view = _view([
-            _pool("special_a#0", "特许", "special", current=True),
-            _pool("rerun_a#1", "重构", "rerun", series_key="rerun:a"),
-            _pool("weaponbox_constant_a#0", "常驻", "weapon_constant", item_type="武器", total=30),
-        ])
-        _, documents, _, _ = await self._render(view)
-        summary = documents[0].split('class="summary"', 1)[1].split("</section>", 1)[0]
-        self.assertEqual(summary.count('class="metric"'), 3)
-        self.assertIn("重构寻访", summary)
-        self.assertIn("含常驻 30", summary)
-        self.assertNotIn("待确认", summary)
-        # 总览格顺序跟随栏序（默认重构在右）
-        self.assertEqual(re.findall(SUMMARY_TITLE, summary), ["特许寻访", "武器申领", "重构寻访"])
-
-    async def test_pages_use_the_gacha_width_and_both_rerun_sides(self):
-        view = _heavy_view()
-        self.assertEqual(draw.GACHA_CARD_WIDTH, 1600)
-        self.assertNotIn("1280px", draw.GACHA_CSS)
-        self.assertIn("width:var(--gacha-width)", draw.GACHA_CSS)
-        expected = {"right": ["special", "weapon", "rerun"], "left": ["rerun", "special", "weapon"]}
-        for side, order in expected.items():
-            with self.subTest(side=side), _endfield(gacha_rerun_side=side):
-                pages, documents, evaluate, _ = await self._render(view)
-                self.assertGreater(len(pages), 1)
-                self.assertEqual(evaluate.await_args.kwargs["viewport"][0], draw.GACHA_CARD_WIDTH)
-                for document in documents:
-                    self.assertIn(f"--gacha-width:{draw.GACHA_CARD_WIDTH}px", document)
-                    self.assertIn('data-cols="3"', document)
-                    self.assertEqual(re.findall(r'data-key="(\w+)"', document), order)
-                titles = re.findall(SUMMARY_TITLE, documents[0])
-                self.assertEqual(titles, [{"special": "特许寻访", "weapon": "武器申领", "rerun": "重构寻访"}[key]
-                                          for key in order])
-
-    async def test_no_rerun_pages_have_two_columns_on_both_sides(self):
-        view = _view([
-            _pool("special_a#0", "特许", "special", current=True, sixes=2),
-            _pool("standard#0", "基础寻访", "standard", sixes=3),
-            _pool("weponbox_a#0", "限时", "weapon_limited", item_type="武器", sixes=1),
-        ])
-        for side in draw.GACHA_RERUN_SIDES:
-            with self.subTest(side=side), _endfield(gacha_rerun_side=side):
-                pages, documents, _, _ = await self._render(view)
-                self.assertEqual(len(pages), 1)
-                document = documents[0]
-                self.assertEqual(re.findall(r'data-key="(\w+)"', document), ["special", "weapon"])
-                self.assertIn('data-cols="2"', document)
-                self.assertNotIn("暂无重构寻访记录", document)
-                summary = document.split('class="summary"', 1)[1].split("</section>", 1)[0]
-                self.assertIn("repeat(2,minmax(0,1fr))", summary)
-                self.assertEqual(summary.count('class="metric"'), 2)
-                self.assertNotIn("重构寻访", summary)
-                special = document.split('data-key="special"', 1)[1].split('data-key="weapon"', 1)[0]
-                self.assertIn("<h3>其他寻访</h3>", special)
-                self.assertIn('data-pool="standard#0"', special)
-
-    async def test_height_overflow_repacks_once_with_larger_safety(self):
-        view = _heavy_view()
-        calls = {"count": 0}
-
-        async def shell(document):
-            calls["count"] += 1
-            if calls["count"] == 1:
-                raise RuntimeError("Screenshot element height 4200px exceeds limit 4096px")
-            return b"png"
-
-        with mock.patch.object(draw, "paginate_gacha", wraps=draw.paginate_gacha) as paginate:
-            pages, _, _, _ = await self._render(view, shell=shell)
-        self.assertTrue(pages)
-        self.assertEqual([call.kwargs["safety"] for call in paginate.call_args_list],
-                         [draw.GACHA_PAGE_SAFETY, draw.GACHA_RETRY_SAFETY])
-
-    async def test_measure_or_layout_failure_falls_back_to_v1(self):
-        view = _view([_pool("special_a#0", "特许", "special", current=True)])
-        legacy = mock.AsyncMock(return_value=(b"v1",))
-        with mock.patch.object(cards_module, "_draw_gacha_analysis_cards_v1", legacy):
-            pages, _, _, _ = await self._render(view, measure={"broken": True})
-            self.assertEqual(pages, (b"v1",))
-
-            async def overflow(document):
-                raise RuntimeError("Screenshot layout overflow detected: [...]")
-
-            pages, _, _, _ = await self._render(view, shell=overflow)
-            self.assertEqual(pages, (b"v1",))
-        self.assertEqual(legacy.await_count, 2)
-
-    async def test_entry_switch_and_size_constants(self):
-        self.assertEqual(draw.GACHA_CARD_WIDTH, 1600)
-        self.assertEqual(draw.GACHA_PAGE_MAX_HEIGHT, 4096)
-        self.assertEqual(cards_module.CARD_MAX_HEIGHT, 6144)
-        view = _view([_pool("special_a#0", "特许", "special")])
-        v1 = mock.AsyncMock(return_value=(b"v1",))
-        v3 = mock.AsyncMock(return_value=(b"v3",))
-        with mock.patch.object(cards_module, "_draw_gacha_analysis_cards_v1", v1), \
-                mock.patch.object(draw, "draw_gacha_analysis_cards", v3):
-            with _endfield(gacha_layout="v1"):
-                self.assertEqual(await cards_module.draw_gacha_analysis_cards(view, uid="u"), (b"v1",))
-            with _endfield(gacha_layout=""):
-                self.assertEqual(await cards_module.draw_gacha_analysis_cards(view, uid="u"), (b"v3",))
-
-    async def test_real_browser_page_is_card_width_wide_and_within_limit(self):
-        view = _view([
-            _pool("special_a#0", "特许寻访·示例名称很长很长的卡池用于换行测试", "special", current=True, sixes=4,
-                  small_pity_limit=80, small_pity_progress=12),
-            _pool("rerun_a#1", "绚丽异彩", "rerun", current=True, sixes=2, series_key="rerun:a"),
-            _pool("weponbox_a#0", "武库申领", "weapon_limited", item_type="武器", current=True, sixes=2,
-                  small_pity_limit=4, large_pity_limit=80, large_pity_known=True),
-        ], role=_role("示例玩家名字特别特别长的重度测试账号昵称再长一点"))
-        from otae_bot.infrastructure.rendering.browser import close_browser
-
-        try:
-            pages = await draw.draw_gacha_analysis_cards(view, uid="****1234")
-        finally:
-            await close_browser()
-        self.assertEqual(len(pages), 1)
-        image = Image.open(BytesIO(pages[0])).convert("RGB")
-        self.assertEqual(image.width, 2 * draw.GACHA_CARD_WIDTH)
-        self.assertLessEqual(image.height, 2 * draw.GACHA_PAGE_MAX_HEIGHT)
-        extrema = image.getextrema()
-        self.assertEqual(extrema[0], extrema[1])      # 无保底芯片时整张图仍是家族 B 灰阶
-        self.assertEqual(extrema[1], extrema[2])
 
 
 if __name__ == "__main__":

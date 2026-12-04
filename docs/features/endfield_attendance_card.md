@@ -1,27 +1,28 @@
 # 终末地签到卡片
 
 `/zmd 签到` 与 `/ef 签到` 使用 `plugins/endfield/rendering/cards.py` 的
-`draw_attendance_card()`。保留一行一个账号的结构，以及
-昵称、服务器、脱敏 UID、签到消息、奖励名称/数量、当月累签等原有信息。
+`draw_attendance_card()`，它转到 `plugins/endfield/rendering/attendance.py`，经 Afterglow
+render-server 出图（公共外壳 `rendering/shell.py`，设计规范 v0.4，定稿
+`style_audit/out/restyle_v04/A_attendance_r4.png`）。保留一个账号一块面板的结构，以及
+昵称、服务器、脱敏 UID、签到状态、奖励名称/数量、当月累签等原有信息。
 
-配色参考档案卡：灰白底、深灰标题、白色账号行，仅标题下沿使用黄绿强调色
-`#dfec32`。签到成功、已签到、失败统一使用灰阶，通过消息文字区分状态。
-文本和奖励自动换行，累签区域在空间不足时换行；行底部的嵌晶玉里程碑轨道见下文。
+版式：精简档表头（小标 `ENDFIELD / SKLAND`，水印 `SIGN-IN`，右侧为生成时间，底线 7px 强调色（规范 §5；定稿图 r4 为 8px，按规范统一））；
+每个账号一块白色列表面板，左条 8px `--fill`，不分状态。面板上半左侧昵称与「服务器 · UID」，
+右侧状态标题（成功为正文色、已签到为次级色、失败为红色）、奖励胶囊或说明文字，最右为
+「当月累签」块（无累签数据时不显示）。奖励胶囊自动换行，长名称在胶囊内换行。
 
 奖励图标继续来自 `AttendanceRewardView.icon_url`，通过原有 `_image_data_urls()`
-加载并内嵌。只等比显示真实原图，不生成图标、不改色；获取失败时只显示名称与数量。
-账号选择和其他卡片样式保持原样。
+加载并以 data URI 内联（render-server 不访问网络）。只等比显示真实原图，不生成图标、不改色；
+获取失败时只显示名称与数量。
 
-图标原图的可见图形普遍偏在画布上方（内容中心约在 y=104/254），直接 CSS 居中的
+图标原图的可见图形普遍偏在画布上方（内容中心约在 y=104/254），直接居中的
 是画布而非图形，会显得图标比文字高出一截（issue #16）。内嵌前会按 alpha 通道
-裁掉透明边并把图形放回正方形画布中心（`_centered_reward_icons`），仅调整画布
-留白、不改动图形本身；处理失败时回退原图。裁边后各图标在 40px 盒子内的可见
-大小也保持一致。
+裁掉透明边并把图形放回正方形画布中心，再缩到 80px（40px 显示的 2 倍）
+（`attendance._fitted_icon`，在线程池里做）；处理失败时回退原图。
 
-卡片自带 `min-height:430px`（成品 2560×860，宽高比约 2.98:1）：移动端 QQ 的
-聊天预览缩略图在宽高比超过约 3:1 时会被裁切、需要点开才能看全，单账号场景
-内容高度只有约 310px（约 4.1:1）。多余高度和旧版一样留在卡片下方，
-多账号卡片高度仍由内容决定、不会虚增。
+卡片最矮 430px（成品 2560×860，宽高比约 2.98:1）：移动端 QQ 的
+聊天预览缩略图在宽高比超过约 3:1 时会被裁切、需要点开才能看全。
+多余高度留在卡片下方，多账号卡片高度仍由内容决定、不会虚增。
 
 ## 嵌晶玉里程碑
 
@@ -37,8 +38,9 @@
 里程碑（2026-09 为第 4 天 ×80、第 12 天 ×80、第 20 天 ×100，合计 260），
 不额外发请求，也不写死天数。
 
-每个账号行底部增加一条里程碑轨道：左侧为已领 / 本月合计嵌晶玉，中间为按月历长度
-等分的格子（已签深色、里程碑格描边，上方为原始嵌晶玉图标和数量、下方为天数），
+每个账号面板底部有一条里程碑轨道：左侧为已领 / 本月合计嵌晶玉，中间为按月历长度
+等分的格子（已签深色，已领的里程碑格黄色，未到的里程碑格描边，上方为原始嵌晶玉图标和数量、
+下方为天数），
 右侧为下一档天数、数量和还需签到天数，全部领完后显示“已全部领取”。
 签到失败、月历读取失败或本月无嵌晶玉奖励时不显示该条。单账号卡片仍为 430px 高，
 轨道占用原先的下方留白。
@@ -93,29 +95,16 @@ AKEData 道具 ID，最终降级为“签到奖励”。当前森空岛使用签
 
 ## 本地预览
 
-```powershell
-.venv/Scripts/python.exe scripts/render/render_endfield_attendance_preview.py --stress
+```sh
+.venv/bin/python scripts/render/render_endfield_attendance_preview.py [--stress] [--all-rewards]
 ```
 
-生成 `output/attendance-card/` 下的 PNG、HTML 和 `validation.json`。
-预览使用合成账号与数量，不调用签到接口。检查单账号、多账号、已签到、失败、空列表、
-长昵称/长奖励/长错误消息与 15 账号场景。
+需要 render-server（`otae.render.url`，见 `docs/operations/render_server.md`）。生成
+`output/attendance-card/` 下的 PNG 与 `validation.json`，不调用签到接口。`mockup` 用定稿图的
+三个账号，可与 `A_attendance_r4.png` 对照；另有单账号、已签到、失败、空列表、
+`boundaries`（长昵称 / 长奖励 / 长错误、首尾与相邻里程碑、28 天月、无里程碑、图标取不到）；
+`--stress` 加 15 账号，`--all-rewards` 加 8 类道具与 22 个配置两个显示压力场景（名称经正式解析逻辑产生，
+仅用于展示验证，不代表一次签到实际可领全部道具）。
 
-预览脚本从 `--icon-dir` 指定的本地目录读取 `item_diamond.png` 与 `item_gold.png`，
-默认目录为 `output/attendance-real-icons/`；缺文件时展示文本降级，不绘制替代图标。
-本次预览使用 AKEData 上的真实游戏原图：
-
-- [嵌晶玉](https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/itemiconbig/item_diamond.png)
-- [折金票](https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/itemiconbig/item_gold.png)
-
-额外验证全部道具时，将上表 8 张森空岛原图按原文件名保存至 `--icon-dir`，然后运行：
-
-```powershell
-.venv/Scripts/python.exe scripts/render/render_endfield_attendance_preview.py --stress --all-rewards
-```
-
-增加 `all-rewards`（8 类道具）与 `all-22-variants`（22 个配置）两个显示压力场景，
-名称通过正式解析逻辑产生；它们仅用于展示验证，不代表一次签到实际可领全部道具。
-检查内容包括文字超框、行重叠、断图和总高度，原图不做重绘或改色。
-
-该目录只用于预览，正式机器人仍按签到接口返回的奖励动态取图。本次核对未执行真实签到。
+奖励图标按文件名从 `--icon-dir`（默认 `output/attendance-real-icons/`）读取上表的森空岛原图，
+缺文件时展示文本降级，不绘制替代图标。

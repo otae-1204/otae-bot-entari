@@ -21,11 +21,15 @@ from ..catalog.commands import parse_candidate_selection, ParsedEndfieldCommand
 from ..catalog.models import DailyAccountView, DailyDashboardView
 from ..cold_start import cold_start_command, notice_default_ake_public
 from ..gacha.service import format_timestamp, ROLE_TASKS, TaskAlreadyRunning
+from ..rendering.account_base import draw_account_base_card
+from ..rendering.account_detail import draw_account_detail_cards
 from ..rendering.cards import draw_daily_dashboard_card
+from ..rendering.currency import draw_currency_log_cards
+from ..rendering.exploration import draw_exploration_cards
 from ..rendering.health import track_render_health
+from ..rendering.investment import draw_account_investment_cards
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
 from ..state import account_store, official_client, ownership_stats_service
-from .base.draw import draw_account_base_card
 from .base.service import build_account_base_view
 from .challenge.i18n import fetch_challenge_locale
 from .client import (
@@ -37,7 +41,6 @@ from .client import (
     is_asia_role,
 )
 from .crypto import CredentialCipher, CredentialKeyError
-from .currency.draw import draw_currency_log_cards
 from .currency.service import (
     aggregate_currency_logs,
     date_bounds as currency_date_bounds,
@@ -47,14 +50,11 @@ from .currency.service import (
     resolve_query_dates,
     split_report,
 )
-from .detail.draw import draw_account_detail_cards
 from .detail.names import fetch_account_detail_name_map
 from .detail.service import build_account_detail_view, build_daily_account_view
-from .exploration.draw import draw_exploration_cards
 from .exploration.service import build_exploration_view
 from .exploration.version import fetch_exploration_version
 from .i18n import server_label
-from .investment.draw import draw_account_investment_cards
 from .investment.service import build_account_investment_view, fetch_account_investment_catalog
 from .prefetch import prefetch_detail_assets
 from .store import EndfieldRole
@@ -107,6 +107,8 @@ def _spawn_background(coroutine) -> None:
 async def _persist_detail_quietly(role: EndfieldRole, detail: dict) -> None:
     try:
         await ownership_stats_service.persist_detail(role, detail)
+    except ExitState:
+        raise
     except Exception:
         # Opportunistic writes must not affect the account-detail response;
         # refresh batches report aggregate failures without logging identities.
@@ -161,6 +163,8 @@ async def _render_account_detail(
         async def load_name_map():
             try:
                 return await fetch_account_detail_name_map()
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning(f"[endfield] account AKE name map unavailable: {exc}")
                 return None
@@ -186,6 +190,8 @@ async def _render_account_detail(
             try:
                 locale = await fetch_challenge_locale()
                 view = replace(view, main_mission=locale.text(view.main_mission))
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning("[endfield] account mission localization unavailable ({})", type(exc).__name__)
         pages = await _render_account_pages(
@@ -252,6 +258,8 @@ async def _render_account_investment(
         async def load_name_map():
             try:
                 return await fetch_account_detail_name_map()
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning(f"[endfield] investment AKE name map unavailable: {exc}")
                 return None
@@ -372,13 +380,14 @@ async def _render_account_currency(
             end_ts=None,
             change_type=0,
         )
-        period_label = format_all_history_period_label(
-            (item for items in backed_up_logs.values() for item in items),
-            end=end,
-            quota_start=earliest_currency_log_date(backed_up_logs.get(3, ())),
-        )
+        history = tuple(item for items in backed_up_logs.values() for item in items)
+        quota_start = earliest_currency_log_date(backed_up_logs.get(3, ()))
+        period_label = format_all_history_period_label(history, end=end, quota_start=quota_start)
+        # The card keeps the subtitle to the period and puts the quota note in its footer.
+        card_period = f"{(earliest_currency_log_date(history) or end).isoformat()} ~ 如今"
     else:
-        period_label = f"{start.isoformat()} ~ {end.isoformat()}"
+        quota_start = None
+        period_label = card_period = f"{start.isoformat()} ~ {end.isoformat()}"
     logs = await asyncio.to_thread(
         account_store.list_currency_logs,
         role,
@@ -388,11 +397,11 @@ async def _render_account_currency(
         change_type=command.change_type,
     )
     summaries = tuple(
-        aggregate_currency_logs(logs.get(currency_type, ()), currency_type)
+        aggregate_currency_logs(logs.get(currency_type, ()), currency_type, change_type=command.change_type)
         for currency_type in currency_types
     )
     role_uid = role.masked_uid if group else role.role_id
-    role_label = f"{role.nickname} / CN / UID {role_uid}"
+    role_label = f"{role.nickname} · CN · UID {role_uid}"
     try:
         cards = await draw_currency_log_cards(
             summaries,
@@ -400,7 +409,8 @@ async def _render_account_currency(
             start=start,
             end=end,
             change_type=command.change_type,
-            period_label=period_label,
+            period_label=card_period,
+            quota_start=quota_start,
         )
         return await _finish_pngs(session, cards)
     except ExitState:
@@ -475,6 +485,8 @@ async def _render_account_base(
         async def load_name_map():
             try:
                 return await fetch_account_detail_name_map()
+            except ExitState:
+                raise
             except Exception as exc:
                 logger.warning(f"[endfield] account AKE name map unavailable: {exc}")
                 return None
@@ -484,7 +496,8 @@ async def _render_account_base(
             _card_detail_with_snapshot(token, role),
             load_name_map(),
         )
-        view = build_account_base_view(
+        view = await asyncio.to_thread(
+            build_account_base_view,
             detail,
             uid=role.masked_uid if group else role.role_id,
             role_id=role.role_id,
@@ -523,7 +536,9 @@ async def _handle_exploration(
         detail, game_version = await asyncio.gather(
             _card_detail_with_snapshot(token, role), fetch_exploration_version()
         )
-        view = build_exploration_view(
+        # The first query per process reads the packaged artwork manifest.
+        view = await asyncio.to_thread(
+            build_exploration_view,
             detail,
             uid=role.masked_uid if group else role.role_id,
             nickname=role.nickname,
@@ -638,6 +653,8 @@ async def _handle_daily(
         except CredentialKeyError as exc:
             return DailyAccountView(
                 role.nickname, role.masked_uid, role.server_name, status="failed", message=str(exc))
+        except ExitState:
+            raise
         except Exception as exc:
             logger.error(
                 f"[endfield-account] daily dashboard failed: stored_role={role.id} error_type={type(exc).__name__}"

@@ -74,18 +74,15 @@ class ArchitectureTests(unittest.TestCase):
     def test_resource_paths_are_independent_of_feature_depth(self):
         from plugins.endfield import paths
         from plugins.endfield.catalog import aliases
-        from plugins.endfield.calendar import akedata
-        from plugins.endfield.account import draw
-        from plugins.endfield.account.challenge import draw as challenge
-        from plugins.endfield.rendering import cards
+        from plugins.endfield.rendering import equipment
+        from plugins.endfield.rendering import challenge_common
 
         plugin_root = ROOT / "plugins/endfield"
         self.assertEqual(paths.PROJECT_ROOT, ROOT)
         self.assertEqual(aliases.ALIAS_DATA_PATH, plugin_root / "alias_data.json")
-        self.assertEqual(akedata.CALENDAR_DIR, plugin_root / "assets/calendar")
-        self.assertEqual(draw.UI_ASSET_ROOT, plugin_root / "assets/ui")
-        self.assertEqual(challenge.POTENTIAL_ICON_DIR, plugin_root / "assets/ui")
-        self.assertEqual(cards.ASSET_DIR, ROOT / "assets/image/endfield")
+        self.assertEqual(challenge_common.POTENTIAL_DIR, plugin_root / "assets/ui")
+        self.assertEqual(paths.IMAGE_DIR, ROOT / "assets/image/endfield")
+        self.assertEqual(equipment.EQUIPMENT_ICONS, ROOT / "assets/image/endfield/equipment")
 
     def test_discovery_ignores_resources_and_nested_packages(self):
         with tempfile.TemporaryDirectory() as directory:

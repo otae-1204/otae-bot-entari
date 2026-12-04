@@ -962,65 +962,36 @@ def test_legacy_article_payload_remains_readable():
     assert restored.image_url == "" and restored.windows[0].image_url == ""
 
 
-def test_digest_real_png_single_and_multi_activity_layouts(tmp_path):
-    from io import BytesIO
-
-    from PIL import Image
-
-    rendering = importlib.import_module(f"{PACKAGE}.announcements.rendering")
+def test_digest_document_single_and_multi_activity_layouts():
+    """The Afterglow digest: 1280 wide for one card, 1600 in two columns for ten; text stays text (no HTML), a
+    missing artwork drops the image instead of drawing a placeholder."""
+    card_module = importlib.import_module(f"{PACKAGE}.rendering.announcement")
     presentation = importlib.import_module(f"{PACKAGE}.announcements.presentation")
-
-    async def run():
-        from otae_bot.infrastructure.rendering.browser import close_browser
-
-        buffer = BytesIO()
-        Image.new("RGB", (480, 270), "#c4c8c2").save(buffer, format="PNG")
-        artwork = (
-            "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
-        )
-        cards = []
-        for index in range(10):
-            item = article(str(index), start=NOW - 3600, end=NOW + 4 * 86400)
-            item = replace(
-                item,
-                image_url=artwork,
-                windows=(
-                    replace(
-                        item.windows[0],
-                        title="多活动合并显示与长标题布局测试",
-                        summary="活动期间完成任务，可获得奖励。" * 5,
-                    ),
+    cards = []
+    for index in range(10):
+        item = article(str(index), start=NOW - 3600, end=NOW + 4 * 86400)
+        item = replace(
+            item,
+            image_url="https://example.invalid/art.png",
+            windows=(
+                replace(
+                    item.windows[0],
+                    title="多活动合并显示与长标题布局测试",
+                    summary="活动期间完成任务，可获得奖励。" * 5,
                 ),
-            )
-            job = models.Delivery(
-                str(index), destination().key, item.cid, "", NOW, NOW + 3600
-            )
-            cards.extend(
-                presentation.build_digest([item], [job], ("activity",), NOW).cards
-            )
-        try:
-            for count, width in [(1, 1080), (10, 1600)]:
-                digest = models.AnnouncementDigest(tuple(cards[:count]), NOW)
-                png = await rendering.draw_digest(digest)
-                path = tmp_path / f"{count}-activities.png"
-                path.write_bytes(png)
-                with Image.open(path) as image:
-                    assert image.width == width
-                    assert 500 < image.height < rendering.MAX_HEIGHT
-            hostile = replace(
-                cards[0],
-                title="<script>alert(1)</script>",
-                summary="<img src=x onerror=alert(1)>",
-            )
-            html = rendering.render_digest_html(
-                models.AnnouncementDigest((hostile,), NOW)
-            )
-            assert "<script>" not in html and "&lt;script&gt;" in html
-            assert "活动图片暂不可用" in html
-        finally:
-            await close_browser()
-
-    asyncio.run(run())
+            ),
+        )
+        job = models.Delivery(str(index), destination().key, item.cid, "", NOW, NOW + 3600)
+        cards.extend(presentation.build_digest([item], [job], ("activity",), NOW).cards)
+    for count, width in [(1, 1280), (10, 1600)]:
+        digest = models.AnnouncementDigest(tuple(cards[:count]), NOW)
+        assert card_module.card_width(digest) == width
+        document = card_module.digest_document(digest).model_dump_json(by_alias=True)
+        assert "多活动合并显示与长标题布局测试" in document
+    hostile = replace(cards[0], title="<script>alert(1)</script>", summary="<img src=x onerror=alert(1)>")
+    document = card_module.digest_document(models.AnnouncementDigest((hostile,), NOW)).model_dump_json()
+    assert "<script>alert(1)</script>" in document  # a text node, never markup
+    assert "活动图片暂不可用" not in document
 
 
 def test_empty_delivery_ack_is_retried(store, monkeypatch):
@@ -1199,10 +1170,10 @@ def test_opening_batches_by_start_time_and_retries_without_mixing_other_jobs(sto
         bulletin = store.digest(first, clock[0])
         assert len(bulletin.cards) == 7
         assert {card.start_at for card in bulletin.cards} == {NOW + 600}
-        rendering = importlib.import_module(f"{PACKAGE}.announcements.rendering")
-        html = rendering.render_digest_html(bulletin)
-        assert "终末地 · 活动开启" in html and "同期开启 7 项" in html
-        assert "2030-01-01 08:10 开启" in html
+        card_module = importlib.import_module(f"{PACKAGE}.rendering.announcement")
+        title, subtitle, label = card_module.heading(bulletin)
+        assert (title, label) == ("活动开启提醒", "项开启")
+        assert "2030-01-01 08:10 开启" in subtitle
         assert not store.due(clock[0])
         clock[0] += 60
         delivered = AsyncMock()

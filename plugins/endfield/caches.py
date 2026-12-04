@@ -18,7 +18,7 @@ from .account.detail.names import clear_account_detail_name_map
 from .account.investment.service import clear_account_investment_catalog
 from .providers.akedata import clear_i18n_process_warm
 from .rendering.cards import clear_render_asset_caches
-from .state import calendar_source, gacha_asset_cache, official_client, service, stage_service
+from .state import gacha_asset_cache, official_client, service, stage_service
 
 
 # 成品图缓存（资料卡、配装、账号页、挑战页）。key 已含视图内容 digest、渲染版本
@@ -28,7 +28,7 @@ from .state import calendar_source, gacha_asset_cache, official_client, service,
 RENDER_CACHE_TTL_SECONDS = 30 * 60.0
 CARD_CACHE_TTL_SECONDS = RENDER_CACHE_TTL_SECONDS
 CARD_CACHE_MAX_BYTES = 48 * 1024 * 1024
-CARD_RENDER_VERSION = "endfield-card-v58"
+CARD_RENDER_VERSION = "endfield-card-v117"
 CardCacheKey = tuple[str, str, str, str, str, str, str]
 _CARD_CACHE: AsyncTTLCache[CardCacheKey, tuple[bytes, ...]] = AsyncTTLCache(
     ttl_seconds=CARD_CACHE_TTL_SECONDS,
@@ -118,7 +118,6 @@ async def _clear_endfield_caches(scope: str) -> int:
         removed += await clear_http_cache("akedata")
         clear_i18n_process_warm()
         removed += stage_service.clear_caches()
-        removed += calendar_source.clear_caches()
         removed += clear_account_detail_name_map()
         removed += clear_account_investment_catalog()
         removed += clear_challenge_locale()

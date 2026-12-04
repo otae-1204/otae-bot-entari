@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 
@@ -47,7 +48,7 @@ SYSTEMIC_FAILURE_WINDOW = 10
 SYSTEMIC_BACKOFF_BASE_SECONDS = 2.0
 SYSTEMIC_CIRCUIT_SECONDS = 15 * 60
 CATALOG_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
-CATALOG_MAPPING_REVISION = "endministrator-gender-v2"
+CATALOG_MAPPING_REVISION = "profession-order-v4"
 _SYSTEMIC_COMMUNITY_OPERATIONS = {"账号授权", "获取社区凭据", "刷新社区签名"}
 _SYSTEMIC_COMMUNITY_CODES = {"405", "429", "502", "503", "504"}
 _TABLE_MAX_BYTES = 24 * 1024 * 1024
@@ -112,6 +113,10 @@ class OperatorOwnership:
     sample_count: int
     ownership_rate: float | None
     potential_buckets: tuple[PotentialBucket, ...]
+    #: In AKEData's standard pool (常驻); None when the catalog does not know (falls back to the built-in names).
+    standard_pool: bool | None = None
+    #: The profession's game order (CharProfessionTable.sortId); -1 when unknown.
+    profession_order: int = -1
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +129,65 @@ class CollectionSummary:
     collection_rate: float | None
 
 
+# 6 星收集口径（统计层定义，展示层只读）：管理员（男女两条独立条目）开局必得，不计入收集；
+# 常驻卡池（AKEData GachaCharPoolContentTable 的 standard）以外的 6 星都算非常驻。
+# 目录刷新时从卡池表取常驻标记（OperatorCatalogEntry.standard_pool）；取不到卡池表、或目录里还没有这一项时
+# 才用下面的内置名单兜底，名单与卡池表对不上时刷新目录会打警告。
+STANDARD_POOL_ID = "standard"
+PERMANENT_SIX_STAR_NAMES = frozenset({"别礼", "骏卫", "黎风", "艾尔黛拉", "余烬"})
+ADMINISTRATOR_SOURCE_IDS = frozenset({_ENDMIN_MALE_SOURCE, _ENDMIN_FEMALE_SOURCE, _ENDMIN_ACCOUNT_ALIAS_SOURCE})
+ADMINISTRATOR_NAMES = frozenset({"管理员", "管理员·男", "管理员·女", "男管理员", "女管理员"})
+HOLDING_GROUPS: tuple[tuple[Literal["six_star", "limited_six_star"], str], ...] = (
+    ("six_star", "全部 6 星"),
+    ("limited_six_star", "非常驻 6 星"),
+)
+
+
+def is_administrator(source_id: str, name: str) -> bool:
+    return source_id in ADMINISTRATOR_SOURCE_IDS or name in ADMINISTRATOR_NAMES
+
+
+def is_permanent(name: str, standard_pool: bool | None = None) -> bool:
+    """In the standard pool: the catalog's flag from AKEData, else the built-in names."""
+    return standard_pool if standard_pool is not None else name in PERMANENT_SIX_STAR_NAMES
+
+
+def holding_group(key: str, rarity: int, source_id: str, name: str, standard_pool: bool | None = None) -> bool:
+    """Whether an operator counts in a 6★ collection group (``HOLDING_GROUPS`` key)."""
+    if rarity < 6 or is_administrator(source_id, name):
+        return False
+    return key == "six_star" or (key == "limited_six_star" and not is_permanent(name, standard_pool))
+
+
+@dataclass(frozen=True, slots=True)
+class HoldingDistribution:
+    """「每人持有几名」：``holders[k]`` 是恰好持有组内 k 名干员的样本数（k = 0..组内人数）。
+
+    只存计数，不含任何账号或角色标识；``sum(holders)`` 等于本段有效样本数。"""
+
+    key: Literal["six_star", "limited_six_star"]
+    label: str
+    operator_keys: tuple[str, ...]
+    holders: tuple[int, ...]
+
+    @property
+    def operator_count(self) -> int:
+        return len(self.operator_keys)
+
+    @property
+    def sample_count(self) -> int:
+        return sum(self.holders)
+
+    @property
+    def full_count(self) -> int:
+        """持有组内全部干员的样本数。"""
+        return self.holders[-1] if self.holders else 0
+
+    @property
+    def full_rate(self) -> float | None:
+        return _rate(self.full_count, self.sample_count)
+
+
 @dataclass(frozen=True, slots=True)
 class OwnershipStatsSegment:
     region: Literal["all", "cn", "asia"]
@@ -133,6 +197,11 @@ class OwnershipStatsSegment:
     operators: tuple[OperatorOwnership, ...]
     professions: tuple[CollectionSummary, ...]
     rarities: tuple[CollectionSummary, ...]
+    # 6 星收集分布（HOLDING_GROUPS 顺序）；较早构造的报告没有这一项，为空元组。
+    holding_distributions: tuple[HoldingDistribution, ...] = ()
+
+    def holding_distribution(self, key: str) -> HoldingDistribution | None:
+        return next((item for item in self.holding_distributions if item.key == key), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,17 +283,69 @@ async def fetch_operator_catalog(
 ) -> tuple[str, tuple[OperatorCatalogEntry, ...]]:
     manifest = manifest or await fetch_akedata_manifest()
     latest, table_path = _operator_catalog_manifest(manifest)
-    character_table, profession_table, i18n = await asyncio.gather(
+    character_table, profession_table, i18n, pool_content = await asyncio.gather(
         _get(f"/{table_path}/CharacterTable.json", max_bytes=_TABLE_MAX_BYTES),
         _get(f"/{table_path}/CharProfessionTable.json", max_bytes=4 * 1024 * 1024),
         _get(f"/{table_path}/I18nTextTable_CN.json", max_bytes=_I18N_MAX_BYTES),
+        _standard_pool_content(table_path),
     )
     return latest, build_operator_catalog(
         character_table,
         profession_table,
         i18n,
         version=latest,
+        pool_content=pool_content,
     )
+
+
+async def _standard_pool_content(table_path: str) -> Any:
+    """GachaCharPoolContentTable, or None: the catalog still refreshes, the permanent names fall back."""
+    try:
+        return await _get(f"/{table_path}/GachaCharPoolContentTable.json", max_bytes=4 * 1024 * 1024)
+    except ExitState:
+        raise
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "[endfield-ownership] standard pool table unavailable, "
+            f"permanent 6★ fall back to built-in names: {type(exc).__name__}: {exc}"
+        )
+        return None
+
+
+def standard_pool_char_ids(pool_content: Any) -> frozenset[str] | None:
+    """The operators of AKEData's standard pool (all rarities), or None when the table has no such pool."""
+    pool = pool_content.get(STANDARD_POOL_ID) if isinstance(pool_content, Mapping) else None
+    items = pool.get("list") if isinstance(pool, Mapping) else None
+    if not isinstance(items, (list, tuple)):
+        return None
+    ids = frozenset(_text(item.get("charId")) for item in items if isinstance(item, Mapping))
+    return frozenset(item for item in ids if item) or None
+
+
+def _check_permanent_six_stars(entries: Sequence[OperatorCatalogEntry], standard_ids: frozenset[str] | None) -> None:
+    """Log when the standard pool and the built-in fallback names disagree, so neither drifts unnoticed."""
+    if standard_ids is None:
+        logger.warning(
+            "[endfield-ownership] standard pool missing from GachaCharPoolContentTable, "
+            f"permanent 6★ fall back to built-in names: {'、'.join(sorted(PERMANENT_SIX_STAR_NAMES))}"
+        )
+        return
+    known = {entry.source_id for entry in entries}
+    if missing := sorted(standard_ids - known):
+        logger.warning(f"[endfield-ownership] standard pool lists operators not in CharacterTable: {','.join(missing)}")
+    derived = {
+        entry.name
+        for entry in entries
+        if entry.rarity >= 6 and entry.standard_pool and not is_administrator(entry.source_id, entry.name)
+    }
+    if derived != PERMANENT_SIX_STAR_NAMES:
+        logger.warning(
+            "[endfield-ownership] standard pool 6★ differ from built-in fallback names, using AKEData: "
+            f"added={'、'.join(sorted(derived - PERMANENT_SIX_STAR_NAMES)) or '-'} "
+            f"gone={'、'.join(sorted(PERMANENT_SIX_STAR_NAMES - derived)) or '-'}"
+        )
 
 
 def _operator_catalog_manifest(manifest: Mapping[str, Any]) -> tuple[str, str]:
@@ -249,12 +370,20 @@ def build_operator_catalog(
     i18n: Any,
     *,
     version: str = "",
+    pool_content: Any = None,
 ) -> tuple[OperatorCatalogEntry, ...]:
+    """The AKEData operator catalog; ``pool_content`` (GachaCharPoolContentTable) marks the standard pool, and
+    without it ``standard_pool`` stays None."""
     translations = i18n if isinstance(i18n, Mapping) else {}
+    standard_ids = standard_pool_char_ids(pool_content) if pool_content is not None else None
     professions: dict[str, str] = {}
+    profession_orders: dict[str, int] = {}
     for key, row in _rows(profession_table):
         profession_id = _text(row.get("profession")) or key
         professions[profession_id] = localized_text(row.get("name"), translations=translations) or "未知职业"
+        # The game lists professions by sortId (近卫, 术师, 突击, 先锋, 重装, 辅助 in 1.6); the ID is the tie-break.
+        sort_id = row.get("sortId")
+        profession_orders[profession_id] = _int(sort_id) if sort_id is not None else 1000 + _int(profession_id)
 
     entries: list[OperatorCatalogEntry] = []
     for key, row in _rows(character_table):
@@ -277,14 +406,18 @@ def build_operator_catalog(
                 rarity=max(0, _int(row.get("rarity"))),
                 profession=professions.get(_text(row.get("profession")), "未知职业"),
                 sort_order=_int(row.get("sortOrder")),
+                profession_order=profession_orders.get(_text(row.get("profession")), -1),
                 source="akedata",
                 version=version,
                 available_cn=True,
                 available_asia=True,
+                standard_pool=(source_id in standard_ids) if standard_ids is not None else None,
             )
         )
     if not entries:
         raise ValueError("AKEData 未返回可用干员")
+    if pool_content is not None:
+        _check_permanent_six_stars(entries, standard_ids)
     return tuple(entries)
 
 
@@ -586,6 +719,8 @@ class OwnershipStatsService:
                 try:
                     catalog_updated = await self.refresh_catalog()
                     catalog_checked = True
+                except ExitState:
+                    raise
                 except Exception as exc:
                     catalog_checked = True
                     catalog_error = _safe_catalog_error(exc)
@@ -863,6 +998,8 @@ class OwnershipStatsService:
                         ):
                             continue
                         break
+                    except ExitState:
+                        raise
                     except Exception as exc:
                         last_error = exc
                         break
@@ -1006,10 +1143,6 @@ class OwnershipStatsService:
         )
 
 
-def with_refresh(report: OwnershipStatsReport, refresh: OwnershipRefreshResult) -> OwnershipStatsReport:
-    return replace(report, refresh=refresh)
-
-
 def _build_segment(
     region: Literal["all", "cn", "asia"],
     eligible_keys: set[tuple[str, str]],
@@ -1068,6 +1201,8 @@ def _build_segment(
                     PotentialBucket(key, _potential_bucket_label(key), count, _rate(count, sample_count))
                     for key, count in bucket_counts.items()
                 ),
+                standard_pool=entry.standard_pool,
+                profession_order=entry.profession_order,
             )
         )
     operators.sort(
@@ -1088,7 +1223,46 @@ def _build_segment(
         operators=tuple(operators),
         professions=professions,
         rarities=rarities,
+        holding_distributions=_holding_distributions(
+            segment_catalog,
+            [(snapshot.region, members) for snapshot, members in zip(snapshots, member_maps)],
+        ),
     )
+
+
+def _holding_distributions(
+    catalog: Sequence[OperatorCatalogEntry],
+    samples: Sequence[tuple[str, Mapping[str, OperatorSnapshotMember]]],
+) -> tuple[HoldingDistribution, ...]:
+    """Per group, how many samples own exactly k of its operators: counts only, from the same samples.
+
+    A sample is measured against the operators its own server has: in the total of both servers, a 国服 role that
+    owns every 6★ 国服 has is a full collection even if 亚服 has one more. Its count is then the group's size less
+    what it misses, so the last column always means 全收集."""
+    distributions: list[HoldingDistribution] = []
+    for key, label in HOLDING_GROUPS:
+        group = [
+            entry for entry in catalog
+            if holding_group(key, entry.rarity, entry.source_id, entry.name, entry.standard_pool)
+        ]
+        if not group:
+            continue
+        keys = tuple(entry.operator_key for entry in group)
+        available = {
+            region: tuple(
+                entry.operator_key
+                for entry in group
+                if (entry.available_asia if region == "asia" else entry.available_cn)
+            )
+            for region in ("cn", "asia")
+        }
+        holders = [0] * (len(keys) + 1)
+        for region, members in samples:
+            own = available.get(region, keys)
+            missing = sum(1 for operator_key in own if operator_key not in members)
+            holders[len(keys) - missing] += 1
+        distributions.append(HoldingDistribution(key, label, keys, tuple(holders)))
+    return tuple(distributions)
 
 
 def _collection_summaries(
@@ -1097,9 +1271,12 @@ def _collection_summaries(
     sample_count: int,
 ) -> tuple[CollectionSummary, ...]:
     groups: dict[str, list[OperatorOwnership]] = defaultdict(list)
+    orders: dict[str, int] = {}
     for operator in operators:
         label = operator.profession if kind == "profession" else str(operator.rarity)
         groups[label].append(operator)
+        if operator.profession_order >= 0:
+            orders[label] = min(orders.get(label, operator.profession_order), operator.profession_order)
     summaries = [
         CollectionSummary(
             kind=kind,
@@ -1111,11 +1288,13 @@ def _collection_summaries(
         )
         for label, items in groups.items()
     ]
+    # Rarities high to low; professions in the game's order, those without one (old catalogs, observed
+    # operators only) after them by name.
     summaries.sort(
         key=(
             (lambda item: (-_int(item.label), item.label))
             if kind == "rarity"
-            else (lambda item: item.label)
+            else (lambda item: (item.label not in orders, orders.get(item.label, 0), item.label))
         )
     )
     return tuple(summaries)
@@ -1129,6 +1308,8 @@ async def collect_group_member_ids(bot: Any, guild_id: str) -> set[str]:
         raise GroupMemberListError("当前适配器不支持获取群成员列表")
     try:
         members = await _standard_group_members(getter, str(guild_id))
+    except ExitState:
+        raise
     except Exception as exc:
         raise GroupMemberListError("获取当前群成员列表失败", standard_error=exc) from exc
     return _group_member_ids(members)
@@ -1206,6 +1387,8 @@ async def is_group_manager(bot: Any, event: Any, guild_id: str, user_id: str) ->
         member = getter(guild_id=str(guild_id), user_id=str(user_id))
         if inspect.isawaitable(member):
             member = await member
+    except ExitState:
+        raise
     except Exception:
         return False
     return member_has_group_admin_role(member)
@@ -1228,6 +1411,8 @@ def _catalog_entry_signature(entry: OperatorCatalogEntry) -> tuple[Any, ...]:
         entry.sort_order,
         entry.available_cn,
         entry.available_asia,
+        entry.standard_pool,
+        entry.profession_order,
     )
 
 
@@ -1307,6 +1492,8 @@ def _community_metric_snapshot(client: Any) -> dict[str, int]:
         return {key: 0 for key in _COMMUNITY_METRIC_KEYS}
     try:
         values = getter()
+    except ExitState:
+        raise
     except Exception:
         return {key: 0 for key in _COMMUNITY_METRIC_KEYS}
     if not isinstance(values, Mapping):

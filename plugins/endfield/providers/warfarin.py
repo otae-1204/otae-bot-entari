@@ -57,12 +57,6 @@ class WarfarinClient:
     async def fz_article_summaries(self, prefix: str, *, ns: int = 0) -> dict[str, Any]:
         return await self._get_json(f"{self.FZ_BASE_URL}/articles/summaries", params={"ns": ns, "prefix": prefix})
 
-    async def fz_articles(self, *, category: str = "", ns: int = 0) -> dict[str, Any]:
-        params: dict[str, Any] = {"ns": ns, "all": 1}
-        if category:
-            params["category"] = category
-        return await self._get_json(f"{self.FZ_BASE_URL}/articles", params=params)
-
     async def fz_search(self, query: str, *, limit: int = 8) -> dict[str, Any]:
         return await self._get_json(f"{self.FZ_BASE_URL}/search", params={"q": query, "limit": limit})
 

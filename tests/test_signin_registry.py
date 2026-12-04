@@ -469,8 +469,8 @@ class EndfieldAttendanceServiceTests(unittest.IsolatedAsyncioTestCase):
         return [endfield_role(1, nickname="甲"), endfield_role(2, "2", nickname="乙")]
 
     async def test_calendar_survives_service_mapping_and_reaches_the_card(self):
-        from lxml import html
         draw = importlib.import_module(f"{PACKAGE}.rendering.cards")
+        card = importlib.import_module(f"{PACKAGE}.rendering.attendance")
         result = endfield_client.AttendanceResult(
             "already", "今日已签到", monthly_count=1, calendar_days=3,
             milestones=(endfield_client.AttendanceMilestone(1, endfield_client.AttendanceReward("嵌晶玉", 80)),
@@ -480,13 +480,23 @@ class EndfieldAttendanceServiceTests(unittest.IsolatedAsyncioTestCase):
             _FakeEndfieldStore({"1": "t"}), _FakeEndfieldClient({"t": result}), None, self._roles()[:1],
         )
         capture = mock.AsyncMock(return_value=b"png")
-        with mock.patch.object(draw, "_draw_neutral_card", capture):
+        with mock.patch.object(card.ef, "render", capture):
             await draw.draw_attendance_card(view)
-        document = html.fromstring(capture.await_args.args[1])
-        self.assertEqual(len(document.find_class("milestone-cell")), 3)
-        self.assertIn("done", document.find_class("milestone-cell")[0].classes)
-        self.assertIn("80/ 200", document.find_class("milestone-summary")[0].text_content())
-        self.assertIn("还需签到 2 天", document.text_content())
+        document = capture.await_args.args[0].to_dict()
+
+        def walk(node):
+            yield node
+            for child in node.get("children", ()):
+                yield from walk(child)
+
+        cells = [node["style"] for node in walk(document["root"])
+                 if node.get("style", {}).get("height") == card.CELL_HEIGHT]
+        self.assertEqual(len(cells), 3)
+        self.assertEqual(cells[0]["background"], "accent")  # day 1, a claimed gem step
+        texts = [node.get("content") for node in walk(document["root"])]
+        self.assertIn("80", texts)
+        self.assertIn("/ 200", texts)
+        self.assertIn("还需签到 2 天", texts)
 
     async def test_success_already_and_failure_are_independent(self):
         store = _FakeEndfieldStore({"1": "token-a", "2": "token-b"})

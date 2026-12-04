@@ -1,0 +1,33 @@
+{
+  "port": 41770,
+  "host": "127.0.0.1",
+  "backend": "takumi",
+  "fonts": [
+    { "family": "HarmonyOS Sans SC", "weight": 400, "file": "../../plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Regular.ttf" },
+    { "family": "HarmonyOS Sans SC", "weight": 500, "file": "../../plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Medium.ttf" },
+    { "family": "HarmonyOS Sans SC", "weight": 700, "file": "../../plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf" },
+    { "family": "Minecraft AE", "weight": 400, "file": "../../assets/font/mc.ttf" }
+  ],
+  "assets": {
+    "localRoot": "../..",
+    "allowHosts": [],
+    "placeholder": "tile",
+    "cacheBytes": 67108864,
+    "cacheDir": "./asset-cache",
+    "rasterizeSvg": { "size": 512 }
+  },
+  "defaultProfile": {
+    "id": "otae",
+    "logicalWidth": 1000,
+    "maxWidth": 1600,
+    "contentPadding": 24,
+    "typographyScale": 1,
+    "spacingScale": 1,
+    "pixelRatio": 2
+  },
+  "maxConcurrent": 4,
+  "bodyLimitBytes": 33554432,
+  "warmup": true,
+  "compositeCache": { "maxBytes": 67108864 },
+  "takumi": { "cacheMaxBytes": 134217728, "glyphCacheBytes": 33554432 }
+}

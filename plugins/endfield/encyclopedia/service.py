@@ -70,8 +70,10 @@ def candidates(index: EncyclopediaIndex, kind: str, query: str) -> list[Endfield
                 revision=index.revision,
             )
         )
-    for type_key, type_name in index.types:
-        if normalized and normalize_alias_text(type_name) == normalized:
+    for type_key, type_name in (*index.types, *index.facets):
+        # 敌人分组「精英敌人」也认「精英」：命令里已经写了「敌人」。
+        short = type_name[:-2] if kind == "enemy" and type_name.endswith("敌人") else type_name
+        if normalized and normalized in {normalize_alias_text(type_name), normalize_alias_text(short)}:
             result.append(
                 EndfieldCandidate(
                     kind=f"{kind}_catalog",
@@ -117,48 +119,42 @@ async def catalog_view(
 ) -> EncyclopediaCatalogView:
     from .index import get_index
 
-    index = await get_index(snapshot, kind)
-    groups: list[CatalogGroup] = []
-    for group_key, group_name in index.types:
-        entries = index.group_entries(group_key)
-        if not entries:
-            continue
-        show_items = bool(type_key) and str(group_key) == str(type_key)
-        groups.append(
-            CatalogGroup(
-                key=str(group_key),
-                name=group_name,
-                count=len(entries),
-                items=tuple(_catalog_item(entry) for entry in entries) if show_items else (),
-            )
-        )
-    return EncyclopediaCatalogView(
-        kind=kind,
-        title=_catalog_title(kind),
-        groups=tuple(groups),
-        total=len(index.entries),
-        source="akedata",
-        revision=index.revision,
-    )
+    return build_catalog_from_index(await get_index(snapshot, kind), type_key)
 
 
 def build_catalog_from_index(
     index: EncyclopediaIndex, type_key: str = ""
 ) -> EncyclopediaCatalogView:
+    """目录视图。``type_key`` 是哪一种分组的键，那一种就是主分组、选中的组展开；索引有第二种
+    分组（敌人：强度 / 阵营）时，展开的组按另一种分小节，另一种分组只给计数，单列一块。"""
+    key = str(type_key or "")
+    by_facet = index.is_facet(key) if key else False
+    primary, secondary = (index.facets, index.types) if by_facet else (index.types, index.facets)
+    section_names = dict(secondary)
+    section_order = {section_key: number for number, (section_key, _name) in enumerate(secondary)}
+
+    def section_of(entry) -> str:
+        return entry.group if by_facet else entry.facet
+
     groups: list[CatalogGroup] = []
-    for group_key, group_name in index.types:
+    for group_key, group_name in primary:
         entries = index.group_entries(group_key)
         if not entries:
             continue
-        show_items = bool(type_key) and str(group_key) == str(type_key)
-        groups.append(
-            CatalogGroup(
-                key=str(group_key),
-                name=group_name,
-                count=len(entries),
-                items=tuple(_catalog_item(entry) for entry in entries) if show_items else (),
+        items: tuple[CatalogItem, ...] = ()
+        if key and str(group_key) == key:
+            ordered = sorted(entries, key=lambda entry: section_order.get(section_of(entry), len(secondary)))
+            items = tuple(
+                _catalog_item(entry, section_names.get(section_of(entry), "") if secondary else "")
+                for entry in ordered
             )
-        )
+        groups.append(CatalogGroup(key=str(group_key), name=group_name, count=len(entries), items=items))
+    facet_groups = tuple(
+        CatalogGroup(key=str(group_key), name=group_name, count=len(entries))
+        for group_key, group_name in secondary
+        if (entries := index.group_entries(group_key))
+    )
+    labels = (index.facet_label, index.type_label) if by_facet else (index.type_label, index.facet_label)
     return EncyclopediaCatalogView(
         kind=index.kind,
         title=_catalog_title(index.kind),
@@ -166,6 +162,9 @@ def build_catalog_from_index(
         total=len(index.entries),
         source="akedata",
         revision=index.revision,
+        facet_groups=facet_groups,
+        group_label=labels[0],
+        facet_label=labels[1],
     )
 
 
@@ -191,13 +190,14 @@ def build_archive_catalog(entries: Sequence, version: str = "") -> EncyclopediaC
     )
 
 
-def _catalog_item(entry) -> CatalogItem:
+def _catalog_item(entry, section: str = "") -> CatalogItem:
     return CatalogItem(
         key=entry.key,
         name=entry.display_name,
         icon_url=entry.icon_url,
         rarity=entry.rarity,
         subtitle=entry.subtitle,
+        section=section,
     )
 
 

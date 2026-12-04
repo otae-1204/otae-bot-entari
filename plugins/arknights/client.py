@@ -168,25 +168,6 @@ class AttendanceMilestone:
 
 
 @dataclass(frozen=True, slots=True)
-class AttendanceCalendarDay:
-    """One raw entry of the official Arknights attendance calendar.
-
-    ``index`` is the position in the raw server list, which may also contain
-    ``first`` / ``activity`` slots.  Cumulative day numbering exists only for
-    ``daily`` entries, so read a day from :func:`parse_attendance_milestones`
-    (or :func:`daily_calendar_entries`) instead of from ``index``.
-    """
-
-    index: int
-    resource_id: str
-    name: str
-    reward_type: str
-    count: int
-    available: bool
-    done: bool
-
-
-@dataclass(frozen=True, slots=True)
 class AttendanceResult:
     status: str
     message: str
@@ -637,45 +618,6 @@ def parse_attendance_milestones(
     return tuple(milestones)
 
 
-def attendance_calendar_days(
-    payload: Mapping[str, Any] | None,
-) -> tuple[AttendanceCalendarDay, ...]:
-    """Parse every official calendar entry (pure, no UI).
-
-    Raw view: ``index`` keeps the server order across ``daily`` / ``first`` /
-    ``activity``.  Names are resolved through
-    ``data.resourceInfoMap[resourceId].name`` when that map is present.
-    """
-    data = payload.get("data") if isinstance(payload, Mapping) else None
-    if not isinstance(data, Mapping):
-        return ()
-    calendar = data.get("calendar")
-    if not isinstance(calendar, (list, tuple)):
-        return ()
-    info = data.get("resourceInfoMap")
-    info = info if isinstance(info, Mapping) else {}
-    days: list[AttendanceCalendarDay] = []
-    for index, entry in enumerate(calendar):
-        if not isinstance(entry, Mapping):
-            continue
-        resource_id = str(entry.get("resourceId") or "").strip()
-        meta = info.get(resource_id) if resource_id else None
-        meta = meta if isinstance(meta, Mapping) else {}
-        days.append(
-            AttendanceCalendarDay(
-                index=index,
-                resource_id=resource_id,
-                name=localized_text(meta.get("name"), default="")
-                or localized_text(entry.get("name"), default=""),
-                reward_type=str(meta.get("type") or entry.get("type") or "").strip(),
-                count=reward_count(entry.get("count")),
-                available=entry.get("available") is True,
-                done=entry.get("done") is True,
-            )
-        )
-    return tuple(days)
-
-
 def localized_text(value: Any, *, default: str = "") -> str:
     if isinstance(value, Mapping):
         for key in ("zh-CN", "zh_CN", "zh", "cn", "zh-Hans", "en"):
@@ -855,10 +797,6 @@ class ArknightsClient:
             )
         except ArknightsAPIError:
             return None
-
-    async def _attendance_already_today(self, context: _SklandContext, role: Any) -> bool | None:
-        """Backwards-compatible wrapper over :meth:`_attendance_status_payload`."""
-        return attendance_has_today(await self._attendance_status_payload(context, role))
 
     # --------------------------------------------------------- skland context
 

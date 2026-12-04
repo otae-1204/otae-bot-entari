@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import asyncio
 import logging
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
@@ -264,26 +263,6 @@ class MCSMClient:
         self._daemon_cache = daemons
         return daemons
 
-    def clear_daemon_cache(self) -> None:
-        """Clear daemon cache so the next request reloads panel nodes."""
-        self._daemon_cache = None
-
-    async def refresh_daemon_list(self) -> List[Dict[str, Any]]:
-        """Force reload daemon list from panel."""
-        self.clear_daemon_cache()
-        return await self.get_daemon_list()
-
-    async def _ensure_daemons(self) -> List[Dict[str, Any]]:
-        """确保 daemon 缓存可用."""
-        if not self._daemon_cache:
-            await self.get_daemon_list()
-        return self._daemon_cache or []
-
-    async def get_daemon_ids(self) -> List[str]:
-        """获取所有 daemon UUID 列表."""
-        daemons = await self._ensure_daemons()
-        return [d["uuid"] for d in daemons]
-
     async def list_docker_images(self, daemon_id: str) -> List[Dict[str, Any]]:
         """获取指定节点的 Docker 镜像列表."""
         data = await self._get("/api/environment/image", {"daemonId": daemon_id})
@@ -312,27 +291,6 @@ class MCSMClient:
         return supported
 
     # ── 实例列表 ──
-
-    async def get_all_instances(self) -> List[Dict[str, Any]]:
-        """获取所有节点的所有实例."""
-        daemons = await self._ensure_daemons()
-        semaphore = asyncio.Semaphore(5)
-
-        async def load_daemon_instances(daemon: Dict[str, Any]) -> List[Dict[str, Any]]:
-            daemon_id = daemon["uuid"]
-            async with semaphore:
-                try:
-                    instances = await self._get_instances_by_daemon(daemon_id)
-                except MCSMAPIError as exc:
-                    logger.warning(f"[MCSM] 获取 daemon {daemon_id} 实例列表失败: {exc}")
-                    return []
-            for inst in instances:
-                inst["_daemonId"] = daemon_id
-                inst["_daemonName"] = daemon.get("remarks", daemon_id[:8])
-            return instances
-
-        results = await asyncio.gather(*(load_daemon_instances(daemon) for daemon in daemons))
-        return [inst for instances in results for inst in instances]
 
     async def get_daemon_instances(self, daemon_id: str) -> List[Dict[str, Any]]:
         """获取指定节点下的所有实例（公开接口）."""
@@ -744,15 +702,6 @@ class MCSMClient:
     async def start_instance(self, uuid: str, daemon_id: str) -> Dict[str, Any]:
         return await self._instance_action("open", uuid, daemon_id)
 
-    async def stop_instance(self, uuid: str, daemon_id: str) -> Dict[str, Any]:
-        return await self._instance_action("stop", uuid, daemon_id)
-
-    async def restart_instance(self, uuid: str, daemon_id: str) -> Dict[str, Any]:
-        return await self._instance_action("restart", uuid, daemon_id)
-
-    async def kill_instance(self, uuid: str, daemon_id: str) -> Dict[str, Any]:
-        return await self._instance_action("kill", uuid, daemon_id)
-
     async def send_command(self, uuid: str, daemon_id: str, command: str) -> Dict[str, Any]:
         """向实例控制台发送命令."""
         data = await self._get(
@@ -776,18 +725,6 @@ class MCSMClient:
         return _ANSI_RE.sub("", raw)
 
     # ── 实例查找辅助 ──
-
-    async def find_instances(self, name: str) -> List[Dict[str, Any]]:
-        """按名称模糊查找实例（在所有节点中搜）. 返回匹配的列表."""
-        all_instances = await self.get_all_instances()
-        name_lower = name.lower()
-        matches: List[Dict[str, Any]] = []
-        for inst in all_instances:
-            inst_name = (inst.get("config", {}).get("nickname", "") or inst.get("name", "") or inst.get("instanceName", "")).lower()
-            inst_id = (inst.get("instanceUuid") or inst.get("uuid") or "").lower()
-            if name_lower in inst_name or name_lower in inst_id:
-                matches.append(inst)
-        return matches
 
     @staticmethod
     def instance_name(inst: Dict[str, Any]) -> str:

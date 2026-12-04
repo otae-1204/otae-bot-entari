@@ -34,10 +34,6 @@ class ArchiveSnapshotStore:
         self._store = JsonStore(file_path)
         self._lock = asyncio.Lock()
 
-    async def replace_current(self, snapshot: ArchiveSnapshotView) -> None:
-        current_dict = _snapshot_to_dict(snapshot)
-        await persist_snapshot(self._store, self._lock, current=current_dict)
-
     async def replace_current_and_baseline(
         self,
         snapshot: ArchiveSnapshotView,
@@ -47,12 +43,6 @@ class ArchiveSnapshotStore:
         await persist_snapshot(
             self._store, self._lock,
             current=_snapshot_to_dict(snapshot),
-            baseline=_baseline_to_dict(baseline) if baseline else None,
-        )
-
-    async def replace_baseline(self, baseline: ArchiveBaselineView | None) -> None:
-        await persist_snapshot(
-            self._store, self._lock,
             baseline=_baseline_to_dict(baseline) if baseline else None,
         )
 

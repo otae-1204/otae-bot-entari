@@ -145,10 +145,6 @@ class ResetEvent:
         if self.status not in EVENT_KINDS:
             self.status = EVENT_UNCONFIRMED
 
-    @property
-    def is_confirmed(self) -> bool:
-        return self.status == EVENT_CONFIRMED
-
 
 @dataclass(slots=True)
 class SourceState:
@@ -168,7 +164,3 @@ class RadarSnapshot:
     events: list[ResetEvent]
     source_states: list[SourceState]
     collected_at: datetime
-
-    @property
-    def relevant_posts(self) -> list[TiboPost]:
-        return [post for post in self.posts if post.relevance != RELEVANCE_NONE]

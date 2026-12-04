@@ -88,7 +88,8 @@ async def _handle_ownership_stats(
         await session.send(_format_ownership_refresh_result(scope, refresh))
         return
 
-    report = ownership_stats_service.build_report(scope, roles, refresh=refresh)
+    # Reads the snapshot tables and aggregates every sample: off the event loop.
+    report = await asyncio.to_thread(ownership_stats_service.build_report, scope, roles, refresh=refresh)
     try:
         with cold_start_command(session):
             rendered = await render_ownership_stats(report)

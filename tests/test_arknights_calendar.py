@@ -365,10 +365,6 @@ class AttendanceHasTodayTests(unittest.TestCase):
         )
         self.assertIs(client_module.attendance_has_today(payload), True)
 
-    def test_hastoday_flag_is_still_honoured(self):
-        self.assertIs(client_module.attendance_has_today({"data": {"hasToday": True}}), True)
-        self.assertIs(client_module.attendance_has_today({"data": {"hasToday": False}}), False)
-
 
 # --------------------------------------------------------------------- flow
 
@@ -691,28 +687,6 @@ class MilestoneViewTests(unittest.TestCase):
         self.assertIn("本月累签 3 天", text)
         self.assertIn("累计第 3 天：合成玉 × 100（已领取）", text)
 
-
-class RawCalendarViewTests(unittest.TestCase):
-    """``attendance_calendar_days`` is the raw entry view, not a day number."""
-
-    def test_raw_order_is_kept_and_names_resolved(self):
-        payload = status_payload(
-            calendar=[
-                slot(ORIGINIUM_ID, kind="first", count=500),
-                daily_originium(count=100),
-                slot(OTHER_ID, count=5),
-            ],
-            info=INFO,
-        )
-        days = client_module.attendance_calendar_days(payload)
-        self.assertEqual([day.index for day in days], [0, 1, 2])
-        self.assertEqual([day.name for day in days], ["合成玉", "合成玉", "龙门币"])
-        self.assertEqual([day.reward_type for day in days], ["DIAMOND_SHD", "DIAMOND_SHD", "GOLD"])
-
-    def test_missing_calendar_is_empty(self):
-        self.assertEqual(client_module.attendance_calendar_days(None), ())
-        self.assertEqual(client_module.attendance_calendar_days({"data": {}}), ())
-        self.assertEqual(client_module.attendance_calendar_days(status_payload(calendar="x")), ())
 
 
 class ProgressProvenanceTests(unittest.TestCase):

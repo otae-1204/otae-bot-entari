@@ -10,12 +10,12 @@ picked up again after a restart.
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from .lottery_filter import suppress_dynamic
@@ -46,6 +46,14 @@ MAX_ATTEMPTS = 4
 RETRY_BASE_SECONDS = 30
 RETRY_MAX_SECONDS = 120
 SENDER_UNAVAILABLE_DELAY_SECONDS = 10
+# A transient render failure (render-server down or busy) is retried this many
+# times in total before the notification goes out as text; any other render
+# failure falls back to text at once. A push is never dropped for its picture.
+RENDER_ATTEMPTS_BEFORE_TEXT = 2
+# Recipients of the same event that queue up behind a failed render reuse the
+# failure instead of waiting on the render-server again. Shorter than the first
+# retry delay, so a retried row really renders again.
+RENDER_FAILURE_REUSE_SECONDS = 20
 DISPATCH_BATCH_LIMIT = 50
 IDLE_INTERVAL_SECONDS = 5.0
 BACKLOG_RECHECK_SECONDS = 5.0
@@ -108,7 +116,7 @@ def _card_from_row(row: Any) -> BiliCard:
     if isinstance(data, (bytes, bytearray)):
         data = data.decode("utf-8")
     if isinstance(data, str) and data:
-        return BiliCard(**json.loads(data))
+        return BiliCard.from_json(data)
     card = getattr(row, "card", None)
     if callable(card):  # OutboxRow exposes a card() helper.
         card = card()
@@ -138,15 +146,19 @@ class Notifier:
         store: BiliStore,
         *,
         render: Callable[[BiliCard], Awaitable[bytes]],
-        send: Callable[[Any, bytes], Awaitable[None]],
+        send: Callable[[Any, bytes | None], Awaitable[None]],
         concurrency: int = 2,
         high_watermark: int = 500,
         clock: Callable[[], float] = time.time,
+        transient_render_errors: tuple[type[BaseException], ...] = (),
     ) -> None:
         self.store = store
         self.render = render
+        # send(row, png) gets None when the card could not be rendered: it then
+        # delivers the notification as text.
         self.send = send
-        # Rendering goes through a global 2 thread pool, more is pointless.
+        self.transient_render_errors = tuple(transient_render_errors)
+        # The render-server is shared with every other card; two at a time is plenty.
         self.concurrency = max(1, int(concurrency))
         self.high_watermark = int(high_watermark)
         self.clock = clock
@@ -154,6 +166,8 @@ class Notifier:
         # One lock per event key so a burst of recipients for the same event
         # still renders the card only once. Bounded like the cache itself.
         self._render_locks: OrderedDict[str, asyncio.Lock] = OrderedDict()
+        # event_key -> (clock time, error) of the latest failed render.
+        self._render_failures: OrderedDict[str, tuple[float, Exception]] = OrderedDict()
         self._dispatcher: asyncio.Task[None] | None = None
         self._wakeup: asyncio.Event | None = None
         self._stopping = False
@@ -341,7 +355,7 @@ class Notifier:
             if suppress_dynamic(card, uid=getattr(row, "uid", "") or card.uid):
                 await self.store.outbox_done(row.id)
                 return
-            png = await self._render(row)
+            png = await self._render_or_text(row)
             await self.send(row, png)
         except asyncio.CancelledError:
             raise
@@ -414,6 +428,43 @@ class Notifier:
             self._render_locks.move_to_end(event_key)
         return lock
 
+    async def _render_or_text(self, row: Any) -> bytes | None:
+        """The card image, or None to send the notification as text.
+
+        A transient failure (the render-server is down or busy) raises on the
+        first attempt so the row is retried with backoff; after that, and for
+        any other failure at once, the notification falls back to text.
+        """
+        try:
+            return await self._render(row)
+        except (asyncio.CancelledError, ExitState):
+            raise
+        except Exception as exc:
+            transient = isinstance(exc, self.transient_render_errors)
+            if transient and int(row.attempts or 0) + 1 < RENDER_ATTEMPTS_BEFORE_TEXT:
+                raise
+            logger.warning(
+                f"[bilibilibot] card for {row.subscriber_type}:{row.subscriber_id} "
+                f"(event {row.event_key}) not rendered, sending text instead: {_error_text(exc)}"
+            )
+            return None
+
+    def _recent_render_failure(self, event_key: str) -> Exception | None:
+        entry = self._render_failures.get(event_key)
+        if entry is None:
+            return None
+        failed_at, error = entry
+        if self.clock() - failed_at > RENDER_FAILURE_REUSE_SECONDS:
+            del self._render_failures[event_key]
+            return None
+        return error
+
+    def _remember_render_failure(self, event_key: str, error: Exception) -> None:
+        self._render_failures[event_key] = (self.clock(), error)
+        self._render_failures.move_to_end(event_key)
+        while len(self._render_failures) > RENDER_CACHE_SIZE:
+            self._render_failures.popitem(last=False)
+
     async def _render(self, row: Any) -> bytes:
         cached = self._render_cache.get(row.event_key)
         if cached is not None:
@@ -422,6 +473,16 @@ class Notifier:
             cached = self._render_cache.get(row.event_key)
             if cached is not None:
                 return cached
-            png = await self.render(_card_from_row(row))
+            failure = self._recent_render_failure(row.event_key)
+            if failure is not None:
+                raise failure
+            try:
+                png = await self.render(_card_from_row(row))
+            except (asyncio.CancelledError, ExitState):
+                raise
+            except Exception as exc:
+                self._remember_render_failure(row.event_key, exc)
+                raise
+            self._render_failures.pop(row.event_key, None)
             self._render_cache.put(row.event_key, png)
             return png

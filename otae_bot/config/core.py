@@ -62,6 +62,17 @@ class BrowserSettings(Settings):
     concurrency: int = field(default=3, description="同一浏览器同时渲染几张图（1–4；每多一张约多占 150–300 MB 内存）")
 
 
+class RenderSettings(Settings):
+    """出图服务（Afterglow Frame render-server，独立常驻进程），见 docs/operations/render_server.md"""
+
+    url: str = field(
+        default="http://127.0.0.1:41770",
+        description="render-server 地址；留空 = 不用新出图管线。Windows 上端口避开 49152–65535",
+    )
+    timeout: float = field(default=30.0, description="单次出图等待秒数（不含连接）")
+    connect_timeout: float = field(default=2.0, description="连接超时秒数；连不上时 SDK 会退避重试 2 次")
+
+
 class MediaSettings(Settings):
     """媒体发送（图片、语音、视频、文件）"""
 
@@ -82,5 +93,6 @@ class CoreSettings(Settings):
     http_asset: HttpAssetSettings = field(default_factory=HttpAssetSettings, description="素材通道")
     http_cache: HttpCacheSettings = field(default_factory=HttpCacheSettings, description="HTTP 缓存预算")
     browser: BrowserSettings = field(default_factory=BrowserSettings, description="出图浏览器")
+    render: RenderSettings = field(default_factory=RenderSettings, description="出图服务")
     media: MediaSettings = field(default_factory=MediaSettings, description="媒体发送")
     help_cache_path: str = field(default="data/cache/help-cards", description="运行时帮助卡片缓存目录（相对仓库根）")

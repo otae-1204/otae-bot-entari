@@ -80,11 +80,6 @@ TYPE_MAP = {
 }
 
 
-def _text_h(font: ImageFont.FreeTypeFont) -> int:
-    bbox = font.getbbox("Hg")
-    return bbox[3] - bbox[1]
-
-
 def _measure(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont) -> int:
     bbox = draw.textbbox((0, 0), text, font=font)
     return bbox[2] - bbox[0]
@@ -559,16 +554,6 @@ def _overview_stat_pill(
     draw.ellipse((x + 13, y + 10, x + 23, y + 20), fill=color)
     draw.text((x + 32, y + 5), text, font=FONT_SMALL_BOLD, fill=TEXT_2)
     return x + w + 10
-
-
-def _kv(draw: ImageDraw.ImageDraw, x: int, y: int, key: str, value: object, *, width: int = 54) -> int:
-    draw.text((x, y), key, font=FONT_SMALL, fill=MUTED)
-    lines = _wrap_text(_fit(value, 180), width=width)
-    yy = y
-    for line in lines:
-        draw.text((x + 132, yy), line, font=FONT_SMALL, fill=TEXT_2)
-        yy += 25
-    return max(y + 28, yy)
 
 
 def _info_item_height(value: object, width: int) -> int:

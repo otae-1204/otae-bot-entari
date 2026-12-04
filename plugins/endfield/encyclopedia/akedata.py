@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..providers.repository import AkeDataIncomplete, AkeSnapshot, localize
+from ..providers.repository import AkeDataIncomplete, AkeSnapshot
 
 OBTAIN_WAY_TABLE = "SystemJumpTable"
 DISTRIBUTION_TABLE = "DistributionInfoTable"
@@ -105,6 +105,83 @@ async def showing_type_names(snapshot: AkeSnapshot) -> dict[int, str]:
     return names
 
 
+async def machine_recipes(snapshot: AkeSnapshot) -> dict:
+    """``FactoryMachineCraftTable``: 设备配方（原料组 → 产物组、``progressRound`` 秒 / 轮、``machineId``）。"""
+    return await optional_table(snapshot, "FactoryMachineCraftTable")
+
+
+async def hub_recipes(snapshot: AkeSnapshot) -> dict:
+    """``FactoryHubCraftTable``: 在中枢制作设备的配方（原料平铺在 ``ingredients``、``outcomes``）。"""
+    return await optional_table(snapshot, "FactoryHubCraftTable")
+
+
+async def fuel_items(snapshot: AkeSnapshot) -> dict:
+    """``FactoryFuelItemTable``: 可放进热能池的燃料（电池、源石）→ ``powerProvide`` / ``progressRound`` 秒。"""
+    return await optional_table(snapshot, "FactoryFuelItemTable")
+
+
+async def wiki_item_ids(snapshot: AkeSnapshot) -> frozenset[str]:
+    """Items the in-game 图鉴 has a page for (``WikiEntryDataTable.refItemId``); empty without the table."""
+    rows = await optional_table(snapshot, "WikiEntryDataTable")
+    return frozenset(
+        str(row["refItemId"]) for row in rows.values() if isinstance(row, dict) and row.get("refItemId")
+    )
+
+
+async def building_items(snapshot: AkeSnapshot) -> dict:
+    """``FactoryBuildingItemTable``: 设备物品 id → ``buildingId``。"""
+    return await optional_table(snapshot, "FactoryBuildingItemTable")
+
+
+async def buildings(snapshot: AkeSnapshot) -> dict:
+    """``FactoryBuildingTable``: 设备 id → 名字等。"""
+    return await optional_table(snapshot, "FactoryBuildingTable")
+
+
+async def enemy_type_names(snapshot: AkeSnapshot) -> dict[int, str]:
+    """``DisplayEnemyTypeTable``: ``displayType`` → 普通 / 精英 / 领袖 / 进阶 / 头目敌人 (keyed by the number)."""
+    rows = await optional_table(snapshot, "DisplayEnemyTypeTable")
+    if not rows:
+        return {}
+    text = await texts(snapshot)
+    names: dict[int, str] = {}
+    for key, row in rows.items():
+        type_id = _to_int(key)
+        if type_id is None or not isinstance(row, dict):
+            continue
+        name = text_of(row.get("name"), text)
+        if name:
+            names[type_id] = name
+    return names
+
+
+async def enemy_factions(snapshot: AkeSnapshot) -> tuple[tuple[tuple[str, str], ...], dict[str, str]]:
+    """The in-game 图鉴's enemy groups (阵营): ``WikiGroupTable.wiki_type_monster`` in its order as
+    ``(groupId, 名字)``, and ``templateId → groupId`` from ``WikiEntryDataTable``. Empty without the tables."""
+    groups_table = await optional_table(snapshot, "WikiGroupTable")
+    entries_table = await optional_table(snapshot, "WikiEntryDataTable")
+    monster = groups_table.get("wiki_type_monster") if isinstance(groups_table, dict) else None
+    rows = monster.get("list") if isinstance(monster, dict) else None
+    if not isinstance(rows, list) or not entries_table:
+        return (), {}
+    text = await texts(snapshot)
+    groups = tuple(
+        (str(row.get("groupId")), text_of(row.get("groupName"), text) or str(row.get("groupId")))
+        for row in rows
+        if isinstance(row, dict) and row.get("groupId")
+    )
+    known = {group_id for group_id, _name in groups}
+    members: dict[str, str] = {}
+    for row in entries_table.values():
+        if not isinstance(row, dict):
+            continue
+        template_id = str(row.get("refMonsterTemplateId") or "")
+        group_id = str(row.get("groupId") or "")
+        if template_id and group_id in known:
+            members.setdefault(template_id, group_id)
+    return groups, members
+
+
 async def enemies(snapshot: AkeSnapshot) -> dict:
     return await optional_table(snapshot, "EnemyTable")
 
@@ -136,10 +213,6 @@ def text_of(value: Any, texts: dict) -> str:
             return str(texts.get(str(value["id"])) or value.get("text") or "")
         return ""
     return "" if value is None else str(value)
-
-
-def localized_row(value: Any, texts: dict) -> Any:
-    return localize(value, texts)
 
 
 async def translate_field(

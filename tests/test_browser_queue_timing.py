@@ -15,15 +15,9 @@ async def slow_screenshot(*_args):
     return b"png"
 
 
-async def quick_evaluate(*_args):
-    return {"ok": True}
-
-
 class ScreenshotQueueTimingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        await FakeBrowserHarness(
-            self, concurrency=1, screenshot=slow_screenshot, evaluate=quick_evaluate
-        ).start()
+        await FakeBrowserHarness(self, concurrency=1, screenshot=slow_screenshot).start()
 
     async def test_queue_wait_grows_behind_an_earlier_screenshot(self):
         async def timed_call(delay: float):
@@ -49,7 +43,7 @@ class ScreenshotQueueTimingTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
             with browser.screenshot_timing() as timing:
                 await browser.screenshot_web_element("file:///b.html")
-                self.assertEqual(await browser.evaluate_web_page("file:///b.html", "1"), {"ok": True})
+                await browser.screenshot_web_element("file:///b2.html")
             await blocker
         self.assertEqual(timing.calls, 2)
         self.assertGreater(timing.queue_wait, 0.1)

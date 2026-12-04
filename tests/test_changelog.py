@@ -4,7 +4,7 @@
 1. 数据与仓库 git 历史严格对齐（不重不漏），直接调用校验脚本；
 2. 纯函数层（otae_bot.infrastructure.changelog / formatters / presentation）在内存数据上断言行为；
 3. 投递与渲染：断言「先渲染完再发」、失败回退完整文本、取消不发回退，
-   并用项目共享浏览器真渲染一次，确认卡片宽度与 PNG 格式。
+   并经 render-server 真渲染一次（没起服务时跳过），确认卡片宽度与 PNG 格式。
 """
 
 from __future__ import annotations
@@ -32,10 +32,16 @@ from plugins.changelog import formatters
 from plugins.changelog import handlers as changelog_handlers
 from plugins.changelog import presentation as views
 from plugins.changelog import rendering as changelog_rendering
-from plugins.changelog.rendering import CARD_WIDTH, DEVICE_SCALE_FACTOR, page_html
+from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable, local_src
+from plugins.changelog.rendering import CARD_WIDTH, DEVICE_SCALE_FACTOR, page_document
 from tests.support.dispatch import run_scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def words(node) -> str:
+    """Everything an Afterglow node or document carries, as one JSON string."""
+    return json.dumps(node.to_dict(), ensure_ascii=False)
 DATA_FILE = ROOT / "plugins/changelog/changelog.json"
 
 #: 子进程里让中文走 UTF-8，避免 Windows 管道用 GBK 编码导致解码失败。
@@ -409,26 +415,21 @@ class PresentationTests(unittest.TestCase):
         }
         release = parse_changelog(payload).latest
         page = views.release_pages(release, number=1, total=1)[0]
-        # 标题由 rendering.page_html 输出，正文只带事实行，所以整体一起断言。
-        document = page_html(page)
-        # 外框自带插画 <img>，所以只断言注入的那几段没有原样出现。
-        for fragment in ("<img src=x", "<script", "<iframe", "<b>tag"):
-            self.assertNotIn(fragment, document)
-        for escaped in ("&lt;img", "&lt;script", "&lt;iframe"):
-            self.assertIn(escaped, document)
+        # 文档里没有 HTML：不可信文本原样作为纯文本节点，标题、正文都不会被解释。
+        document = words(page_document(page))
+        for fragment in ("<img src=x onerror=alert(1)>", "<script>bad()</script>", "<iframe></iframe>", "<b>tag</b>"):
+            self.assertIn(fragment, document)
 
-    def test_search_page_escapes_the_query(self):
-        body = views.search_pages((), "<script>x</script>")[0].body
-        self.assertNotIn("<script", body)
-        self.assertIn("&lt;script", body)
+    def test_search_page_keeps_the_query_as_plain_text(self):
+        body = words(views.search_pages((), "<script>x</script>")[0].body)
+        self.assertIn("<script>x</script>", body)
 
     def test_search_rows_skip_the_index_column(self):
-        """检索结果没有目录序号，首列不能留占位横线。"""
-        body = views.search_pages(self.changelog.search("雷达"), "雷达")[0].body
-        self.assertNotIn('class="cl-no"', body)
-        self.assertIn("cl-row-ver", body)
+        """检索结果没有目录序号，首列不能留占位。"""
+        body = words(views.search_pages(self.changelog.search("雷达"), "雷达")[0].body)
+        self.assertNotIn('"content": "01"', body)
         # 目录卡要保留序号列。
-        self.assertIn('class="cl-no"', views.index_pages(self.changelog)[0].body)
+        self.assertIn('"content": "01"', words(views.index_pages(self.changelog)[0].body))
 
     def test_every_page_has_a_title_and_section(self):
         pages = (
@@ -450,23 +451,20 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(pages[0].number, 2)
         self.assertEqual(pages[0].total, max(1, -(-len(self.changelog.releases) // 5)))
 
-    def test_rendered_html_declares_a_restrictive_csp(self):
-        html = page_html(views.latest_pages(self.changelog)[0])
-        self.assertIn("default-src 'none'", html)
-        # 字体与插画走 file:// 地址，由共享浏览器从内存返回，不放行任何网络来源。
-        self.assertIn("font-src file:", html)
-        self.assertIn("img-src file:", html)
-        self.assertNotIn("http://", html)
-        self.assertNotIn("https://", html)
+    def test_document_names_only_shipped_local_art(self):
+        document = words(page_document(views.latest_pages(self.changelog)[0]))
+        # 插画走 render-server 的 localRoot，不放任何网络来源。
+        self.assertNotIn("http://", document)
+        self.assertNotIn("https://", document)
 
     def test_card_uses_one_artwork_for_backdrop_and_standee(self):
         gallery = art_frame.shared_gallery()
         art = gallery.artworks["cafe"]
-        html = page_html(views.help_pages()[0], art)
-        self.assertEqual(html.count(art.path.resolve().as_uri()), 2)
+        document = words(page_document(views.help_pages()[0], art))
+        self.assertEqual(document.count(local_src(art.path)), 2)
         for other in gallery.artworks.values():
             if other.id != art.id:
-                self.assertNotIn(other.path.resolve().as_uri(), html)
+                self.assertNotIn(local_src(other.path), document)
 
 
 class ArtworkChoiceTests(unittest.TestCase):
@@ -678,10 +676,11 @@ class HandlerTests(unittest.TestCase):
 
 
 class RealRenderTests(unittest.TestCase):
-    def test_real_shared_browser_renderer_produces_png(self):
+    def test_real_render_server_produces_png(self):
+        """经 render-server 真渲染一次；本机没起 render-server 时跳过。"""
         from PIL import Image
 
-        from otae_bot.infrastructure.rendering.browser import close_browser
+        from otae_bot.infrastructure.rendering.afterglow import close_render_client
 
         changelog = _changelog()
         page = views.latest_pages(changelog)[0]
@@ -690,9 +689,12 @@ class RealRenderTests(unittest.TestCase):
             try:
                 return await changelog_handlers.render_page(page)
             finally:
-                await close_browser()
+                await close_render_client()
 
-        png = asyncio.run(run())
+        try:
+            png = asyncio.run(run())
+        except RenderUnavailable:
+            self.skipTest("render-server is not running")
         with Image.open(io.BytesIO(png)) as image:
             self.assertEqual(image.format, "PNG")
             self.assertEqual(image.width, CARD_WIDTH * DEVICE_SCALE_FACTOR)

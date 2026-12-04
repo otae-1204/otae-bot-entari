@@ -43,9 +43,60 @@ from .constants import (
 )
 
 
+def _fz_equipment_attrs(raw: dict[str, Any]) -> dict[str, Any]:
+    """The equipment card's attrs, in either FZ layout.
+
+    Older articles keep ``hero / stats / suit / materials`` on one node's attrs; current ones (2026-11) split
+    them into ``endfieldCardEquipmentHero`` / ``…Stats`` / ``…Suit`` / ``…Materials`` nodes: the stats as
+    ``rows`` (label, isPercent, isBase, modifierIndices) next to ``modifiers`` (per-forge ``values``), the suit
+    pieces as ``wikiCardItem`` children. The split suit carries no bonus text, so FZ shows no suit effect.
+    """
+    attrs = _fz_template_attrs(raw)
+    if attrs:
+        return attrs
+    content = ((raw.get("revision") or {}).get("contentJson") or {}).get("content") or []
+    nodes = {str(node.get("type") or ""): node for node in content if isinstance(node, dict)}
+    hero_node = nodes.get("endfieldCardEquipmentHero")
+    if not hero_node:
+        return {}
+    stats_attrs = (nodes.get("endfieldCardEquipmentStats") or {}).get("attrs") or {}
+    modifiers = {
+        modifier.get("index"): modifier
+        for modifier in stats_attrs.get("modifiers") or ()
+        if isinstance(modifier, dict)
+    }
+    rows = []
+    for row in stats_attrs.get("rows") or ():
+        if not isinstance(row, dict):
+            continue
+        indices = row.get("modifierIndices") or [0]
+        values = (modifiers.get(indices[0]) or {}).get("values") or []
+        rows.append({**row, "values": values})
+    suit_node = nodes.get("endfieldCardEquipmentSuit") or {}
+    suit_attrs = suit_node.get("attrs") or {}
+    pieces = [
+        ((item.get("attrs") or {}).get("data") or {})
+        for item in suit_node.get("content") or ()
+        if isinstance(item, dict)
+    ]
+    hero = dict(hero_node.get("attrs") or {})
+    return {
+        "hero": hero,
+        "stats": {"rows": rows},
+        "suit": {
+            "selfEquipId": suit_attrs.get("selfEquipId") or hero.get("equipId"),
+            "groupName": suit_attrs.get("groupName") or hero.get("groupName"),
+            "suitName": hero.get("suitName"),
+            "hasSuit": suit_attrs.get("hasSuit"),
+            "pieces": [piece for piece in pieces if isinstance(piece, dict)],
+        },
+        "materials": (nodes.get("endfieldCardEquipmentMaterials") or {}).get("attrs") or {},
+    }
+
+
 def build_fz_equipment_view(raw: dict[str, Any], richtext: dict[str, Any] | None = None) -> EquipmentView:
     article = raw.get("article") or {}
-    attrs = _fz_template_attrs(raw)
+    attrs = _fz_equipment_attrs(raw)
     hero = attrs.get("hero") if isinstance(attrs.get("hero"), dict) else {}
     if not hero:
         raise ValueError("FZ equipment article does not match the supported card schema")
@@ -77,6 +128,7 @@ def build_fz_equipment_view(raw: dict[str, Any], richtext: dict[str, Any] | None
                 value=formatted_values[0],
                 values=formatted_values,
                 icon_key=str(row.get("attrType") or ""),
+                is_base=bool(row.get("isBase")) if "isBase" in row else row.get("enhances") is False,
             )
         )
 
@@ -85,14 +137,17 @@ def build_fz_equipment_view(raw: dict[str, Any], richtext: dict[str, Any] | None
     bonus_levels = _unwrap_fz_list(bonus.get("levels"), "levels", "items", "list")
     bonus_level = bonus_levels[-1] if bonus_levels and isinstance(bonus_levels[-1], dict) else {}
     bonus_values = _first_value(bonus_level, "values", "blackboard", "params")
-    suit_description = _format_fz_template(
-        _first_text(bonus, "description", "desc"),
-        bonus_values,
+    # Line by line: the source's line breaks separate the effect's clauses (and the flavour's sentences).
+    suit_description = "\n".join(
+        line
+        for raw_line in str(_first_text(bonus, "description", "desc")).replace("\\n", "\n").split("\n")
+        if (line := _format_fz_template(raw_line.strip(), bonus_values).strip())
     )
+    suit_description = re.sub(r"^\s*\d+\s*件套组效果\s*[：:]\s*", "", suit_description)
     suit_required_count = _to_int(_first_value(suit, "equipCnt", "requiredCount"))
     suit_name = _first_text(suit, "suitName", "name") or _first_text(hero, "suitName")
     group_name = _first_text(suit, "groupName") or _first_text(hero, "groupName")
-    has_suit_effect = bool(clean_text(suit_description))
+    has_suit_effect = bool(clean_text(suit_description)) or bool(suit.get("hasSuit"))
     pieces: list[EquipmentPieceView] = []
     self_equipment_id = str(suit.get("selfEquipId") or "")
     for piece in suit.get("pieces") or []:
@@ -110,6 +165,8 @@ def build_fz_equipment_view(raw: dict[str, Any], richtext: dict[str, Any] | None
                 slot_type=_first_text(piece, "slotType", "partType") or "装备",
                 icon_url=_fz_asset_raw_url(_first_text(piece, "iconUrl", "icon")),
                 equipment_id=piece_id,
+                rarity=_to_int(piece.get("rarity")),
+                stat_labels=[str(label) for label in piece.get("statLabels") or () if label],
             )
         )
     if not has_suit_effect:
@@ -122,7 +179,7 @@ def build_fz_equipment_view(raw: dict[str, Any], richtext: dict[str, Any] | None
     return EquipmentView(
         name=name,
         title=title or f"装备/{name}",
-        equipment_id=self_equipment_id,
+        equipment_id=self_equipment_id or str(hero.get("equipId") or hero.get("id") or ""),
         rarity=_to_int(_first_value(hero, "rarity", "star", "stars")),
         max_level=_to_int(_first_value(hero, "level", "maxLevel", "maxLv")),
         part_type=_first_text(hero, "partType"),
@@ -130,7 +187,11 @@ def build_fz_equipment_view(raw: dict[str, Any], richtext: dict[str, Any] | None
         suit_name=suit_name,
         group_name=group_name,
         description=_clean_fz_rich_text(_first_text(hero, "description", "desc")),
-        flavor=_clean_fz_rich_text(_first_text(hero, "flavor", "quote")),
+        flavor="\n".join(
+            line
+            for raw_line in str(_first_text(hero, "flavor", "quote")).replace("\\n", "\n").split("\n")
+            if (line := _clean_fz_rich_text(raw_line))
+        ),
         icon_url=_fz_asset_raw_url(_first_text(hero, "iconUrl", "icon")),
         stats=stats,
         suit_required_count=suit_required_count,
@@ -410,6 +471,6 @@ def _fz_equipment_roster_entries(raw: dict[str, Any]) -> list[dict[str, Any]]:
 def _equipment_acquisition(materials: dict[str, Any]) -> str:
     unlock_type = str(materials.get("unlockType") or "").strip()
     return {
-        "EquipFormulaChest": "装备制造",
-        "DomainShop": "地区商店",
+        "EquipFormulaChest": "装备蓝图宝箱",
+        "DomainShop": "地区商店兑换",
     }.get(unlock_type, clean_text(unlock_type) or "未知方式")

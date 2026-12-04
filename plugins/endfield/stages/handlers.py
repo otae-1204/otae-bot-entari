@@ -6,9 +6,14 @@ from time import perf_counter
 
 from loguru import logger
 
-from ..catalog.commands import CANDIDATE_SCORE_THRESHOLD, EndfieldCandidate, score_candidate
+from ..catalog.commands import (
+    CANDIDATE_SCORE_THRESHOLD,
+    EndfieldCandidate,
+    score_candidate,
+)
+from ..rendering.stage_catalog import draw_stage_catalog_cards
+from ..rendering.stage_detail import draw_stage_card
 from ..state import stage_service
-from .draw import draw_stage_card, draw_stage_catalog_cards
 
 
 async def _resolve_stage_candidates_akedata(query: str) -> list[EndfieldCandidate]:

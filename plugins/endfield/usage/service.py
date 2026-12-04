@@ -13,6 +13,7 @@ from collections import Counter, OrderedDict
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from ..account.challenge.models import (
@@ -601,6 +602,8 @@ class UsageStatsService:
             return await self._fail(
                 role, family, now, _api_issue_key(family, exc), _api_issue_label(exc)
             )
+        except ExitState:
+            raise
         except Exception as exc:  # pragma: no cover - 兜底,不把异常抛到批次外
             logger.warning(
                 "[endfield-usage] refresh failed "
@@ -786,23 +789,19 @@ class UsageStatsService:
         bound_roles = _bound_role_count(roles)
         periods = {(item.activity_id, item.scope_id) for item in rows}
         sample_roles = {key for item in rows for key in item.role_keys}
-        single_subject = bool(subject_label)
+        # 分母是记录条数，个人口径（@群友，roles 只有这个人的角色）也一样：合并多期后
+        # 使用次数会超过 1，按 1 做分母会把比例截成 100%。
         record_count = len(rows)
-        sample_count = 1 if single_subject else record_count
-        teams = _aggregate_teams(
-            rows, catalog, sample_count=1 if single_subject else record_count
-        )
+        teams = _aggregate_teams(rows, catalog, sample_count=record_count)
         return UsageHistoryReport(
             family=family,
             scope=scope,
             difficulty=target_difficulty,
-            bound_role_count=bound_roles if not single_subject else sample_count,
-            sample_count=sample_count,
-            recorded_role_count=1 if single_subject else len(sample_roles),
+            bound_role_count=bound_roles,
+            sample_count=record_count,
+            recorded_role_count=len(sample_roles),
             period_count=len(periods),
-            operators=_aggregate_operators(
-                rows, catalog, sample_count=1 if single_subject else record_count
-            ),
+            operators=_aggregate_operators(rows, catalog, sample_count=record_count),
             teams=teams[: TEAM_LIMIT * 2],
             team_combo_total=len(teams),
             latest_record_ts=max((item.record_ts for item in rows), default=0),
@@ -961,6 +960,7 @@ class UsageStatsService:
                 and item.difficulty == difficulty
             ]
             sample_roles = {key for item in matching for key in item.role_keys}
+            operators = _aggregate_operators(matching, catalog)
             summaries.append(
                 UsageStageSummary(
                     stage_name=matching[0].stage_name,
@@ -970,8 +970,9 @@ class UsageStatsService:
                     insufficient=(
                         len(sample_roles) < MIN_SAMPLE_COUNT and not subject_label
                     ),
-                    leads=_aggregate_operators(matching, catalog)[:3],
+                    leads=operators[:3],
                     bound_role_count=bound_roles,
+                    operators=operators,
                 )
             )
         if not summaries:
@@ -1008,6 +1009,7 @@ class UsageStatsService:
             regions=_regions(roles),
             latest_record_ts=max((item.record_ts for item in aggregates), default=0),
             snapshot_updated_at=self._snapshot_updated_at(roles, family),
+            subject_label=subject_label,
         )
 
     def has_records(self, roles: Sequence[EndfieldRole], family: str) -> bool:
@@ -1213,6 +1215,8 @@ async def _challenge_locale() -> Any:
     """
     try:
         return await get_challenge_locale(max_wait_seconds=5.0)
+    except ExitState:
+        raise
     except Exception as exc:  # pragma: no cover - 网络或快照异常时只降级
         logger.debug(
             "[endfield-usage] challenge locale unavailable "
@@ -1275,6 +1279,8 @@ def _localized_name(locale: Any, text: str, fallback: Any) -> str:
             resolved = locale.dungeon_text(str(fallback), "name", raw)
         else:
             resolved = locale.text(raw)
+    except ExitState:
+        raise
     except Exception:  # pragma: no cover - 对照表结构变动时保持原文
         return raw
     resolved = str(resolved or "").strip()

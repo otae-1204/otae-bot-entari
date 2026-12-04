@@ -11,7 +11,6 @@ when older than ``GUILD_REFRESH_SECONDS`` and again after a failed send.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 from time import monotonic
 from typing import Any
 
@@ -26,8 +25,6 @@ GUILD_RETRY_REFRESH_SECONDS = 60
 AccountKey = tuple[str, str]
 
 _accounts: dict[AccountKey, Account] = {}
-_status: Any = None
-_updated_at: datetime | None = None
 _guilds: dict[AccountKey, frozenset[str]] = {}
 _guilds_at: dict[AccountKey, float] = {}
 _guild_locks: dict[AccountKey, asyncio.Lock] = {}
@@ -44,27 +41,21 @@ def account_key(account: Any) -> AccountKey:
     return str(getattr(account, "platform", "") or ""), account_id(account)
 
 
-def set_account(account: Account, status: Any = None) -> None:
-    global _status, _updated_at
+def set_account(account: Account) -> None:
     key = account_key(account)
     # Re-inserting moves it last: the latest login is the default account.
     _accounts.pop(key, None)
     _accounts[key] = account
-    _status = status
-    _updated_at = datetime.now(timezone.utc)
 
 
 def clear_account(account: Any = None) -> None:
     """Forget one account that went offline (by its platform and id), or every account."""
-    global _status, _updated_at
     key = None if account is None else account_key(account)
     for table in (_accounts, _guilds, _guilds_at, _guild_locks):
         if key is None:
             table.clear()
         else:
             table.pop(key, None)
-    _status = None
-    _updated_at = datetime.now(timezone.utc)
 
 
 def get_account() -> Account | None:
@@ -74,18 +65,6 @@ def get_account() -> Account | None:
 def get_bots() -> list[Account]:
     """Every online account, the default one first."""
     return list(reversed(_accounts.values()))
-
-
-def get_status() -> Any:
-    return _status
-
-
-def get_updated_at() -> datetime | None:
-    return _updated_at
-
-
-def is_online() -> bool:
-    return bool(_accounts)
 
 
 def known_guilds(account: Any) -> frozenset[str] | None:

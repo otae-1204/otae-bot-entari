@@ -1,15 +1,15 @@
 """更新日志插件。
 
 让 Bot 用户自己查「我们历史版本更新了什么」：数据是仓库内按版本号聚合的
-``changelog.json``，命令输出 HTML/CSS 图片卡片，渲染或发送失败时回退到纯文本。
+``changelog.json``，命令输出图片卡片，渲染或发送失败时回退到纯文本。
 
 分层（框架 §2.1）：
 
 - ``otae_bot/infrastructure/changelog.py``：只读数据模型与加载校验，不出网、不读环境变量、
   不注册事件（与 status 插件共用，故放在 ``otae_bot`` 下）；
 - ``formatters.py``：纯文本渲染，图片不可用时的降级通道；
-- ``presentation.py``：只读数据 → 已转义的结构化卡片视图；
-- ``rendering.py`` / ``assets/card.css``：离线 HTML/CSS → PNG；
+- ``presentation.py``：只读数据 → 卡片面板（Afterglow 节点）；
+- ``rendering.py``：面板放进插画外框，经 Afterglow render-server 出 PNG；
 - ``handlers.py``：命令解析 → 数据查询 → 图片 / 分段文本回复。
 
 数据与仓库提交历史的对齐由 ``scripts/generate_changelog.py --check`` 强制：

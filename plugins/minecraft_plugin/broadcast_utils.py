@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-import time
 
 
 def format_duration(seconds: int) -> str:
@@ -81,38 +80,3 @@ def group_errors_by_group(errors: list[str]) -> dict[str, list[str]]:
                 group_id = parts[1]
         grouped[group_id].append(err)
     return dict(grouped)
-
-
-def build_broadcast_snapshot(addr: str, info: dict, now: int | None = None) -> dict:
-    """Build a display snapshot from a cached broadcast server record."""
-    players_dict = info.get("players")
-    name = info.get("name", addr)
-    now = int(time.time()) if now is None else now
-
-    if info.get("players_hidden"):
-        player_list, playtimes, status = [], {}, "success"
-        online_count = int(info.get("online_players", 0) or 0)
-    elif isinstance(players_dict, dict):
-        player_list = list(players_dict.keys()) if players_dict else []
-        online_count = len(player_list)
-        playtimes: dict[str, str] = {}
-        for pname, join_ts in (players_dict or {}).items():
-            duration = now - int(join_ts)
-            hours, remainder = divmod(duration, 3600)
-            minutes = remainder // 60
-            playtimes[pname] = f"{hours}h {minutes}m" if hours > 0 else f"{minutes}m"
-        status = "success"
-    else:
-        player_list, online_count, playtimes, status = [], 0, {}, "error"
-
-    return {
-        "name": name,
-        "address": addr,
-        "status": status,
-        "data": {
-            "players": player_list,
-            "playtimes": playtimes,
-            "online_players": online_count,
-            "players_hidden": bool(info.get("players_hidden")),
-        },
-    }

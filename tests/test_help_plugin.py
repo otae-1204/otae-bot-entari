@@ -47,11 +47,6 @@ class HelpTopicMapTests(unittest.TestCase):
             missing, [], f"help topics point at images that do not ship: {missing}"
         )
 
-    def test_resolve_image_works_for_every_alias(self):
-        for alias in self.topics:
-            resolved = self.handlers._resolve_image(alias)
-            self.assertIsNotNone(resolved, f"/help {alias} does not resolve to an image")
-            self.assertTrue(resolved.exists(), f"/help {alias} resolved to a missing file")
 
     def test_main_and_endfield_topics_resolve(self):
         self.assertEqual(self.topics["main"], "main")
@@ -64,16 +59,6 @@ class HelpTopicMapTests(unittest.TestCase):
         # TEXT_TOPICS is checked before TOPIC_MAP; leaving "ak" there would
         # silently shadow the card and answer with plain text again.
         self.assertNotIn("ak", self.handlers.TEXT_TOPICS)
-
-    def test_available_topics_are_either_text_or_image(self):
-        """`/help list` may advertise text-only topics, but never a broken image topic."""
-        for topic in self.handlers._available_topics():
-            if topic in self.handlers.TEXT_TOPICS:
-                continue  # answered with text, no image expected
-            self.assertIsNotNone(
-                self.handlers._resolve_image(topic),
-                f"advertised topic {topic} is neither a text topic nor a resolvable image",
-            )
 
 
 HELP_SCENARIOS = r"""

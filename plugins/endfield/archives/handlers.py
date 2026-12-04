@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from ..account.client import EndfieldAPIError
@@ -27,6 +29,8 @@ async def _handle_archive(session, command: ParsedEndfieldCommand) -> None:
             logger.exception(f"[endfield] archive snapshot persistence failed: {exc}")
             await session.send("档案库本地快照保存失败，请稍后再试。")
             return
+        except ExitState:
+            raise
         except Exception as exc:
             logger.warning(f"[endfield] archive refresh failed: {exc}")
             await session.send("AKEData 档案数据源响应异常，请稍后再试。")
@@ -34,11 +38,11 @@ async def _handle_archive(session, command: ParsedEndfieldCommand) -> None:
     else:
         await collection_refresher.ensure_fresh()
 
-    current = archive_store.load_current_view()
+    current = await asyncio.to_thread(archive_store.load_current_view)
     if current is None:
         await session.send("本地暂无档案库数据快照，请稍后查询，或发送 /ef 档案 刷新 重试。")
         return
-    baseline = archive_store.load_baseline_view()
+    baseline = await asyncio.to_thread(archive_store.load_baseline_view)
     try:
         diff = service.build_archive_diff(current, baseline)
         if command.action == "archive_view":
@@ -46,6 +50,8 @@ async def _handle_archive(session, command: ParsedEndfieldCommand) -> None:
                 pngs = await draw_archive_stats_card(diff)
         else:
             pngs = await draw_archive_stats_card(diff)
+    except ExitState:
+        raise
     except Exception as exc:
         logger.exception(f"[endfield] archive card failed: {exc}")
         await session.send("档案库统计卡生成失败，请稍后再试。")
@@ -62,7 +68,7 @@ async def _handle_archive_progress(
         await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")
         return
     await collection_refresher.ensure_fresh()
-    snapshot = archive_store.load_current_view()
+    snapshot = await asyncio.to_thread(archive_store.load_current_view)
     if snapshot is None:
         await session.send("本地暂无档案库数据快照，请稍后查询，或发送 /ef 档案 刷新 重试。")
         return
@@ -77,6 +83,8 @@ async def _handle_archive_progress(
     except CredentialKeyError as exc:
         await session.send(str(exc))
         return
+    except ExitState:
+        raise
     except Exception as exc:
         logger.exception(f"[endfield-archive] progress query failed: {exc}")
         await session.send("档案进度查询异常，请稍后再试。")
@@ -87,6 +95,8 @@ async def _handle_archive_progress(
     )
     try:
         pngs = await draw_archive_progress_card(view)
+    except ExitState:
+        raise
     except Exception as exc:
         logger.exception(f"[endfield-archive] progress card failed: {exc}")
         await session.send("档案进度图生成失败，请稍后再试。")

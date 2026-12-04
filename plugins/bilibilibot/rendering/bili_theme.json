@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "id": "bilibili-sakura",
+  "tokens": {
+    "colors": {
+      "background": "#FAF2F6",
+      "surface": "#FFFFFF",
+      "surfaceMuted": "#FBF4F7",
+      "text": "#1E1822",
+      "textMuted": "#8B7E8C",
+      "border": "#EEDBE4",
+      "primary": "#FB7299",
+      "accent": "#FB7299",
+      "label": "#5E5361",
+      "onLabel": "#FFFFFF",
+      "info": "#0095C8",
+      "success": "#2F8545",
+      "warning": "#C98A1B",
+      "danger": "#D6453A",
+      "chart1": "#FB7299",
+      "chart2": "#0095C8",
+      "chart3": "#8993A4",
+      "chart4": "#E2A9BF",
+      "chart5": "#5E5361",
+      "chart6": "#D6453A"
+    },
+    "spaces": {
+      "none": 0,
+      "xs": 4,
+      "sm": 8,
+      "md": 16,
+      "lg": 24,
+      "xl": 32
+    },
+    "radii": {
+      "none": 0,
+      "xs": 6,
+      "sm": 10,
+      "md": 12,
+      "lg": 20,
+      "xl": 24,
+      "full": 999
+    },
+    "shadows": {
+      "none": "none",
+      "sm": "0 0 0 1px rgba(23,27,31,0.05)",
+      "md": "0 8px 24px rgba(23,27,31,0.08), 0 0 0 1px rgba(23,27,31,0.05)",
+      "lg": "0 12px 30px rgba(23,27,31,0.13)"
+    },
+    "fonts": {
+      "families": {
+        "body": "HarmonyOS Sans SC",
+        "heading": "HarmonyOS Sans SC",
+        "number": "HarmonyOS Sans SC",
+        "mono": "HarmonyOS Sans SC",
+        "code": "HarmonyOS Sans SC"
+      },
+      "sizes": {
+        "xs": 14,
+        "sm": 16,
+        "md": 19,
+        "lg": 25,
+        "xl": 32
+      },
+      "weights": {
+        "normal": 400,
+        "medium": 500,
+        "bold": 700,
+        "heavy": 700
+      },
+      "lineHeights": {
+        "tight": 1.2,
+        "normal": 1.5,
+        "loose": 1.7
+      }
+    }
+  }
+}

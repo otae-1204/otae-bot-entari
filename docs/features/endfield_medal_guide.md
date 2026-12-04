@@ -11,7 +11,12 @@
 | **F1 蚀刻章统计** | `/zmd 奖章` | 蚀刻章总数 + 三级（金/银/灰）分布 + 相较上一游戏版本的新增奖章详情（双列） |
 | **F2 个人缺章** | `/zmd 奖章 缺章` | 玩家未获得 / 未升满 / 未镀层；未升满显示「当前档 → 升级后」左右双卡（各带图标 + 描述 + 条件）；页头右侧挂本人**奖章墙**（名片展示位的 10 枚） |
 
-F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），分别取自 AKEData 的 `completeDesc` 与 `conditions`，不再显示 Lv 标签。页头为直角墨色头带 `#20252a` + 与档案卡共用的半透明亮黄绿色底线（`--card-header-rule`，5px、`rgba(223,236,50,.5)`，`background-clip: padding-box`），不加圆角、外阴影和文字阴影。`.medal-header` 只放 F1/F2 有意共享的骨架；F1 专属样式挂在 `.medal-header--stats`（右侧 VERSION 版本块），F2 挂在 `.medal-header--missing` / `.medal-header--wall`（奖章墙与展示位计数），改一张卡不会连带另一张。正文露出中性卡的网格底，统计区与条目都是直角硬边面板：墨色左脊、1px 边、label 在上数值在下；分组标题为墨色竖条 + 3px 底线 + 炭底计数徽标。唯一语义强调色是镀层琥珀 `#a86500`，只用于可镀层/未镀层计数、「可镀层」标签、未镀层分组竖条和「镀层后」右卡。升级/镀层箭头为 CSS 三角，不用 Unicode 字符。保留原有奖章图和金/银/铁 PNG，页头不重复放置等级图标，不给章图叠加光晕；描述和条件完整换行，不添加「获取条件」「镀层条件」前缀，超出截图高度时自动分页。
+**F1、F2 都用 Afterglow 出图**（设计规范 v0.4，共用部件在 `rendering/medal_common.py`：古铜强调色、统计格、奖章块、分页、取图与缩放）。
+
+- **F1**（`rendering/medal_stats.py`，定稿 `style_audit/out/restyle_A/A_medal_stats_real_r3.png`）：标准表头（小标 `ENDFIELD / AKEDATA`，副标题「版本 X」，水印 `MEDALS`，底线 7px 蚀刻章古铜 `#b39a5e`）；统计面板两行（总数 + 金/银/铁三档 / 可镀层·可升级·本版本新增）；「新增蚀刻章」面板，≥6 枚两列等宽、同行等高，每格 88px 章图 + 名称、分类与标签（「可镀层」古铜浅底）、描述、条件；页脚「数据来源 AKEData」，分页时右侧写「1 / 3」。
+- **F2**（`rendering/medal_missing.py`，定稿 `style_audit/out/restyle_A/A_medal_missing_real_r5.png`）：表头小标 `ENDFIELD / SKLAND`、副标题「昵称 · 服务器 · UID」、古铜底线与 `MEDALS` 水印；有奖章墙时右侧是十格蜂窝，左侧副标题下三枚计数小块（未获得 / 未升满 / 未镀层，4px 色条，为 0 时弱化），无墙或续页时是紧凑表头。统计面板一行：已拥有 / 总数 + 6px 进度细条，金 / 银 / 铁三档。下面按未获得（两列）、未升满、未镀层各一块面板；后两组每枚是「当前档位 → 升级后」/「镀层前 → 镀层后」左右两卡夹一个灰色三角。条目已按小节分组，不加逐条分类色条。页脚左「进度：森空岛 SDK · 元数据：AKEData」，右「快照版本 X · 已展示 N」，分页时再加「1 / 3」。
+
+游戏文案里的 `<image=…>` 等行内标记在建快照与读快照时清掉（线上「洗尽浊蓝」条件曾露出原始标记）；文案里的换行（`white-space: pre-wrap`）按行分开排。每条显示 **描述**（17px）+ **获取条件**（15px 弱色），分别取自 AKEData 的 `completeDesc` 与 `conditions`，不显示 Lv 标签，也不加「获取条件」「镀层条件」前缀。
 
 ---
 
@@ -20,7 +25,7 @@ F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），
 - **AKEData**（游戏客户端 TableCfg，CDN 稳定）：`AchievementTable` + `AchievementTypeTable` + `I18nTextTable_CN`。奖章名字 / 描述 / 条件 / 分类名都是 text-id，经 `i18n` 表解析。
 - **森空岛 SDK**（玩家进度）：`card/detail` 的 `achieve.achieveMedals[]`，需账号绑定。只携带 `level` / `isPlated` / `initLevel` / 各档图标 URL，**不含描述与条件**（这两者来自 AKEData）。
 - **森空岛 SDK**（奖章墙）：同一响应的 `achieve.display`，是**展示位槽位 → hex id** 的映射（`{"1": "<hex>", …, "10": "<hex>"}`），指向 `achieveMedals[].achievementData.id`。这是玩家在游戏名片上自己选的 10 枚，与「缺章」无关，仅作 F2 页头装饰。
-  - **值是真 id，不是图片**：hex = `md5(achv_id)`，故能直接关联 AKEData 奖章记录（实测 10/10 命中），做「展示奖章统计」不需要任何图像识别；用 `build_medal_id_index` / `resolve_medal_wall` 还原。
+  - **值是真 id，不是图片**：hex = `md5(achv_id)`，故能直接关联 AKEData 奖章记录（实测 10/10 命中），做「展示奖章统计」不需要任何图像识别；用 `build_medal_id_index` 还原。
   - **槽位序号即蜂窝坐标**：奇数为上排、偶数为下排，同列两格是相邻的一对（1/2、3/4 …），不是「前 5 后 5」。
 
 > 取数细节见 `docs/reference/akedata_data_access_guide.md`；森空岛字段见 `docs/reference/skland_endfield_personal_api.md`。
@@ -43,7 +48,9 @@ F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），
 | `plugins/endfield/catalog/models.py` | `MedalItemView` / `MedalSnapshotView` / `MedalDiffView` / `MedalMissingView` / `MedalWallItemView` / `MedalProgressView` / `MedalBaselineView` |
 | `plugins/endfield/catalog/views/medals.py` | `parse_player_medal_wall`（奖章墙） / `_parse_player_medal_progress` / `_medal_icon_url` / `_clean_plated_flag` |
 | `plugins/endfield/medals/store.py` | 快照持久化（`current` + `baseline` 两个槽，SQLite/JSON） |
-| `plugins/endfield/rendering/cards.py` | `draw_medal_stats_card` / `draw_medal_missing_card` + `_medal_*` 渲染辅助（HTML→Playwright 截图） |
+| `plugins/endfield/rendering/medal_stats.py` | F1 `draw_medal_stats_card`（Afterglow；`cards.draw_medal_stats_card` 转调） |
+| `plugins/endfield/rendering/medal_missing.py` | F2 `draw_medal_missing_card`（Afterglow；`cards.draw_medal_missing_card` 转调），含奖章墙 SVG |
+| `plugins/endfield/rendering/medal_common.py` | F1/F2 共用部件：古铜强调色、统计格、奖章块、分页、奖章图与档位徽记的缩放内联 |
 | `plugins/endfield/catalog/commands.py` | 奖章命令解析（`MEDAL_ALIASES` / `MEDAL_REFRESH_ALIASES` / `MEDAL_MISSING_ALIASES`） |
 | `plugins/endfield/handlers.py` | `_handle_medal` / `_handle_medal_missing` |
 | `plugins/endfield/catalog/refresh.py` | 公共快照按需/手动刷新、全局冷却、修订检测、失败重试 |
@@ -62,13 +69,13 @@ F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），
 ### 4.2 图标档位规则
 - 图标 URL：`{AKEDATA_ICON_BASE}/{achvId}_lv{NN}.png`（每档一张；单档章只有 `_lv01`）。
 - 未获得 → 显示 **init 档**（`_lv{initLevel}`）；未升满左卡 → **当前档**（`_lv{real_level}`），右卡 → **下一档**（`_lv{real_level+1}`）；F1 新增列表 → max 档。
-- 统计区档位徽记用三档 PNG（`assets/image/endfield/medal_{gold,silver,iron}.png`，3=金 / 2=银 / 1=铁），缺图降级到 FZ 剪影 + CSS mask 改色（`medal_grade.png`）。
+- 统计区档位徽记用三档 PNG（`assets/image/endfield/medal_{gold,silver,iron}.png`，3=金 / 2=银 / 1=铁），缺图的档位只显示数值。
 
 ### 4.3 描述 ≠ 条件（两个不同字段）
 | 卡片显示 | AKEData 字段 | 渲染样式 |
 |---|---|---|
-| 描述 | `levelInfos[L].completeDesc` | 深色 `#2e3946`，15px |
-| 获取条件 | `levelInfos[L].conditions[].desc`（去重合并） | 浅蓝灰 `#61738a`，14px，无前缀 |
+| 描述 | `levelInfos[L].completeDesc` | `--text`，17px，行高 1.55 |
+| 获取条件 | `levelInfos[L].conditions[].desc`（去重合并） | `--text-2`，15px，行高 1.55，无前缀 |
 
 顶层 `entry.desc` 在生产数据里**恒为空**，不要用它。条件文本本身已含数值（如「收集4份」），无需再显示 `progressToCompare` 阈值；玩家当前进度森空岛不提供。
 
@@ -85,7 +92,7 @@ F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），
 - `achieve.display` 是**槽位 → hex id 的映射**，按槽位排布，不能使用 `achieveMedals` 的数组顺序。
 - 槽位范围为 1–10；奇数上排、偶数下排，同列两格相邻。上排 1/3/5/7/9、下排 2/4/6/8/10；列号 = `(slot-1)//2`，排号 = `(slot-1)%2`。无效槽位在截断前过滤。
 - **背景为尖顶六边形**：上下为顶点、左右为直边。空槽裁形为 `polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)`；奖章本体不裁形，保留伸出六边形的复杂装饰。
-- `MEDAL_WALL_*` 按游戏参考图约 1.11 倍章宽的列步距、0.81 倍章高的行间距校准：格框 96×111、列步距 106、行间距 90、下排右移 53。普通章面横向约留 10px，章图使用居中的 116×116 方形画布保比例，容器允许边角伸出。蜂窝背板向外扩展 12px，保留窄边沿和内嵌效果。
+- 几何（`medal_missing.py` 的 `SLOT_*` / `WALL_*`）：格 80×92、列步距 88、行间距 72、下排右移 44，章图 97×97 方形画布居中，容器允许边角伸出；蜂窝背板向外扩 9px，整面墙 494×182（上下各多 1px 给背板的明暗描边），伸进表头右内边距 6px。
 - **图标映射**：先用 `md5(achv_id)` 配出快照记录，再区分当前档位和镀层状态，见下表。普通图按 `max(real_level, init_level, 1)` 选档，并限制在 `max_level` 内；镀层图固定用最高档位，不能把镀层当作下一等级。
 
 | 状态 | AKEData 高清资源 | 森空岛备用资源 |
@@ -102,24 +109,23 @@ F1/F2 详情每条显示 **描述**（深色）+ **获取条件**（浅色），
 下载行为与空态：
 - 优先加载高清图，仅对失败的格子加载 `fallback_icon_url`（森空岛同档位图）；分页复用下载结果。快照未知或无法确认支持镀层时直接用森空岛图，不猜路径。
 - 已镀层但两源都缺图时显示“图标暂缺”，保留槽位和章名；不能换成普通章图或假装未设置。
-- 部分展示位未设置时，用六边形深色凹槽补齐十格（比奖章本体更暗，先看到章再看到空位）；已设置但缺图的格子在同一凹槽上加虚线六边形轮廓和「图标暂缺」。游戏局部参考图已确认：放射刻线和 ENDFIELD 字样是空槽的设计底纹，不能当作杂质删除。当前用内联 SVG 重绘低对比刻线、字样和细刻度，搭配 CSS 凹面；这是参考图风格的矢量纹理，非游戏原始贴图。不再使用轮廓不贴合的旧 `medal_slot_empty.png` 截图。
-- 完全没有展示奖章时用紧凑标题，不铺整面空墙。奖章墙只出现在第一页，不加额外标题；章名保留在 `title`。
-- 页头保持完整的深色底，蜂窝放在右侧更深的托盘（`#171b1f`）里，托盘内是沿十格轮廓合成的深枪灰背板；背板外缘使用内阴影和细高光，形成嵌入页头的凹面。左侧副标题下显示「未获得 N / 未升满 N / 未镀层 N」三枚待补齐徽标（只在有墙页头显示，无墙紧凑页头只保留标题三行；取截断前总数，与下方分组标题一致，为 0 时弱化但保留）；镀层格另带 `data-plated="1"`。`_draw_neutral_card` **会把 `extra_css` 注入 document**，此前“必须内联”的说法不正确。公共样式留在 `MEDAL_CARD_CSS`，动态几何尺寸留在元素上。
+- 部分展示位未设置时，用六边形凹槽补齐十格；已设置但缺图的格子在同一凹槽上加虚线六边形轮廓和「图标暂缺」。游戏局部参考图已确认：放射刻线和 ENDFIELD 字样是空槽的设计底纹，不能当作杂质删除（矢量重绘，非游戏原始贴图）。
+- 完全没有展示奖章时用紧凑标题，不铺整面空墙。奖章墙和计数小块只出现在第一页。
+- 整面墙是**一张 SVG 图**（`wall_svg`）：金属渐变背板 + 沿外轮廓的内阴影 + 上暗下亮 1px 描边，十格按槽位顺序叠上去，章图以 data URI 内嵌。不用 `Composite`：Composite 图层里的 SVG 按 render-server 的固定尺寸（`rasterizeSvg.size`）栅格化，494px 宽的背板会糊；SVG `Image` 按绘制的设备宽度栅格化。SVG 里不放 `<text>`：END / FIELD 与「图标暂缺」预先转成了路径。
 
-可复现预览（只用公开图标和合成玩家进度，不读账号凭据，不修改 bot 快照）：
+可复现预览（只用公开图标和合成玩家进度，不读账号凭据，不修改 bot 快照；需要 render-server）：
 
 ```bash
-python scripts/render/render_endfield_medal_wall_preview.py
-# 或传入已有的公开元数据快照：
-python scripts/render/render_endfield_medal_wall_preview.py --snapshot /path/to/medal_snapshot.json
+.venv/bin/python scripts/render/render_endfield_medal_missing_preview.py
 ```
 
-输出至 `output/medal-wall-preview/`：满墙、零散三格空、连续中间四格空、末尾三格空、仅三枚、单枚、全空、缺图、长昵称九种 PNG 和 HTML，包含有复杂装饰边角的镀层章。全空沿用当前行为：隐藏奖章墙，显示紧凑标题。预览账号标注“演示数据”，不能作为真实账号查询结果。
+输出至 `output/medal-missing-card/`：定稿同数据（`mockup`）、全部集齐、只有一组、单枚、多页（截断提示）、长文案、缺图（列表「无图」+ 墙上「图标暂缺」）、墙只设三格、墙空两格。章图默认从 `output/medal-missing-real-icons/` 读（AKEData 原图文件名）。
 
 ### 4.8 长文案与分页
 - 文案不限制行数；未升满标注「当前档位 / 升级后」，未镀层标注「镀层前 / 镀层后」，两侧都保留各自图标、描述与条件。
-- F1/F2 优先输出一张图；超过 6144px 高度时缩小每页条目数，直到每页可完整截图。分页不拆开单枚章的前后对照，也不改动业务层已有的缺章条目上限。
-- F2 各页统计始终显示完整计数，分组标题注明本页条数与该组总数；图片只加载一次，分页复用。其他渲染错误正常抛出。
+- F1 每页最多 40 枚（超出时均分成偶数枚一页），每页都带统计面板，页脚右侧写页码。
+- F2 每页最多 40 个块（未获得一枚算 1，未升满 / 未镀层的一对前后卡算 2），尽量均分，不拆开未获得的一行两枚；分页不拆开单枚章的前后对照，也不改动业务层已有的缺章条目上限。
+- F2 各页统计始终显示完整计数，分组标题注明本页条数与该组总数（「本页 38 / 共 120 枚」），页脚右侧写页码；图片只加载一次，分页复用。渲染错误正常抛出。
 
 ---
 
@@ -128,8 +134,8 @@ python scripts/render/render_endfield_medal_wall_preview.py --snapshot /path/to/
 前置：私聊 `/zmd 绑定` 绑定一个森空岛账号（手机号验证码）。
 
 1. **建快照**：首次查询自动抓 AKEData 全量 + 上一版本基线；可用 `/zmd 奖章 刷新` 立即强制刷新并返回统计卡，无需首次手动初始化。
-2. **F1**：`/zmd 奖章` — 冷却期内读快照出统计卡；到期后等待版本检查或更新。检查：标题「游戏版本 X」、两行统计（总数+三级 / 可镀层·可升级·新增）、新增列表双列、每条描述+条件。
-3. **F2**：`/zmd 奖章 缺章` — 用绑定账号查森空岛进度。检查：两行统计（已拥有+三级已有 / 版本总数·未获得·未升满，且 已拥有+未获得=版本总数）、未获得双列、未升满左右双卡（当前档→升级后，两图标不同）、页头右侧奖章墙 10 枚蜂窝排布（金/银档与镀层图标各自正确）。
+2. **F1**：`/zmd 奖章` — 冷却期内读快照出统计卡；到期后等待版本检查或更新。检查：副标题「版本 X」、两行统计（总数+三级 / 可镀层·可升级·新增）、新增列表双列、每条描述+条件。
+3. **F2**：`/zmd 奖章 缺章` — 用绑定账号查森空岛进度。检查：统计行（已拥有 / 版本总数 + 三级已有）、表头计数小块与各组标题一致、未获得双列、未升满左右双卡（当前档→升级后，两图标不同）、页头右侧奖章墙 10 枚蜂窝排布（金/银档与镀层图标各自正确）。
 
 > 网络：AKEData / `zonai.skland.com` 直连即可；森空岛发码 `as.hypergryph.com` 若开**美国代理**会不通（push github 才需代理，两者互斥）。
 
@@ -139,7 +145,8 @@ python scripts/render/render_endfield_medal_wall_preview.py --snapshot /path/to/
 
 ```bash
 pytest tests/test_endfield_medal.py          # 36 passed
-pytest tests/test_endfield_medal_rendering.py   # 17 passed（分页、蜂窝坐标、空槽/缺图、页头作用域）
+pytest tests/test_endfield_medal_missing_card.py   # F2：分组面板、古铜底线、无逐条色条、蜂窝坐标、空槽/缺图、分页
+pytest tests/test_endfield_medal_stats_card.py     # F1
 pytest tests/test_endfield_medal.py tests/test_endfield.py tests/test_endfield_visual.py   # 全绿
 ```
 

@@ -112,7 +112,7 @@ class UsageStageReport:
 
 @dataclass(frozen=True, slots=True)
 class UsageStageSummary:
-    """概览卡里的一关：Top3 干员 + 样本数。"""
+    """概览卡里的一关：样本数与全部干员的使用率（``leads`` 是其中前 3 名）。"""
 
     stage_name: str
     stage_id: str
@@ -121,6 +121,7 @@ class UsageStageSummary:
     insufficient: bool
     leads: tuple[UsageOperator, ...] = ()
     bound_role_count: int = 0
+    operators: tuple[UsageOperator, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

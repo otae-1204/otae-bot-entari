@@ -73,3 +73,46 @@ def iter_rich_tags(text: str) -> Iterator[tuple[str, str, str]]:
         yield kind, tag_id, inner
         yield from iter_rich_tags(inner)
         index = end_index
+
+
+_ANY_TAG_RE = re.compile(r"<[@#][A-Za-z0-9_.-]+>|</>")
+
+
+def strip_rich_tags(text: str) -> str:
+    """去掉全部 ``<@…>`` / ``<#…>`` / ``</>`` 标记，只留正文。"""
+    return _ANY_TAG_RE.sub("", str(text or ""))
+
+
+def split_rich_lines(text: str) -> list[str]:
+    """按换行切开，并让每行的标记自成配对。
+
+    跨行的标签（``<@ba.info>- 甲\\n- 乙</>``）在行尾补 ``</>``、下一行开头重开同样的标签，
+    逐行渲染时两行都保持原样式；配不上的残缺标记原样留在行里，交给渲染层吞掉。
+    """
+    lines: list[str] = []
+    stack: list[str] = []
+    current = ""
+    index = 0
+    source = str(text or "").replace("\r", "")
+    while index < len(source):
+        if source[index] == "\n":
+            lines.append(current + CLOSE * len(stack))
+            current = "".join(stack)
+            index += 1
+            continue
+        opened = _OPEN_RE.match(source, index)
+        if opened:
+            stack.append(opened.group(0))
+            current += opened.group(0)
+            index = opened.end()
+            continue
+        if source.startswith(CLOSE, index):
+            if stack:
+                stack.pop()
+            current += CLOSE
+            index += len(CLOSE)
+            continue
+        current += source[index]
+        index += 1
+    lines.append(current)
+    return lines

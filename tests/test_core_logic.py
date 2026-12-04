@@ -390,8 +390,8 @@ class CoreLogicTests(unittest.TestCase):
         client.sub_key = "b" * 32
         client._wbi_updated_at = 9999999999
         client._get_json = fake_get_json
-        client.refresh_risk_cookies = fake_refresh_risk
-        client.refresh_wbi_keys = fake_refresh_wbi
+        client.session.refresh_risk_cookies = fake_refresh_risk
+        client.session.refresh_wbi_keys = fake_refresh_wbi
         client.video_by_bvid = fake_video_detail
 
         card = asyncio.run(client.latest_video("135116630"))
@@ -415,8 +415,8 @@ class CoreLogicTests(unittest.TestCase):
         client.sub_key = "b" * 32
         client._wbi_updated_at = 9999999999
         client._get_json = fake_get_json
-        client.refresh_risk_cookies = noop
-        client.refresh_wbi_keys = noop
+        client.session.refresh_risk_cookies = noop
+        client.session.refresh_wbi_keys = noop
         async def fail_rss(_):
             raise bili_api.BiliAPIError("rss failed")
         client._rsshub_first_item = fail_rss
@@ -649,7 +649,6 @@ class CoreLogicTests(unittest.TestCase):
 
     def test_bili_client_rss_parser_extracts_item_and_cover(self):
         bili_api = _load_bili_new_module("api")
-        client = bili_api.BiliApi()
         author = "\u82b1\u56ed\u305f\u3048"
         xml = f"""<?xml version="1.0" encoding="UTF-8" ?>
         <rss><channel><title>{author} \u7684 Bilibili \u6295\u7a3f\u89c6\u9891</title><item>
@@ -658,7 +657,7 @@ class CoreLogicTests(unittest.TestCase):
         <pubDate>Sun, 24 May 2026 10:00:00 GMT</pubDate>
         <description><![CDATA[<p>Hello</p><img src="https://example.com/a.jpg"/>]]></description>
         </item></channel></rss>"""
-        item = client._parse_rss_first_item(xml)
+        item = bili_api.rsshub_api.parse_first_item(xml)
         self.assertEqual(item["title"], "Video Title")
         self.assertEqual(item["author"], author)
         self.assertEqual(item["cover_url"], "https://example.com/a.jpg")
@@ -689,11 +688,11 @@ class CoreLogicTests(unittest.TestCase):
 
     def test_bili_client_clean_rsshub_author_title(self):
         bili_api = _load_bili_new_module("api")
-        client = bili_api.BiliApi()
+        clean = bili_api.rsshub_api.clean_author_title
         author = "\u82b1\u56ed\u305f\u3048"
-        self.assertEqual(client._clean_rsshub_author_title(f"{author} \u7684 Bilibili \u6295\u7a3f\u89c6\u9891"), author)
-        self.assertEqual(client._clean_rsshub_author_title(f"{author} \u7684 bilibili \u52a8\u6001"), author)
-        self.assertEqual(client._clean_rsshub_author_title("Plain Name"), "Plain Name")
+        self.assertEqual(clean(f"{author} \u7684 Bilibili \u6295\u7a3f\u89c6\u9891"), author)
+        self.assertEqual(clean(f"{author} \u7684 bilibili \u52a8\u6001"), author)
+        self.assertEqual(clean("Plain Name"), "Plain Name")
 
     def test_bili_client_rsshub_tries_backup_instance(self):
         bili_api = _load_bili_new_module("api")
@@ -851,20 +850,6 @@ class CoreLogicTests(unittest.TestCase):
             warnings, debugs = asyncio.run(scenario())
             self.assertEqual(warnings, 1)
             self.assertEqual(debugs, 1)
-
-    def test_bili_draw_centered_text_position_is_inside_box_center(self):
-        bili_draw = _load_bili_new_module("draw")
-        from PIL import Image, ImageDraw
-
-        image = Image.new("RGB", (200, 80))
-        draw = ImageDraw.Draw(image)
-        box = (40, 20, 140, 52)
-        x, y = bili_draw._centered_text_position(draw, box, "VIDEO", bili_draw.FONT_BADGE)
-        bbox = draw.textbbox((x, y), "VIDEO", font=bili_draw.FONT_BADGE)
-        text_center = ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
-        box_center = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
-        self.assertLess(abs(text_center[0] - box_center[0]), 1.0)
-        self.assertLess(abs(text_center[1] - box_center[1]), 1.0)
 
     def _assert_valid_mcsm_png(self, output):
         from PIL import Image
@@ -1627,17 +1612,15 @@ class CoreLogicTests(unittest.TestCase):
 
                 self.assertTrue(store.has_panel("10001"))
                 self.assertEqual(store.get_panel("10001"), ("http://panel.example", "secret-key"))
-                self.assertEqual(store.get_owner("10001"), "246")
                 self.assertIn("246", store.get_admins("10001"))
                 self.assertFalse(store.get_instance("10001", "survival").get("hidden"))
                 self.assertNotIn("admins", store.get_instance("10001", "survival"))
 
                 self.assertTrue(await store.add_admin("10001", "135"))
                 self.assertFalse(await store.add_admin("10001", "135"))
-                self.assertTrue(store.check_instance_permission("10001", "survival", "135"))
+                self.assertTrue(store.is_admin("10001", "135"))
 
                 self.assertTrue(await store.set_hidden("10001", "survival", True))
-                self.assertEqual(store.get_visible_instances("10001"), {})
                 reopened = MCSMStore(str(Path(tmp) / "bindings.json"))
                 self.assertEqual(reopened.get_panel("10001"), ("http://panel.example", "secret-key"))
                 self.assertTrue(reopened.get_instance("10001", "survival")["hidden"])
@@ -1659,48 +1642,9 @@ class CoreLogicTests(unittest.TestCase):
             self.assertEqual(saved["1"]["admins"], ["9"])
             self.assertEqual(saved["1"]["instances"]["a"], {"uuid": "u", "hidden": False})
 
-    def test_mcsm_client_get_all_instances_keeps_partial_results(self):
-        mcsm_client = _load_module("mcsm_client_for_test", "plugins/mcsm/client.py")
 
-        class FakeClient(mcsm_client.MCSMClient):
-            async def _ensure_daemons(self):
-                return [
-                    {"uuid": "daemon-1", "remarks": "node-a"},
-                    {"uuid": "daemon-2", "remarks": "node-b"},
-                ]
-
-            async def _get_instances_by_daemon(self, daemon_id, page=1, page_size=50):
-                if daemon_id == "daemon-2":
-                    raise mcsm_client.MCSMAPIError("node offline")
-                return [{"instanceUuid": "inst-1", "config": {"nickname": "survival"}}]
-
-        result = asyncio.run(FakeClient("panel.example", "key").get_all_instances())
-
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["_daemonId"], "daemon-1")
-        self.assertEqual(result[0]["_daemonName"], "node-a")
-
-    def test_mcsm_client_daemon_cache_refresh_and_error_message(self):
+    def test_mcsm_client_api_error_message(self):
         mcsm_client = _load_module("mcsm_client_cache_for_test", "plugins/mcsm/client.py")
-
-        class FakeClient(mcsm_client.MCSMClient):
-            def __init__(self):
-                super().__init__("panel.example", "key")
-                self.calls = 0
-
-            async def get_daemon_list(self):
-                self.calls += 1
-                self._daemon_cache = [{"uuid": f"daemon-{self.calls}"}]
-                return self._daemon_cache
-
-        client = FakeClient()
-
-        self.assertEqual(asyncio.run(client._ensure_daemons()), [{"uuid": "daemon-1"}])
-        self.assertEqual(asyncio.run(client._ensure_daemons()), [{"uuid": "daemon-1"}])
-        self.assertEqual(client.calls, 1)
-        self.assertEqual(asyncio.run(client.refresh_daemon_list()), [{"uuid": "daemon-2"}])
-        client.clear_daemon_cache()
-        self.assertIsNone(client._daemon_cache)
 
         self.assertEqual(
             mcsm_client.MCSMClient._api_error_message({"data": {"message": "bad daemon"}}),
@@ -2782,24 +2726,6 @@ remotePort = {{ $v.Second }}
                 {"server": "http://127.0.0.1:7890"},
             )
 
-    def test_web_image_builders_keeps_legacy_keyword_names(self):
-        import otae_bot.infrastructure.rendering.browser as image_utils
-
-        async def fake_screenshot(web_url, selector):
-            self.assertEqual(web_url, "https://example.com/wiki")
-            self.assertEqual(selector, "body")
-            return b"png-data"
-
-        with TemporaryDirectory() as tmp:
-            with patch.object(image_utils, "TEMP_PATH", tmp):
-                with patch.object(image_utils, "screenshot_web_element", fake_screenshot):
-                    asyncio.run(
-                        image_utils.WebImageBuilders(
-                            fillName="wiki",
-                            webUrl="https://example.com/wiki",
-                        )
-                    )
-            self.assertEqual((Path(tmp) / "wiki.png").read_bytes(), b"png-data")
 
     def test_image_utils_uses_dedicated_browser_thread(self):
         import otae_bot.infrastructure.rendering.browser as image_utils
@@ -2807,7 +2733,7 @@ remotePort = {{ $v.Second }}
 
         threads = []
 
-        async def fake_screenshot(page, context, web_url, *args):
+        async def fake_screenshot(page, web_url, *args):
             threads.append(threading.current_thread().name)
             return b"png-data"
 
@@ -2906,32 +2832,11 @@ remotePort = {{ $v.Second }}
         end = source.index("# ── add_server", start)
         direct_address_source = source[start:end]
 
-        self.assertIn("output = await run_image_render(_draw_ping_result, info)", direct_address_source)
+        self.assertIn("await _send_rendered_card(session, _render_ping_result(info))", direct_address_source)
         self.assertIn('if info.get("status") == "success":', source)
-        self.assertIn("return draw_server_players(info)", source)
-        self.assertIn('return draw_server_list([draw_server_info(info)], "Ping")', source)
+        self.assertIn("return await draw_server_players(info)", source)
+        self.assertIn('return await draw_server_list([info], "Ping")', source)
 
-    def test_minecraft_broadcast_snapshot_marks_hidden_players(self):
-        utils = _load_module(
-            "minecraft_broadcast_utils_for_snapshot_test",
-            "plugins/minecraft_plugin/broadcast_utils.py",
-        )
-
-        snapshot = utils.build_broadcast_snapshot(
-            "mc.example.net",
-            {
-                "name": "survival-server",
-                "players": {},
-                "players_hidden": True,
-                "online_players": 3,
-            },
-            now=1000,
-        )
-
-        self.assertEqual(snapshot["status"], "success")
-        self.assertEqual(snapshot["data"]["players"], [])
-        self.assertEqual(snapshot["data"]["online_players"], 3)
-        self.assertTrue(snapshot["data"]["players_hidden"])
 
     def test_minecraft_broadcast_playtime_uses_shared_manager_and_address(self):
         data_source = _load_module(
@@ -2954,14 +2859,10 @@ remotePort = {{ $v.Second }}
                     data_manager = manager
 
                 broadcast_module._bm = BM()
-                with patch.object(broadcast_module.time, "time", return_value=220):
-                    messages = broadcast_module._check_player_changes_simple(
-                        "samename",
-                        {"Steve": 100},
-                        [],
-                        10001,
-                        "b.example.net",
-                    )
+                messages, playtimes = broadcast_module.build_player_change_messages(
+                    "samename", {"Steve": 100}, [], 220,
+                )
+                broadcast_module._record_playtimes(10001, "b.example.net", playtimes)
 
                 self.assertIn("Steve", messages[0])
                 self.assertEqual(
@@ -3074,8 +2975,8 @@ remotePort = {{ $v.Second }}
         self.assertIn("full_guild = await guild_get(guild_id=str(group_id))", source)
         self.assertIn("return str(group_id)", source)
         self.assertIn("group_name = await _get_group_name(event, group_id, session.account)", source)
-        self.assertIn("_draw_server_list_from_responses", source)
-        self.assertIn("run_image_render(", source)
+        self.assertIn("draw_server_list(responses, group_name)", source)
+        self.assertIn("_send_rendered_card(", source)
 
     def test_broadcast_utils_merge_player_changes_and_throttle_errors(self):
         utils = _load_module("minecraft_broadcast_utils_for_test", "plugins/minecraft_plugin/broadcast_utils.py")
@@ -3188,7 +3089,6 @@ remotePort = {{ $v.Second }}
         with patch.object(steam_plugin.time, "time", return_value=8500):
             self.assertEqual(steam_plugin._play_time_text(1000), "2 小时 5 分钟")
 
-        self.assertEqual(steam_plugin._format_minutes(125), "2 小时 5 分钟")
         self.assertEqual(steam_plugin._format_minutes_compact(120), "2小时")
 
         source = (ROOT / "plugins/steamInfo/handlers.py").read_text(encoding="utf-8")

@@ -102,6 +102,36 @@ async def snapshot(revision: str = "") -> AkeSnapshot:
     return AkeSnapshot(version, path, shared)
 
 
+def _minor(version: str) -> tuple[int, ...]:
+    """「1.7.2@12190603-5」 → (1, 7)."""
+    numbers = re.findall(r"\d+", version.split("@", 1)[0])
+    return tuple(int(number) for number in numbers[:2])
+
+
+async def previous_minor_snapshot(current: AkeSnapshot) -> AkeSnapshot | None:
+    """The latest published tables of the minor version before ``current``'s (1.7.x → the last 1.6.x), the
+    baseline for marking what the current version added; ``None`` without one."""
+    try:
+        manifest = await fetch_akedata_manifest()
+    except httpx.HTTPError as exc:
+        raise AkeDataIncomplete(
+            f"AKE manifest request failed ({type(exc).__name__})"
+        ) from exc
+    minor = _minor(current.version)
+    earlier = [
+        v for v in manifest.get("versions", [])
+        if len(_minor(str(v.get("id") or ""))) == 2 and _minor(str(v.get("id"))) < minor
+    ]
+    if not earlier:
+        return None
+    # The manifest lists newest first; pick by version and hotfix rather than trust that.
+    entry = max(earlier, key=lambda v: (_minor(str(v["id"])), str(v.get("publishedAt") or "")))
+    path = str(entry.get("tableCfgPath") or "").strip("/")
+    if not re.fullmatch(r"public/[0-9.]+/[0-9-]+/TableCfg", path):
+        return None
+    return AkeSnapshot(str(entry["id"]), path, current.shared_revision)
+
+
 @asynccontextmanager
 async def query_snapshot(revision: str = ""):
     current = await snapshot(revision)

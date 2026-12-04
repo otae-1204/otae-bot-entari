@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from html import escape
+from dataclasses import replace
 from datetime import (
     datetime,
 )
@@ -27,8 +27,10 @@ from .models import (
     ChallengeMember,
     ChallengeRecord,
     ChallengeResolutionError,
+    LADDER_SERIES,
     MonumentDungeon,
     MonumentGroup,
+    MonumentLadder,
     MonumentPayload,
     WarAchievement,
     WarDungeon,
@@ -49,8 +51,16 @@ def parse_monument(raw: dict[str, Any] | None, locale: ChallengeLocale | None = 
     groups: list[MonumentGroup] = []
     for item in _list(data.get("indieHardGroups")):
         group_id = _text(item.get("id"))
+        series_type = _text(item.get("seriesType"))
         stages: list[tuple[MonumentDungeon, MonumentDungeon]] = []
+        ladders: list[MonumentLadder] = []
         for pair in _list(item.get("dungeonGroups")):
+            # 1.7 「暴君武装」: one boss in eight tiers, listed in ``dungeons``; the pair is null.
+            if series_type == LADDER_SERIES or _list(pair.get("dungeons")):
+                ladder = _monument_ladder(pair, locale)
+                if ladder.tiers:
+                    ladders.append(ladder)
+                continue
             normal = _monument_dungeon(pair.get("normalDungeon"), "normal", locale)
             hard = _monument_dungeon(pair.get("hardDungeon"), "hard", locale)
             if normal or hard:
@@ -81,6 +91,8 @@ def parse_monument(raw: dict[str, Any] | None, locale: ChallengeLocale | None = 
                 medal_plated_icon_url=_text(achievement_data.get("platedIcon")),
                 medal_level=_int(achieve.get("level")),
                 medal_plated=_flag(achieve.get("isPlated")),
+                series_type=series_type,
+                ladders=tuple(ladders),
             )
         )
     return MonumentPayload(tuple(groups))
@@ -164,7 +176,7 @@ def resolve_monument_detail(
     else:
         group = _pick_or_none(group_query, payload.groups, lambda item: item.name, rank=_monument_group_rank)
     if group is not None:
-        stages = [pair[0 if normalized_difficulty == "normal" else 1] for pair in group.stages]
+        stages = _monument_detail_stages(group, normalized_difficulty)
         if len(terms) == 1:
             if not stages:
                 raise ChallengeResolutionError(f"主题“{group.name}”下暂无关卡记录。")
@@ -179,9 +191,7 @@ def resolve_monument_detail(
         return group, stage
     candidates: list[tuple[MonumentGroup, MonumentDungeon]] = []
     for item in payload.groups:
-        for pair in item.stages:
-            dungeon = pair[0 if normalized_difficulty == "normal" else 1]
-            candidates.append((item, dungeon))
+        candidates.extend((item, dungeon) for dungeon in _monument_detail_stages(item, normalized_difficulty))
     chosen = _pick(
         stage_query,
         candidates,
@@ -190,6 +200,16 @@ def resolve_monument_detail(
         path=lambda item: (item[0].name,),
     )
     return chosen
+
+
+def _monument_detail_stages(group: MonumentGroup, difficulty: str) -> list[MonumentDungeon]:
+    """What a detail query picks from: one tier per stage (普通 / 苦难), or a ladder theme's every tier — highest
+    cleared first, so naming the theme alone opens the furthest one reached."""
+    if group.is_ladder:
+        tiers = [tier for ladder in group.ladders for tier in ladder.tiers]
+        best = max((tier for tier in tiers if tier.passed), key=lambda tier: tier.level, default=None)
+        return tiers if best is None else [best, *(tier for tier in tiers if tier is not best)]
+    return [pair[0 if difficulty == "normal" else 1] for pair in group.stages]
 
 
 def resolve_war_detail(
@@ -306,6 +326,35 @@ def _war_dungeon(raw, difficulty, locale: ChallengeLocale | None = None):
     )
 
 
+def _monument_ladder(raw, locale: ChallengeLocale | None = None) -> MonumentLadder:
+    """A ladder boss: its tiers (``difficultyLevel`` order), key levels and opening time. The boss is named after
+    its tiers (「凶行揭明·三位一体Ⅰ」 → 「凶行揭明·三位一体」): the group's own name has no translation."""
+    tiers = []
+    for index, item in enumerate(_list(raw.get("dungeons")), 1):
+        dungeon = _monument_dungeon(item, "ladder", locale)
+        if dungeon is not None:
+            level = _int(item.get("difficultyLevel")) or index
+            tiers.append(replace(dungeon, level=level))
+    tiers.sort(key=lambda tier: tier.level)
+    name = next((_ladder_name(tier.name) for tier in tiers if tier.name), "") or _localized_text(raw.get("name"), locale)
+    return MonumentLadder(
+        id=_text(raw.get("id")),
+        name=name or "未命名首领",
+        tiers=tuple(tiers),
+        key_levels=tuple(sorted(level for level in (_int(value) for value in _list(raw.get("keyDifficultyLevels")))
+                                if level > 0)),
+        open_ts=_timestamp(raw.get("openAtTs")),
+    )
+
+
+#: A tier's trailing numeral: 「Ⅰ」–「Ⅷ」 (one Unicode numeral) or ASCII 「IV」 / 「8」, after optional spaces.
+_TIER_SUFFIX = re.compile(r"\s*(?:[\u2160-\u216b]|[IVX]+|\d+)\s*$")
+
+
+def _ladder_name(name: str) -> str:
+    return _TIER_SUFFIX.sub("", str(name or "")).strip()
+
+
 def _empty_monument(difficulty):
     return MonumentDungeon("", "", difficulty)
 
@@ -374,22 +423,6 @@ def _unwrap_data(raw, key):
         return nested[key]
     detail = _dict(nested.get("detail"))
     return _dict(detail.get(key))
-
-
-def _latest_monument_record(group):
-    entries = [(group.name, dungeon) for pair in group.stages for dungeon in pair if dungeon.record.available]
-    return max(entries, key=lambda item: (item[1].record.record_ts, item[1].record.first_pass_ts), default=None)
-
-
-def _latest_war_record(season):
-    records = [
-        dungeon.record
-        for week in season.weeks
-        for group in week.groups
-        for dungeon in (group.normal, group.hard, group.cruel)
-        if dungeon and dungeon.record.available
-    ]
-    return max(records, key=lambda item: (item.record_ts, item.first_pass_ts), default=None)
 
 
 def _pick(query, items, label, *, rank=None, path=None):
@@ -624,10 +657,6 @@ def _localized_text(value, locale: ChallengeLocale | None) -> str:
     return locale.text(value) if locale is not None else _text(value)
 
 
-def _localized_plain(value, locale: ChallengeLocale | None) -> str:
-    return _plain(_localized_text(value, locale))
-
-
 def _localized_dungeon_text(
     locale: ChallengeLocale | None,
     dungeon_id: str,
@@ -699,13 +728,6 @@ def _plain_feature(value):
     return text.strip()
 
 
-def _multiline(value):
-    text = _plain(value)
-    if not text:
-        return ""
-    return escape(text[:420], quote=False)
-
-
 def _difficulty_label(value):
     return {"normal": "普通", "hard": "困难", "cruel": "残酷"}.get(value, value or "--")
 
@@ -733,30 +755,3 @@ def _date(value):
         return datetime.fromtimestamp(number).strftime("%Y-%m-%d %H:%M")
     except (OverflowError, OSError, ValueError):
         return "--"
-
-
-def _period_short(start, end) -> str:
-    """档案头里的周期只到日期：带时分在窄栏里会折成一坨，起止同年时省掉第二个年份。"""
-    s, e = _timestamp(start), _timestamp(end)
-    s_text = _date(s)[:10] if s else ""
-    e_text = _date(e)[:10] if e else ""
-    if s_text and e_text:
-        tail = e_text[5:] if e_text[:4] == s_text[:4] else e_text
-        return f"{s_text} → {tail}"
-    if s_text:
-        return f"{s_text} 起"
-    if e_text:
-        return f"截至 {e_text}"
-    return "时间未公开"
-
-
-def _period(start, end):
-    start_text = _date(start) if _timestamp(start) else ""
-    end_text = _date(end) if _timestamp(end) else ""
-    if start_text and end_text:
-        return f"{start_text} — {end_text}"
-    if start_text:
-        return f"{start_text} 起"
-    if end_text:
-        return f"截至 {end_text}"
-    return "时间未公开"

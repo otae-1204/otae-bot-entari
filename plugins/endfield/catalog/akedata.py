@@ -12,8 +12,14 @@ import re
 from collections import defaultdict
 
 from ..providers.assets import item_icon_urls, operator_icon_urls
-from ..providers.repository import AkeDataIncomplete, AkeSnapshot, localize
+from ..providers.repository import (
+    AkeDataIncomplete,
+    AkeSnapshot,
+    localize,
+    previous_minor_snapshot,
+)
 from .models import LEVEL_COLUMNS, SkillLevelView, SkillView
+from .operator_detail import build_operator_detail, effect_text
 from .views.common import (
     _format_fz_template,
     _format_plain_number,
@@ -125,14 +131,6 @@ def effect_values(effect: dict) -> dict:
     return values
 
 
-def effect_description(effect: dict) -> str:
-    rendered = _format_fz_template(effect.get("desc", ""), effect_values(effect))
-    if "--" in rendered or re.search(r"\{[^{}]+\}", rendered):
-        # Reject unresolved parameters instead of publishing invented values.
-        raise AkeDataIncomplete("AKE talent/potential parameters unavailable")
-    return rendered
-
-
 def _record(bundle: dict, level: int) -> dict:
     return next(
         (
@@ -142,6 +140,40 @@ def _record(bundle: dict, level: int) -> dict:
         ),
         {},
     )
+
+
+def _loadout_operator_skills(growth: dict, patches: dict) -> list[dict]:
+    """The operator's skills in the loadout calculator's input shape (name, description, per-level values).
+
+    One entry per skill group: the group's further ids are the same skill's hit stages, sharing its description,
+    and listing them would repeat every 强制施加 status effect."""
+    skills = []
+    for group in growth.get("skillGroupMap", {}).values():
+        sid, bundle = next(
+            (
+                (sid, patches[sid]["SkillPatchDataBundle"])
+                for sid in group.get("skillIdList") or []
+                if patches.get(sid, {}).get("SkillPatchDataBundle")
+            ),
+            (None, None),
+        )
+        if not bundle:
+            continue
+        skills.append(
+            dict(
+                id=sid,
+                name=bundle[0].get("skillName") or group.get("name") or "",
+                description=bundle[0].get("description") or group.get("desc") or "",
+                levels=[
+                    {
+                        "level": row.get("level", 1),
+                        "values": _blackboard_values(row.get("blackboard", [])),
+                    }
+                    for row in bundle
+                ],
+            )
+        )
+    return skills
 
 
 def operator_skills(growth: dict, patches: dict) -> list[SkillView]:
@@ -275,6 +307,67 @@ def operator_skills(growth: dict, patches: dict) -> list[SkillView]:
     )
 
 
+
+
+def _equipment_stat_label(
+    modifier: dict, show_table: dict, filters: list[dict], texts: dict
+) -> tuple[str, dict]:
+    """(中文名, AttributeShowConfig row) of an equipment modifier: the filter name of a composite attribute
+    (主能力 / 副能力 / 寒冷和电磁伤害加成…), else the attribute's display name."""
+    numeric = modifier.get("attrType", 0)
+    composite = str(modifier.get("compositeAttr") or "")
+    attr = composite or ATTRIBUTES.get(numeric) or str(numeric)
+    shows = show_table.get(str(numeric), {}).get("list", [])
+    show = next(
+        (v for v in shows if v.get("attributeModifier") == modifier.get("modifierType")), {}
+    )
+    label = (
+        next(
+            (
+                localize(v["name"], texts)
+                for v in filters
+                if composite
+                and v.get("compositeAttr") == composite
+                and v.get("attributeModifier") == modifier.get("modifierType")
+            ),
+            "",
+        )
+        # 1.6 composites (Main / Sub / …) have their filter row under another modifier type.
+        or next(
+            (
+                localize(v["name"], texts)
+                for v in filters
+                if composite and v.get("compositeAttr") == composite
+            ),
+            "",
+        )
+        or localize(show.get("name"), texts)
+        or LOADOUT_ATTRIBUTE_NAMES.get(attr, attr)
+    )
+    return label, show
+
+#: The male / female Endministrator share one recommendation row; the card shows the female icon.
+ENDMIN_ICON = {"chr_9000_endmin": "chr_0003_endminf"}
+
+
+def weapon_recommended_operators(
+    weapon_id: str, relations: dict, growth: dict, texts: dict
+) -> list[tuple[str, str]]:
+    """(character id for the icon, name) of the operators recommending ``weapon_id``: first choices
+    (``weaponIds1``) first, then 2 and 3, each name once."""
+    result: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for group in ("weaponIds1", "weaponIds2", "weaponIds3"):
+        for char_id, row in relations.items():
+            if char_id not in growth or weapon_id not in (row.get(group) or []):
+                continue
+            name = str(localize(growth[char_id].get("name"), texts) or "").strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            result.append((ENDMIN_ICON.get(char_id, char_id), name))
+    return result
+
 class AkeCatalog:
     def __init__(self, data: AkeSnapshot):
         self.data = data
@@ -309,6 +402,20 @@ class AkeCatalog:
             }:
                 return key
         raise AkeDataIncomplete(f"AKE {kind} not found: {query}")
+
+    async def introduced(self, table: str) -> set[str]:
+        """Keys of ``table`` new in the current minor version (absent from the previous minor's last tables):
+        the catalogs' NEW mark. Empty when the baseline can't be had — the mark is a nicety, not data."""
+        try:
+            baseline = await previous_minor_snapshot(self.data)
+            if baseline is None:
+                return set()
+            current, previous = await asyncio.gather(
+                self.data.table(table), baseline.table(table)
+            )
+        except AkeDataIncomplete:
+            return set()
+        return set(current) - set(previous)
 
     async def operator_catalog(self, element="", profession=""):
         growth, items, texts, professions, types = await self.data.tables(
@@ -359,6 +466,11 @@ class AkeCatalog:
             element,
             profession,
         )
+        new = await self.introduced("CharGrowthTable")
+        for group in view.elements:
+            for job in group.professions:
+                for item in job.items:
+                    item.is_new = item.operator_id in new
         view.source_version = self.data.version
         view.source_name = "AKEData"
         return view
@@ -476,9 +588,10 @@ class AkeCatalog:
         view.weapon_type = WEAPON_TYPES[data["characterTable"]["weaponType"]]
         view.skills = operator_skills(data["charGrowthTable"], data["skillPatchTable"])
         effects = data["potentialTalentEffectTable"]
+        # The view's talent / potential text keeps the game's line breaks (the card and any text output read it).
         for effect in (*view.talents, *view.potentials):
-            native = effects[effect.effect_id]
-            effect.description = effect_description(native)
+            effect.description = effect_text(effects[effect.effect_id])
+        view.detail = build_operator_detail(data)
         return view
 
     async def weapon_raw(self, query: str) -> dict:
@@ -531,6 +644,7 @@ class AkeCatalog:
                 ]
             )
         )
+        view.operators = weapon_recommended_operators(view.weapon_id, relations, growth, texts)
         return view
 
     async def weapon_catalog(self, weapon_type=""):
@@ -585,6 +699,11 @@ class AkeCatalog:
             article("武器", {"roster": {"entries": entries}}, self.data.revision),
             weapon_type,
         )
+        # By id: two weapons can share a name (宏愿 wpn_sword_0021 / its 1.6 variant wpn_sword_0021_ink).
+        new = await self.introduced("WeaponBasicTable")
+        for group in view.groups:
+            for item in group.items:
+                item.is_new = item.weapon_id in new
         view.source_version = self.data.version
         view.source_name = "AKEData"
         return view
@@ -646,30 +765,8 @@ class AkeCatalog:
                 raise AkeDataIncomplete(
                     f"AKE unsupported equipment attribute: {numeric}"
                 )
-            shows = (
-                tables["AttributeShowConfigTable"].get(str(numeric), {}).get("list", [])
-            )
-            show = next(
-                (
-                    v
-                    for v in shows
-                    if v["attributeModifier"] == modifier["modifierType"]
-                ),
-                {},
-            )
-            label = (
-                next(
-                    (
-                        localize(v["name"], texts)
-                        for v in filters
-                        if composite
-                        and v.get("compositeAttr") == composite
-                        and v.get("attributeModifier") == modifier["modifierType"]
-                    ),
-                    "",
-                )
-                or localize(show.get("name"), texts)
-                or LOADOUT_ATTRIBUTE_NAMES.get(attr, attr)
+            label, show = _equipment_stat_label(
+                modifier, tables["AttributeShowConfigTable"], filters, texts
             )
             # One forgeable slot may expand to several combat attributes. Use
             # attrIndex to keep its exact values but do not invent extra slots.
@@ -686,6 +783,9 @@ class AkeCatalog:
                 raise AkeDataIncomplete(
                     "AKE composite equipment values are inconsistent"
                 )
+            if composite == "AllDamageTakenScalar":
+                # A taken-damage multiplier (0.961): the card shows the reduction (3.9%).
+                values = [round(1 - float(value), 6) for value in values]
             stats.append(
                 dict(
                     label=label,
@@ -698,6 +798,7 @@ class AkeCatalog:
                     valueFormat=show.get("valueFormat", ""),
                     values=values,
                     enhances=enhances,
+                    isBase=not enhances,
                 )
             )
         suit = tables["EquipSuitTable"].get(row.get("suitID"), {})
@@ -724,6 +825,13 @@ class AkeCatalog:
                         equipId=eid,
                         name=localize(gear_item["name"], texts),
                         slotType=PARTS[equip["partType"]][1],
+                        rarity=gear_item.get("rarity", 0),
+                        statLabels=[
+                            _equipment_stat_label(
+                                mod, tables["AttributeShowConfigTable"], filters, texts
+                            )[0]
+                            for mod in equip.get("displayAttrModifiers", [])
+                        ],
                         iconUrl=item_icon_urls(gear_item.get("iconId") or eid)[0],
                     )
                 )
@@ -838,6 +946,10 @@ class AkeCatalog:
             else:
                 _apply_fz_equipment_catalog_item_details(view, details)
             _apply_fz_equipment_catalog_suit_effects(view, list(details.values()))
+        new = await self.introduced("EquipTable")
+        for group in view.groups:
+            for item in group.items:
+                item.is_new = item.equipment_id in new
         view.source_version = self.data.version
         view.source_name = "AKEData"
         return view
@@ -869,11 +981,18 @@ class AkeCatalog:
             values.setdefault("UltimateSpGainScalar", 1.0)
             stages[row.get("breakStage", 0)].append(values)
         keys = {key for rows in stages.values() for row in rows for key in row}
+        tag_names = operator_raw["refs"].get("charBattleTagTable", {})
         attrs = {
             "hero": dict(
                 id=char["charId"],
                 name=char["name"],
                 weaponType=WEAPON_TYPES[char["weaponType"]],
+                # 导电 / 电磁附着 … decide which status effects the operator applies.
+                tags=[
+                    tag_names[key]
+                    for key in char.get("charBattleTagIds", [])
+                    if isinstance(tag_names.get(key), str) and tag_names[key]
+                ],
                 meta=[
                     {
                         "label": "主 / 副属性",
@@ -901,6 +1020,8 @@ class AkeCatalog:
             },
             "talents": [],
             "potentials": [],
+            # Skills that 强制施加 a status effect (their level values give its duration).
+            "skills": _loadout_operator_skills(growth, data["skillPatchTable"]),
         }
         effects = data["potentialTalentEffectTable"]
         for node in sorted(
@@ -910,7 +1031,7 @@ class AkeCatalog:
             info = node.get("passiveSkillNodeInfo", {})
             effect = effects.get(info.get("talentEffectId"))
             if effect:
-                effect_description(effect)
+                effect_text(effect)
                 attrs["talents"].append(
                     dict(
                         name=info.get("name"),
@@ -922,7 +1043,7 @@ class AkeCatalog:
             "potentialUnlockBundle", []
         ):
             effect = effects[potential["potentialEffectId"]]
-            effect_description(effect)
+            effect_text(effect)
             attrs["potentials"].append(
                 dict(
                     name=potential["name"],

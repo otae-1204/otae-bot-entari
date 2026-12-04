@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta
@@ -23,12 +24,21 @@ from otae_bot.infrastructure.recent_alerts import Alert
 from plugins.status import handlers as status_handlers
 from tests.support.dispatch import run_scenarios
 from plugins.status.collect import Job, Meter, StatusSnapshot
-from plugins.status.presentation import panel_html as status_panel
+from plugins.status.presentation import panel as status_panel_node
 from plugins.usage_stats.presentation import format_text
-from plugins.usage_stats.presentation import panel_html as stats_panel
+from plugins.usage_stats.presentation import panel as stats_panel_node
 from plugins.usage_stats.query import parse_query
 
 NOW = datetime(2026, 10, 27, 15, 0, 0)
+
+
+def status_panel(snapshot, *, detail):
+    """The panel's words: every text the Afterglow document carries, as one string."""
+    return json.dumps(status_panel_node(snapshot, detail=detail).to_dict(), ensure_ascii=False)
+
+
+def stats_panel(report, days, now):
+    return json.dumps(stats_panel_node(report, days, now).to_dict(), ensure_ascii=False)
 PLUGINS = ["endfield", "hyw", "radar"]
 
 
@@ -53,6 +63,7 @@ def snapshot(**overrides) -> StatusSnapshot:
         "started_at": NOW - timedelta(days=3, hours=7),
         "accounts": [("qq", "3940000000", 12)],
         "render": {"inflight": 0, "waiting": {"interactive": 0, "background": 0}, "concurrency": 2, "contexts": 1},
+        "render_server": {"inflight": 1, "waiting": 0, "concurrency": 4},
         "render_timing": {"count": 3, "failures": 0, "mean": 1.5, "p95": 2.0},
         "loop_lag": {"last": 0.004, "max": 0.03},
         "meters": [Meter("CPU", 0.1, "10%"), Meter("内存", 0.3, "3 GB / 10 GB")],
@@ -88,10 +99,24 @@ class StatusCardTests(unittest.TestCase):
         for shown in ("localhost:5500", "12 个群", "窥视", "群管理", "HTTPStatusError: 502", "上游 502", "Python", "仅超管私聊可见"):
             self.assertIn(shown, html)
 
-    def test_untrusted_text_is_escaped(self):
-        html = status_panel(snapshot(alerts=[Alert(NOW, "ERROR", "x", "<script>bad()</script>")]), detail=True)
-        self.assertNotIn("<script>", html)
-        self.assertIn("&lt;script&gt;", html)
+    def test_render_queue_covers_browser_and_render_server(self):
+        busy = snapshot(
+            render={"inflight": 2, "waiting": {"interactive": 1, "background": 0}, "concurrency": 2, "contexts": 2},
+            render_server={"inflight": 6, "waiting": 2, "concurrency": 4},
+        )
+        public = status_panel(busy, detail=False)
+        self.assertIn("排队 3", public)
+        self.assertIn("偏忙", public)
+        self.assertNotIn("出图服务", public)
+        detail = status_panel(busy, detail=True)
+        self.assertIn("使用 6 / 4 · 排队 2", detail)
+        self.assertIn("使用 2 / 2 · 排队 1 · 上下文 2", detail)
+        unknown = status_panel(snapshot(render_server={"inflight": 0, "waiting": 0, "concurrency": None}), detail=True)
+        self.assertIn("使用 0 · 排队 0", unknown)
+
+    def test_untrusted_text_stays_plain_text(self):
+        text = status_panel(snapshot(alerts=[Alert(NOW, "ERROR", "x", "<script>bad()</script>")]), detail=True)
+        self.assertIn("<script>bad()</script>", text)
 
 
 class QueryTests(unittest.TestCase):
@@ -122,8 +147,7 @@ class UsageCardTests(unittest.TestCase):
         ])
         group_html = stats_panel(self.report(), 7, NOW)
         self.assertIn("最常用的群友", group_html)
-        self.assertIn("&lt;b&gt;夜岚&lt;/b&gt;", group_html)
-        self.assertNotIn("<b>夜岚</b>", group_html)
+        self.assertIn("<b>夜岚</b>", group_html)
         self.assertIn("使用量最高的用户", stats_panel(self.report(Scope()), 7, NOW))
         self.assertIn("1. /ef 持有率  1 次", format_text(self.report(), 7))
 

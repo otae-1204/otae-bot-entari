@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from arclet.entari import At, Event
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from otae_bot.messaging.inbound import event_chain, event_user_id, get_group_id, is_group
@@ -16,7 +17,7 @@ from ..cold_start import cold_start_command
 from ..ownership.service import collect_group_member_ids, GroupMemberListError, is_group_manager
 from ..replies import _finish_pngs, _is_endfield_superuser
 from ..state import account_store, usage_stats_service
-from .draw import draw_usage_history, draw_usage_overview, draw_usage_stage
+from ..rendering.usage import draw_usage_history, draw_usage_overview, draw_usage_stage
 from .models import FAMILY_LABELS as USAGE_FAMILY_LABELS, UsageStageReport
 from .service import (
     FAMILY_MONUMENT as USAGE_FAMILY_MONUMENT,
@@ -169,6 +170,8 @@ async def _handle_usage_stats(
             f"或由群管理发送 /ef 使用率 刷新。"
         )
         return
+    except ExitState:
+        raise
     except Exception as exc:
         logger.exception(f"[endfield-usage] report failed: {exc}")
         await session.send("使用率统计失败，请稍后再试。")
@@ -225,6 +228,8 @@ async def _usage_challenge_locale():
     """使用率卡片要中文关卡名;AKEData 对照取不到时降级用官方原文。"""
     try:
         return await get_challenge_locale(max_wait_seconds=5.0)
+    except ExitState:
+        raise
     except Exception as exc:
         logger.debug(
             "[endfield-usage] challenge locale unavailable "
@@ -240,6 +245,8 @@ async def _piggyback_usage_snapshot(role, family: str, raw, locale) -> None:
     """
     try:
         await usage_stats_service.persist_raw(role, family, raw, locale=locale)
+    except ExitState:
+        raise
     except Exception as exc:
         logger.debug(
             "[endfield-usage] piggyback persist skipped "

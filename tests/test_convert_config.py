@@ -219,7 +219,6 @@ class KeyTableTests(unittest.TestCase):
         from otae_bot.config.core import CoreSettings
         from plugins.arknights.config import ArknightsSettings
         from plugins.bilibilibot.config import BiliSettings
-        from plugins.eft_helper.config import EftSettings
         from plugins.endfield.config import EndfieldSettings
         from plugins.hyw.config import HywSettings
         from plugins.mcsm.config import McsmSettings
@@ -230,7 +229,7 @@ class KeyTableTests(unittest.TestCase):
 
         models = {
             "plugins.arknights": ArknightsSettings, "plugins.bilibilibot": BiliSettings,
-            "plugins.eft_helper": EftSettings, "plugins.endfield": EndfieldSettings,
+            "plugins.endfield": EndfieldSettings,
             "plugins.hyw": HywSettings, "plugins.mcsm": McsmSettings,
             "plugins.minecraft_plugin": MinecraftSettings, "plugins.radar": RadarSettings,
             "plugins.steamInfo": SteamSettings, "plugins.tibo_radar": TiboRadarSettings,
@@ -378,7 +377,6 @@ class ConvertTests(unittest.TestCase):
     def check_plugins(self):
         from plugins.arknights.crypto import ArknightsCipher, CredentialKeyError as ArknightsKeyError
         from plugins.bilibilibot.config import bili_settings
-        from plugins.eft_helper.config import eft_settings
         from plugins.endfield.account.crypto import CredentialCipher
         from plugins.endfield.config import endfield_settings
         from plugins.hyw.config import HywConfig
@@ -423,7 +421,6 @@ class ConvertTests(unittest.TestCase):
         self.assertIsInstance(CredentialCipher.from_settings(), CredentialCipher)
         with self.assertRaises(ArknightsKeyError):
             ArknightsCipher.from_settings()
-        self.assertTrue(eft_settings().use_proxy)
         self.assertEqual(minecraft_settings().broadcast_interval, 120)
         self.assertEqual(mcsm_settings().deploy_large_package_mb, 200)
         self.assertEqual(tibo_radar_settings().refresh_minutes, 1)  # the handler still clamps it to 2

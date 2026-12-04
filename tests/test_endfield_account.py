@@ -15,12 +15,11 @@ import unittest
 from dataclasses import replace
 from datetime import date
 from unittest import mock
-from io import BytesIO
 from pathlib import Path
 
 import httpx
 import numpy as np
-from PIL import Image, ImageChops
+from PIL import Image
 
 from otae_bot.config import settings
 
@@ -56,7 +55,6 @@ models_module = _load(f"{PACKAGE}.catalog.models", "plugins/endfield/catalog/mod
 aliases_module = _load(f"{PACKAGE}.catalog.aliases", "plugins/endfield/catalog/aliases.py")
 sources_module = _load(f"{PACKAGE}.providers.registry", "plugins/endfield/providers/registry.py")
 commands_module = _load(f"{PACKAGE}.catalog.commands", "plugins/endfield/catalog/commands.py")
-draw_module = _load(f"{PACKAGE}.rendering.cards", "plugins/endfield/rendering/cards.py")
 gacha_draw_module = _load(f"{PACKAGE}.gacha.draw", "plugins/endfield/gacha/draw.py")
 account_detail_models_module = _load(
     f"{PACKAGE}.account.detail.models", "plugins/endfield/account/detail/models.py"
@@ -71,10 +69,9 @@ account_base_models_module = _load(
 account_base_service_module = _load(
     f"{PACKAGE}.account.base.service", "plugins/endfield/account/base/service.py"
 )
-account_base_draw_module = _load(
-    f"{PACKAGE}.account.base.draw", "plugins/endfield/account/base/draw.py"
+account_base_card_module = _load(
+    f"{PACKAGE}.rendering.account_base", "plugins/endfield/rendering/account_base.py"
 )
-COMPACT_THRESHOLD = account_detail_models_module.COMPACT_THRESHOLD
 
 
 class EndfieldPersonalCommandTests(unittest.TestCase):
@@ -360,12 +357,36 @@ class EndfieldAccountDetailViewTests(unittest.TestCase):
         self.assertEqual(stats["嵌晶玉"], "52780")
         self.assertEqual(stats["源石"], "297")
         self.assertEqual(stats["武库配额"], "7500")
+        notes = {stat.label: stat.note for stat in view.stats}
+        self.assertEqual(notes["理智"], "10 小时 55 分回满")
+
+    def test_stamina_note_is_empty_without_stamina_data(self):
+        for dungeon, current_ts in (
+            ({}, "1784509280"),
+            ({"curStamina": "269", "maxStamina": "360"}, "1784509280"),
+            ({"curStamina": "269", "maxStamina": "360", "maxTs": "1784548592"}, None),
+        ):
+            detail = account_detail_fixture()
+            detail["dungeon"] = dungeon
+            detail["currentTs"] = current_ts
+            view = account_detail_module.build_account_detail_view(
+                detail, uid="****1234", server_name="China", currency_balances={},
+            )
+            note = next(stat.note for stat in view.stats if stat.label == "理智")
+            self.assertEqual(note, "", dungeon)
+
+    def test_stamina_note_says_full_when_stamina_is_full(self):
+        detail = account_detail_fixture()
+        detail["dungeon"] = {"curStamina": "360", "maxStamina": "360"}
+        view = account_detail_module.build_account_detail_view(
+            detail, uid="****1234", server_name="China", currency_balances={},
+        )
+        self.assertEqual(next(stat.note for stat in view.stats if stat.label == "理智"), "已回满")
 
     def test_sorts_operators_by_level_then_rarity(self):
         view = self.build()
         self.assertEqual([operator.name for operator in view.operators], ["测试老兵", "测试新兵"])
         self.assertEqual(view.operators[0].rarity, 6)
-        self.assertFalse(view.compact)
 
     def test_sorts_equal_rarity_and_level_by_character_number(self):
         detail = account_detail_fixture()
@@ -486,20 +507,6 @@ class EndfieldAccountDetailViewTests(unittest.TestCase):
         self.assertIsNone(sparse.weapon)
         self.assertEqual(sparse.equips, (None, None, None, None))
         self.assertEqual(sparse.skills, ())
-
-    def test_compact_layout_switches_above_threshold(self):
-        detail = account_detail_fixture()
-        template = detail["chars"][0]
-        roster = COMPACT_THRESHOLD + 1
-        detail["chars"] = [dict(template, id=f"char-{index}") for index in range(roster)]
-        view = account_detail_module.build_account_detail_view(detail, uid="x")
-        self.assertTrue(view.compact)
-        self.assertEqual(
-            (view.identity_column, view.portrait_size, view.slot_size, view.skill_icon_size),
-            (300, 68, 54, 44),
-        )
-        detail["chars"] = detail["chars"][:COMPACT_THRESHOLD]
-        self.assertFalse(account_detail_module.build_account_detail_view(detail, uid="x").compact)
 
 
 def account_base_fixture(*, current_ts: int = 1600, money: int = 1600) -> dict:
@@ -722,18 +729,6 @@ class EndfieldAccountBaseViewTests(unittest.TestCase):
         self.store.add_settlement_snapshots([old, fresh], retention_seconds=500, now=1000)
         rows = self.store.list_settlement_snapshots("role", "1", "stm")
         self.assertEqual([(row.captured_at, row.remain_money) for row in rows], [(1000, 20)])
-
-    def test_renderer_uses_approved_content_without_defense_or_assignment_icon_row(self):
-        view = self.build()
-        html = asyncio.run(account_base_draw_module.render_account_base_card_html(view))
-        self.assertIn("width:1550px", html)
-        self.assertIn("ENDFIELD / ACCOUNT INFRASTRUCTURE", html)
-        self.assertIn("基建与帝江号", html)
-        self.assertIn("据点存票", html)
-        self.assertIn("帝江号心情", html)
-        self.assertIn("--region-color:#6bffff", html)
-        self.assertNotIn("区域防护", html)
-        self.assertNotIn(">派驻干员<", html)
 
 
 class EndfieldCredentialAndStoreTests(unittest.TestCase):
@@ -2343,6 +2338,19 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("类型汇总", report)
         self.assertNotIn("变动后", report)
 
+    def test_filtered_currency_net_is_gain_minus_consume(self):
+        # 获取 +100 at 1000, 消耗 −500 at 1005 (filtered out), 获取 +20 at 1010: the balances span both types.
+        gains = (
+            client_module.CurrencyLogItem(1, 1, "13", 100, 200, 1000, 1),
+            client_module.CurrencyLogItem(1, 1, "14", 20, -280, 1010, 3),
+        )
+        unfiltered = currency_module.aggregate_currency_logs(gains, 1)
+        self.assertEqual(unfiltered.net, -380)
+        summary = currency_module.aggregate_currency_logs(gains, 1, change_type=1)
+        self.assertEqual((summary.gain, summary.consume, summary.net), (120, 0, 120))
+        spends = (client_module.CurrencyLogItem(1, 2, "25", 30, 170, 1010, 2),)
+        self.assertEqual(currency_module.aggregate_currency_logs(spends, 1, change_type=2).net, -30)
+
     def test_reason_labels_cover_every_official_code(self):
         # Codes 2-25 of the official customer-service front end; 22 also covers event shops.
         for code in range(2, 26):
@@ -3059,11 +3067,6 @@ class EndfieldGachaServiceTests(unittest.IsolatedAsyncioTestCase):
             (hidden.total, hidden.paid_total, hidden.free_pull_count, hidden.free_ten_count),
             (result.total, result.paid_total, result.free_pull_count, result.free_ten_count),
         )
-        # v1 旧版两栏仍按旧规则把基础寻访排除在卡片外（ENDFIELD_GACHA_LAYOUT=v1 回滚时的行为）
-        self.assertNotIn(
-            "standard",
-            {item.pool_id for item in draw_module._recent_gacha_pools(result, "角色")},
-        )
         self.assertEqual((result.total, result.paid_total, result.free_pull_count, result.free_ten_count), (17, 7, 10, 1))
         self.assertFalse(pools["old"].is_current)
         self.assertTrue(pools["current"].is_current)
@@ -3313,11 +3316,6 @@ class EndfieldGachaServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pool.keepsake_gifts[0].item_id, "item_charpotentialup_up")
         self.assertEqual(pool.keepsake_gifts[0].icon_path, "C:/cache/up-keepsake.png")
         self.assertEqual(pool.keepsake_gifts[0].pool_position, 240)
-        gift_html = draw_module._draw_gacha_pool(pool)
-        self.assertIn("第240抽", gift_html)
-        self.assertIn("赠送", gift_html)
-        self.assertLess(gift_html.index("六星300"), gift_html.index("当期UP的信物"))
-        self.assertLess(gift_html.index("当期UP的信物"), gift_html.index("六星200"))
 
     def test_analysis_adds_weapon_gift_marker_at_18th_claim(self):
         records = [
@@ -3341,9 +3339,6 @@ class EndfieldGachaServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(pool.keepsake_gifts), 1)
         self.assertEqual(pool.keepsake_gifts[0].gift_type, "武器")
         self.assertEqual(pool.keepsake_gifts[0].name, "赠送武器")
-        gift_html = draw_module._draw_gacha_pool(pool)
-        self.assertIn("第18次申领赠送武器", gift_html)
-        self.assertIn("赠送武器", gift_html)
 
     def test_xhh_weapon_gifts_use_ten_pull_claim_positions_and_real_up_name(self):
         imported = store_module.XhhGachaImport(
@@ -3438,10 +3433,6 @@ class EndfieldGachaServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual([pool.pool_id for pool in result.pools], ["spring", "standard"])
-        self.assertEqual(
-            [pool.pool_id for pool in draw_module._recent_gacha_pools(result, "角色")],
-            ["spring"],
-        )
         pool = result.pools[0]
         self.assertEqual((pool.total, pool.paid_total, pool.free_pull_count), (130, 120, 10))
         self.assertEqual((pool.since_six_star, pool.small_pity_progress), (20, 20))
@@ -3470,10 +3461,6 @@ class EndfieldGachaServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual([item.pool_id for item in result.pools], ["new", "middle", "old"])
-        self.assertEqual(
-            [item.pool_id for item in draw_module._recent_gacha_pools(result, "角色")],
-            ["new", "middle", "old"],
-        )
 
     def test_analysis_orders_mixed_sources_by_time_and_recomputes_current_pool(self):
         records = [
@@ -3504,7 +3491,7 @@ class EndfieldGachaServiceTests(unittest.IsolatedAsyncioTestCase):
         result = gacha_module.build_gacha_analysis(
             self.role, records, [], xhh_import=imported,
         )
-        pools = draw_module._recent_gacha_pools(result, "角色")
+        pools = [item for item in result.pools if item.item_type == "角色"]
 
         self.assertEqual(
             [item.pool_id for item in pools],
@@ -3863,538 +3850,6 @@ class EndfieldGachaServiceTests(unittest.IsolatedAsyncioTestCase):
         ).pools[0]
 
         self.assertEqual(pool.six_stars[0].pity_labels, ("大保底",))
-
-
-class EndfieldNeutralCardTests(unittest.IsolatedAsyncioTestCase):
-    def test_v1_gacha_renderer_still_draws_v3_pool_kinds(self):
-        """v3 新字段带默认值，旧渲染在重构寻访 / 点绘申领 / 未知池上仍能出 HTML。"""
-        records = [
-            store_module.GachaRecord(
-                "role", "server", "rerun_chr_x", "绚丽异彩", "E_CharacterGachaPoolType_Rerun", str(seq), seq,
-                "chr_up" if seq == 30 else f"r{seq}", "示例UP" if seq == 30 else "结果", 6 if seq == 30 else 4, "角色",
-                pool_version=1,
-            )
-            for seq in range(1, 41)
-        ]
-        records.extend(
-            store_module.GachaRecord(
-                "role", "server", "rerun_chr_x", "绚丽异彩", "E_CharacterGachaPoolType_Rerun", str(seq), 100,
-                f"f{seq}", "结果", 4, "角色", is_free=True, pool_version=1,
-            )
-            for seq in range(41, 51)
-        )
-        records.extend(
-            store_module.GachaRecord(
-                "role", "server", "rerun_wpn_x", "点绘申领", "weapon", str(seq), 200 + (seq - 51) // 10,
-                f"w{seq}", "武器", 4, "武器", pool_version=1,
-            )
-            for seq in range(51, 161)
-        )
-        records.append(
-            store_module.GachaRecord(
-                "role", "server", "collab_1", "联动寻访", "E_CharacterGachaPoolType_Collab", "999", 999,
-                "c1", "联动六星", 6, "角色",
-            )
-        )
-        rules = {
-            "rerun_chr_x": gacha_assets_module.GachaPoolRule("rerun_chr_x", ("chr_up",), 0),
-            "rerun_wpn_x": gacha_assets_module.GachaPoolRule("rerun_wpn_x", ("wpn_up",), 0),
-        }
-        role = store_module.EndfieldRole(1, 1, "qq", "bind", "role", "server", "甲", "一区", True)
-        view = gacha_module.build_gacha_analysis(role, records, [], pool_rules=rules)
-        self.assertEqual(
-            {pool.kind_key for pool in view.pools}, {"rerun", "weapon_rerun", "unknown_char"},
-        )
-        for pool in view.pools:
-            html = draw_module._draw_gacha_pool(pool)
-            self.assertIn(pool.name, html)
-        weapon = next(pool for pool in view.pools if pool.kind_key == "weapon_rerun")
-        self.assertEqual([gift.claim_count for gift in weapon.keepsake_gifts], [10])
-        self.assertIn("第10次申领赠送武库箱", draw_module._draw_gacha_pool(weapon))
-        self.assertEqual(set(view.expectations), {"special", "rerun", "weapon"})
-        self.assertIn("rerun", {chain.family for chain in view.chains})
-
-    def test_gacha_pool_header_renders_left_character_banner_without_label(self):
-        pool = gacha_module.PoolAnalysis(
-            "special", "限定池", "角色", 10, 0,
-            banners=(gacha_assets_module.GachaPoolBanner(
-                "chr_up", "UP干员", "角色", "C:/cache/up.webp",
-            ),),
-        )
-
-        with mock.patch.object(draw_module, "_local_image_data_url", return_value="data:image/webp;base64,AAA"):
-            body = draw_module._draw_gacha_pool(pool)
-
-        self.assertIn('class="pool-head has-banner character-banner-head"', body)
-        self.assertIn('class="pool-banner character-pool-banner"', body)
-        self.assertIn('class="character-banner"', body)
-        self.assertNotIn("UP ·", body)
-        self.assertNotIn('class="pool-up-name"', body)
-        self.assertIn("data:image/webp;base64,AAA", body)
-
-    def test_gacha_pool_header_renders_left_weapon_banner(self):
-        pool = gacha_module.PoolAnalysis(
-            "weapon", "武器池", "武器", 20, 0,
-            banners=(gacha_assets_module.GachaPoolBanner(
-                "wpn_up", "UP武器", "武器", "C:/cache/up.png",
-            ),),
-        )
-
-        with mock.patch.object(draw_module, "_local_image_data_url", return_value="data:image/png;base64,AAA"):
-            body = draw_module._draw_gacha_pool(pool)
-
-        self.assertIn('class="pool-head has-banner weapon-banner-head"', body)
-        self.assertIn('class="pool-banner weapon-pool-banner"', body)
-        self.assertIn('class="weapon-banner"', body)
-        self.assertNotIn('class="pool-up-name"', body)
-
-    def test_gacha_summary_splits_up_and_six_star_expectations(self):
-        character = gacha_module.PoolAnalysis(
-            "special", "限定池", "角色", 100, 0, paid_total=100,
-            six_stars=(gacha_module.SixStarEvent(
-                "六星", "限定池", "角色", 1, item_id="up-role",
-            ),),
-            up_item_ids=("up-role",),
-        )
-        weapon = gacha_module.PoolAnalysis(
-            "weapon", "武器池", "武器", 40, 0, paid_total=40,
-            six_stars=(gacha_module.SixStarEvent(
-                "六星武器", "武器池", "武器", 1, item_id="up-weapon",
-            ),),
-            up_item_ids=("up-weapon",),
-        )
-
-        character_html = draw_module._draw_gacha_expectation_summary(
-            gacha_module.calculate_six_star_expectation([character], "角色"), "角色",
-        )
-        weapon_html = draw_module._draw_gacha_expectation_summary(
-            gacha_module.calculate_six_star_expectation([weapon], "武器"), "武器",
-        )
-
-        self.assertIn("<strong>UP角色</strong><small>含120抽保底</small>", character_html)
-        self.assertIn("综合期望 <b>81.4</b> 抽", character_html)
-        self.assertIn("<strong>6星角色</strong><small>首个UP前 → 后</small>", character_html)
-        self.assertIn("综合期望 <b>49.1 → 44.0</b> 抽", character_html)
-        self.assertIn("<strong>UP武器</strong><small>首个UP前 → 后</small>", weapon_html)
-        self.assertIn("综合期望 <b>54.0 → 53.5</b> 抽", weapon_html)
-        self.assertIn("账号当前 <b>40.0</b> 抽", weapon_html)
-
-    def test_gacha_summary_blends_free_pulls_at_base_rates(self):
-        character = gacha_module.PoolAnalysis(
-            "special", "限定池", "角色", 110, 0, paid_total=100,
-            six_stars=(gacha_module.SixStarEvent(
-                "UP角色", "限定池", "角色", 1, item_id="up-role",
-            ),),
-            free_pull_count=10,
-            free_batches=(gacha_module.FreePullBatch(
-                2, 10, (gacha_module.SixStarEvent(
-                    "免费UP角色", "限定池", "角色", 2, item_id="up-role",
-                ),),
-            ),),
-            up_item_ids=("up-role",),
-        )
-
-        html = draw_module._draw_gacha_expectation_summary(
-            gacha_module.calculate_six_star_expectation([character], "角色"), "角色",
-        )
-
-        self.assertIn("综合期望 <b>86.7</b> 抽", html)
-        self.assertIn("综合期望 <b>51.9 → 46.8</b> 抽", html)
-        self.assertIn("账号当前 <b>55.0</b> 抽", html)
-
-    async def test_gacha_analysis_moves_expectations_to_three_card_summary(self):
-        pools = (
-            gacha_module.PoolAnalysis(
-                "special", "限定池", "角色", 100, 0, paid_total=90,
-                six_stars=(gacha_module.SixStarEvent(
-                    "UP角色", "限定池", "角色", 1, item_id="up-role",
-                ),),
-                up_item_ids=("up-role",),
-            ),
-            gacha_module.PoolAnalysis(
-                "weapon", "武器池", "武器", 40, 0, paid_total=40,
-                six_stars=(gacha_module.SixStarEvent(
-                    "UP武器", "武器池", "武器", 1, item_id="up-weapon",
-                ),),
-                up_item_ids=("up-weapon",),
-            ),
-        )
-        view = types.SimpleNamespace(
-            role=types.SimpleNamespace(nickname="甲", server_name="一区"),
-            total=140, pools=pools, free_pull_count=10, paid_total=130,
-            xhh_imported_at=1, recorded_total=120, history_missing_count=20,
-            rarity_counts={6: 2}, complete=True, errors=(), last_sync_at=1,
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-
-        with mock.patch.object(draw_module, "_draw_neutral_card", renderer):
-            await draw_module.draw_gacha_analysis_card(view, uid="****1234")
-
-        body = renderer.await_args.args[1]
-        css = renderer.await_args.kwargs["extra_css"]
-        self.assertIn("六星记录 2", body)
-        self.assertIn("角色寻访", body)
-        self.assertIn("武器申领", body)
-        self.assertEqual(body.count('class="metric"'), 2)
-        self.assertNotIn("<span>六星记录</span>", body)
-        self.assertNotIn("expectation-strip", body + css)
-
-    def test_gacha_pagination_splits_large_pool_without_losing_rows(self):
-        events = tuple(
-            gacha_module.SixStarEvent(
-                f"六星 {index}", "超长角色池", "角色", index,
-                interval=10, pool_position=100 - index,
-            )
-            for index in range(90)
-        )
-        gifts = tuple(
-            gacha_module.KeepsakeGift(f"信物 {index}", f"gift-{index}", index, 240 * (index + 1))
-            for index in range(2)
-        )
-        free_batches = tuple(
-            gacha_module.FreePullBatch(index, 10)
-            for index in range(3)
-        )
-        pool = gacha_module.PoolAnalysis(
-            "large", "超长角色池", "角色", 1000, 5,
-            is_current=True, six_stars=events, keepsake_gifts=gifts,
-            free_batches=free_batches,
-        )
-
-        pieces = draw_module._split_gacha_pool(pool, 35)
-
-        self.assertGreater(len(pieces), 1)
-        self.assertTrue(pieces[0].is_current)
-        self.assertTrue(all(not item.is_current for item in pieces[1:]))
-        self.assertTrue(all(draw_module._gacha_pool_page_weight(item) <= 35 for item in pieces))
-        self.assertEqual(sum(len(item.six_stars) for item in pieces), len(events))
-        self.assertEqual(sum(len(item.keepsake_gifts) for item in pieces), len(gifts))
-        self.assertEqual(sum(len(item.free_batches) for item in pieces), len(free_batches))
-        self.assertIn("（续 2）", pieces[1].name)
-
-    async def test_gacha_v1_cards_fall_back_to_multiple_pages_only_after_height_overflow(self):
-        # v1 只在 ENDFIELD_GACHA_LAYOUT=v1 或 v3 失败回退时使用；v3 的“测量 1 次 + 每页截图 1 次”见
-        # tests/test_endfield_gacha_layout.py。
-        events = tuple(
-            gacha_module.SixStarEvent(f"六星 {index}", "超长武器池", "武器", index)
-            for index in range(90)
-        )
-        view = types.SimpleNamespace(
-            pools=(gacha_module.PoolAnalysis(
-                "large", "超长武器池", "武器", 900, 0, six_stars=events,
-            ),),
-        )
-        renderer = mock.AsyncMock(side_effect=[
-            RuntimeError("Screenshot element height 7000px exceeds limit 6144px"),
-            b"page-1",
-            b"page-2",
-        ])
-
-        with mock.patch.object(draw_module, "draw_gacha_analysis_card", renderer):
-            pages = await draw_module._draw_gacha_analysis_cards_v1(view, uid="****1234")
-
-        self.assertEqual(pages, (b"page-1", b"page-2"))
-        self.assertEqual(renderer.await_count, 3)
-        self.assertEqual(renderer.await_args_list[1].kwargs["page_number"], 1)
-        self.assertEqual(renderer.await_args_list[1].kwargs["page_count"], 2)
-        self.assertTrue(renderer.await_args_list[1].kwargs["show_summary"])
-        self.assertEqual(renderer.await_args_list[2].kwargs["page_number"], 2)
-        self.assertFalse(renderer.await_args_list[2].kwargs["show_summary"])
-
-    def test_analysis_keeps_every_pool_in_each_column(self):
-        pools = tuple(
-            gacha_module.PoolAnalysis(f"role-{index}", f"角色池 {index}", "角色", 10, 0, index)
-            for index in range(10)
-        ) + tuple(
-            gacha_module.PoolAnalysis(f"weapon-{index}", f"武器池 {index}", "武器", 10, 0, index)
-            for index in range(9)
-        )
-        view = types.SimpleNamespace(pools=pools)
-        role_pools = draw_module._recent_gacha_pools(view, "角色")
-        weapon_pools = draw_module._recent_gacha_pools(view, "武器")
-        self.assertEqual([item.pool_id for item in role_pools], [f"role-{index}" for index in range(9, -1, -1)])
-        self.assertEqual([item.pool_id for item in weapon_pools], [f"weapon-{index}" for index in range(8, -1, -1)])
-
-    async def test_gacha_analysis_uses_compact_layout_for_dense_column(self):
-        events = tuple(
-            gacha_module.SixStarEvent(f"六星 {index}", "池", "武器", index, interval=10)
-            for index in range(81)
-        )
-        pools = [
-            gacha_module.PoolAnalysis(
-                "weapon", "武器池", "武器", 810, 0, six_stars=events,
-            )
-        ]
-
-        view = types.SimpleNamespace(
-            role=types.SimpleNamespace(nickname="甲", server_name="一区"),
-            total=810, pools=tuple(pools), free_pull_count=0, paid_total=810,
-            xhh_imported_at=1, recorded_total=0, history_missing_count=810,
-            rarity_counts={6: 81}, complete=True, errors=(), last_sync_at=1,
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-
-        with mock.patch.object(draw_module, "_draw_neutral_card", renderer):
-            await draw_module.draw_gacha_analysis_card(view, uid="****1234")
-
-        self.assertEqual(draw_module._gacha_column_render_rows(pools), 81)
-        self.assertIn("grid-template-columns:38px", renderer.await_args.kwargs["extra_css"])
-
-    def test_gacha_pool_html_only_shows_current_progress_for_current_pool(self):
-        free_batch = gacha_module.FreePullBatch(gacha_ts=1_753_156_800, pull_count=10)
-        historical = gacha_module.PoolAnalysis(
-            "historical", "历史角色池", "角色", 10, 10,
-            latest_ts=1_753_156_800, paid_total=0, free_pull_count=10,
-            free_batches=(free_batch,),
-        )
-        current = gacha_module.PoolAnalysis(
-            "current", "当前角色池", "角色", 25, 5,
-            latest_ts=1_753_243_200, is_current=True, paid_total=25,
-            small_pity_progress=5, small_pity_limit=80,
-            large_pity_progress=25, large_pity_limit=120, large_pity_known=True,
-            keepsake_progress=25,
-        )
-        consumed = gacha_module.PoolAnalysis(
-            "consumed", "已出UP角色池", "角色", 25, 5,
-            latest_ts=1_753_243_200, is_current=True, paid_total=25,
-            small_pity_progress=5, small_pity_limit=80,
-            large_pity_progress=17, large_pity_limit=120, large_pity_known=True,
-            large_pity_consumed=True, large_pity_consumed_at=17,
-            large_pity_up_name="当期UP", keepsake_progress=25,
-        )
-
-        historical_html = draw_module._draw_gacha_pool(historical)
-        current_html = draw_module._draw_gacha_pool(current)
-        consumed_html = draw_module._draw_gacha_pool(consumed)
-
-        self.assertNotIn("当前累计", historical_html)
-        self.assertIn("免费十连 · 未出六星", historical_html)
-        self.assertIn("不受且不影响任何保底", historical_html)
-        self.assertIn("付费 0 · 垫抽 10 · 免费 10", historical_html)
-        self.assertIn("当前累计", current_html)
-        self.assertIn("付费 25 · 垫抽 5 · 免费 0", current_html)
-        self.assertIn("距小保底", current_html)
-        self.assertIn("75 抽", current_html)
-        self.assertIn("距大保底", current_html)
-        self.assertIn("95 抽", current_html)
-        self.assertIn("距下次信物", current_html)
-        self.assertIn("215 抽", current_html)
-        self.assertIn("进度 25/240", current_html)
-        self.assertIn("已消耗", consumed_html)
-        self.assertIn("第17抽获得 当期UP · 本期无下次", consumed_html)
-
-    def test_gacha_bar_scale_is_eighty_for_characters_and_forty_for_weapons(self):
-        character = gacha_module.PoolAnalysis(
-            "character", "角色池", "角色", 40, 0,
-            six_stars=(gacha_module.SixStarEvent("角色", "角色池", "角色", 1, interval=40),),
-        )
-        weapon = gacha_module.PoolAnalysis(
-            "weapon", "武器池", "武器", 40, 0,
-            is_current=True, small_pity_limit=4,
-            large_pity_progress=80, large_pity_limit=80,
-            six_stars=(gacha_module.SixStarEvent(
-                "武器", "武器池", "武器", 1, interval=40, pool_position=80,
-                pity_labels=("小保底", "大保底", "歪"),
-            ),),
-        )
-
-        self.assertIn('style="width:50.0%"', draw_module._draw_gacha_pool(character))
-        weapon_html = draw_module._draw_gacha_pool(weapon)
-        self.assertNotIn("CURRENT", weapon_html)
-        self.assertIn('style="width:100.0%"', weapon_html)
-        self.assertIn("第80抽", weapon_html)
-        self.assertIn("小保底", weapon_html)
-        self.assertIn("大保底", weapon_html)
-        self.assertIn('<span class="pity-hit pity-hit-guarantee pity-hit-small">小保底</span>', weapon_html)
-        self.assertIn('<span class="pity-hit pity-hit-guarantee pity-hit-large">大保底</span>', weapon_html)
-        self.assertIn('<span class="pity-hit pity-hit-miss">歪</span>', weapon_html)
-        self.assertIn('<b>40 抽</b><div class="pity-hits">', weapon_html)
-        self.assertIn("距大保底", weapon_html)
-        self.assertIn("已触发", weapon_html)
-
-    def assert_grayscale_png(self, content: bytes, *, minimum_height: int = 400):
-        image = Image.open(BytesIO(content)).convert("RGB")
-        self.assertGreater(image.width, 1000)
-        self.assertGreater(image.height, minimum_height)
-        extrema = image.getextrema()
-        self.assertEqual(extrema[0], extrema[1])
-        self.assertEqual(extrema[1], extrema[2])
-
-    async def test_attendance_card_shows_monthly_count_when_available(self):
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    nickname="测试角色",
-                    uid="****1234",
-                    server_name="测试服务器",
-                    status="success",
-                    message="签到成功",
-                    monthly_count=12,
-                ),
-                models_module.AttendanceRoleView(
-                    nickname="失败角色",
-                    uid="****5678",
-                    server_name="测试服务器",
-                    status="failed",
-                    message="签到失败",
-                ),
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-
-        with mock.patch.object(draw_module, "_draw_neutral_card", renderer):
-            await draw_module.draw_attendance_card(view)
-
-        body = renderer.await_args.args[1]
-        self.assertEqual(body.count("当月累签"), 1)
-        self.assertIn("12 天", body)
-        self.assertNotIn("None 天", body)
-
-    async def test_attendance_card_labels_status_and_state_copy(self):
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView("成功", "****0001", "官服", "success", "签到成功"),
-                models_module.AttendanceRoleView("已签", "****0002", "官服", "already", "今日已签到"),
-                models_module.AttendanceRoleView("失败", "****0003", "官服", "failed", "森空岛凭据已失效"),
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-
-        with mock.patch.object(draw_module, "_draw_neutral_card", renderer):
-            await draw_module.draw_attendance_card(view)
-
-        body = renderer.await_args.args[1]
-        self.assertIn("<b>签到成功</b>", body)
-        self.assertIn("<b>今日已签到</b>", body)
-        self.assertIn("<b>签到失败</b>", body)
-        self.assertIn("今日已签到，无需重复签到", body)
-        self.assertIn("森空岛凭据已失效", body)
-        # 只有成功且无奖励的那一行写“无奖励明细”，失败行显示原因。
-        self.assertEqual(body.count("无奖励明细"), 1)
-
-    async def test_attendance_card_shows_diamond_milestone_progress(self):
-        icon_url = "data:image/png;base64,AA=="
-        milestones = [
-            models_module.AttendanceMilestoneView(day, count, icon_url)
-            for day, count in ((4, 80), (12, 80), (20, 100))
-        ]
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    "进行中", "****1234", "测试服务器", "success", "签到成功",
-                    monthly_count=12, calendar_days=30, milestones=milestones,
-                ),
-                models_module.AttendanceRoleView(
-                    "已领完", "****5678", "测试服务器", "already", "今日已签到",
-                    monthly_count=21, calendar_days=30, milestones=milestones,
-                ),
-                models_module.AttendanceRoleView(
-                    "失败", "****9012", "测试服务器", "failed", "签到失败",
-                    calendar_days=30, milestones=milestones,
-                ),
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-        image_urls = mock.AsyncMock(return_value={icon_url: icon_url})
-
-        with (
-            mock.patch.object(draw_module, "_image_data_urls", image_urls),
-            mock.patch.object(draw_module, "_draw_neutral_card", renderer),
-        ):
-            await draw_module.draw_attendance_card(view)
-
-        image_urls.assert_awaited_once_with((icon_url,))
-        body = renderer.await_args.args[1]
-        self.assertEqual(body.count('class="attendance-milestones"'), 2)
-        self.assertIn("160<small>/ 260</small>", body)
-        self.assertIn("下一档 第 20 天 × 100", body)
-        self.assertIn("还需签到 8 天", body)
-        self.assertIn("260<small>/ 260</small>", body)
-        self.assertIn("已全部领取", body)
-        self.assertEqual(body.count('class="milestone-cell done'), 12 + 21)
-
-    async def test_attendance_card_embeds_reward_icon(self):
-        icon_url = "data:image/png;base64,AA=="
-        view = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    nickname="测试角色",
-                    uid="****1234",
-                    server_name="测试服务器",
-                    status="success",
-                    message="签到成功",
-                    rewards=[models_module.AttendanceRewardView("嵌晶玉", 2, icon_url)],
-                )
-            ],
-        )
-        renderer = mock.AsyncMock(return_value=b"png")
-        image_urls = mock.AsyncMock(return_value={icon_url: icon_url})
-
-        with (
-            mock.patch.object(draw_module, "_image_data_urls", image_urls),
-            mock.patch.object(draw_module, "_draw_neutral_card", renderer),
-        ):
-            await draw_module.draw_attendance_card(view)
-
-        image_urls.assert_awaited_once_with((icon_url,))
-        body = renderer.await_args.args[1]
-        self.assertIn('class="attendance-reward-icon"', body)
-        self.assertIn(f'src="{icon_url}"', body)
-        self.assertIn("嵌晶玉", body)
-
-    async def test_attendance_card_has_archive_accent_and_analysis_card_stays_grayscale(self):
-        attendance = models_module.AttendanceCardView(
-            roles=[
-                models_module.AttendanceRoleView(
-                    nickname="测试角色",
-                    uid="****1234",
-                    server_name="测试服务器",
-                    status="success",
-                    message="签到成功",
-                    rewards=[models_module.AttendanceRewardView("奖励", 2)],
-                )
-            ],
-            generated_at="2026-07-22 10:00",
-        )
-        role = store_module.EndfieldRole(1, 1, "qq", "binding", "role", "server", "测试角色", "测试服务器", True)
-        analysis = gacha_module.GachaAnalysis(
-            role=role,
-            total=12,
-            rarity_counts={6: 1, 5: 3, 4: 8},
-            pools=(gacha_module.PoolAnalysis("pool", "联合寻访", "角色", 12, 4),),
-            six_stars=(gacha_module.SixStarEvent("六星角色", "联合寻访", "角色", 1_753_156_800),),
-            intervals=(),
-            average_interval=None,
-            last_sync_at=1_753_156_800,
-            complete=True,
-            errors=(),
-        )
-        image = Image.open(BytesIO(await draw_module.draw_attendance_card(attendance))).convert("RGB")
-        self.assertGreater(image.width, 1000)
-        self.assertIsNotNone(ImageChops.difference(image.getchannel("R"), image.getchannel("B")).getbbox())
-        self.assert_grayscale_png(await draw_module.draw_gacha_analysis_card(analysis, uid="****1234"), minimum_height=700)
-
-    async def test_history_card_is_grayscale_and_handles_twenty_rows(self):
-        view = models_module.GachaHistoryView(
-            nickname="很长的终末地角色昵称用于布局测试",
-            uid="****1234",
-            server_name="测试服务器",
-            page=1,
-            total_pages=1,
-            total=20,
-            items=[
-                models_module.GachaHistoryItemView(
-                    time="2026-07-22 10:00",
-                    pool_name="联合寻访卡池名称",
-                    item_name=f"测试角色或武器名称 {index}",
-                    rarity=6 if index % 7 == 0 else 5,
-                    item_type="角色" if index % 2 else "武器",
-                )
-                for index in range(20)
-            ],
-        )
-        content = await draw_module.draw_gacha_history_card(view)
-        self.assert_grayscale_png(content, minimum_height=1000)
 
 
 if __name__ == "__main__":

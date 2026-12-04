@@ -4,7 +4,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from ..models import LiveObservation, TargetInfo, KIND_LIVE
+from ..models import LiveObservation
 
 
 BATCH_URL = "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids"
@@ -102,19 +102,4 @@ def live_observation_from_room(room: dict[str, Any], uid: str, *, now: int) -> L
         started_at=live_start_timestamp(room, now),
         uname=str(room.get("uname") or ""),
         face=str(room.get("face") or ""),
-    )
-
-
-def target_from_room(room: dict[str, Any], uid: str, *, now: int) -> TargetInfo:
-    observation = live_observation_from_room(room, uid, now=now)
-    return TargetInfo(
-        KIND_LIVE,
-        uid,
-        name=observation.uname or uid,
-        room_id=observation.room_id,
-        is_live=observation.is_live,
-        last_title=observation.title,
-        last_cover=observation.cover,
-        live_started_at=observation.started_at,
-        live_last_seen_at=now if observation.is_live else 0,
     )

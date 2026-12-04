@@ -34,9 +34,6 @@ class Plugin_Data:
             encoding="utf-8",
         )
 
-    def load_plugin_data(self) -> dict:
-        return self._store.all()
-
     def save_plugin_data(self):
         self._store._data = dict(self.plugin_data)
         self._store._save()

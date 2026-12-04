@@ -7,16 +7,16 @@ refreshing and listing, plus the chat link preview. Polling lives in
 
 from __future__ import annotations
 
-from typing import Iterable
-
+from arclet.entari import Text
 from loguru import logger
 
+from otae_bot.infrastructure.rendering.afterglow import RenderError
 from otae_bot.messaging.media import png
 
 from .api import BiliAPIError, BiliApi
-from .draw import draw_bili_card
 from .models import BiliCard, KIND_DYNAMIC, KIND_LIVE, KIND_VIDEO, SUPPORTED_KINDS, TargetInfo
 from .refs import parse_target_ref
+from .rendering import card_text, draw_bili_card
 from .store import BiliStore
 
 
@@ -229,9 +229,9 @@ class BiliService:
         return await self.client.card_for_link(parsed)
 
     async def card_to_segment(self, card: BiliCard):
-        return png(await draw_bili_card(card))
-
-
-def kind_names(kinds: Iterable[str]) -> list[str]:
-    service = {KIND_LIVE: "直播", KIND_VIDEO: "视频", KIND_DYNAMIC: "动态"}
-    return [service.get(kind, kind) for kind in kinds]
+        """The card as an image; plain text when the render-server cannot draw it."""
+        try:
+            return png(await draw_bili_card(card))
+        except RenderError as exc:
+            logger.warning(f"[bilibilibot] link preview card not rendered ({exc}); replying with text")
+            return Text(card_text(card))

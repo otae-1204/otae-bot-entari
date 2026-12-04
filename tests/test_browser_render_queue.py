@@ -29,7 +29,7 @@ class Recorder:
         self.active = 0
         self.max_active = 0
 
-    async def screenshot(self, page, context, web_url, *_args):
+    async def screenshot(self, page, web_url, *_args):
         self.started.append(web_url)
         self.active += 1
         self.max_active = max(self.max_active, self.active)

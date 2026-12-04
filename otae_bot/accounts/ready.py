@@ -18,7 +18,7 @@ def on_ready(func: Callable[..., Any]):
             return None
         if event.status not in {LoginStatus.ONLINE, LoginStatus.CONNECT, LoginStatus.RECONNECT}:
             return None
-        runtime.set_account(event.account, event.status)
+        runtime.set_account(event.account)
         # Several plugins register on_ready; the registry lists each login's groups once.
         runtime.schedule_guild_refresh(event.account)
         result = func(event.account) if _takes_one_arg(func) else func()

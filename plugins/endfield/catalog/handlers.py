@@ -384,6 +384,8 @@ async def _resolve_candidates_from_sources(
             errors.append(exc)
             logger.warning(f"[endfield] {source_label(source)} resolver failed for {kind} {query}: {exc}")
             continue
+        except ExitState:
+            raise
         except Exception as exc:
             logger.warning(f"[endfield] {source_label(source)} resolver failed for {kind} {query}: {exc}")
             continue
@@ -453,12 +455,18 @@ async def _render_encyclopedia(
 
 
 async def _render_archive_entry(key: str, source: str = "") -> bytes | None:
-    """档案条目卡：只读 archive_store 的当前快照，不开 AkeSnapshot。"""
+    """档案条目卡：目录信息取 archive_store 的当前快照；正文另开 AkeSnapshot 从 RichContentTable 取，
+    取不到时照样出只有目录信息的卡。"""
     del source
     view = archive_store.load_current_view()
     if view is None:
         raise _CardNotFound
     entry = encyclopedia_archives.entry_view(view, key)
+    try:
+        async with query_snapshot() as data:
+            entry = await encyclopedia_archives.with_content(data, entry)
+    except AkeDataIncomplete as exc:
+        logger.info(f"[endfield] archive entry body unavailable key={key}: {exc}")
     return await encyclopedia_draw.draw_archive_entry_card(entry)
 
 
@@ -701,6 +709,8 @@ async def _resolve_operator_candidates_fz(query: str) -> list[EndfieldCandidate]
     professions: dict[str, str] = {}
     try:
         catalog = build_fz_operator_catalog_view(await client.fz_article_by_title("干员"))
+    except ExitState:
+        raise
     except Exception:
         catalog = None
     if catalog is not None:
