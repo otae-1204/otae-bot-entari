@@ -189,9 +189,13 @@ class AccountDetailArtTests(unittest.TestCase):
 
             return Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).size
 
-        self.assertEqual(size(card.skill_icon_src(png_bytes(), "#ec654d", False)), (112, 112))
-        self.assertEqual(size(card.cover_src(png_bytes((300, 200)), 72)), (144, 144))
-        self.assertEqual(size(card.contain_src(png_bytes((300, 200)), 56)), (112, 112))
+        # A large card: baked at 1.5x like its render (56 → 84, 72 → 108).
+        self.assertEqual(card.PIXEL_RATIO, 1.5)
+        self.assertEqual(size(card.skill_icon_src(png_bytes(), "#ec654d", False)), (84, 84))
+        self.assertEqual(size(card.cover_src(png_bytes((300, 200)), 72, card.PIXEL_RATIO)), (108, 108))
+        self.assertEqual(size(card.contain_src(png_bytes((300, 200)), 56, card.PIXEL_RATIO)), (84, 84))
+        # The small cards sharing the helpers (account base) keep 2x.
+        self.assertEqual(size(card.cover_src(png_bytes((300, 200)), 72, 2)), (144, 144))
 
 
 class AccountDetailPaginationTests(unittest.IsolatedAsyncioTestCase):
@@ -262,7 +266,8 @@ class AccountDetailWiringTests(unittest.TestCase):
         with mock.patch.object(card.ef, "render", render):
             png = asyncio.run(card.render_account_detail(view(), card.DetailArt()))
         self.assertEqual(png, b"png")
-        self.assertEqual(render.await_args.kwargs, {"width": 1600, "padding": 30, "label": "account-detail"})
+        self.assertEqual(render.await_args.kwargs,
+                         {"width": 1600, "padding": 30, "pixel_ratio": 1.5, "label": "account-detail"})
 
 
 if __name__ == "__main__":

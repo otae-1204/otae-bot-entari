@@ -48,6 +48,8 @@ from . import shell as ef
 
 WIDTH = 1600
 PADDING = 30
+#: A large card (tall, five images a row): rendered and its images baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 SCALE = ef.header_scale(WIDTH)
 MAX_POTENTIAL_LEVEL = 5
 
@@ -181,19 +183,19 @@ def _open(content: bytes):
 
 
 @lru_cache(maxsize=256)
-def cover_src(content: bytes, size: int) -> str:
-    """``object-fit: cover`` into a ``size`` logical square, at 2x."""
+def cover_src(content: bytes, size: int, pixel_ratio: float) -> str:
+    """``object-fit: cover`` into a ``size`` logical square, at the card's ``pixel_ratio``."""
     from PIL import ImageOps
 
-    pixels = size * ef.PIXEL_RATIO
+    pixels = ef.device_px(size, pixel_ratio)
     return _png(ImageOps.fit(_open(content), (pixels, pixels), method=3))
 
 
-def _contained(content: bytes, size: int):
-    """``object-fit: contain`` into a ``size`` logical square, at 2x, centred."""
+def _contained(content: bytes, size: int, pixel_ratio: float):
+    """``object-fit: contain`` into a ``size`` logical square, at ``pixel_ratio``, centred."""
     from PIL import Image
 
-    pixels = size * ef.PIXEL_RATIO
+    pixels = ef.device_px(size, pixel_ratio)
     image = _open(content)
     scale = min(pixels / image.width, pixels / image.height)
     image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS)
@@ -203,8 +205,8 @@ def _contained(content: bytes, size: int):
 
 
 @lru_cache(maxsize=512)
-def contain_src(content: bytes, size: int) -> str:
-    return _png(_contained(content, size))
+def contain_src(content: bytes, size: int, pixel_ratio: float) -> str:
+    return _png(_contained(content, size, pixel_ratio))
 
 
 def _rgb(color: str) -> tuple[int, int, int]:
@@ -214,10 +216,10 @@ def _rgb(color: str) -> tuple[int, int, int]:
 
 @lru_cache(maxsize=16)
 def element_icon_src(content: bytes, color: str) -> str:
-    """``.elem-ico``: ``background: <colour>; mask: <glyph> center / contain``, 25px (50 at 2x)."""
+    """``.elem-ico``: ``background: <colour>; mask: <glyph> center / contain``, 25px."""
     from PIL import Image
 
-    glyph = _contained(content, 25)
+    glyph = _contained(content, 25, PIXEL_RATIO)
     tinted = Image.new("RGBA", glyph.size, (*_rgb(color), 0))
     tinted.putalpha(glyph.getchannel("A"))
     return _png(tinted)
@@ -226,8 +228,8 @@ def element_icon_src(content: bytes, color: str) -> str:
 #: ``.account-skill-icon``: 54px circle, 3px white border (96 %) over #4a4f55, ``0 0 0 1px var(--line)`` outside,
 #: ``inset 0 0 10px rgba(0,0,0,.22)``; ``::before`` paints the damage colour from 120° to 240° (the whole disc
 #: for an ultimate) over the inset shadow; the icon, 88 % of the 48px inside, carries
-#: ``drop-shadow(0 1px 2px rgba(0,0,0,.28))``. Baked 56px wide (the outer line included) at 2x.
-_SKILL_SUPER = 8  # pixels per logical pixel while drawing (2x output, 4x supersampling)
+#: ``drop-shadow(0 1px 2px rgba(0,0,0,.28))``. Baked 56px wide (the outer line included) at ``PIXEL_RATIO``.
+_SKILL_SUPER = 8  # pixels per logical pixel while drawing (supersampled, then resized to PIXEL_RATIO)
 
 
 @lru_cache(maxsize=512)
@@ -278,7 +280,7 @@ def skill_icon_src(content: bytes | None, color: str, ultimate: bool) -> str:
         both.alpha_composite(layer)
         both.putalpha(ImageChops.multiply(both.getchannel("A"), inner))
         image.alpha_composite(both)
-    out = size // k * ef.PIXEL_RATIO
+    out = ef.device_px(size // k, PIXEL_RATIO)
     return _png(image.resize((out, out), Image.LANCZOS))
 
 
@@ -305,11 +307,11 @@ def prepare_art(view: AccountDetailView, contents: dict[str, bytes]) -> DetailAr
 
     avatar = _content(contents, view.avatar_url)
     if avatar:
-        art.avatar = bake("avatar", partial(cover_src, avatar, round(96 * SCALE)))
+        art.avatar = bake("avatar", partial(cover_src, avatar, round(96 * SCALE), PIXEL_RATIO))
     for operator in view.operators:
         portrait = _content(contents, operator.portrait_url)
         if portrait:
-            put(art.portraits, operator.portrait_url, "portrait", partial(cover_src, portrait, PORTRAIT))
+            put(art.portraits, operator.portrait_url, "portrait", partial(cover_src, portrait, PORTRAIT, PIXEL_RATIO))
         glyph = next((content for url in element_icon_urls(operator.element)
                       if (content := _content(contents, url))), None)
         if operator.element and glyph:
@@ -321,7 +323,7 @@ def prepare_art(view: AccountDetailView, contents: dict[str, bytes]) -> DetailAr
         for url, size in icons:
             content = _content(contents, url)
             if content:
-                put(art.icons, url, "icon", partial(contain_src, content, size))
+                put(art.icons, url, "icon", partial(contain_src, content, size, PIXEL_RATIO))
         for skill in operator.skills:
             key = (skill.icon_url, skill_color(skill), skill.is_ultimate)
             put(art.skills, key, "skill", partial(skill_icon_src, _content(contents, skill.icon_url), *key[1:]))
@@ -598,7 +600,7 @@ async def load_art(view: AccountDetailView) -> DetailArt:
 async def render_account_detail(view: AccountDetailView, art: DetailArt) -> bytes:
     # The first build bakes the header watermark with Pillow (cached afterwards).
     document = await asyncio.to_thread(account_detail_document, view, art)
-    return await ef.render(document, width=WIDTH, padding=PADDING, label="account-detail")
+    return await ef.render(document, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO, label="account-detail")
 
 
 def is_too_large(error: BaseException) -> bool:

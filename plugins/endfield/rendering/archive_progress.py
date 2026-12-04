@@ -136,7 +136,7 @@ def archive_progress_document(view: ArchiveProgressView, *, page_icons: dict[str
 
 
 def _build(view: ArchiveProgressView, downloaded: dict[str, str]):
-    return archive_progress_document(view, page_icons=ac.page_icons(downloaded))
+    return archive_progress_document(view, page_icons=ac.page_icons(downloaded, ef.PIXEL_RATIO))
 
 
 async def draw_archive_progress_card(view: ArchiveProgressView) -> tuple[bytes, ...]:

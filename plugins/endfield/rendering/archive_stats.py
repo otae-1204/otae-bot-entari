@@ -21,6 +21,8 @@ from . import archive_common as ac
 from . import shell as ef
 
 SOURCE_NOTE = "数据来源 AKEData"
+#: A large card (up to 24 item arts on the page): rendered and its art baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 #: 仅限制图片预览，不影响全库计数或版本差集。跨分类轮流选取，避免小分类被截掉。
 PREVIEW_LIMIT = 24
 GRID_COLUMNS = 6
@@ -183,15 +185,15 @@ def _art(image, width: float) -> str:
     art box and its rounded top corners; a ``width`` × 148 PNG at device resolution."""
     from PIL import Image, ImageChops, ImageFilter
 
-    ratio = ef.PIXEL_RATIO
-    size = (round(width * ratio), ART_HEIGHT * ratio)
+    ratio = PIXEL_RATIO
+    size = (ef.device_px(width, ratio), ef.device_px(ART_HEIGHT, ratio))
     x, y, drawn_width, drawn_height = (value * ratio for value in _art_box(width, image.width, image.height))
     scaled = image.resize((max(1, round(drawn_width)), max(1, round(drawn_height))), Image.LANCZOS)
     origin = (round(x), round(y))
     canvas = Image.new("RGBA", size, (0, 0, 0, 0))
     shadow_alpha = Image.new("L", size, 0)
     shadow_alpha.paste(scaled.getchannel("A").point(lambda value: round(value * SHADOW_ALPHA)),
-                       (origin[0] + SHADOW_OFFSET[0] * ratio, origin[1] + SHADOW_OFFSET[1] * ratio))
+                       (origin[0] + round(SHADOW_OFFSET[0] * ratio), origin[1] + round(SHADOW_OFFSET[1] * ratio)))
     # CSS blur radius 3px is a Gaussian of standard deviation 1.5px.
     shadow_alpha = shadow_alpha.filter(ImageFilter.GaussianBlur(SHADOW_BLUR * ratio / 2))
     shadow = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -200,7 +202,7 @@ def _art(image, width: float) -> str:
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
     layer.paste(scaled, origin)
     canvas.alpha_composite(layer)
-    canvas.putalpha(ImageChops.multiply(canvas.getchannel("A"), _rounded_top_mask(size, TILE_RADIUS * ratio)))
+    canvas.putalpha(ImageChops.multiply(canvas.getchannel("A"), _rounded_top_mask(size, round(TILE_RADIUS * ratio))))
     return ac.png_uri(canvas)
 
 
@@ -371,7 +373,7 @@ def archive_stats_document(view: ArchiveDiffView, items: list[ArchiveItemView] |
 
 
 def _build(view: ArchiveDiffView, items: list[ArchiveItemView], downloaded: dict[str, str]):
-    return archive_stats_document(view, items, page_icons=ac.page_icons(downloaded),
+    return archive_stats_document(view, items, page_icons=ac.page_icons(downloaded, PIXEL_RATIO),
                                   arts=item_arts(downloaded, sections(items, view.new_items)))
 
 
@@ -381,7 +383,7 @@ async def draw_archive_stats_card(view: ArchiveDiffView) -> tuple[bytes, ...]:
     downloaded = await ac.download([*(item.icon_url for item in items if item.icon_url), *ac.page_icon_urls()])
     # Scales the images and bakes the header watermark the first time (cached afterwards).
     document = await asyncio.to_thread(_build, view, items, downloaded)
-    return (await ef.render(document, label="archive-stats"),)
+    return (await ef.render(document, pixel_ratio=PIXEL_RATIO, label="archive-stats"),)
 
 
 __all__ = [

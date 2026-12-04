@@ -43,6 +43,7 @@ from .operator_catalog import (
     GAP,
     NEW_LINE,
     PADDING,
+    PIXEL_RATIO,
     RARITY_COLORS,
     WIDTH,
     _new_tab,
@@ -149,7 +150,7 @@ def _tile(content: bytes | None, side: int, padding: tuple[int, int, int, int], 
     along the bottom; ``new`` = "tab" / "small" draws the 「NEW」 tab (11px / 10px)."""
     from PIL import Image, ImageChops, ImageDraw
 
-    k = ef.PIXEL_RATIO
+    k = ef.PIXEL_RATIO  # drawn on the 2x grid, resampled to the card's PIXEL_RATIO
     pixels = side * k
     outer = cc._rounded_mask((pixels, pixels), radius * k)
     inner = cc._rounded_mask((pixels, pixels), radius * k, inset=k)
@@ -176,7 +177,7 @@ def _tile(content: bytes | None, side: int, padding: tuple[int, int, int, int], 
         face.alpha_composite(_new_tab(k, 10, (1, 5, 2, 4), 6, 0.02), (0, 0))
     face.putalpha(ImageChops.multiply(face.getchannel("A"), inner))
     result.alpha_composite(face)
-    return cc._encode(result)
+    return cc._encode(ef.rescaled(result, PIXEL_RATIO))
 
 
 def tile(item: EquipmentCatalogItemView, art: cc.ChallengeArt, side: int, padding: tuple[int, int, int, int],
@@ -321,7 +322,7 @@ def overview_blocks(view: EquipmentCatalogView, art: cc.ChallengeArt) -> list[An
 def attribute_chip(attribute, new: bool, show_role: bool):
     """``.attr-chip``: a 26px chip on --block-2 (on a new card #eef1f4) with the 20px icon; with a role, 「主」 /
     「副」 white Bold on #3a4047 before it and the chip tinted (主 #dce6f2, 副 #eae5d8)."""
-    icon = attr_icons(attribute.label, 20, alpha=0.62)
+    icon = attr_icons(attribute.label, 20, alpha=0.62, pixel_ratio=PIXEL_RATIO)
     if icon is None:
         icon = text(attribute.label[:2], 14, weight=700, color="text2", wrap=False)
     role = ROLE_BADGES.get(attribute.role) if show_role else None
@@ -394,7 +395,8 @@ async def draw_equipment_catalog_card(view: EquipmentCatalogView) -> bytes:
     started = perf_counter()
     art = await cc.load_art(image_urls(view))
     document = await asyncio.to_thread(equipment_catalog_document, view, art)
-    image = await ef.render(document, width=WIDTH, padding=PADDING, label="equipment_catalog")
+    image = await ef.render(document, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO,
+                            label="equipment_catalog")
     logger.info(f"[endfield] draw kind=equipment_catalog total={perf_counter() - started:.3f}s")
     return image
 

@@ -86,7 +86,8 @@ async def render_case(catalog, name: str, output: Path) -> dict:
     document = card.equipment_catalog_document(view, art)
     built = perf_counter() - started
     tick = perf_counter()
-    png = await card.ef.render(document, width=card.WIDTH, padding=card.PADDING, label=f"preview {name}")
+    png = await card.ef.render(document, width=card.WIDTH, padding=card.PADDING, pixel_ratio=card.PIXEL_RATIO,
+                               label=f"preview {name}")
     (output / f"{name}.png").write_bytes(png)
     return {"title": title, "revision": view.source_version, "build_s": round(built, 3), "file": f"{name}.png",
             "size": list(_png_size(png)), "pngBytes": len(png), "render_s": round(perf_counter() - tick, 3),

@@ -49,7 +49,9 @@ bot 启动时 `GET /health` 探活一次：通了记 INFO（后端、是否预�
 
 ## Windows 部署
 
-前提：Node ≥ 24.4.1，pnpm。
+前提：Node ≥ 24.4.1，pnpm。脚本先在 PATH 里找 `node`，找不到再试 `%ProgramFiles%\nodejs`、
+`%LOCALAPPDATA%\Programs\nodejs`、nvm 的 `%NVM_SYMLINK%` 和 `C:\Services\node`；都不在时给
+`render-server.ps1` / `render-server-task.ps1` 加 `-Node <node.exe 的完整路径>`。
 
 1. **构建 render-server**：在 otae-bot 同级目录放一份 Afterglow-Frame（默认找 `..\Afterglow-Frame`，
    其他位置用 `-Upstream` 指定），切到与 `vendor/wheels` 里 SDK 相同的提交（wheel 版本号 `+g` 后面那段）：

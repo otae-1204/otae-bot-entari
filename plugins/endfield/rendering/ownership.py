@@ -48,6 +48,8 @@ from .account_detail import cover_src
 
 WIDTH = 1600
 PADDING = 30
+#: A large card (paginated, an avatar per operator): rendered and its images baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 SCALE = ef.header_scale(WIDTH)
 #: ``.x-panel`` content width: 1600 - 2 × 30 page - 2 × 28 panel padding.
 PANEL_INNER = WIDTH - 2 * PADDING - 2 * 28
@@ -336,14 +338,14 @@ def image_urls(report: OwnershipStatsReport) -> list[str]:
 
 
 def prepare_art(contents: dict[str, bytes]) -> OwnershipArt:
-    """Avatar bytes by URL → 44px covers at 2x (Pillow work: run it off the event loop). A missing or unreadable
-    image leaves the initial in its frame."""
+    """Avatar bytes by URL → 44px covers at ``PIXEL_RATIO`` (Pillow work: run it off the event loop). A missing
+    or unreadable image leaves the initial in its frame."""
     art = OwnershipArt()
     for url, content in contents.items():
         if not content or sniff_image_type(content) in (None, "image/svg+xml"):
             continue
         try:
-            art.avatars[url] = cover_src(content, AVATAR_SIZE)
+            art.avatars[url] = cover_src(content, AVATAR_SIZE, PIXEL_RATIO)
         except (OSError, ValueError) as error:  # Pillow: truncated or unreadable image
             logger.debug(f"[endfield] ownership avatar skipped: {error}")
     return art
@@ -809,7 +811,8 @@ async def render_ownership_pages(report: OwnershipStatsReport, art: OwnershipArt
     """Every page, rendered at once. Building measures label widths and bakes the watermark with Pillow."""
     docs = await asyncio.to_thread(documents, report, art)
     return await render_pages([
-        (lambda doc=doc, index=index: ef.render(doc, width=WIDTH, padding=PADDING, label=f"ownership-{index}"))
+        (lambda doc=doc, index=index: ef.render(doc, width=WIDTH, padding=PADDING,
+                                                                 pixel_ratio=PIXEL_RATIO, label=f"ownership-{index}"))
         for index, doc in enumerate(docs, start=1)
     ])
 

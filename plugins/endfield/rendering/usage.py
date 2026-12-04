@@ -48,6 +48,8 @@ from .account_detail import RARITY_COLORS, cover_src
 WIDTH = 1080
 WIDE = 1600
 PADDING = 30
+#: A large card (dozens of operator avatars, the overview paginated): rendered and its images baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 NARROW_MAX_STAGES = 5
 #: Stages on one overview page; more go on further pages with the same operators.
 MAX_STAGES_PER_PAGE = 9
@@ -282,14 +284,14 @@ def _urls(operators: Sequence[UsageOperator], teams: Sequence[UsageTeam]) -> lis
 
 
 def prepare_art(contents: dict[str, bytes], size: int) -> UsageArt:
-    """Avatar bytes by URL → ``size`` px covers at 2x (Pillow work: run it off the event loop). A missing or
-    unreadable image leaves the initial in its frame."""
+    """Avatar bytes by URL → ``size`` px covers at ``PIXEL_RATIO`` (Pillow work: run it off the event loop). A
+    missing or unreadable image leaves the initial in its frame."""
     art = UsageArt()
     for url, content in contents.items():
         if not content or sniff_image_type(content) in (None, "image/svg+xml"):
             continue
         try:
-            art.avatars[url] = cover_src(content, size)
+            art.avatars[url] = cover_src(content, size, PIXEL_RATIO)
         except (OSError, ValueError) as error:  # Pillow: truncated or unreadable image
             logger.debug(f"[endfield] usage avatar skipped: {error}")
     return art
@@ -781,19 +783,20 @@ async def load_art(urls: Sequence[str], size: int) -> UsageArt:
 
 async def render_stage(report: UsageStageReport, art: UsageArt) -> tuple[bytes, ...]:
     document = await asyncio.to_thread(stage_document, report, art)
-    return (await ef.render(document, width=WIDTH, padding=PADDING, label="usage-stage"),)
+    return (await ef.render(document, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO, label="usage-stage"),)
 
 
 async def render_history(report: UsageHistoryReport, art: UsageArt) -> tuple[bytes, ...]:
     document = await asyncio.to_thread(history_document, report, art)
-    return (await ef.render(document, width=WIDTH, padding=PADDING, label="usage-history"),)
+    return (await ef.render(document, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO,
+                           label="usage-history"),)
 
 
 async def render_overview(report: UsageOverviewReport, art: UsageArt) -> tuple[bytes, ...]:
     docs = await asyncio.to_thread(overview_documents, report, art)
     return await render_pages([
         (lambda doc=doc, width=width, index=index:
-         ef.render(doc, width=width, padding=PADDING, label=f"usage-overview-{index}"))
+         ef.render(doc, width=width, padding=PADDING, pixel_ratio=PIXEL_RATIO, label=f"usage-overview-{index}"))
         for index, (doc, width) in enumerate(docs, start=1)
     ])
 

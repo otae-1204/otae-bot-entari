@@ -39,6 +39,9 @@ from .stage_common import MEDIUM, text
 
 WIDTH = 1600
 PADDING = 32
+#: The catalogs (operators, weapons, equipment) are large cards (an image per entry, up to ~3300 tall): rendered
+#: and their images baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 GAP = 18
 PANEL_PAD = (20, 26, 22, 26)
 INNER = WIDTH - 2 * PADDING - PANEL_PAD[1] - PANEL_PAD[3]          # 1484
@@ -107,7 +110,8 @@ def first(art: cc.ChallengeArt, urls: Sequence[str]) -> bytes | None:
 @lru_cache(maxsize=4)
 def star_src(size: int = STAR) -> str:
     """``.star-ico``: ``size`` px, ``drop-shadow(0 1px 1.5px rgba(23,27,31,.38))``, ``STAR_PAD`` round it."""
-    return cc._shadowed((IMAGE_DIR / "rarity-star.png").read_bytes(), size, 1, 1.5, 0.38, (23, 27, 31), STAR_PAD)
+    return cc._shadowed((IMAGE_DIR / "rarity-star.png").read_bytes(), size, 1, 1.5, 0.38, (23, 27, 31), STAR_PAD,
+                        PIXEL_RATIO)
 
 
 def stars(count: int, size: int = STAR):
@@ -157,7 +161,7 @@ def _avatar(content: bytes | None, rarity_color: str, new: bool) -> str:
     line along the bottom; with ``new`` the 「NEW」 tab in the top-left corner."""
     from PIL import Image, ImageChops, ImageDraw
 
-    k = ef.PIXEL_RATIO
+    k = ef.PIXEL_RATIO  # drawn on the 2x grid, resampled to the card's PIXEL_RATIO
     side = AVATAR * k
     outer = cc._rounded_mask((side, side), 10 * k)
     inner = cc._rounded_mask((side, side), 10 * k, inset=k)
@@ -172,7 +176,7 @@ def _avatar(content: bytes | None, rarity_color: str, new: bool) -> str:
         face.alpha_composite(_new_tab(k), (0, 0))
     face.putalpha(ImageChops.multiply(face.getchannel("A"), inner))
     result.alpha_composite(face)
-    return cc._encode(result)
+    return cc._encode(ef.rescaled(result, PIXEL_RATIO))
 
 
 def avatar(item: OperatorCatalogItemView, art: cc.ChallengeArt):
@@ -192,7 +196,7 @@ def _emblem(content: bytes | None, color: str) -> str:
     centred."""
     from PIL import Image, ImageChops
 
-    k = ef.PIXEL_RATIO
+    k = ef.PIXEL_RATIO  # drawn on the 2x grid, resampled to the card's PIXEL_RATIO
     side = EMBLEM * k
     rgb = tuple(int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
     result = Image.new("RGBA", (side, side), rgb + (255,))
@@ -207,7 +211,7 @@ def _emblem(content: bytes | None, color: str) -> str:
         layer.alpha_composite(glyph, (offset, offset))
         layer.putalpha(ImageChops.multiply(layer.getchannel("A"), result.getchannel("A")))
         result.alpha_composite(layer)
-    return cc._encode(result)
+    return cc._encode(ef.rescaled(result, PIXEL_RATIO))
 
 
 def emblem(element: OperatorCatalogElementView, art: cc.ChallengeArt):
@@ -225,11 +229,11 @@ def _profession_icon(content: bytes) -> str:
     """``.m-ico``: 16, ``brightness(0) opacity(.54)``."""
     from PIL import Image
 
-    k = ef.PIXEL_RATIO
+    k = ef.PIXEL_RATIO  # drawn on the 2x grid, resampled to the card's PIXEL_RATIO
     image = cc._contain(cc._open(content), 16 * k, 16 * k)
     result = Image.new("RGBA", image.size, (0, 0, 0, 0))
     result.putalpha(image.getchannel("A").point(lambda value: round(value * 0.54)))
-    return cc._encode(result)
+    return cc._encode(ef.rescaled(result, PIXEL_RATIO))
 
 
 def profession_icon(item: OperatorCatalogItemView, art: cc.ChallengeArt):
@@ -335,7 +339,8 @@ async def draw_operator_catalog_card(view: OperatorCatalogView) -> bytes:
     started = perf_counter()
     art = await cc.load_art(image_urls(view))
     document = await asyncio.to_thread(operator_catalog_document, view, art)
-    image = await ef.render(document, width=WIDTH, padding=PADDING, label="operator_catalog")
+    image = await ef.render(document, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO,
+                            label="operator_catalog")
     logger.info(f"[endfield] draw kind=operator_catalog total={perf_counter() - started:.3f}s")
     return image
 

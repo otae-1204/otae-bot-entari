@@ -138,12 +138,13 @@ def icon_files(label: str) -> tuple[str, ...]:
 
 
 @lru_cache(maxsize=128)
-def _attr_icon(filename: str, size: int, alpha: float, keep_colour: bool) -> str:
+def _attr_icon(filename: str, size: int, alpha: float, keep_colour: bool,
+               pixel_ratio: float = ef.PIXEL_RATIO) -> str:
     """An attribute icon as ``filter: brightness(0) opacity(alpha)`` (``keep_colour``: the icon's own colours at
-    ``alpha``), trimmed of its transparent margin and contained in ``size``."""
+    ``alpha``), trimmed of its transparent margin and contained in ``size``, at ``pixel_ratio``."""
     from PIL import Image
 
-    k = ef.PIXEL_RATIO
+    k = pixel_ratio
     source = cc._open((EQUIPMENT_ICONS / filename).read_bytes())
     box = source.getchannel("A").getbbox()
     source = source.crop(box) if box else source
@@ -210,7 +211,7 @@ def _inscribed_circle(polygon: list[tuple[float, float]], slit: float) -> tuple[
 
 
 @lru_cache(maxsize=32)
-def dual_badge(first: str, second: str, size: int, alpha: float) -> str:
+def dual_badge(first: str, second: str, size: int, alpha: float, pixel_ratio: float = ef.PIXEL_RATIO) -> str:
     """The template for a composite attribute's icon, from any two attribute icons: a solid tile chamfered at the
     top-left and bottom-right (the 主能力 / 副能力 glyphs' syntax), split by a slit along the other diagonal; each
     glyph is knocked out of its half, centred in the half's inscribed circle and sized to it. Drawn like
@@ -235,18 +236,20 @@ def dual_badge(first: str, second: str, size: int, alpha: float) -> str:
         layer = Image.new("L", (side, side), 0)
         layer.paste(mask, (round(x - mask.width / 2), round(y - mask.height / 2)))
         tile = ImageChops.subtract(tile, layer)
-    pixels = round(size * ef.PIXEL_RATIO)
+    pixels = ef.device_px(size, pixel_ratio)
     tile = tile.resize((pixels, pixels), Image.LANCZOS).point(lambda value: round(value * alpha))
     result = Image.new("RGBA", (pixels, pixels), (0, 0, 0, 0))
     result.putalpha(tile)
     return cc._encode(result)
 
 
-def attr_icons(label: str, size: int, *, alpha: float = 0.62, glyph: str = "#5f6870"):
-    """The icon of an attribute label (the composite ones: ``dual_badge``), or ``None`` without one."""
+def attr_icons(label: str, size: int, *, alpha: float = 0.62, glyph: str = "#5f6870",
+               pixel_ratio: float = ef.PIXEL_RATIO):
+    """The icon of an attribute label (the composite ones: ``dual_badge``) baked at ``pixel_ratio``, or ``None``
+    without one."""
     files = icon_files(label)
     if len(files) == 2 and all((EQUIPMENT_ICONS / name).is_file() for name in files):
-        return b.image(dual_badge(*files, size, alpha), alt="", fit="fill",
+        return b.image(dual_badge(*files, size, alpha, pixel_ratio), alt="", fit="fill",
                        style={"width": size, "height": size, "shrink": 0})
     if label in SQUARE_GLYPHS:
         src = svg_uri(f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
@@ -254,7 +257,7 @@ def attr_icons(label: str, size: int, *, alpha: float = 0.62, glyph: str = "#5f6
         return b.image(src, alt="", style={"width": size, "height": size, "shrink": 0})
     if len(files) != 1 or not (EQUIPMENT_ICONS / files[0]).is_file():
         return None
-    return b.image(_attr_icon(files[0], size, alpha, False), alt="", fit="fill",
+    return b.image(_attr_icon(files[0], size, alpha, False, pixel_ratio), alt="", fit="fill",
                    style={"width": size, "height": size, "shrink": 0})
 
 

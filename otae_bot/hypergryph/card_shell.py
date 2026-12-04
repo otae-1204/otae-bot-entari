@@ -31,7 +31,11 @@ CARD_THEME_PATH = Path(__file__).with_name("card_theme.json")
 #: The cards' font (the render-server has the same files); the watermark lettering is baked with it.
 BOLD_FONT = PROJECT_ROOT / "plugins/endfield/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf"
 WIDTH = 1280
+#: Device pixels per logical pixel: small cards render at 2x.
 PIXEL_RATIO = 2
+#: Large cards (tall pages, dozens of embedded images) render at 1.5x: about 56 % of the 2x device pixels, so
+#: the render, the request (images baked at this ratio too) and the PNG all shrink (#1144).
+LARGE_PIXEL_RATIO = 1.5
 #: CSS ``line-height: normal`` of HarmonyOS Sans SC (the design HTML leaves most text at normal).
 NORMAL = 1.17
 
@@ -60,8 +64,9 @@ def load_card_theme(colors: dict[str, str] | None = None) -> BrandTheme:
     return BrandTheme.model_validate(data)
 
 
-def profile(width: int = WIDTH, padding: int = 30) -> dict[str, Any]:
-    """§2 canvas; ``padding`` round the page (30; the operator detail card keeps its own 32)."""
+def profile(width: int = WIDTH, padding: int = 30, pixel_ratio: float = PIXEL_RATIO) -> dict[str, Any]:
+    """§2 canvas; ``padding`` round the page (30; the operator detail card keeps its own 32); ``pixel_ratio``
+    ``PIXEL_RATIO``, or ``LARGE_PIXEL_RATIO`` for a large card."""
     return {
         "id": "endfield",
         "logicalWidth": width,
@@ -69,14 +74,31 @@ def profile(width: int = WIDTH, padding: int = 30) -> dict[str, Any]:
         "contentPadding": padding,
         "typographyScale": 1,
         "spacingScale": 1,
-        "pixelRatio": PIXEL_RATIO,
+        "pixelRatio": pixel_ratio,
     }
 
 
 async def render(document: PortableDocument, *, theme: Any, width: int = WIDTH, padding: int = 30,
-                 label: str) -> bytes:
-    """Render with the plugin's ``BrandTheme``; ``label`` names the card in the logs (「endfield loadout」)."""
-    return await render_png(document, theme=theme, profile=profile(width, padding), label=label)
+                 pixel_ratio: float = PIXEL_RATIO, label: str) -> bytes:
+    """Render with the plugin's ``BrandTheme``; ``label`` names the card in the logs (「endfield loadout」).
+    A large card passes ``LARGE_PIXEL_RATIO`` and bakes its embedded images at it (:func:`device_px`)."""
+    return await render_png(document, theme=theme, profile=profile(width, padding, pixel_ratio), label=label)
+
+
+def device_px(logical: float, pixel_ratio: float = PIXEL_RATIO) -> int:
+    """``logical`` px in device pixels at ``pixel_ratio``: the size to bake an embedded image at."""
+    return max(1, round(logical * pixel_ratio))
+
+
+def rescaled(image: Any, pixel_ratio: float):
+    """A Pillow image baked at ``PIXEL_RATIO`` (whole device pixels per logical one), resampled to
+    ``pixel_ratio``: pixel work drawn on the 2x grid serves a large card unchanged."""
+    if pixel_ratio == PIXEL_RATIO:
+        return image
+    from PIL import Image
+
+    scale = pixel_ratio / PIXEL_RATIO
+    return image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS)
 
 
 # --- primitives ---------------------------------------------------------------------------------------------------
@@ -477,12 +499,14 @@ def baked_icon_src(path: str, effect: Literal["gray-multiply", "silhouette"], ro
 __all__ = [
     "CARD_THEME_PATH",
     "GLYPH_DROP",
+    "LARGE_PIXEL_RATIO",
     "PIXEL_RATIO",
     "WIDTH",
     "baked_icon_src",
     "bar",
     "check_icon",
     "column",
+    "device_px",
     "empty_block",
     "error_block",
     "frame",
@@ -500,6 +524,7 @@ __all__ = [
     "panel",
     "profile",
     "render",
+    "rescaled",
     "row",
     "section_title",
     "spacer",

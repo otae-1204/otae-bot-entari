@@ -499,15 +499,18 @@ async def render_case(name: str, args) -> dict:
     from afterglow_frame.client import _render_body
 
     for index, (document, predicted) in enumerate(zip(pages.documents, pages.heights), start=1):
-        body = _render_body(document, theme=card.ef.theme(), profile=card.ef.profile(card.WIDTH, card.PADDING),
+        profile = card.ef.profile(card.WIDTH, card.PADDING, card.PIXEL_RATIO)
+        body = _render_body(document, theme=card.ef.theme(), profile=profile,
                             width=None, pixel_ratio=None, intent_labels=None, describe_intent=None)
         tick = perf_counter()
-        png = await card.ef.render(document, width=card.WIDTH, padding=card.PADDING, label=f"preview {name} {index}")
+        png = await card.ef.render(document, width=card.WIDTH, padding=card.PADDING, pixel_ratio=card.PIXEL_RATIO,
+                                   label=f"preview {name} {index}")
         elapsed = perf_counter() - tick
         stem = name if len(pages.documents) == 1 else f"{name}-{index}"
         (args.output_dir / f"{stem}.png").write_bytes(png)
         width, height = _png_size(png)
-        report["pages"].append({"file": f"{stem}.png", "size": [width, height], "predicted": round(predicted * 2),
+        report["pages"].append({"file": f"{stem}.png", "size": [width, height],
+                                "predicted": round(predicted * card.PIXEL_RATIO),
                                 "requestBytes": len(body), "pngBytes": len(png), "render_s": round(elapsed, 3)})
     return report
 

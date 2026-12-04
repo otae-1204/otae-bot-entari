@@ -121,8 +121,9 @@ def page(*children: Any, header: Any, title: str) -> PortableDocument:
                    header=header, title=title)
 
 
-async def render(document: PortableDocument, *, width: int, label: str) -> bytes:
-    return await ef.render(document, width=width, padding=PADDING, label=label)
+async def render(document: PortableDocument, *, width: int, label: str,
+                 pixel_ratio: float = ef.PIXEL_RATIO) -> bytes:
+    return await ef.render(document, width=width, padding=PADDING, pixel_ratio=pixel_ratio, label=label)
 
 
 __all__ = [

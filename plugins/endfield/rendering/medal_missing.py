@@ -508,7 +508,7 @@ async def draw_medal_missing_card(view: MedalMissingView) -> tuple[bytes, ...]:
     documents = await asyncio.to_thread(_build_pages, view, icons, wall_icons)
     pages = []
     for index, document in enumerate(documents, 1):
-        pages.append(await ef.render(document, label=f"medal-missing p{index}"))
+        pages.append(await ef.render(document, pixel_ratio=mc.PIXEL_RATIO, label=f"medal-missing p{index}"))
     return tuple(pages)
 
 

@@ -168,14 +168,15 @@ class MedalStatsDrawTests(unittest.TestCase):
         icons = medal_stats.fitted_icons(downloaded)
         self.assertEqual(list(icons), ["a"])
         with Image.open(io.BytesIO(base64.b64decode(icons["a"].partition(",")[2]))) as image:
-            self.assertEqual(image.size, (176, 176))
-            self.assertEqual(image.getchannel("A").getbbox(), (0, 44, 176, 132))
+            # 88px at the medal cards' 1.5x
+            self.assertEqual(image.size, (132, 132))
+            self.assertEqual(image.getchannel("A").getbbox(), (0, 33, 132, 99))
 
     def test_grade_icons_are_bundled(self):
         grades = medal_stats.grade_icons()
         self.assertEqual(sorted(grades), [1, 2, 3])
         with Image.open(io.BytesIO(base64.b64decode(grades[3].partition(",")[2]))) as image:
-            self.assertEqual(image.size, (112, 132))
+            self.assertEqual(image.size, (84, 99))          # 56 × 66 at 1.5x
 
     def test_draw_renders_every_page_in_order(self):
         medals = [medal(index) for index in range(50)]

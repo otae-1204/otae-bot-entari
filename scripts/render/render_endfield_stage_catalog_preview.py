@@ -225,10 +225,12 @@ async def render_case(name: str, output: Path) -> dict:
         stale.unlink()
     report: dict = {"title": description, "build_s": round(built, 3), "pages": []}
     for index, (document, sections) in enumerate(zip(documents, pages), 1):
-        body = _render_body(document, theme=card.ef.theme(), profile=card.ef.profile(card.WIDTH, card.sc.PADDING),
+        profile = card.ef.profile(card.WIDTH, card.sc.PADDING, card.PIXEL_RATIO)
+        body = _render_body(document, theme=card.ef.theme(), profile=profile,
                             width=None, pixel_ratio=None, intent_labels=None, describe_intent=None)
         tick = perf_counter()
-        png = await card.sc.render(document, width=card.WIDTH, label=f"preview {name} {index}")
+        png = await card.sc.render(document, width=card.WIDTH, pixel_ratio=card.PIXEL_RATIO,
+                                   label=f"preview {name} {index}")
         elapsed = perf_counter() - tick
         stem = name if len(documents) == 1 else f"{name}-{index}"
         (output / f"{stem}.png").write_bytes(png)

@@ -83,11 +83,11 @@ def png_uri(image) -> str:
     return data_uri(buffer.getvalue(), "image/png")
 
 
-def _page_icon(image) -> str:
-    """``object-fit: contain`` into 78×76 and ``brightness(.3)``, at device resolution."""
+def _page_icon(image, pixel_ratio: float) -> str:
+    """``object-fit: contain`` into 78×76 and ``brightness(.3)``, at the card's ``pixel_ratio``."""
     from PIL import Image
 
-    width, height = (side * ef.PIXEL_RATIO for side in PAGE_ICON)
+    width, height = (ef.device_px(side, pixel_ratio) for side in PAGE_ICON)
     scale = min(width / image.width, height / image.height)
     size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
     image = image.resize(size, Image.LANCZOS)
@@ -99,13 +99,13 @@ def _page_icon(image) -> str:
     return png_uri(canvas)
 
 
-def page_icons(downloaded: dict[str, str]) -> dict[str, str]:
+def page_icons(downloaded: dict[str, str], pixel_ratio: float) -> dict[str, str]:
     """页签图标按页签名，压暗并缩到显示尺寸；缺图的页签不放图标。Blocking (Pillow): run it in a thread."""
     icons: dict[str, str] = {}
     for name, icon, _ in PAGE_LAYOUT:
         image = decode(downloaded.get(page_icon_url(icon), ""))
         if image is not None:
-            icons[name] = _page_icon(image)
+            icons[name] = _page_icon(image, pixel_ratio)
     return icons
 
 
