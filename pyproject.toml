@@ -30,7 +30,7 @@ apscheduler = ">=3.10.0"
 PyYAML = ">=6.0"
 pycryptodome = ">=3.20.0"
 psutil = ">=5.9"
-afterglow-frame = {path = "vendor/wheels/afterglow_frame-0.1.0+g57c58a5-py3-none-any.whl"}
+afterglow-frame = {path = "vendor/wheels/afterglow_frame-0.1.0+g6680be3-py3-none-any.whl"}
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0"
