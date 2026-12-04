@@ -7,18 +7,22 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import subprocess
 import sys
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from otae_bot.infrastructure.http.client import HttpResource
 from tests.support.loaders import _load_bili_new_module, _load_bili_subpackage
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
@@ -430,3 +434,40 @@ def test_cards_render_at_twice_the_logical_width(bili, kind):
     png = asyncio.run(bili.cards.render_bili_card(card, {COVER: _cover()}))
     with Image.open(BytesIO(png)) as image:
         assert image.width == bili.cards.CANVAS_WIDTH * bili.cards.PIXEL_RATIO
+
+
+@needs_render_server
+def test_documentation_figure_is_reproducible_by_the_preview_script(tmp_path):
+    """docs/images/bilibili-cards-sakura.png must be the script's own output.
+
+    The figure is generated, so a hand-edited or stale copy would silently
+    disagree with the card renderer. Regenerate with:
+        python scripts/preview/preview_bilibili_cards.py --write-doc-figure
+    The script pins the timezone to UTC+8 like the production host. A different
+    render-server version may shift pixels; regenerate the figure then.
+    """
+    regenerated = tmp_path / "bilibili-cards-sakura.png"
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/preview/preview_bilibili_cards.py"),
+            "--only",
+            "video",
+            "--output",
+            str(tmp_path / "cards"),
+            "--write-doc-figure",
+            "--doc-figure",
+            str(regenerated),
+        ],
+        check=True,
+        cwd=ROOT,
+        capture_output=True,
+        timeout=180,
+    )
+    generated = Image.open(regenerated).convert("RGB")
+    committed = Image.open(ROOT / "docs/images/bilibili-cards-sakura.png").convert("RGB")
+    hint = "regenerate it with scripts/preview/preview_bilibili_cards.py --write-doc-figure"
+    assert generated.size == committed.size, f"documentation figure size differs; {hint}"
+    assert ImageChops.difference(generated, committed).getbbox() is None, (
+        f"documentation figure differs from the preview script output; {hint}"
+    )

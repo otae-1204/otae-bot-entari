@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
-import os
-import subprocess
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -15,17 +12,6 @@ from PIL import Image, ImageChops, ImageDraw, ImageOps
 from tests.support.loaders import _bili_root_package, _load_bili_new_module
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _load_preview_script():
-    spec = importlib.util.spec_from_file_location(
-        "preview_bilibili_cards_for_test", ROOT / "scripts/preview/preview_bilibili_cards.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture(scope="module")
@@ -295,49 +281,6 @@ def test_long_text_and_failed_images_have_no_text_overlap(renderer, monkeypatch,
     for index, a in enumerate(boxes):
         for b in boxes[index + 1 :]:
             assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
-
-
-def test_documentation_figure_is_reproducible_by_the_preview_script(tmp_path):
-    """docs/images/bilibili-cards-sakura.png must be the script's own output.
-
-    The figure is generated, so a hand-edited or stale copy would silently
-    disagree with the card renderer. Regenerate with:
-        python scripts/preview/preview_bilibili_cards.py --write-doc-figure
-    Card timestamps use the host timezone; the committed figure is rendered at
-    UTC+8 like the production host, so the check pins TZ to match.
-    """
-    preview = _load_preview_script()
-    regenerated = tmp_path / "bilibili-cards-sakura.png"
-    # POSIX TZ string: understood by both glibc and the Windows CRT.
-    env = {**os.environ, "TZ": "CST-8"}
-    subprocess.run(
-        [
-            sys.executable,
-            str(preview.__file__),
-            "--output",
-            str(tmp_path / "cards"),
-            "--write-doc-figure",
-            "--doc-figure",
-            str(regenerated),
-        ],
-        check=True,
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        timeout=180,
-    )
-    generated = Image.open(regenerated).convert("RGB")
-    committed = Image.open(preview.DOC_FIGURE).convert("RGB")
-    assert generated.size == committed.size, (
-        "documentation figure size differs; regenerate it with "
-        "scripts/preview/preview_bilibili_cards.py --write-doc-figure"
-    )
-    difference = ImageChops.difference(generated, committed)
-    assert difference.getbbox() is None, (
-        "documentation figure differs from the preview script output; regenerate it "
-        "with scripts/preview/preview_bilibili_cards.py --write-doc-figure"
-    )
-
 
 
 def test_whitespace_fields_do_not_crash(renderer):
