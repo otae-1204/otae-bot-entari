@@ -45,6 +45,7 @@ from ..gacha.draw import (
     PoolHead,
     SummaryTile,
 )
+from ..gacha.assets import BANNER_FACE_POSITION
 from ..gacha.models import GachaAnalysis
 from ..gacha.service import format_timestamp
 from ..paths import PLUGIN_ROOT
@@ -75,6 +76,7 @@ HEAD_MIN = 96
 HEAD_PAD = 10
 HEAD_SIDE = 14
 PORTRAIT_SHARE, PORTRAIT_MIN = 0.40, 250          # .pool-banner width max(40%, 250px)
+FACE_IN_BOX = 0.55                                  # the face centre, as a share of the head box height
 PORTRAIT_TEXT_SHARE, PORTRAIT_TEXT_MIN = 0.34, 236
 WEAPON_BOX, WEAPON_INSET, WEAPON_PAD = 88, 10, 6
 FRAME_RADIUS = 10
@@ -243,7 +245,7 @@ def _contained(path: str, mtime_ns: int, size: int, width: int, height: int, rad
 
 @lru_cache(maxsize=64)
 def _portrait(path: str, mtime_ns: int, size: int, width: int, height: int) -> str:
-    """``.pool-banner img``: the bust covering a ``width`` × ``height`` box (device px) at ``center 12%``, faded
+    """``.pool-banner img``: the bust covering a ``width`` × ``height`` box (device px) with the face (gacha.assets) a little above its middle, faded
     out to the right (mask: opaque to 45 %, half at 70 %, clear at 100 %), flattened on the card's white."""
     import numpy as np
     from PIL import Image
@@ -254,7 +256,11 @@ def _portrait(path: str, mtime_ns: int, size: int, width: int, height: int) -> s
     scaled = image.resize((max(width, round(image.width * scale)), max(height, round(image.height * scale))),
                           Image.LANCZOS)
     left = round((scaled.width - width) * 0.5)
-    top = round((scaled.height - height) * 0.12)
+    # The bust (gacha.assets) puts the face at BANNER_FACE_POSITION; keep it a little above the box's middle.
+    # The design's fixed ``center 12%`` only works for its ~2.6:1 box: a wider pool head (fewer columns) zooms
+    # the bust in and pushes the face to the bottom edge.
+    face = scaled.height * BANNER_FACE_POSITION[1]
+    top = round(min(max(face - height * FACE_IN_BOX, 0), scaled.height - height))
     layer = scaled.crop((left, top, left + width, top + height))
     stage = (np.arange(width, dtype=np.float32) + 0.5) / width
     fade = np.interp(stage, (0.0, 0.45, 0.70, 1.0), (1.0, 1.0, 0.5, 0.0))

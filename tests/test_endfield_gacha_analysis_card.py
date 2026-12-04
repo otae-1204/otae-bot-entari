@@ -282,6 +282,23 @@ class ArtTests(unittest.TestCase):
         self.assertLess(left[0], 40)                                 # 左侧不透明
         self.assertGreater(right[0], 240)                            # 右端淡出到卡片白
 
+    def test_a_wide_pool_head_keeps_the_face_in_view(self):
+        """Fewer columns make the head box wider; the face must not slide to the bottom edge (prod 12-04)."""
+        from PIL import Image
+
+        bust = Image.new("RGBA", (600, 558), (30, 30, 30, 255))
+        face_x, face_y = round(600 * 0.48), round(558 * 0.32)
+        bust.paste((230, 20, 20, 255), (face_x - 12, face_y - 12, face_x + 12, face_y + 12))
+        path = self.dir / "wide.png"
+        bust.save(path)
+        for width in (255.66, 400, 520):
+            image = _decoded(card.portrait_src(str(path), width, 96)).convert("RGB")
+            rows = [y for y in range(image.height) if image.getpixel((round(image.width * 0.48), y))[0] > 200]
+            self.assertTrue(rows, width)
+            middle = (rows[0] + rows[-1]) / 2 / image.height
+            self.assertGreater(middle, 0.3, width)
+            self.assertLess(middle, 0.75, width)
+
     def test_portrait_and_weapon_banners_in_the_document(self):
         bust, weapon = self.dir / "bust.png", self.dir / "weapon.png"
         bust.write_bytes(_png((526, 489)))
