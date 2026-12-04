@@ -289,7 +289,7 @@
 
 - [x] **FZ 装备页同样跟不上新结构**：`get_equipment_view_from_fz` 报「does not match the supported card schema」，FZ 顶不上，退到下一个来源。新旧结构都认，新结构不带套组效果文本（`a5130e2`）。
 
-- [ ] **关卡详情：共用场景的关卡会混进别的关卡的敌人变体**。战争回响各塔层共用 `indie_tower001`（87 套刷怪配置，每关适用 29 套），敌人按模板展开时把其他塔层放置的变体也算进来，战争简史 残酷出现两个「酸液源石虫」。模拟训练（12 套）也一样。要先弄清刷怪配置与关卡的对应关系（配置 ID 末段、`levelId` 或关卡脚本）。这也是这类关卡暂不显示敌人数量的原因。（`507d3b0`：经 SubGameInstanceDataTable 的 bindScriptId 与场景 spawners 的 belongLevelScriptId 只取本关配置，战争回响 26 层与影拓、资源副本、武陵 takestwo 都已按绑定计数；模拟训练 dung_train* 的任务脚本不拥有刷怪点，数据里没有到战斗脚本的链接，仍按整场景展开、不显示数量）
+- [x] **关卡详情：共用场景的关卡会混进别的关卡的敌人变体**。战争回响各塔层共用 `indie_tower001`（87 套刷怪配置，每关适用 29 套），敌人按模板展开时把其他塔层放置的变体也算进来，战争简史 残酷出现两个「酸液源石虫」。模拟训练（12 套）也一样。要先弄清刷怪配置与关卡的对应关系（配置 ID 末段、`levelId` 或关卡脚本）。这也是这类关卡暂不显示敌人数量的原因。（`507d3b0`：经 SubGameInstanceDataTable 的 bindScriptId 与场景 spawners 的 belongLevelScriptId 只取本关配置，战争回响 26 层与影拓、资源副本、武陵 takestwo 都已按绑定计数；模拟训练 dung_train* 的任务脚本不拥有刷怪点，数据里没有到战斗脚本的链接，按仓库所有者 #1060 从关卡目录与查询中剔除）
 
 - [x] **资源流水：`--类型` 筛选后「净变化」口径不对**。净变化取筛选后记录的首末余额（`after`），余额里含另一类型的变动，所以不等于「获取 − 消耗」。（`fe33152`：筛选后净变化 = 筛选记录的获取 − 消耗；不筛选仍用首末余额差）
 - [x] **档案库：异步指令里同步读本地存档**。`plugins/endfield/archives/handlers.py` 在 async 处理函数里直接调用 `archive_store.load_current_view()` / `load_baseline_view()`（进度约第 71 行，统计约第 41、45 行），应改为 `await asyncio.to_thread(...)`；目前记在守卫 A1 基线里。（`211f207`，守卫 A1 基线删掉这三条）

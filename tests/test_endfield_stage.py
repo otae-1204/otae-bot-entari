@@ -424,6 +424,27 @@ class EndfieldAkeDataStageSourceTests(unittest.TestCase):
         self.assertEqual((challenge.series_id, challenge.series_name, challenge.category),
                          ("dung01_group_activity01", "生存特训", "dungeon_actmonster"))
 
+    def test_catalog_leaves_out_simulation_training(self):
+        """模拟训练 (dungeon_train) is not listed (owner #1060): its enemies can't be told apart."""
+        version, _ = _akedata_fixture()
+        texts = {"1": "攻势截断", "2": "基础训练", "3": "城堡准则"}
+        series = {
+            "dung_group_train01": {"id": "dung_group_train01", "gameCategory": "dungeon_train", "sortId": 1,
+                                   "name": {"id": 2, "text": ""}, "includeDungeonIds": ["dung_train01"]},
+            "dung01_group_activity01": {"id": "dung01_group_activity01", "gameCategory": "dungeon_actmonster",
+                                        "sortId": 2, "name": {"id": 3, "text": ""},
+                                        "includeDungeonIds": ["dung01_actmonster06"]},
+        }
+        dungeons = {
+            "dung_train01": {"dungeonId": "dung_train01", "dungeonCategory": "dungeon_train",
+                             "dungeonName": {"id": 1}, "recommendLv": 1},
+            "dung01_actmonster06": {"dungeonId": "dung01_actmonster06", "dungeonCategory": "dungeon_actmonster",
+                                    "dungeonName": {"id": 3}, "recommendLv": 0},
+        }
+        catalog = parse_akedata_catalog(version, series, dungeons, texts)
+        titles = [item.title for group in catalog.groups for item in group.items]
+        self.assertEqual(titles, ["dung01_actmonster06"])
+
     @staticmethod
     def _same_named_tables():
         texts = {"1": "危机合约", "4": "谷地像差", "5": "武陵城", "6": "危机合约 重燃测试作战",

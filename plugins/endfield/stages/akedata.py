@@ -48,6 +48,10 @@ _CATEGORY_FAMILIES: dict[str, tuple[str, str]] = {
     "dungeon_seasontower": ("war_echo", "战争回响"),
     "dungeon_actmonster": ("challenge_activity", "挑战活动"),
 }
+#: Categories left out of the catalog and stage queries. 模拟训练 (dungeon_train): its stages share
+#: one scene and their bound scripts own no spawners, so the enemies can't be told apart (owner, #1060).
+HIDDEN_CATEGORIES = frozenset({"dungeon_train"})
+
 _FAMILY_ORDER = (
     "boss_rush",
     "crisis_fragment",
@@ -214,8 +218,8 @@ class AkeDataStageSource:
             "EnemyAttributeTemplateTable",
         )
         tables = await self._load_tables(*table_names)
-        records, _series = _resolve_stage_records(key, tables[0], tables[1])
-        if not records:
+        records, series = _resolve_stage_records(key, tables[0], tables[1])
+        if not records or _hidden(records, series):
             raise StageDataIncomplete(f"AkeData 数据源中未找到关卡“{key}”。")
         spawners_by_scene, scripts_by_scene = await self._load_stage_spawners(records)
         bindings = await self._load_spawner_bindings(records, tables[1], spawners_by_scene)
@@ -590,7 +594,7 @@ def parse_akedata_catalog(
         own_name = _translated(series.get("name"), text_table)
         series_name = own_name or str(series.get("id") or "")
         for stage_key, records in _series_stage_groups(series, dungeon_table):
-            if not records:
+            if not records or _hidden(records, series):
                 continue
             family_key, family_name = _akedata_family(records[0], series)
             name = names.get(stage_key) or _record_group_name(records, series_name, family_name, text_table)
@@ -878,6 +882,11 @@ def stage_display_names(
             seen[value] = seen.get(value, 0) + 1
             resolved[stage_key] = f"{value} {seen[value]}"
     return resolved
+
+
+def _hidden(records: Any, series: Any) -> bool:
+    category = str(records[0].get("dungeonCategory") or (series or {}).get("gameCategory") or "")
+    return category in HIDDEN_CATEGORIES
 
 
 def _record_ids(records: tuple[dict[str, Any], ...]) -> tuple[str, ...]:
