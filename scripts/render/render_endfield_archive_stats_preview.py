@@ -145,7 +145,8 @@ async def main() -> None:
             urls = [item.icon_url for item in previewed if item.icon_url] + archive_common.page_icon_urls()
             downloaded = downloaded_for(urls, args.icon_dir)
             document = archive_stats._build(card, previewed, downloaded)
-            png = await archive_stats.ef.render(document, label=f"archive-stats-preview {name}")
+            png = await archive_stats.ef.render(document, pixel_ratio=archive_stats.PIXEL_RATIO,
+                                                label=f"archive-stats-preview {name}")
             (args.output_dir / f"{name}.png").write_bytes(png)
             with Image.open(io.BytesIO(png)) as image:
                 size = list(image.size)

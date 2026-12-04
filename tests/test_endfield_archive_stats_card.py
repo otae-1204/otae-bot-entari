@@ -175,7 +175,7 @@ class ArchiveStatsDocumentTests(unittest.TestCase):
         self.assertAlmostEqual(y, 5.19, places=1)
         art = archive_stats._art(Image.new("RGBA", (256, 256), (0, 0, 0, 255)), 184)
         with Image.open(io.BytesIO(base64.b64decode(art.split(",", 1)[1]))) as image:
-            self.assertEqual(image.size, (368, 296))
+            self.assertEqual(image.size, (276, 222))  # 184 × 148 at the card's 1.5x
             self.assertEqual(image.getpixel((0, 0))[3], 0)  # rounded top corner
 
 

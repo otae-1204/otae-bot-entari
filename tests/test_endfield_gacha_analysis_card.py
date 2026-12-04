@@ -266,9 +266,9 @@ class ArtTests(unittest.TestCase):
         path = self.dir / "icon.png"
         path.write_bytes(_png((200, 200)))
         image = _decoded(card.icon_src(str(path)))
-        self.assertEqual(image.size, (88, 88))
+        self.assertEqual(image.size, (66, 66))                       # 44px，大卡按 1.5x 烘
         self.assertEqual(image.getpixel((0, 0))[3], 0)               # 圆角烤进图里
-        self.assertEqual(image.getpixel((44, 44))[3], 255)
+        self.assertEqual(image.getpixel((33, 33))[3], 255)
         self.assertIsNone(card.icon_src(str(self.dir / "missing.png")))
         (self.dir / "broken.png").write_bytes(b"not an image")
         self.assertIsNone(card.icon_src(str(self.dir / "broken.png")))
@@ -277,8 +277,8 @@ class ArtTests(unittest.TestCase):
         path = self.dir / "bust.png"
         path.write_bytes(_png((526, 489), (20, 40, 200, 255)))
         image = _decoded(card.portrait_src(str(path), 255.66, 96)).convert("RGB")
-        self.assertEqual(image.size, (511, 192))
-        left, right = image.getpixel((10, 96)), image.getpixel((505, 96))
+        self.assertEqual(image.size, (383, 144))                     # 255.66 × 96，1.5x
+        left, right = image.getpixel((8, 72)), image.getpixel((378, 72))
         self.assertLess(left[0], 40)                                 # 左侧不透明
         self.assertGreater(right[0], 240)                            # 右端淡出到卡片白
 

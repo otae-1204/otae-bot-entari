@@ -41,6 +41,9 @@ from .account_detail import RARITY_COLORS, contain_src, cover_src
 
 WIDTH = 1600
 PADDING = 30
+#: A large card (the detail page grows with the materials and portraits; the summary page goes with it):
+#: rendered and its images baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 SCALE = ef.header_scale(WIDTH)
 PAGES = 2
 #: ``.x-panel`` content width: 1600 - 2 × 30 page - 2 × 28 panel padding.
@@ -197,9 +200,9 @@ def prepare_art(view: AccountInvestmentView, contents: dict[str, bytes]) -> Inve
             logger.debug(f"[endfield] investment image skipped: {error}")
 
     for resource in view.resources:
-        put(art.icons, resource.icon_url, lambda content: contain_src(content, ICON))
+        put(art.icons, resource.icon_url, lambda content: contain_src(content, ICON, PIXEL_RATIO))
     for entry in view.contributions:
-        put(art.portraits, entry.portrait_url, lambda content: cover_src(content, PORTRAIT))
+        put(art.portraits, entry.portrait_url, lambda content: cover_src(content, PORTRAIT, PIXEL_RATIO))
     return art
 
 
@@ -530,8 +533,8 @@ async def render_investment_pages(view: AccountInvestmentView, art: InvestmentAr
     summary = await asyncio.to_thread(summary_document, view)
     detail = await asyncio.to_thread(detail_document, view, art)
     return await render_pages([
-        lambda: ef.render(summary, width=WIDTH, padding=PADDING, label="investment-summary"),
-        lambda: ef.render(detail, width=WIDTH, padding=PADDING, label="investment-detail"),
+        lambda: ef.render(summary, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO, label="investment-summary"),
+        lambda: ef.render(detail, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO, label="investment-detail"),
     ])
 
 

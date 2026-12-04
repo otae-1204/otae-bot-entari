@@ -145,10 +145,11 @@ async def render_case(name: str, output: Path) -> dict:
     built = perf_counter() - started
     pages = []
     for number, document in enumerate(documents, start=1):
-        body = _render_body(document, theme=card.ef.theme(), profile=card.ef.profile(card.WIDTH, card.sc.PADDING),
+        profile = card.ef.profile(card.WIDTH, card.sc.PADDING, card.PIXEL_RATIO)
+        body = _render_body(document, theme=card.ef.theme(), profile=profile,
                             width=None, pixel_ratio=None, intent_labels=None, describe_intent=None)
         tick = perf_counter()
-        png = await card.sc.render(document, width=card.WIDTH, label=f"preview {name}")
+        png = await card.sc.render(document, width=card.WIDTH, pixel_ratio=card.PIXEL_RATIO, label=f"preview {name}")
         file = f"{name}.png" if number == 1 else f"{name}-{number}.png"
         (output / file).write_bytes(png)
         pages.append({"file": file, "size": list(_png_size(png)), "requestBytes": len(body), "pngBytes": len(png),

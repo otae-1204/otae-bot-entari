@@ -53,6 +53,8 @@ from . import shell as ef
 
 WIDTH = 1920
 PADDING = 30
+#: A large card (1920 wide, pages up to ~3700 tall, an icon per pull): rendered and its art baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 CONTENT = WIDTH - 2 * PADDING
 SCALE = ef.header_scale(WIDTH)
 #: ``main`` children (summary, columns, footer) and the columns themselves: ``var(--s4)``.
@@ -221,7 +223,7 @@ def _tokens(content: str) -> list[str]:
 
 
 @lru_cache(maxsize=512)
-def _contained(path: str, mtime_ns: int, size: int, width: int, height: int, radius: int = 0) -> str:
+def _contained(path: str, mtime_ns: int, size: int, width: int, height: int, radius: float = 0) -> str:
     """An icon contained in a ``width`` × ``height`` device-pixel box, centred, its corners rounded by
     ``radius`` (the frame's ``img{border-radius:inherit}``: baked, so the renderer needs no clipping box), as a
     PNG data URI."""
@@ -291,13 +293,14 @@ def _stat(path: str) -> tuple[int, int] | None:
 
 
 def icon_src(path: str, size: float = THUMB) -> str | None:
-    """The cached AKEData icon contained in a ``size`` square (2x); ``None`` when it cannot be read."""
+    """The cached AKEData icon contained in a ``size`` square (at ``PIXEL_RATIO``); ``None`` when it cannot be
+    read."""
     stat = _stat(path)
     if stat is None:
         return None
-    pixels = round(size * ef.PIXEL_RATIO)
+    pixels = ef.device_px(size, PIXEL_RATIO)
     try:
-        return _contained(path, *stat, pixels, pixels, FRAME_RADIUS * ef.PIXEL_RATIO)
+        return _contained(path, *stat, pixels, pixels, FRAME_RADIUS * PIXEL_RATIO)
     except _art_errors():         # a broken file falls back to the frame's text
         logger.debug("[endfield-gacha] icon skipped: {}", path, exc_info=True)
         return None
@@ -308,7 +311,7 @@ def _box_src(path: str, width: float, height: float) -> str | None:
     if stat is None:
         return None
     try:
-        return _contained(path, *stat, round(width * ef.PIXEL_RATIO), round(height * ef.PIXEL_RATIO))
+        return _contained(path, *stat, ef.device_px(width, PIXEL_RATIO), ef.device_px(height, PIXEL_RATIO))
     except _art_errors():
         logger.debug("[endfield-gacha] banner skipped: {}", path, exc_info=True)
         return None
@@ -319,7 +322,7 @@ def portrait_src(path: str, width: float, height: float) -> str | None:
     if stat is None:
         return None
     try:
-        return _portrait(path, *stat, round(width * ef.PIXEL_RATIO), round(height * ef.PIXEL_RATIO))
+        return _portrait(path, *stat, ef.device_px(width, PIXEL_RATIO), ef.device_px(height, PIXEL_RATIO))
     except _art_errors():
         logger.debug("[endfield-gacha] portrait skipped: {}", path, exc_info=True)
         return None
@@ -877,7 +880,8 @@ class GachaPages:
 
 
 def collect_icons(rows: dict[str, list[GachaRow]]) -> dict[str, str]:
-    """Row icons by their cache path, 44px at 2x, inline; unreadable ones are left out (the frame shows text)."""
+    """Row icons by their cache path, 44px at ``PIXEL_RATIO``, inline; unreadable ones are left out (the frame
+    shows text)."""
     icons: dict[str, str] = {}
     for path in dict.fromkeys(row.icon_path for items in rows.values() for row in items if row.icon_path):
         src = icon_src(path)
@@ -921,7 +925,8 @@ async def draw_gacha_analysis_cards(view: GachaAnalysis, *, uid: str) -> tuple[b
     count = len(pages.documents)
     pngs = await render_pages([
         (lambda document=document, index=index:
-         ef.render(document, width=WIDTH, padding=PADDING, label=f"gacha-analysis {index}/{count}"))
+         ef.render(document, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO,
+                   label=f"gacha-analysis {index}/{count}"))
         for index, document in enumerate(pages.documents, start=1)
     ])
     logger.info(

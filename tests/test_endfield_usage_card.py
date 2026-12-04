@@ -311,7 +311,7 @@ class ArtTests(unittest.TestCase):
         art = card.prepare_art({url: png_bytes((180, 180)), "https://x.invalid/b.png": b"not an image"}, 56)
         self.assertEqual(list(art.avatars), [url])
         size = Image.open(io.BytesIO(base64.b64decode(art.avatars[url].split(",", 1)[1]))).size
-        self.assertEqual(size, (112, 112))
+        self.assertEqual(size, (84, 84))                # 56px at the card's 1.5x
 
     def test_urls_and_missing_avatars(self):
         report = stage_report()

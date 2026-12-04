@@ -246,7 +246,7 @@ class OwnershipArtTests(unittest.TestCase):
         art = card.prepare_art({url: png_bytes((180, 180)), "https://x.invalid/b.png": b"not an image"})
         self.assertEqual(list(art.avatars), [url])
         size = Image.open(io.BytesIO(base64.b64decode(art.avatars[url].split(",", 1)[1]))).size
-        self.assertEqual(size, (88, 88))
+        self.assertEqual(size, (66, 66))                # 44px at the card's 1.5x
         listing = docs(art=art)[1]
         self.assertTrue(any(node.get("type") == "Image" and node["src"] == art.avatars[url]
                             for node in walk(listing["root"])))

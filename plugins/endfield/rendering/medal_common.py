@@ -23,6 +23,8 @@ from ..catalog.models import MedalItemView
 from ..paths import IMAGE_DIR
 from . import shell as ef
 
+#: Both medal cards are large (paginated, up to ~4600 tall, a medal per tile): rendered and their art baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 #: §3 蚀刻章古铜，替换 --accent：表头底线；「可镀层」标签是它 16% 的底、加深的字。
 ACCENT = "#b39a5e"
 PLATE_TAG = {"background": "rgba(179,154,94,0.16)", "color": "#7d6a3c"}
@@ -219,7 +221,7 @@ def _fitted_icon(data_url: str, pixels: int) -> str | None:
 
 def fitted_icons(downloaded: dict[str, str], size: float = ICON) -> dict[str, str]:
     """Downloaded medals scaled into a ``size`` (logical px) square. Blocking (Pillow): run it in a thread."""
-    pixels = round(size * ef.PIXEL_RATIO)
+    pixels = ef.device_px(size, PIXEL_RATIO)
     fitted = {url: _fitted_icon(data_url, pixels) for url, data_url in downloaded.items() if data_url}
     return {url: src for url, src in fitted.items() if src}
 
@@ -229,7 +231,7 @@ def _grade_icon(path: str, mtime_ns: int) -> str:
     from PIL import Image
 
     with Image.open(path) as source:
-        return contained(source, GRADE_BOX[0] * ef.PIXEL_RATIO, GRADE_BOX[1] * ef.PIXEL_RATIO)
+        return contained(source, ef.device_px(GRADE_BOX[0], PIXEL_RATIO), ef.device_px(GRADE_BOX[1], PIXEL_RATIO))
 
 
 def grade_icons() -> dict[int, str]:

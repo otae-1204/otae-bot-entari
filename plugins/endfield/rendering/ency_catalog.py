@@ -29,6 +29,8 @@ from . import stage_common as sc
 from .stage_common import MEDIUM, text
 
 WIDTH = 1280
+#: A large card (paginated lists, up to 3200 tall with an icon per item): rendered and its icons baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 WATERMARK = "DATABASE"
 CONTENT = WIDTH - 2 * sc.PADDING                # 1220
 PANEL_PAD = (24, 26)                             # .x-panel
@@ -173,13 +175,13 @@ def _icon(content: bytes) -> str:
     """``.it-ico``: 48 square, radius 10, #2b2f35, padded 3, the icon contained in the 42px inside."""
     from PIL import Image
 
-    k = ef.PIXEL_RATIO
+    k = ef.PIXEL_RATIO  # drawn on the 2x grid, resampled to the card's PIXEL_RATIO
     side = 48 * k
     result = Image.new("RGBA", (side, side), ICON_GROUND)
     result.putalpha(cc._rounded_mask((side, side), 10 * k))
     inner = 42 * k
     result.alpha_composite(cc._contain(cc._open(content), inner, inner), (3 * k, 3 * k))
-    return cc._encode(result)
+    return cc._encode(ef.rescaled(result, PIXEL_RATIO))
 
 
 def icon_src(art: cc.ChallengeArt, url: str) -> str | None:
@@ -398,7 +400,8 @@ async def draw_catalog_cards(view: EncyclopediaCatalogView) -> tuple[bytes, ...]
     documents = await asyncio.to_thread(catalog_documents, view, art)
     images = []
     for index, document in enumerate(documents, start=1):
-        images.append(await sc.render(document, width=WIDTH, label=f"ency-catalog-{view.kind}-{index}"))
+        images.append(await sc.render(document, width=WIDTH, pixel_ratio=PIXEL_RATIO,
+                                       label=f"ency-catalog-{view.kind}-{index}"))
     logger.info(f"[endfield] draw kind={view.kind}_catalog pages={len(images)} "
                 f"total={perf_counter() - started:.3f}s")
     return tuple(images)

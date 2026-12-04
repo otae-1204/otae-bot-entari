@@ -54,6 +54,8 @@ from . import shell as ef
 from .account_base import region_color
 from .currency import text_width
 
+#: A large card (paginated, a map thumbnail per level): rendered and its images baked at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 #: Rows (areas) per image, as the old card.
 PAGE_ROWS = 24
 #: ``.x-panel`` content width: 1280 - 2 × 30 page - 2 × 28 panel padding.
@@ -200,7 +202,8 @@ def notes(view: ExplorationView) -> list[str]:
 
 @dataclass(slots=True)
 class ExplorationArt:
-    """Map thumbnails as data URIs (50px at 2x) by (region ID, level ID), and which of them are official art."""
+    """Map thumbnails as data URIs (50px at ``PIXEL_RATIO``) by (region ID, level ID), and which of them are
+    official art."""
 
     thumbnails: dict[tuple[str, str], str] = field(default_factory=dict)
     official: set[tuple[str, str]] = field(default_factory=set)
@@ -231,7 +234,7 @@ def compose_thumbnail(thumb: MapThumbnail, contents: dict[str, bytes]) -> str | 
     ``None`` when a tile is missing or unreadable (never a partial map)."""
     from PIL import Image
 
-    pixels = THUMB_INNER * ef.PIXEL_RATIO
+    pixels = ef.device_px(THUMB_INNER, PIXEL_RATIO)
     ratio = max(thumb.columns, thumb.rows)
     width, height = round(pixels * thumb.columns / ratio), round(pixels * thumb.rows / ratio)
     canvas = Image.new("RGBA", (pixels, pixels), (0, 0, 0, 0))
@@ -270,7 +273,7 @@ def prepare_art(thumbnails: ThumbnailMap, contents: dict[str, bytes]) -> Explora
 
 @lru_cache(maxsize=16)
 def collection_icon(key: str, size: int, opacity: float) -> str | None:
-    """``filter: brightness(0) saturate(100%)`` and ``opacity`` baked into the packaged icon, at 2x."""
+    """``filter: brightness(0) saturate(100%)`` and ``opacity`` baked into the packaged icon, at ``PIXEL_RATIO``."""
     from PIL import Image
 
     filename = artwork_manifest()["collections"].get(key)
@@ -279,7 +282,7 @@ def collection_icon(key: str, size: int, opacity: float) -> str | None:
         return None
     with Image.open(path) as source:
         alpha = source.convert("RGBA").getchannel("A")
-    pixels = size * ef.PIXEL_RATIO
+    pixels = ef.device_px(size, PIXEL_RATIO)
     alpha = alpha.resize((pixels, pixels), Image.LANCZOS).point(lambda value: round(value * opacity))
     ink = Image.new("RGBA", (pixels, pixels), (0, 0, 0, 0))
     ink.putalpha(alpha)
@@ -507,7 +510,8 @@ async def render_exploration_pages(view: ExplorationView, art: ExplorationArt) -
         for index, page in enumerate(pages, 1)
     ]
     return await render_pages([
-        lambda document=document: ef.render(document, label="exploration") for document in documents
+        lambda document=document: ef.render(document, pixel_ratio=PIXEL_RATIO, label="exploration")
+        for document in documents
     ])
 
 

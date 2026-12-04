@@ -36,6 +36,8 @@ from . import stage_common as sc
 from .stage_common import MEDIUM, text
 
 WIDTH = 1600
+#: A large card (pages up to 4000 tall): rendered at 1.5x.
+PIXEL_RATIO = ef.LARGE_PIXEL_RATIO
 #: A page's logical height before the catalog is split: 3200 × 8000 device px, today's catalog (~2930) plus some
 #: 25 rows. The renderer's 64 MP cap would allow ~10000, but rasterising grows faster than the area: measured on the
 #: dev box 3873 device px 1.2 s, 5966 2.5 s, 7928 7.3 s, 9964 8.8 s, 11906 30 s.
@@ -441,7 +443,7 @@ async def draw_stage_catalog_cards(view: StageCatalogView) -> tuple[bytes, ...]:
 
     def factory(index: int, document: PortableDocument):
         async def run() -> bytes:
-            return await sc.render(document, width=WIDTH, label=f"stage-catalog-{index}")
+            return await sc.render(document, width=WIDTH, pixel_ratio=PIXEL_RATIO, label=f"stage-catalog-{index}")
         return run
 
     images = await render_pages([factory(index, document) for index, document in enumerate(documents, 1)])

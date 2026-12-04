@@ -196,7 +196,7 @@ class InvestmentArtTests(unittest.TestCase):
         art = card.prepare_art(view(), {ICON: png_bytes((300, 200)), PORTRAIT: png_bytes((200, 200))})
         sizes = [Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).size
                  for src in (art.icons[ICON], art.portraits[PORTRAIT])]
-        self.assertEqual(sizes, [(96, 96), (112, 112)])
+        self.assertEqual(sizes, [(72, 72), (84, 84)])   # 48 / 56px at the card's 1.5x
         images = [node for node in walk(detail(art=art)["root"]) if node.get("type") == "Image"]
         self.assertEqual(len(images), 3)  # two material icons, one portrait
 

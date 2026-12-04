@@ -187,7 +187,7 @@ def prepare_art(view: AccountBaseView, contents: dict[str, bytes]) -> BaseArt:
         if not content or sniff_image_type(content) in (None, "image/svg+xml"):
             continue
         try:
-            art.avatars[url] = cover_src(content, AVATAR)
+            art.avatars[url] = cover_src(content, AVATAR, ef.PIXEL_RATIO)
         except (OSError, ValueError) as error:  # Pillow: truncated or unreadable image
             logger.debug(f"[endfield] account base image skipped: {error}")
     return art

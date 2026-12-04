@@ -144,7 +144,7 @@ async def draw_medal_stats_card(view: MedalDiffView) -> tuple[bytes, ...]:
     documents = await asyncio.to_thread(_build_pages, view, icons)
     pages = []
     for index, document in enumerate(documents, 1):
-        pages.append(await ef.render(document, label=f"medal-stats p{index}"))
+        pages.append(await ef.render(document, pixel_ratio=mc.PIXEL_RATIO, label=f"medal-stats p{index}"))
     return tuple(pages)
 
 

@@ -419,9 +419,9 @@ def team_row(art: ChallengeArt, members: Sequence[Any], *, size: float, radius: 
 
 @lru_cache(maxsize=32)
 def _shadowed(content: bytes, size: float, dy: float, blur: float, alpha: float, color: tuple[int, int, int],
-              pad: int) -> str:
+              pad: int, pixel_ratio: float = PIXEL_RATIO) -> str:
     """``object-fit: contain`` in ``size`` with ``filter: drop-shadow(0 dy blur rgba(color, alpha))``, with
-    ``pad`` px of room on every side for the shadow."""
+    ``pad`` px of room on every side for the shadow; drawn at 2x, then resampled to ``pixel_ratio``."""
     from PIL import Image, ImageFilter
 
     k = PIXEL_RATIO
@@ -434,7 +434,7 @@ def _shadowed(content: bytes, size: float, dy: float, blur: float, alpha: float,
     result = Image.new("RGBA", (full, full), (*color, 0))
     result.putalpha(mask)
     result.alpha_composite(image, (pad * k, pad * k))
-    return _encode(result)
+    return _encode(ef.rescaled(result, pixel_ratio))
 
 
 def shadowed_image(art: ChallengeArt, url: str, *, size: float, dy: float, blur: float, alpha: float,

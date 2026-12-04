@@ -34,6 +34,7 @@ from .operator_catalog import (
     GAP,
     PADDING,
     PANEL_PAD,
+    PIXEL_RATIO,
     RARITY_COLORS,
     WIDTH,
     _new_tab,
@@ -114,7 +115,7 @@ def _tile(content: bytes | None, rarity_color: str, new: bool) -> str:
     ``new`` the 「NEW」 tab."""
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-    k = ef.PIXEL_RATIO
+    k = ef.PIXEL_RATIO  # drawn on the 2x grid, resampled to the card's PIXEL_RATIO
     side = TILE * k
     outer = cc._rounded_mask((side, side), 10 * k)
     inner = cc._rounded_mask((side, side), 10 * k, inset=k)
@@ -144,7 +145,7 @@ def _tile(content: bytes | None, rarity_color: str, new: bool) -> str:
         face.alpha_composite(_new_tab(k), (0, 0))
     face.putalpha(ImageChops.multiply(face.getchannel("A"), inner))
     result.alpha_composite(face)
-    return cc._encode(result)
+    return cc._encode(ef.rescaled(result, PIXEL_RATIO))
 
 
 def tile(item: WeaponCatalogItemView, art: cc.ChallengeArt):
@@ -213,7 +214,8 @@ async def draw_weapon_catalog_card(view: WeaponCatalogView) -> bytes:
     started = perf_counter()
     art = await cc.load_art(image_urls(view))
     document = await asyncio.to_thread(weapon_catalog_document, view, art)
-    image = await ef.render(document, width=WIDTH, padding=PADDING, label="weapon_catalog")
+    image = await ef.render(document, width=WIDTH, padding=PADDING, pixel_ratio=PIXEL_RATIO,
+                            label="weapon_catalog")
     logger.info(f"[endfield] draw kind=weapon_catalog total={perf_counter() - started:.3f}s")
     return image
 

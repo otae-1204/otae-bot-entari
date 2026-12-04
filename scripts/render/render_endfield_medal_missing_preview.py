@@ -167,7 +167,8 @@ async def main() -> None:
             for page, chunk in enumerate(chunks, 1):
                 document = medal_missing.medal_missing_document(card, chunk, page=page, pages=len(chunks),
                                                                 icons=icons, wall_icons=wall_icons, grades=grades)
-                png = await medal_missing.ef.render(document, label=f"medal-missing-preview {name} p{page}")
+                png = await medal_missing.ef.render(document, pixel_ratio=medal_missing.mc.PIXEL_RATIO,
+                                                    label=f"medal-missing-preview {name} p{page}")
                 suffix = f"-p{page}" if len(chunks) > 1 else ""
                 (args.output_dir / f"{name}{suffix}.png").write_bytes(png)
                 with Image.open(io.BytesIO(png)) as image:

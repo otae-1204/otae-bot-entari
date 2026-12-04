@@ -217,7 +217,7 @@ class ExplorationArtTests(unittest.TestCase):
         self.assertEqual(len(art.official), 13)
         sizes = {Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).size
                  for src in art.thumbnails.values()}
-        self.assertEqual(sizes, {(100, 100)})
+        self.assertEqual(sizes, {(75, 75)})  # 50px at the card's 1.5x
         # 13 thumbnails, six stat icons and six column icons per region bar.
         self.assertEqual(len(images(document(data, art))), 13 + 6 + 6 * 2)
 
@@ -228,9 +228,9 @@ class ExplorationArtTests(unittest.TestCase):
         thumb = MapThumbnail(3, 2, tuple(MapTile(url, index % 3, index // 3) for index, url in enumerate(urls)))
         src = card.compose_thumbnail(thumb, {url: png_bytes() for url in urls})
         image = Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1])))
-        self.assertEqual(image.size, (100, 100))
-        # 3 × 2 tiles fill a 100 × 67 band, centred.
-        self.assertEqual(image.getbbox(), (0, 16, 100, 83))
+        self.assertEqual(image.size, (75, 75))
+        # 3 × 2 tiles fill a 75 × 50 band, centred.
+        self.assertEqual(image.getbbox(), (0, 12, 75, 62))
         self.assertIsNone(card.compose_thumbnail(thumb, {url: png_bytes() for url in urls[1:]}))
         key = (view().regions[0].region_id, view().regions[0].levels[0].level_id)
         art = card.prepare_art({key: thumb}, {urls[0]: b"not an image"})
@@ -247,7 +247,7 @@ class ExplorationArtTests(unittest.TestCase):
 
         src = card.collection_icon("trchestCount", card.STAT_ICON, card.STAT_ICON_OPACITY)
         image = Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).convert("RGBA")
-        self.assertEqual(image.size, (40, 40))
+        self.assertEqual(image.size, (30, 30))
         self.assertEqual({pixel[:3] for pixel in image.getdata() if pixel[3]}, {(0, 0, 0)})
         self.assertIsNone(card.collection_icon("unknownCount", 20, 1.0))
 
