@@ -31,6 +31,7 @@
 | [development/help_cards.md](development/help_cards.md) | 帮助图片（/help）生成框架 | 现行 |
 | [development/http_asset_lane.md](development/http_asset_lane.md) | 素材通道：独立并发、短超时、按主机熔断与整卡截止时间 | 现行 |
 | [development/testing.md](development/testing.md) | 测试 | 现行 |
+| [development/ux_writing.md](development/ux_writing.md) | 界面与文案规范（UX Writing） | 现行 |
 | [adr/0001-model-stage-difficulties-as-variants.md](adr/0001-model-stage-difficulties-as-variants.md) | 将难度和深度建模为关卡变体（ADR） | 现行 |
 | [adr/0002-use-typed-stage-family-extensions.md](adr/0002-use-typed-stage-family-extensions.md) | 使用类型化的玩法扩展承载关卡差异（ADR） | 现行 |
 | [../CONTEXT.md](../CONTEXT.md) | 终末地插件领域术语表 | 现行 |
