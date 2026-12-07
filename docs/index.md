@@ -60,6 +60,7 @@
 | [features/endfield_daily_dashboard_ui.md](features/endfield_daily_dashboard_ui.md) | 终末地日常仪表盘 UI 优化交接文档 | 现行 |
 | [features/endfield_exploration.md](features/endfield_exploration.md) | 终末地地区探索查询 | 现行 |
 | [features/endfield_gacha_card_v3.md](features/endfield_gacha_card_v3.md) | 终末地抽卡分析图 v3 与消息投递 | 现行 |
+| [features/endfield_gacha_akegf_plan.md](features/endfield_gacha_akegf_plan.md) | 终末地抽卡记录 AKEGF 导入导出方案 | 计划（未实现） |
 | [features/endfield_medal_guide.md](features/endfield_medal_guide.md) | 终末地 · 蚀刻章/奖章模块（贡献说明） | 现行 |
 | [features/endfield_notification_rules.md](features/endfield_notification_rules.md) | 终末地内容分类与跨来源去重 | 现行 |
 | [features/endfield_ownership_stats_renderer.md](features/endfield_ownership_stats_renderer.md) | 终末地干员持有率展示层接口 | 现行 |

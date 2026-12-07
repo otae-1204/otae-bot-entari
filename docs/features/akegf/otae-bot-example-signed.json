@@ -1,0 +1,66 @@
+{
+  "info": {
+    "version": "v1.2",
+    "export_app": "otae-bot",
+    "export_app_version": "v2.0.8",
+    "export_timestamp": 1780000000123,
+    "export_provider": "otae-bot",
+    "rsa_signature": "-gYGa0h0X4qboVTWZRegcHChK5LCVwBQNZ_YG-jrpTY.gPZ8alP9y-C7vKL_9vHvNBq1463nPh1ylSnaiOhFQdaLpMk8qPLhOzLyVaXyJIfrEsl5QD3nBK1QBZCw5QVA6njpG7DNvWH7mEhfZhuBLq0AwVRbHyFbXc8FQWVuisE6ktcqFInAc_MppHj6MzNbL2ELdhh5gkY-uFUuhW5QrUNAe7TtjDAuAD9j8t6lrHs8qYNlo291IGDP9mP3ygm2AYdr2dqdnrUAHdqO6mOuU7Be7z_UkhVj9DGC7vQ249_7eqts9cInqmNKSChB6ByhRgxvpHAx9zZajd5r1Gzgebxr44IUBKDE9HYhHF89V9pd1n-Kc6X34qK8GEtjsHugnrK-u01eoBFDDr1qHRER5SVscw4rqY2eCT1zCW2cC7QuGPJQD-aWEdRTa0iV-OqZUS9DiYH7SQoNezuNPkRKxVJTza-r6y3h_v1BYDtkW9Tmh_eNkRFsgVUUMCsiGfzsAHYLMnHoAUy6BazIh-TWwxXux6RgVhi4mUTRRriR2mxO"
+  },
+  "endfield": [
+    {
+      "region": "cn",
+      "server_id": "1",
+      "lang": "zh-cn",
+      "list": [
+        {
+          "record_type": "char",
+          "seq_id": "90071992547409931",
+          "pool_id": "beginner",
+          "item_id": "chr_0025_ardelia",
+          "gacha_ts": 1779999900123,
+          "rarity": 6,
+          "is_free": false,
+          "kind": "draw",
+          "item_name": "艾尔黛拉"
+        },
+        {
+          "record_type": "weapon",
+          "seq_id": "90071992547409931",
+          "pool_id": "rerun_wpn_tangtang",
+          "item_id": "wpn_pistol_0011",
+          "gacha_ts": 1779999900123,
+          "rarity": 6,
+          "kind": "draw",
+          "item_name": "落草"
+        },
+        {
+          "kind": "gift_weapon",
+          "record_type": "weapon",
+          "seq_id": "90071992547409932",
+          "pool_id": "weaponbox_1_6_1",
+          "name_text": "玉中身",
+          "gift_reward_label": "篆玉赠礼",
+          "item_name": "玉中身",
+          "gacha_ts": 1779999940123
+        }
+      ],
+      "account_uid": "10000000000000001",
+      "uid": "20000000000000001"
+    },
+    {
+      "list": [
+        {
+          "kind": "draw",
+          "item_name": "卡契尔",
+          "pool_id": "standard",
+          "rarity": 4,
+          "gacha_ts": 1779999900123
+        }
+      ],
+      "region": "global",
+      "server_id": "2",
+      "uid": "20000000000000002"
+    }
+  ]
+}
