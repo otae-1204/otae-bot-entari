@@ -1,18 +1,18 @@
 {
   "schema": 2,
-  "head": "24be20f",
+  "head": "95b995d",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-07",
-    "commit_count": 773,
+    "commit_count": 775,
     "merge_commit_count": 36,
     "version_count": 75
   },
   "releases": [
     {
       "version": "v2.1.2",
-      "date": "2026-12-04",
+      "date": "2026-12-07",
       "from": "2026-12-04",
       "to": "2026-12-07",
       "title": "搜索不再拖垮机器人",
@@ -36,6 +36,15 @@
           "text": "新增终末地卡片设计规范草案，约定卡片不堆说明文字、靠布局表达。",
           "commits": [
             "24be20f"
+          ]
+        },
+        {
+          "kind": "feat",
+          "date": "2026-12-07",
+          "text": "出图服务改为发布预构建包：部署时 setup 会自动下载并校验，不再需要自行构建渲染器源码。",
+          "commits": [
+            "59b8117",
+            "95b995d"
           ]
         }
       ]
