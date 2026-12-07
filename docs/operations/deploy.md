@@ -35,7 +35,9 @@
 1. `.\scripts\setup.ps1`：建 `.venv` 并安装 `requirements.txt`，再下载、校验、解压出图服务的预构建包到
    `data\render-server\bin\`（见 [出图服务](render_server.md)）。线上已有 Playwright 浏览器时，
    先把 `playwright` 固定成旧环境里的版本，见 [切换上线](cutover.md)。
-2. 准备 `entari.yml` 与 `.env`（[配置](configuration.md)）。
+2. 准备 `entari.yml` 与 `.env`（[配置](configuration.md)）。沿用 v2.0.x 及更早的 `entari.yml` 时，删掉
+   `plugins.eft_helper:` 整段（该插件在 v2.1.0 删除；不删只会在启动时多一条无害的
+   `cannot found plugin 'plugins.eft_helper'` ERROR）。
 3. `scripts\render-server\bundle.json` 有变化时重启 render-server：`render-server-stop.bat`，再 `render-server-start.bat`。
 4. 启动并核对，见 [安装](setup.md) 的「成功的样子」。
 
