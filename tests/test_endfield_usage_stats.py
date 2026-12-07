@@ -962,7 +962,7 @@ def test_endfield_store_uses_wal(tmp_path):
 
 
 def test_ladder_theme_top_tiers_are_recorded_and_are_the_default_view(tmp_path):
-    """暴君武装 (ladder): each boss's highest key tier becomes a 「最高档」 stage (as a classic theme counts only its
+    """暴君武装 (ladder): each boss's highest key tier becomes a stage labelled by its tier, 「Lv Ⅷ」 (as a classic theme counts only its
     苦难), and the current-theme overview uses them instead of falling back to an older classic theme (prod 12-07:
     使用率 showed 深林呓语)."""
     from plugins.endfield.account.challenge.parsing import parse_monument
@@ -988,7 +988,7 @@ def test_ladder_theme_top_tiers_are_recorded_and_are_the_default_view(tmp_path):
     store.replace_challenge_snapshot("r1", "1", FAMILY_MONUMENT, rows, fetched_at=1000)
     report = service.build_report("group", [_role("r1")], FAMILY_MONUMENT, now=1797500000)
     assert isinstance(report, UsageOverviewReport)
-    assert (report.activity_name, report.difficulty_label) == ("暴君武装", "最高档")
+    assert (report.activity_name, report.difficulty_label) == ("暴君武装", "Lv Ⅷ")
     assert [stage.stage_name for stage in report.stages] == ["凶行揭明·三位一体Ⅷ", "凶行揭明·聂菲斯Ⅷ"]
     old = service.build_report("group", [_role("r1")], FAMILY_MONUMENT, terms=("深林呓语",), now=1797500000)
     assert old.difficulty == "hard"
@@ -1051,3 +1051,12 @@ def test_overview_of_few_stages_carries_each_stages_teams(tmp_path):
     many = service.build_overview_report("group", roles, FAMILY_MONUMENT)
     assert len(many.stages) == OVERVIEW_TEAM_MAX_STAGES + 1
     assert not any(stage.teams for stage in many.stages)
+
+
+def test_ladder_difficulty_label_is_the_shared_tier():
+    from plugins.endfield.usage.models import difficulty_label
+
+    assert difficulty_label("ladder", ("凶行揭明·三位一体Ⅷ", "凶行揭明·聂菲斯Ⅷ")) == "Lv Ⅷ"
+    assert difficulty_label("ladder", ("凶行揭明·三位一体Ⅷ", "凶行揭明·聂菲斯Ⅴ")) == "阶梯"
+    assert difficulty_label("ladder") == "阶梯"
+    assert difficulty_label("hard", ("受缚之影·苦难",)) == "困难"

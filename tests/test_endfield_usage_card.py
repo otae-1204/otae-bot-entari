@@ -308,7 +308,7 @@ class OverviewTests(unittest.TestCase):
                   for name in names]
         report = overview_report(stages, activity_name="暴君武装", difficulty="ladder")
         content = texts(card.overview_document(report).to_dict())
-        self.assertIn("暴君武装 · 最高档", content)
+        self.assertIn("暴君武装 · Lv Ⅷ", content)
         # A section per stage, named by it, with its top teams in the stage card's rows.
         self.assertEqual(content.count("常用队伍"), 2)
         self.assertEqual([item for item in content if item in names], list(names) * 2)  # table head, sections

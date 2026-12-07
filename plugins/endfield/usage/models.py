@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import (
     dataclass,
     field,
@@ -26,9 +28,21 @@ DIFFICULTY_LABELS = {
     "normal": "普通",
     "hard": "困难",
     "cruel": "残酷",
-    "ladder": "最高档",
+    "ladder": "阶梯",   # fallback only: ladder stages show their tier, 「Lv Ⅷ」 (difficulty_label)
 }
 
+
+#: A ladder tier's numeral at the end of its stage name (「凶行揭明·三位一体Ⅷ」).
+_TIER_NUMERAL = re.compile(r"([\u2160-\u216b])\s*$")
+
+
+def difficulty_label(difficulty: str, stage_names: tuple[str, ...] = ()) -> str:
+    """普通 / 困难 / 残酷; a ladder theme's stages by their tier, 「Lv Ⅷ」, when they share one (仓库所有者 #1237)."""
+    if difficulty == "ladder":
+        numerals = {match.group(1) for name in stage_names if (match := _TIER_NUMERAL.search(str(name or "")))}
+        if len(numerals) == 1:
+            return f"Lv {numerals.pop()}"
+    return DIFFICULTY_LABELS.get(difficulty, difficulty)
 
 @dataclass(frozen=True, slots=True)
 class UsageStageKey:
@@ -108,7 +122,7 @@ class UsageStageReport:
 
     @property
     def difficulty_label(self) -> str:
-        return DIFFICULTY_LABELS.get(self.difficulty, self.difficulty)
+        return difficulty_label(self.difficulty, (self.stage_name,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +163,7 @@ class UsageOverviewReport:
 
     @property
     def difficulty_label(self) -> str:
-        return DIFFICULTY_LABELS.get(self.difficulty, self.difficulty)
+        return difficulty_label(self.difficulty, tuple(stage.stage_name for stage in self.stages))
 
 
 @dataclass(frozen=True, slots=True)
