@@ -96,7 +96,7 @@ class AccountBaseDocumentTests(unittest.TestCase):
         for expected in ("ENDFIELD / SKLAND", "基建与帝江号", "测试管理员 · 国服 · UID ****1234", "4 个据点 · 3 个舱室",
                          "据点存票", "增长速率基于历史快照", "四号谷地", "3 个据点", "武陵", "1 个据点", "枢纽区援建点",
                          "Lv.5", "实测 · 高可信", "实测 · 低可信", "待采样", "当前存票", "8,400", "/ 12,000", "70%",
-                         "增长速度", "+620", "/ 小时", "预计满仓", "约 5小时 48分", "已满仓", "等待采样",
+                         "增长速度", "+620", "/ 小时", "预计满仓", "约 5 小时 48 分", "已满仓", "等待采样",
                          "帝江号心情", "连续工作/休息理论值", "总控中枢", "2 人进驻", "会客室", "空闲", "暂无进驻干员",
                          "佩丽卡", "温柔中枢·γ（回复 +12%）", "心情", "92%", "数据来源 森空岛",
                          "数据更新 2026-07-20 09:00"):
@@ -140,12 +140,12 @@ class AccountBaseDocumentTests(unittest.TestCase):
                          ["critical", "critical", "warning", "warning", "normal", "normal"])
 
     def test_text_helpers(self):
-        self.assertEqual(card.duration(5.8), "约 5小时 48分")
-        self.assertEqual(card.duration(30), "约 1天 6小时")
-        self.assertEqual(card.duration(0.25), "约 15分钟")
+        self.assertEqual(card.duration(5.8), "约 5 小时 48 分")
+        self.assertEqual(card.duration(30), "约 1 天 6 小时")
+        self.assertEqual(card.duration(0.25), "约 15 分钟")
         self.assertEqual(card.hours(None), "--")
-        self.assertEqual(card.hours(12.6), "13小时")
-        self.assertEqual(card.hours(0.6), "0.6小时")
+        self.assertEqual(card.hours(12.6), "13 小时")
+        self.assertEqual(card.hours(0.6), "0.6 小时")
         no_skill = operator(skills=())
         self.assertEqual(card.skill_line(no_skill), "无心情技能")
         two = operator(skills=(models.MoodSkillView("甲", "", "", "消耗 -18%"), models.MoodSkillView("乙"),

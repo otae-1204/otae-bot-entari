@@ -351,9 +351,9 @@ def _parse_count(parts: list[str], default: int, maximum: int = 20) -> tuple[int
     try:
         value = int(parts[1])
     except ValueError:
-        return None, "参数错误：数量需为整数"
+        return None, "数量需为整数"
     if not 1 <= value <= maximum:
-        return None, f"参数错误：数量需介于 1～{maximum} 之间"
+        return None, f"数量需在 1～{maximum} 之间"
     return value, None
 
 

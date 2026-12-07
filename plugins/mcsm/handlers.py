@@ -405,7 +405,7 @@ async def handle_dm_key(session: Session):
         bot,
         user_id,
         "MCSM 面板绑定已完成",
-        (f"面板: {panel_url}", f"可用节点: {node_count}", "后续可在群内通过 /mcsm bind <节点ID> 绑定具体实例。"),
+        (f"面板：{panel_url}", f"可用节点：{node_count}", "后续可在群内通过 /mcsm bind <节点 ID> 绑定具体实例。"),
         "success",
     )
 
@@ -1604,17 +1604,18 @@ async def _cmd_bind_panel(
     try:
         await _send_private(bot, user_id, MessageChain([Text(str(
             f"请直接回复本条私聊消息以提供 MCSM API Key：\n"
-            f"面板地址: {url}\n\n"
+            f"面板地址：{url}\n\n"
             f"可在 MCSM 控制面板的“API 密钥”管理页获取。\n"
             f"若需放弃本次关联，请回复“取消”。"
         ))]))
     except Exception as e:
+        logger.warning(f"[MCSM] 发送私聊 API Key 提示失败: {e}")
         _store.clear_pending_key(user_id)
         await _store.clear_panel(group_id)
-        await _finish_notice(session, "私聊消息发送失败", (f"请先添加机器人为好友以接收私信: {e}",), "error")
+        await _finish_notice(session, "私聊消息发送失败", ("请先添加机器人为好友，再重试接收私信。",), "error")
         return
 
-    await _finish_notice(session, "面板地址已记录", (f"面板: {url}", "请前往机器人私聊窗口发送对应的 API Key。"), "success")
+    await _finish_notice(session, "面板地址已记录", (f"面板：{url}", "请前往机器人私聊窗口发送对应的 API Key。"), "success")
 
 
 # bind panel
@@ -1761,8 +1762,9 @@ async def _cmd_bind_node_private(session: Session, group_id: str, user_id: str, 
     try:
         await _send_private_text(bot, user_id, "\n".join(lines))
     except Exception as exc:
+        logger.warning(f"[MCSM] 发送私聊绑定向导失败: {exc}")
         _pending_bind_sessions.pop(session_key, None)
-        await _finish_notice(session, "私聊向导推送失败", (f"请先添加机器人为好友以接收私信: {exc}",), "error")
+        await _finish_notice(session, "私聊向导推送失败", ("请先添加机器人为好友，再重试接收私信。",), "error")
         return
 
     await _finish_notice(session, "绑定向导已私信送达", ("候选实例清单及关联结果已发送至私聊窗口。",), "success")
@@ -1787,8 +1789,8 @@ async def _cmd_bind_instance(
     if len(parts) < 3:
         await _finish_notice(
             session,
-            "参数格式错误",
-            ("关联面板：/mcsm bind <面板地址>", "关联节点实例：/mcsm bind <节点ID>", "直接关联实例：/mcsm bind <实例UUID> <别名> [节点ID]"),
+            "绑定指令用法",
+            ("关联面板：/mcsm bind <面板地址>", "关联节点实例：/mcsm bind <节点 ID>", "直接关联实例：/mcsm bind <实例 UUID> <别名> [节点 ID]"),
             "error",
         )
         return
@@ -1828,7 +1830,7 @@ async def _cmd_bind_instance(
             return
 
     await _store.bind_instance(group_id, alias, uuid, daemon_id)
-    fallback = f"实例绑定成功\n别名: {alias}\nUUID: {uuid}\n节点: {daemon_id[:24]}...\n\n/mcsm admin add @某人  添加本群 MCSM 管理员"
+    fallback = f"实例绑定成功\n别名：{alias}\nUUID：{uuid}\n节点：{daemon_id[:24]}...\n\n/mcsm admin add @某人  添加本群 MCSM 管理员"
     await _finish_image_or_text(session, draw_bind_result, fallback, alias, uuid, daemon_id)
 
 
@@ -1850,7 +1852,7 @@ async def _cmd_unbind(
         await _finish_error(session, f"未找到别名为 {alias} 的实例。")
         return
     await _store.unbind_instance(group_id, alias)
-    await _finish_notice(session, "实例关联已解除", (f"实例: {alias}",), "success")
+    await _finish_notice(session, "实例关联已解除", (f"实例：{alias}",), "success")
 
 
 async def _cmd_delete_instance(
@@ -1907,9 +1909,9 @@ async def _cmd_delete_instance(
 
     await _store.unbind_instance(group_id, alias)
     lines = [
-        f"别名: {alias}",
-        f"实例: {uuid[:8]}",
-        f"文件: {'已请求删除' if delete_files else '已保留'}",
+        f"别名：{alias}",
+        f"实例：{uuid[:8]}",
+        f"文件：{'已请求删除' if delete_files else '已保留'}",
     ]
     await _finish_notice(session, "实例已彻底删除", tuple(lines), "success")
 
@@ -2013,7 +2015,7 @@ async def _cmd_list(
     panel_url = panel[0] if panel else ""
     fallback_lines = ["MCSM 本群实例"]
     if panel_url:
-        fallback_lines.append(f"面板: {panel_url[:60]}{'...' if len(panel_url) > 60 else ''}")
+        fallback_lines.append(f"面板：{panel_url[:60]}{'...' if len(panel_url) > 60 else ''}")
     for dm in daemon_map.values():
         fallback_lines.append(f"{dm['name']} [{dm['online']}/{dm['total']} 在线]")
         for inst in dm["instances"][:10]:
@@ -2111,24 +2113,24 @@ async def _cmd_status(session: Session, group_id: str, alias: str):
 
     lines = [f"MCSM  {alias}", "", f"{STATUS_MAP.get(status_code, 'UNKNOWN')}"]
     if display_name != alias:
-        lines.append(f"面板名称: {display_name}")
-    lines.append(f"CPU: {summary['cpu']}")
-    lines.append(f"内存: {summary['memory']}")
-    lines.append(f"磁盘: {summary['disk']}")
-    lines.append(f"玩家数: {summary['players']}")
-    lines.append(f"游戏版本: {summary['version']}")
-    lines.append(f"启动次数: {summary['started']}")
-    lines.append(f"自动重启: {summary['auto_restart']}")
-    lines.append(f"可用端口: {summary['ports']}")
-    lines.append(f"到期时间: {summary['end_time']}")
-    lines.append(f"最后启动: {summary['last_datetime']}")
-    lines.append(f"UUID: {info['uuid']}")
-    lines.append(f"节点: {info['daemonId'][:24]}...")
+        lines.append(f"面板名称：{display_name}")
+    lines.append(f"CPU：{summary['cpu']}")
+    lines.append(f"内存：{summary['memory']}")
+    lines.append(f"磁盘：{summary['disk']}")
+    lines.append(f"玩家数：{summary['players']}")
+    lines.append(f"游戏版本：{summary['version']}")
+    lines.append(f"启动次数：{summary['started']}")
+    lines.append(f"自动重启：{summary['auto_restart']}")
+    lines.append(f"可用端口：{summary['ports']}")
+    lines.append(f"到期时间：{summary['end_time']}")
+    lines.append(f"最后启动：{summary['last_datetime']}")
+    lines.append(f"UUID：{info['uuid']}")
+    lines.append(f"节点：{info['daemonId'][:24]}...")
     if cfg.get("startCommand"):
-        lines.append(f"启动命令: {cfg['startCommand'][:60]}")
+        lines.append(f"启动命令：{cfg['startCommand'][:60]}")
     if summary["type"]:
-        lines.append(f"实例类型: {summary['type']}")
-    lines.append(f"管理员: {summary['admins']}")
+        lines.append(f"实例类型：{summary['type']}")
+    lines.append(f"管理员：{summary['admins']}")
     lines.append("")
     lines.append("/mcsm start|stop|restart|kill|cmd|log")
 
@@ -2374,9 +2376,9 @@ async def _cmd_hide(
 
     ok = await _store.set_hidden(group_id, alias, hidden)
     if ok:
-        await _finish_notice(session, f"实例已设定为{action_text}", (f"实例: {alias}",), "success")
+        await _finish_notice(session, f"实例已设定为{action_text}", (f"实例：{alias}",), "success")
     else:
-        await _finish_error(session, "操作执行失败。")
+        await _finish_error(session, "更新实例隐藏状态失败，请稍后重试。")
 
 
 async def _cmd_admin(
@@ -2391,7 +2393,7 @@ async def _cmd_admin(
     if action not in ("add", "del", "list", "delete", "remove"):
         await _finish_notice(
             session,
-            "admin 子命令格式错误",
+            "管理员指令用法",
             ("/mcsm admin add @某人", "/mcsm admin del @某人", "/mcsm admin list"),
             "error",
         )

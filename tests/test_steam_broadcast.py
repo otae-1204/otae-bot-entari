@@ -186,7 +186,7 @@ async def main():
     assert await say('/steamnickname 甲', user='1') == ['尚未绑定账号，请先通过 /steambind 绑定 Steam ID 后再设置昵称。']
     assert await say('/steambind ' + SID, user='1') == ['Steam ID 绑定成功：' + SID]
     assert await say('/绑定steam 39734273', user='1') == ['Steam ID 更新成功：' + SID]
-    assert starts(await say('/steamnickname', user='1'), '格式错误：/steamnickname ')
+    assert starts(await say('/steamnickname', user='1'), '用法：/steamnickname ')
     assert await say('/steam昵称 甲', user='1') == ['Steam 播报昵称已设置为：甲']
     assert await say('/steambind ' + SID, user='2') == ['Steam ID 绑定成功：' + SID]
     assert await say('/steamunbind', user='2') == ['Steam ID 解绑成功。']
@@ -266,7 +266,7 @@ async def main():
         GlobalConfig.SUPERUSERS = old_superusers
 
     # 游戏时长榜
-    assert starts(await say('/steamgame', user='1'), '格式错误：/steamgame ')
+    assert starts(await say('/steamgame', user='1'), '用法：/steamgame ')
     with patch.object(st, '_steam_api_keys', return_value=''):
         assert await say('/steam游戏 x', user='1') == ['未配置 Steam API Key，暂无法查询玩家游戏数据。']
     apps = [{'appid': 10, 'name': '甲游戏'}, {'appid': 20, 'name': '乙游戏'}]

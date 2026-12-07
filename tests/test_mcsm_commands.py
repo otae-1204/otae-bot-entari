@@ -277,7 +277,7 @@ async def main():
 
     # 面板绑定：群里记录地址并私信索要 API Key
     sent = await say('/mcsm bind ' + PANEL, user='8')
-    assert sent[-1] == '面板地址已记录\n面板: ' + PANEL + '\n请前往机器人私聊窗口发送对应的 API Key。', sent
+    assert sent[-1] == '面板地址已记录\n面板：' + PANEL + '\n请前往机器人私聊窗口发送对应的 API Key。', sent
     assert sent_to('private:8')[-1].startswith('请直接回复本条私聊消息以提供 MCSM API Key'), sent_to('private:8')
     # 私聊监听：群消息与无待确认的私聊不处理
     assert await say('hello', user='8') == []
@@ -294,7 +294,7 @@ async def main():
     await say('/mcsm bind ' + PANEL, user='8')
     with patch.object(mc, 'MCSMClient', FakeClient):
         sent = await say('API Key: key-1234567890', private=True, user='8')
-    assert sent[0] == '正在核对 API Key...' and starts(sent, 'MCSM 面板绑定已完成\n面板: ' + PANEL + '\n可用节点: 1', 2), sent
+    assert sent[0] == '正在核对 API Key...' and starts(sent, 'MCSM 面板绑定已完成\n面板：' + PANEL + '\n可用节点：1', 2), sent
     assert mc._store.has_panel(G)
     assert starts(await say('/mcsm bind ' + PANEL, user='8'), '本群已关联面板')
 
@@ -312,19 +312,19 @@ async def main():
         sent = await say('1=survival 2', private=True, user='8')
         assert sent == ['批量绑定完成：共 2 个实例添加成功\n成功绑定:\nsurvival (uuid-aaa)\nLobby (uuid-bbb)'], sent
         assert starts(await say('/mcsm bind nope', user='8'), '未检索到目标节点')
-        assert starts(await say('/mcsm bind', user='8'), '参数格式错误')
+        assert starts(await say('/mcsm bind', user='8'), '绑定指令用法')
         assert await say('/mcsm bind uuid-cccc x', user='1') == ['权限不足：该指令仅限当前群 MCSM 管理员、QQ 群管理员、群主或 SUPERUSER 运行。']
         assert await say('/mcsm bind uuid-cccc survival', user='8') == ['别名冲突：别名 survival 已被使用。']
         assert await say('/mcsm bind uuid-aaaa-1111 other', user='8') == ['实例已绑定：该实例已命名为 survival。']
         sent = await say('/mcsm bind uuid-cccc-3333 third', user='8')
-        assert sent[0] == '正在检索实例归属节点...' and sent[1].startswith('实例绑定成功\n别名: third\nUUID: uuid-cccc-3333'), sent
+        assert sent[0] == '正在检索实例归属节点...' and sent[1].startswith('实例绑定成功\n别名：third\nUUID：uuid-cccc-3333'), sent
         sent = await say('/mcsm bind zzz fourth', user='8')
         assert sent[0] == '正在检索实例归属节点...' and sent[1].startswith('未检索到指定实例'), sent
 
         # 列表、状态、模糊匹配
         for text in ('/mcsm', '/mcsm list', '/mcsm 列表 全部'):
             sent = await say(text, user='8')
-            assert len(sent) == 1 and sent[0].startswith('MCSM 本群实例\n面板: ' + PANEL), (text, sent)
+            assert len(sent) == 1 and sent[0].startswith('MCSM 本群实例\n面板：' + PANEL), (text, sent)
         sent = await say('/mcsm status survival')
         assert len(sent) == 1 and sent[0].startswith('MCSM  survival'), sent
         assert starts(await say('/mcsm info nothing'), '未检索到实例：nothing')
@@ -361,10 +361,10 @@ async def main():
         assert len(sent) == 1 and sent[0].startswith('survival 控制台日志'), sent
 
         # 隐藏、管理员
-        assert await say('/mcsm hide survival', user='8') == ['实例已设定为隐藏\n实例: survival']
+        assert await say('/mcsm hide survival', user='8') == ['实例已设定为隐藏\n实例：survival']
         assert starts(await say('/mcsm info survival', user='1'), '未检索到实例：survival')
-        assert await say('/mcsm 显示 survival', user='8') == ['实例已设定为取消隐藏\n实例: survival']
-        assert starts(await say('/mcsm admin foo', user='8'), 'admin 子命令格式错误')
+        assert await say('/mcsm 显示 survival', user='8') == ['实例已设定为取消隐藏\n实例：survival']
+        assert starts(await say('/mcsm admin foo', user='8'), '管理员指令用法')
         assert await say('/mcsm admin list') == ['本群 MCSM 管理员\n  8']  # 绑定面板者即管理员
         assert starts(await say('/mcsm admin add', user='8'), '未指定目标成员')
         assert await say('/mcsm admin add 123', user='8') == ['MCSM 群管理员已更新\n已授权群管理员：123']
@@ -387,9 +387,9 @@ async def main():
 
         # 解绑、删除
         assert starts(await say('/mcsm unbind', user='8'), '指令格式：/mcsm unbind')
-        assert await say('/mcsm unbind third', user='8') == ['实例关联已解除\n实例: third']
+        assert await say('/mcsm unbind third', user='8') == ['实例关联已解除\n实例：third']
         assert await say('/mcsm unbind third', user='8') == ['未找到别名为 third 的实例。']
-        assert await say('/mcsm delete Lobby --files', user='8') == ['实例已彻底删除\n别名: Lobby\n实例: uuid-bbb\n文件: 已请求删除']
+        assert await say('/mcsm delete Lobby --files', user='8') == ['实例已彻底删除\n别名：Lobby\n实例：uuid-bbb\n文件：已请求删除']
         assert client.deleted == [('uuid-bbbb-2222', True)], client.deleted
 
     # 图片渲染可用时发图

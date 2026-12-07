@@ -176,15 +176,15 @@ async def main():
         for key, text in EMPTY.items():
             if text is not None:
                 assert first[key] == text, (key, first[key])
-        assert first['addserver'].startswith('格式错误：/addserver'), first
-        assert first['removeserver'].startswith('格式错误：/removeserver'), first
-        assert first['addbroadcast'].startswith('格式错误：/addbroadcast'), first
+        assert first['addserver'].startswith('用法：/addserver'), first
+        assert first['removeserver'].startswith('用法：/removeserver'), first
+        assert first['addbroadcast'].startswith('用法：/addbroadcast'), first
         assert first['broadcastinterval'].startswith('当前群播报间隔：'), first
 
         # 服务器增删改
         assert await say('/addserver srv1 a.example.net') == ['服务器添加成功：srv1（a.example.net）']
         assert await say('/addserver srv1 a.example.net') == ['添加失败：服务器已存在或地址格式有误。']
-        assert (await say('/addserver onlyname'))[0].startswith('格式错误：/addserver')
+        assert (await say('/addserver onlyname'))[0].startswith('用法：/addserver')
         assert await say('/asn srv1 nick1') == ['已成功为服务器 srv1 设置昵称：nick1']
         assert await say('/asn nosuch x') == ['设置昵称失败：未找到对应的服务器名称。']
         # 昵称以列表保存，列表原样拼进文本（保持原样）
@@ -203,7 +203,7 @@ async def main():
         assert [r['name'] for r in drawn[-1][1][0]] == ['srv1', 'srv2'] and drawn[-1][1][1] == '100', drawn[-1]
         assert await say('/usn srv1 srvA') == ['服务器名称更新成功。']
         assert await say('/usn nosuch x') == ['更新失败：未找到指定的服务器。']
-        assert (await say('/usn srvA'))[0].startswith('格式错误：/updateservername')
+        assert (await say('/usn srvA'))[0].startswith('用法：/updateservername')
         assert await say('/usa srvA c.example.net') == ['服务器地址更新成功。']
         assert await say('/usa nosuch x') == ['更新失败：未找到指定的服务器。']
         assert await say('/rsn srvA') == ['已成功清除服务器 srvA 的昵称。']
@@ -219,14 +219,14 @@ async def main():
         assert len(sent) == 1 and sent[0].startswith('未在已存列表中找到 unknown'), sent
         sent = await say('/bl')
         assert len(sent) == 1 and sent[0].startswith('本群启用的播报服务器列表：\n当前轮询间隔：'), sent
-        assert (await say('/uba newsrv'))[0].startswith('格式错误：/updatebroadcastaddress')
+        assert (await say('/uba newsrv'))[0].startswith('用法：/updatebroadcastaddress')
         assert await say('/uba newsrv e.example.net') == ['播报服务器 newsrv 的地址已更新。']
-        assert (await say('/ubn newsrv'))[0].startswith('格式错误：/updatebroadcastname')
+        assert (await say('/ubn newsrv'))[0].startswith('用法：/updatebroadcastname')
         assert await say('/ubn newsrv newer') == ['播报服务器名称已成功更新。']
         assert await say('/rb newer') == ['已成功将 newer 从播报名单中移除。']
 
         # 播报间隔
-        assert await say('/bi abc') == ['时间格式错误，支持 60s、5m、1h 或纯数字（单位：分钟）。']
+        assert await say('/bi abc') == ['无法识别该时间，支持 60s、5m、1h 或纯数字（单位：分钟）。']
         assert await say('/bi 30s') == ['播报间隔范围须在 60 秒至 24 小时之间。']
         assert await say('/bi 25h') == ['播报间隔范围须在 60 秒至 24 小时之间。']
         assert await say('/bi 10m') == ['本群播报间隔已调整为：10分钟']

@@ -1061,7 +1061,7 @@ async def game_handle(session: Session, rest: Match[tuple[str, ...]]):
 
     query = get_rest(rest)
     if not query:
-        await session.send("格式错误：/steamgame <游戏名 或 AppID>")
+        await session.send("用法：/steamgame <游戏名 或 AppID>")
         return
 
     if not _steam_api_keys():
@@ -1260,7 +1260,7 @@ async def set_nickname_handle(session: Session, rest: Match[tuple[str, ...]]):
 
     nickname = get_rest(rest)
     if not nickname:
-        await session.send("格式错误：/steamnickname <昵称>")
+        await session.send("用法：/steamnickname <昵称>")
         return
 
     user_data = bind_data.get(parent_id, event_user_id(event))

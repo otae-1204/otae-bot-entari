@@ -197,12 +197,12 @@ async def handle_add_server_command(session: Session, rest: Match[tuple[str, ...
     group_id = _get_group_id(event)
 
     if not command_args or " " not in command_args:
-        await session.send("格式错误：/addserver <服务器昵称> <服务器地址>")
+        await session.send("用法：/addserver <服务器昵称> <服务器地址>")
         return
 
     parts = command_args.split(" ", 1)
     if len(parts) < 2:
-        await session.send("格式错误：/addserver <服务器昵称> <服务器地址>")
+        await session.send("用法：/addserver <服务器昵称> <服务器地址>")
         return
 
     server_name, server_address = parts[0], parts[1]
@@ -223,7 +223,7 @@ async def handle_add_server_nickname_command(session: Session, rest: Match[tuple
     group_id = _get_group_id(event)
 
     if not command_args or " " not in command_args:
-        await session.send("格式错误：/addservernickname <服务器名称> <服务器昵称>")
+        await session.send("用法：/addservernickname <服务器名称> <服务器昵称>")
         return
 
     parts = command_args.split(" ", 1)
@@ -243,7 +243,7 @@ async def handle_remove_server_command(session: Session, rest: Match[tuple[str, 
     group_id = _get_group_id(event)
 
     if not command_args:
-        await session.send("格式错误：/removeserver <服务器名称>")
+        await session.send("用法：/removeserver <服务器名称>")
         return
 
     result = data_manager.remove_group_server(group_id, command_args)
@@ -262,7 +262,7 @@ async def handle_remove_server_nickname_command(session: Session, rest: Match[tu
     group_id = _get_group_id(event)
 
     if not command_args:
-        await session.send("格式错误：/removeservernickname <服务器名称>")
+        await session.send("用法：/removeservernickname <服务器名称>")
         return
 
     result = data_manager.remove_server_nickname(group_id, command_args)
@@ -281,7 +281,7 @@ async def handle_update_server_nickname_command(session: Session, rest: Match[tu
     group_id = _get_group_id(event)
 
     if not command_args or " " not in command_args:
-        await session.send("格式错误：/updateservername <服务器名称> <新名称>")
+        await session.send("用法：/updateservername <服务器名称> <新名称>")
         return
 
     parts = command_args.split(" ", 1)
@@ -301,7 +301,7 @@ async def handle_update_server_address_command(session: Session, rest: Match[tup
     group_id = _get_group_id(event)
 
     if not command_args or " " not in command_args:
-        await session.send("格式错误：/updateserveraddress <服务器名称> <新地址>")
+        await session.send("用法：/updateserveraddress <服务器名称> <新地址>")
         return
 
     parts = command_args.split(" ", 1)
@@ -343,7 +343,7 @@ async def handle_add_broadcast_command(session: Session, rest: Match[tuple[str, 
     group_id = _get_group_id(event)
 
     if not command_args:
-        await session.send("格式错误：/addbroadcast <服务器名称> [服务器地址]\n（若服务器尚未保存，需同时提供地址）")
+        await session.send("用法：/addbroadcast <服务器名称> [服务器地址]\n（若服务器尚未保存，需同时提供地址）")
         return
 
     parts = command_args.split(" ")
@@ -374,7 +374,7 @@ async def handle_remove_broadcast_command(session: Session, rest: Match[tuple[st
     group_id = _get_group_id(event)
 
     if not command_args:
-        await session.send("格式错误：/removebroadcast <服务器名称>")
+        await session.send("用法：/removebroadcast <服务器名称>")
         return
 
     await broadcast_manager.remove_broadcast_server(group_id, command_args)
@@ -390,7 +390,7 @@ async def handle_update_broadcast_address_command(session: Session, rest: Match[
     group_id = _get_group_id(event)
 
     if not command_args or " " not in command_args:
-        await session.send("格式错误：/updatebroadcastaddress <服务器名称> <新地址>")
+        await session.send("用法：/updatebroadcastaddress <服务器名称> <新地址>")
         return
 
     parts = command_args.split(" ", 1)
@@ -407,7 +407,7 @@ async def handle_update_broadcast_name_command(session: Session, rest: Match[tup
     group_id = _get_group_id(event)
 
     if not command_args or " " not in command_args:
-        await session.send("格式错误：/updatebroadcastname <服务器名称> <新播报名称>")
+        await session.send("用法：/updatebroadcastname <服务器名称> <新播报名称>")
         return
 
     parts = command_args.split(" ", 1)
@@ -461,7 +461,7 @@ async def handle_broadcast_interval_command(session: Session, rest: Match[tuple[
 
     seconds = _parse_interval_seconds(command_args)
     if seconds is None:
-        await session.send("时间格式错误，支持 60s、5m、1h 或纯数字（单位：分钟）。")
+        await session.send("无法识别该时间，支持 60s、5m、1h 或纯数字（单位：分钟）。")
         return
 
     if seconds < 60 or seconds > 24 * 3600:

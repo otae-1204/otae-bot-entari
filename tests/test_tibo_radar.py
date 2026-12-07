@@ -300,8 +300,8 @@ async def main():
         sent = await say('/tibo 乱写')
         assert len(sent) == 1 and sent[0].startswith('未知子命令，请参考以下说明：') and 'Tibo 雷达使用指南' in sent[0], sent
         # 动态：参数校验、空列表、默认一页、超过 6 条分页
-        assert await say('/tibo 动态 x') == ['参数错误：数量需为整数；格式示例：/tibo 动态 6']
-        assert await say('/tibo 最新 21') == ['参数错误：数量需介于 1～20 之间；格式示例：/tibo 动态 6']
+        assert await say('/tibo 动态 x') == ['数量需为整数；格式示例：/tibo 动态 6']
+        assert await say('/tibo 最新 21') == ['数量需在 1～20 之间；格式示例：/tibo 动态 6']
         with patch.object(service, 'latest_posts', lambda limit=6: []):
             sent = await say('/tibo 动态')
             assert len(sent) == 1 and is_card(sent[0], '来源链接：') and renders[-1][:2] == ('card', 'Tibo 最新动态'), (sent, renders)
@@ -324,7 +324,7 @@ async def main():
         with patch.object(service, 'latest_confirmed', lambda: events(1)[0]):
             sent = await say('/tibo last')
             assert len(sent) == 1 and is_card(sent[0], 'https://x.com/e/0') and renders[-1][:2] == ('card', '最近一次已确认重置'), sent
-        assert await say('/tibo 历史 0') == ['参数错误：数量需介于 1～20 之间；格式示例：/tibo 历史 6']
+        assert await say('/tibo 历史 0') == ['数量需在 1～20 之间；格式示例：/tibo 历史 6']
         with patch.object(service, 'history', lambda limit=6: []):
             sent = await say('/tibo history')
             assert len(sent) == 1 and renders[-1] == ('card', 'Tibo 重置历史', ''), renders

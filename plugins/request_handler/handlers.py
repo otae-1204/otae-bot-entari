@@ -204,7 +204,7 @@ async def handle_approve_reply(session: Session, bot: Bot):
             await _decide(bot, key, info, decision)
             await session.send(f"已{'同意' if decision else '拒绝'}加入 {label}。")
         except Exception as e:
-            await session.send(f"操作执行失败：{e}")
+            await session.send("处理入群请求失败，请稍后重试。")
             logger.error(f"群邀请审批失败: {e}")
         finally:
             del _pending[key]

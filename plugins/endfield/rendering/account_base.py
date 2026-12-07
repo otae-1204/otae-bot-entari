@@ -108,10 +108,10 @@ def duration(hours: float) -> str:
     days, remainder = divmod(total_minutes, 24 * 60)
     whole_hours, minutes = divmod(remainder, 60)
     if days:
-        return f"约 {days}天 {whole_hours}小时"
+        return f"约 {days} 天 {whole_hours} 小时"
     if whole_hours:
-        return f"约 {whole_hours}小时 {minutes}分"
-    return f"约 {minutes}分钟"
+        return f"约 {whole_hours} 小时 {minutes} 分"
+    return f"约 {minutes} 分钟"
 
 
 def full_eta(item: SettlementView) -> str:
@@ -126,8 +126,8 @@ def hours(value: float | None) -> str:
     if value is None:
         return "--"
     if value >= 10:
-        return f"{value:.0f}小时"
-    return f"{value:.1f}小时"
+        return f"{value:.0f} 小时"
+    return f"{value:.1f} 小时"
 
 
 def rate_label(rate: SettlementRate) -> str:
