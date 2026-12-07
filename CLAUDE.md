@@ -40,6 +40,10 @@
 - 插件设置是 `otae_bot.config.model.Settings` 子类，`plugin_settings("<目录名>", 模型)` 读取；核心设置在 `otae:` 段（`core_settings()`）。测试里用 `settings.override({...})`，不要改 `os.environ`。
 - `otae_bot/config/` 之外不读环境变量（守卫 R8）；新增配置项要写进 `entari.example.yml`（测试核对）。
 
+## 卡片界面
+
+- 不在界面上堆砌说明文字，让布局自己解释：不加概括性副标题、图例式注解或「本卡展示……」这类话，信息靠分组、层级和位置表达；卡片上只放数据本身和必要的标签、单位、时间、来源。
+
 ## 提交与分支
 
 - `main` 必须始终可部署。架构改动在独立分支上做；未经仓库所有者确认，不推送、不合并到 `main`。

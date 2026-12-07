@@ -55,6 +55,7 @@
 | [features/endfield_archive_guide.md](features/endfield_archive_guide.md) | 终末地「档案库收集检查」功能指南 | 现行 |
 | [features/endfield_attendance_card.md](features/endfield_attendance_card.md) | 终末地签到卡片 | 现行 |
 | [features/endfield_binding.md](features/endfield_binding.md) | 终末地账号绑定流程 | 现行 |
+| [features/endfield_card_design.md](features/endfield_card_design.md) | 终末地卡片设计规范（草案） | 草案 |
 | [features/endfield_cold_start_notice.md](features/endfield_cold_start_notice.md) | 终末地冷启动提醒 | 现行 |
 | [features/endfield_daily_dashboard_ui.md](features/endfield_daily_dashboard_ui.md) | 终末地日常仪表盘 UI 优化交接文档 | 现行 |
 | [features/endfield_exploration.md](features/endfield_exploration.md) | 终末地地区探索查询 | 现行 |
