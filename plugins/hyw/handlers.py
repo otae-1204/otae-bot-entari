@@ -6,13 +6,14 @@ import binascii
 import json
 import os
 import re
+import sys
 import uuid
 from io import BytesIO
 from pathlib import Path
 
 import httpx
 from arclet.alconna import Alconna, AllParam, Args, Arparma
-from arclet.entari import MessageChain, Session, command
+from arclet.entari import Cleanup, MessageChain, Session, command, listen
 from loguru import logger
 from PIL import Image as PILImage
 from PIL import ImageOps, UnidentifiedImageError
@@ -636,3 +637,12 @@ hyw_command = Alconna(["q", "hyw", "何意味"], Args["content;?", AllParam])
 command.on(hyw_command)(handle_hyw)
 command.on(Alconna("qstop"))(handle_stop)
 command.on(Alconna(["link", "qlink"]))(handle_link)
+
+
+@listen(Cleanup)
+async def _stop_search_workers() -> None:
+    # DDGS searches run in spawned worker processes; stop them with the bot. hyw_frontier is
+    # only loaded once /q ran, so do not import it here just to find no workers.
+    ddgs = sys.modules.get("hyw_frontier.ddgs")
+    if ddgs is not None:
+        ddgs.shutdown_search_workers()
