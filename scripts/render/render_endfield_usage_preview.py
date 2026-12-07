@@ -190,6 +190,19 @@ def rescaled(operator, sample: int):
     return replace(operator, used_count=used, sample_count=sample, usage_rate=used / sample)
 
 
+def with_teams(summary, shift: int):
+    """The overview stage with common teams (few-stage overviews list them): teams of its own leading operators,
+    counted over its samples."""
+    names = [operator.name for operator in summary.operators[:8]]
+    n = summary.sample_count
+    teams = []
+    for index, share in enumerate((0.31, 0.18, 0.09)):
+        picked = [names[(shift + index + offset) % len(names)] for offset in (0, 1, 3, 5)]
+        count = max(1, round(n * share))
+        teams.append(Team(tuple(member(name) for name in picked), count, count / n, 0, 70 + 9 * index - shift))
+    return replace(summary, teams=tuple(teams), team_combo_total=41 + shift)
+
+
 def cases() -> dict:
     reports = load_reports()
     stage, history = reports["stage"], reports["history"]
@@ -226,9 +239,14 @@ def cases() -> dict:
     out["overview-hidden"] = w9h
     m6 = matrix_stages(MATRICES["m6"], 455, "hard")
     out["overview-5"] = overview("monument", "死寂争鸣", "hard", m6[:5], 403)
-    ladder_names = [f"凶行揭明·{boss}{numeral}" for boss in ("三位一体", "聂菲斯") for numeral in "ⅢⅤⅧ"]
+    # 暴君武装: each boss's top tier, two stages, so the common teams are listed too.
     out["overview-ladder"] = overview("monument", "暴君武装", "ladder", tuple(
-        replace(stage, stage_name=name, difficulty="ladder") for stage, name in zip(m6, ladder_names)), 402)
+        with_teams(replace(summary, stage_name=f"凶行揭明·{boss}Ⅷ", stage_id=boss, difficulty="ladder"), shift)
+        for summary, boss, shift in zip(m6, ("三位一体", "聂菲斯"), (0, 2))), 402)
+    out["overview-single"] = overview("monument", "丰碑留名·魇林", "hard", (
+        with_teams(matrix_stages(MATRICES["m4"], 455, "hard")[0], 0),), 377)
+    out["overview-echoes-2"] = overview("war_echo", "错视赛季", "cruel", tuple(
+        with_teams(summary, shift) for summary, shift in zip(matrix_stages(MATRICES["w9"], 455, "cruel"), (1, 3))), 400)
     out["overview-group"] = overview("monument", "丰碑留名·魇林", "hard", tuple(
         replace(s, sample_count=max(1, s.sample_count // 30), bound_role_count=19,
                 operators=tuple(rescaled(op, max(1, s.sample_count // 30)) for op in s.operators))
@@ -264,7 +282,7 @@ async def render(name: str, report) -> tuple[bytes, ...]:
     elif isinstance(report, models.UsageHistoryReport):
         urls, size, draw = card.history_urls(report), 56, card.render_history
     else:
-        urls, size, draw = card.overview_urls(report), 44, card.render_overview
+        urls, size, draw = card.overview_urls(report), card.overview_avatar_size(report), card.render_overview
     contents = {} if name == "missing-avatars" else avatar_contents(urls)
     art = await asyncio.to_thread(card.prepare_art, contents, size)
     return await draw(report, art)

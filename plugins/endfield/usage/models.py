@@ -26,7 +26,7 @@ DIFFICULTY_LABELS = {
     "normal": "普通",
     "hard": "困难",
     "cruel": "残酷",
-    "ladder": "关键档",
+    "ladder": "最高档",
 }
 
 
@@ -113,7 +113,7 @@ class UsageStageReport:
 
 @dataclass(frozen=True, slots=True)
 class UsageStageSummary:
-    """概览卡里的一关：样本数与全部干员的使用率（``leads`` 是其中前 3 名）。"""
+    """概览卡里的一关：样本数与全部干员的使用率（``leads`` 是其中前 3 名）；关卡很少时另带常用队伍。"""
 
     stage_name: str
     stage_id: str
@@ -123,6 +123,8 @@ class UsageStageSummary:
     leads: tuple[UsageOperator, ...] = ()
     bound_role_count: int = 0
     operators: tuple[UsageOperator, ...] = ()
+    teams: tuple[UsageTeam, ...] = ()
+    team_combo_total: int = 0
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,6 +7,8 @@ stage_r4.png（单关卡）、history_r4.png（历史总使用率）、ov_m4.png
 - 当期总览是「干员 × 关卡」对照表（§6a 对照表代替重复格子）：按各关平均使用率取前 8 名干员，每格百分比与细条，
   每关使用率最高的那格浅强调底。关卡不超过 5 个时卡宽 1080，表头关名下写「样本 N · 覆盖 x%」，不超过 4 个时
   格内另写人数；6 个起卡宽 1600，格内只留百分比，表头只写样本数。样本太少的关卡不进表，页脚写明隐藏了几关。
+  关卡不超过 2 个（service.OVERVIEW_TEAM_MAX_STAGES）时表下每关一块面板，以关名为小节，列前 3 支常用队伍
+  （与单关卡卡同一种队伍行），上下排列。
 - 表头按卡宽相对 1280 等比缩放（§5，1080 宽时缩小）；小标 SKLAND、水印 USAGE，右上「全局统计 / 群内统计 /
   个人统计」描边标签。强调色影拓丰碑 #ffb300，战争回响 #2c63a8（表头底线提亮成 #3d7fd1，§5）。
 - 表头下一条状态行：「最佳记录口径 | 最新记录 11-18 10:33 | 快照 11-19 15:00」。页脚左「数据来源 森空岛 · 国服」，
@@ -274,7 +276,13 @@ def history_urls(report: UsageHistoryReport) -> list[str]:
 
 
 def overview_urls(report: UsageOverviewReport) -> list[str]:
-    return _urls(matrix_plan(report).operators, ())
+    plan = matrix_plan(report)
+    return _urls(plan.operators, [team for stage in plan.stages for team in stage.teams[:TEAM_LIMIT]])
+
+
+def overview_avatar_size(report: UsageOverviewReport) -> int:
+    """The team rows' 56px frames when the overview lists teams, else the table's 44px."""
+    return 56 if any(stage.teams for stage in matrix_plan(report).stages) else 44
 
 
 def _urls(operators: Sequence[UsageOperator], teams: Sequence[UsageTeam]) -> list[str]:
@@ -747,9 +755,12 @@ def overview_document(report: UsageOverviewReport, art: UsageArt | None = None, 
     else:
         body.append(ef.empty_block("这一期还没有可统计的关卡"))
     note = f"另有 {plan.hidden} 关样本不足 {plan.threshold}，未列出" if plan.hidden else ""
+    # Few stages (service.OVERVIEW_TEAM_MAX_STAGES): each one's common teams, a panel per stage under the table.
+    team_panels = [_panel(_section(stage.stage_name, "常用队伍"), _teams(stage.teams[:TEAM_LIMIT], art, colors))
+                   for stage in stages if stage.teams]
     return ef.page(
         _status(report.latest_record_ts, report.snapshot_updated_at, colors),
-        _panel(*body),
+        _panel(*body), *team_panels,
         header=_header(f"{report.family_label} · 使用率总览", overview_subtitle(report),
                        scope_label(report.scope, report.subject_label), width, colors),
         footer_left=footer_left(report.regions, note),
@@ -812,8 +823,8 @@ async def draw_usage_history(report: UsageHistoryReport) -> tuple[bytes, ...]:
 
 
 async def draw_usage_overview(report: UsageOverviewReport) -> tuple[bytes, ...]:
-    """当期总览：干员 × 关卡对照表；关卡多于一页（9 关）时按页拆分，每页同一批干员。"""
-    return await render_overview(report, await load_art(overview_urls(report), 44))
+    """当期总览：干员 × 关卡对照表，关卡很少时表下另列各关常用队伍；关卡多于一页（9 关）时按页拆分，每页同一批干员。"""
+    return await render_overview(report, await load_art(overview_urls(report), overview_avatar_size(report)))
 
 
 __all__ = [

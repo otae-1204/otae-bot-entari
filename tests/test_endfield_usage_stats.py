@@ -34,6 +34,7 @@ from plugins.endfield.usage.service import (
     ENDMIN_OPERATOR_KEY,
     UsageResolutionError,
     UsageStatsService,
+    OVERVIEW_TEAM_MAX_STAGES,
     UsageUnavailableError,
     build_challenge_records,
     operator_key_for,
@@ -960,9 +961,10 @@ def test_endfield_store_uses_wal(tmp_path):
     assert store.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
 
 
-def test_ladder_theme_key_tiers_are_recorded_and_are_the_default_view(tmp_path):
-    """暴君武装 (ladder): its key tiers become 「关键档」 stages, and the current-theme overview uses them
-    instead of falling back to an older classic theme (prod 12-07: 使用率 showed 深林呓语)."""
+def test_ladder_theme_top_tiers_are_recorded_and_are_the_default_view(tmp_path):
+    """暴君武装 (ladder): each boss's highest key tier becomes a 「最高档」 stage (as a classic theme counts only its
+    苦难), and the current-theme overview uses them instead of falling back to an older classic theme (prod 12-07:
+    使用率 showed 深林呓语)."""
     from plugins.endfield.account.challenge.parsing import parse_monument
     from tests.test_endfield_monument_ladder import _payload
 
@@ -977,9 +979,8 @@ def test_ladder_theme_key_tiers_are_recorded_and_are_the_default_view(tmp_path):
     rows = build_challenge_records(FAMILY_MONUMENT, parse_monument(raw), _catalog())
     ladder_rows = [row for row in rows if row.activity_id == "ladder"]
     assert {row.difficulty for row in ladder_rows} == {"ladder"}
-    assert sorted(row.stage_name for row in ladder_rows) == sorted(
-        f"凶行揭明·{boss}{numeral}" for boss in ("三位一体", "聂菲斯") for numeral in "ⅢⅤⅧ")
-    assert [row.members for row in ladder_rows if row.stage_name.endswith("三位一体Ⅴ")][0]
+    assert [row.stage_name for row in ladder_rows] == ["凶行揭明·三位一体Ⅷ", "凶行揭明·聂菲斯Ⅷ"]
+    assert ladder_rows[0].members and not ladder_rows[1].members  # 聂菲斯 is cleared up to Ⅳ only
 
     store = _store(tmp_path)
     _seed(store)
@@ -987,6 +988,66 @@ def test_ladder_theme_key_tiers_are_recorded_and_are_the_default_view(tmp_path):
     store.replace_challenge_snapshot("r1", "1", FAMILY_MONUMENT, rows, fetched_at=1000)
     report = service.build_report("group", [_role("r1")], FAMILY_MONUMENT, now=1797500000)
     assert isinstance(report, UsageOverviewReport)
-    assert (report.activity_name, report.difficulty_label) == ("暴君武装", "关键档")
+    assert (report.activity_name, report.difficulty_label) == ("暴君武装", "最高档")
+    assert [stage.stage_name for stage in report.stages] == ["凶行揭明·三位一体Ⅷ", "凶行揭明·聂菲斯Ⅷ"]
     old = service.build_report("group", [_role("r1")], FAMILY_MONUMENT, terms=("深林呓语",), now=1797500000)
     assert old.difficulty == "hard"
+
+
+def test_ladder_theme_without_key_tiers_records_the_highest_tier_with_a_record():
+    from plugins.endfield.account.challenge.parsing import parse_monument
+    from tests.test_endfield_monument_ladder import _payload
+
+    raw = _payload()
+    for boss in raw["indieHardGroups"][0]["dungeonGroups"]:
+        boss["keyDifficultyLevels"] = []
+        for tier in boss["dungeons"]:
+            if tier["bestRecord"]:
+                tier["bestRecord"]["chars"] = [{"charId": "chr_0004_aglina", "level": 90, "potentialLevel": 1}]
+    rows = [row for row in build_challenge_records(FAMILY_MONUMENT, parse_monument(raw), _catalog())
+            if row.activity_id == "ladder"]
+    assert len(rows) == 2 and rows[0].stage_name.endswith("三位一体Ⅷ")
+    assert all(row.members for row in rows)
+
+
+def _overview_row(stage_id: str, members: tuple[str, ...]) -> ChallengeRecordRow:
+    return ChallengeRecordRow(
+        activity_id="g1",
+        activity_name="主题一",
+        stage_id=stage_id,
+        stage_name=f"关卡{stage_id}",
+        difficulty="hard",
+        passed=True,
+        record_ts=10,
+        pass_time=100,
+        members=tuple(ChallengeRecordMember(slot, key) for slot, key in enumerate(members)),
+    )
+
+
+def test_overview_of_few_stages_carries_each_stages_teams(tmp_path):
+    store = _store(tmp_path)
+    _seed(store)
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    roles = [_role(f"r{index}") for index in range(1, 5)]
+    team_a, team_b = ("b" * 32, "c" * 32), ("d" * 32,)
+    for index, role in enumerate(roles):
+        rows = [_overview_row("1", team_a if index < 3 else team_b), _overview_row("2", team_b)]
+        store.replace_challenge_snapshot(role.role_id, "1", FAMILY_MONUMENT, rows, fetched_at=1000)
+    overview = service.build_overview_report("group", roles, FAMILY_MONUMENT)
+    first, second = overview.stages
+    # The same teams the stage card shows.
+    stage = service.build_report("group", roles, FAMILY_MONUMENT, terms=("关卡1",))
+    assert isinstance(stage, UsageStageReport)
+    assert first.teams == stage.teams and first.team_combo_total == stage.team_combo_total == 2
+    assert [(team.count, [item.name for item in team.members]) for team in first.teams] == [
+        (3, ["安洁莉娜", "陈"]), (1, ["狼"])]
+    assert first.teams[0].rate == 0.75
+    assert [team.count for team in second.teams] == [4]
+
+    # More stages than OVERVIEW_TEAM_MAX_STAGES: the table alone, no teams worked out.
+    for role in roles:
+        rows = [_overview_row(str(stage_id), team_a) for stage_id in range(1, OVERVIEW_TEAM_MAX_STAGES + 2)]
+        store.replace_challenge_snapshot(role.role_id, "1", FAMILY_MONUMENT, rows, fetched_at=2000)
+    many = service.build_overview_report("group", roles, FAMILY_MONUMENT)
+    assert len(many.stages) == OVERVIEW_TEAM_MAX_STAGES + 1
+    assert not any(stage.teams for stage in many.stages)

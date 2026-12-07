@@ -64,6 +64,8 @@ SYSTEMIC_FAILURE_WINDOW = 10
 SYSTEMIC_CIRCUIT_SECONDS = 15 * 60
 MIN_SAMPLE_COUNT = 3
 TEAM_LIMIT = 5
+#: An overview of at most this many stages also lists each stage's common teams (its matrix alone is thin).
+OVERVIEW_TEAM_MAX_STAGES = 2
 OPERATOR_LIMIT = 8
 
 # 管理员男女共用一个 charId,统计时合并成一条。
@@ -179,21 +181,25 @@ def operator_avatar_url(source_id: str) -> str:
     return f"{AKEDATA_SPRITES_BASE}/charremoteicon/icon_{value}.png"
 
 
-#: A ladder theme's (暴君武装) stages in the usage tables: its key tiers, the ones Skland keeps records for.
+#: A ladder theme's (暴君武装) stages in the usage tables: each boss's top key tier, as a classic theme counts only
+#: its 苦难 stages by default.
 LADDER_DIFFICULTY = "ladder"
 
 
 def _monument_usage_stages(group) -> list:
-    """普通 / 苦难 pairs of a classic theme; a ladder theme's key tiers (only they carry records), each boss in
-    order, tagged with :data:`LADDER_DIFFICULTY`."""
+    """普通 / 苦难 pairs of a classic theme; of a ladder theme each boss's highest key tier (without key tiers, its
+    highest tier with a record), in boss order, tagged with :data:`LADDER_DIFFICULTY`."""
     if not group.is_ladder:
         return [dungeon for pair in group.stages for dungeon in pair]
     stages = []
     for ladder in group.ladders:
-        keys = set(ladder.key_levels)
-        for tier in ladder.tiers:
-            if (tier.level in keys) if keys else bool(tier.record.members):
-                stages.append(replace(tier, difficulty=LADDER_DIFFICULTY))
+        if ladder.key_levels:
+            top = max(ladder.key_levels)
+            candidates = [tier for tier in ladder.tiers if tier.level == top]
+        else:
+            candidates = [tier for tier in ladder.tiers if tier.record.members]
+        if candidates:
+            stages.append(replace(max(candidates, key=lambda tier: tier.level), difficulty=LADDER_DIFFICULTY))
     return stages
 
 
@@ -932,7 +938,7 @@ class UsageStatsService:
         bound_roles = _bound_role_count(roles)
         sample_roles = {key for item in matching for key in item.role_keys}
         sample_count = len(sample_roles)
-        teams = _aggregate_teams(matching, catalog)
+        teams, team_combo_total = _stage_teams(matching, catalog)
         return UsageStageReport(
             key=UsageStageKey(
                 family=family,
@@ -953,8 +959,8 @@ class UsageStatsService:
                 sample_count < MIN_SAMPLE_COUNT and not subject_label
             ),
             operators=_aggregate_operators(matching, catalog),
-            teams=teams[:TEAM_LIMIT],
-            team_combo_total=len(teams),
+            teams=teams,
+            team_combo_total=team_combo_total,
             latest_record_ts=max((item.record_ts for item in matching), default=0),
             regions=_regions(roles),
             snapshot_updated_at=self._snapshot_updated_at(roles, family),
@@ -976,7 +982,9 @@ class UsageStatsService:
         catalog = self._catalog_maps()
         bound_roles = _bound_role_count(roles)
         summaries: list[UsageStageSummary] = []
-        for stage_id in _stage_order(aggregates, activity_id, scope_id, difficulty):
+        stage_ids = _stage_order(aggregates, activity_id, scope_id, difficulty)
+        with_teams = len(stage_ids) <= OVERVIEW_TEAM_MAX_STAGES
+        for stage_id in stage_ids:
             matching = [
                 item
                 for item in aggregates
@@ -987,6 +995,7 @@ class UsageStatsService:
             ]
             sample_roles = {key for item in matching for key in item.role_keys}
             operators = _aggregate_operators(matching, catalog)
+            teams, team_combo_total = _stage_teams(matching, catalog) if with_teams else ((), 0)
             summaries.append(
                 UsageStageSummary(
                     stage_name=matching[0].stage_name,
@@ -999,6 +1008,8 @@ class UsageStatsService:
                     leads=operators[:3],
                     bound_role_count=bound_roles,
                     operators=operators,
+                    teams=teams,
+                    team_combo_total=team_combo_total,
                 )
             )
         if not summaries:
@@ -1535,6 +1546,14 @@ def _aggregate_operators(
         )
     )
     return tuple(operators)
+
+
+def _stage_teams(
+    records: Sequence[_RecordAgg], catalog: Mapping[str, OperatorCatalogEntry]
+) -> tuple[tuple[UsageTeam, ...], int]:
+    """One stage's most used teams (``TEAM_LIMIT``) and how many different teams it has."""
+    teams = _aggregate_teams(records, catalog)
+    return teams[:TEAM_LIMIT], len(teams)
 
 
 def _aggregate_teams(

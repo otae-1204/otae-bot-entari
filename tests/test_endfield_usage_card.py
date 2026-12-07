@@ -302,6 +302,28 @@ class OverviewTests(unittest.TestCase):
         plan = card.matrix_plan(overview_report([replace(stage, operators=())]))
         self.assertEqual([item.name for item in plan.operators], ["诀", "祀"])
 
+    def test_few_stages_list_each_stages_teams(self):
+        names = ("凶行揭明·三位一体Ⅷ", "凶行揭明·聂菲斯Ⅷ")
+        stages = [replace(summary(name, 300, {"诀": 0.9, "祀": 0.5}), teams=teams(300), team_combo_total=12)
+                  for name in names]
+        report = overview_report(stages, activity_name="暴君武装", difficulty="ladder")
+        content = texts(card.overview_document(report).to_dict())
+        self.assertIn("暴君武装 · 最高档", content)
+        # A section per stage, named by it, with its top teams in the stage card's rows.
+        self.assertEqual(content.count("常用队伍"), 2)
+        self.assertEqual([item for item in content if item in names], list(names) * 2)  # table head, sections
+        self.assertEqual(content.count("甲 · 乙 · 丙 · 丁"), 2)
+        self.assertIn("14 次 · 平均用时 1:14", content)
+        self.assertEqual(card.matrix_width(2), 1080)
+        self.assertIn(member("丁").avatar_url, card.overview_urls(report))
+        self.assertEqual(card.overview_avatar_size(report), 56)
+        # A stage hidden for too few samples lists no teams; an overview without teams keeps its 44px avatars.
+        thin = overview_report([stages[0], replace(stages[1], sample_count=10)])
+        self.assertEqual(texts(card.overview_document(thin).to_dict()).count("常用队伍"), 1)
+        plain = overview_report(four_stages())
+        self.assertNotIn("常用队伍", texts(card.overview_document(plain).to_dict()))
+        self.assertEqual(card.overview_avatar_size(plain), 44)
+
 
 class ArtTests(unittest.TestCase):
     def test_prepare_art_inlines_at_display_size(self):
