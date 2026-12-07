@@ -1,11 +1,11 @@
 {
   "schema": 2,
-  "head": "2f2dc93",
+  "head": "24be20f",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
-    "last_date": "2026-12-04",
-    "commit_count": 772,
+    "last_date": "2026-12-07",
+    "commit_count": 773,
     "merge_commit_count": 36,
     "version_count": 75
   },
@@ -14,7 +14,7 @@
       "version": "v2.1.2",
       "date": "2026-12-04",
       "from": "2026-12-04",
-      "to": "2026-12-04",
+      "to": "2026-12-07",
       "title": "搜索不再拖垮机器人",
       "summary": "/q 搜索放进独立进程，搜索库崩溃时只影响这一次搜索，机器人不再整体掉线。",
       "tags": [
@@ -28,6 +28,14 @@
           "text": "/q 搜索改在独立进程里跑：底层搜索库偶发崩溃时只让这次搜索失败，机器人不再整个退出、所有群失去响应。",
           "commits": [
             "2f2dc93"
+          ]
+        },
+        {
+          "kind": "docs",
+          "date": "2026-12-07",
+          "text": "新增终末地卡片设计规范草案，约定卡片不堆说明文字、靠布局表达。",
+          "commits": [
+            "24be20f"
           ]
         }
       ]
