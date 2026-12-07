@@ -35,7 +35,9 @@
 
 详细步骤见 [安装](docs/operations/setup.md)。Windows 把 `.venv/bin/python` 换成 `.venv\Scripts\python.exe`。
 
-1. 虚拟环境与依赖：
+前提：Python 3 与 **Node.js ≥ 24.4.1**（出图服务用，不需要 pnpm）。
+
+1. 虚拟环境与依赖（Windows 可直接运行 `scripts\setup.ps1`：装依赖并完成第 2 步的下载，不装浏览器）：
 
    ```bash
    python3 -m venv .venv
@@ -43,13 +45,21 @@
    .venv/bin/python -m playwright install chromium
    ```
 
-2. 设置：`cp entari.example.yml entari.yml`，改连接（`basic.network` 或 `plugins.server`）、
+2. 出图服务：大部分卡片由独立常驻的 Afterglow render-server 出图。下载预构建包（不需要它的源码）并启动：
+
+   ```bash
+   .venv/bin/python scripts/render-server/fetch_render_server.py
+   ```
+
+   Windows 双击 `scripts\render-server-start.bat`；Linux 的启动命令见 [出图服务](docs/operations/render_server.md)。
+   默认端口与 bot 的默认设置一致，`entari.yml` 不用改。
+3. 设置：`cp entari.example.yml entari.yml`，改连接（`basic.network` 或 `plugins.server`）、
    管理员（`basic.superusers`）和各插件设置。`entari.yml` 不进 Git。
-3. 密钥：`cp .env.example .env`，只填令牌、API Key、Cookie、凭据加密密钥；`entari.yml` 用
+4. 密钥：`cp .env.example .env`，只填令牌、API Key、Cookie、凭据加密密钥；`entari.yml` 用
    `"${{ env.名字 :- }}"` 引用。见 [配置](docs/operations/configuration.md)。
-4. 启动：`.venv/bin/python bot.py`（或 `python -m otae_bot`；Windows 可用 `scripts\start.bat`）。
-5. 成功的样子：日志里加载 19 个插件、账号上线，没有 ERROR / Traceback。缺密钥的插件照常加载，
-   被调用时回复「未配置」。
+5. 启动：`.venv/bin/python bot.py`（或 `python -m otae_bot`；Windows 可用 `scripts\start.bat`）。
+6. 成功的样子：日志里加载 19 个插件、账号上线、`[afterglow] render-server … backend=takumi`，没有 ERROR / Traceback。
+   缺密钥的插件照常加载，被调用时回复「未配置」；render-server 没起来时已迁移的卡回复「出图服务暂时不可用」。
 
 从旧版（`.env` + `configs/`）升级不要照上面做，按 [切换上线](docs/operations/cutover.md) 的步骤来；旧变量与新配置键的对照、`scripts/convert_config.py` 与 `scripts/migrate_platform.py` 的用法见
 [配置](docs/operations/configuration.md) 与切换上线。
@@ -66,6 +76,7 @@
 ## 文档
 
 - 运维：[安装](docs/operations/setup.md) · [配置](docs/operations/configuration.md) · [连接](docs/operations/connections.md) ·
+  [出图服务](docs/operations/render_server.md) ·
   [切换上线](docs/operations/cutover.md) · [部署脚本](docs/operations/deploy.md) · [排障](docs/operations/troubleshooting.md) ·
   [实测](docs/operations/live_testing.md)
 - 开发：[架构规范](docs/development/architecture_conventions.md) · [代码结构](docs/development/code_structure.md) ·

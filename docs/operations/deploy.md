@@ -32,10 +32,12 @@
 
 在目标目录里：
 
-1. `.\scripts\setup.ps1`：建 `.venv` 并安装 `requirements.txt`。线上已有 Playwright 浏览器时，
+1. `.\scripts\setup.ps1`：建 `.venv` 并安装 `requirements.txt`，再下载、校验、解压出图服务的预构建包到
+   `data\render-server\bin\`（见 [出图服务](render_server.md)）。线上已有 Playwright 浏览器时，
    先把 `playwright` 固定成旧环境里的版本，见 [切换上线](cutover.md)。
 2. 准备 `entari.yml` 与 `.env`（[配置](configuration.md)）。
-3. 启动并核对，见 [安装](setup.md) 的「启动成功的样子」。
+3. `scripts\render-server\bundle.json` 有变化时重启 render-server：`render-server-stop.bat`，再 `render-server-start.bat`。
+4. 启动并核对，见 [安装](setup.md) 的「成功的样子」。
 
 不要把 `-Target` 指向正在运行的线上目录：旧线上进程由计划任务里的自动重载器看着
 `bot.py plugins utils configs .env entari.yml`，写进去会触发重启。

@@ -10,7 +10,7 @@ echo ========================================
 
 :: 1. Check Python
 echo.
-echo [1/4] Checking Python...
+echo [1/5] Checking Python...
 python --version >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] Python not found!
@@ -21,7 +21,7 @@ for /f "tokens=*" %%i in ('python --version 2^>^&1') do echo   %%i
 
 :: 2. Create venv
 echo.
-echo [2/4] Creating virtual environment...
+echo [2/5] Creating virtual environment...
 if exist ".venv\Scripts\python.exe" (
     echo   .venv already exists, skipped
 ) else (
@@ -31,7 +31,7 @@ if exist ".venv\Scripts\python.exe" (
 
 :: 3. Install dependencies
 echo.
-echo [3/4] Installing Python packages...
+echo [3/5] Installing Python packages...
 
 :: First try: Tsinghua mirror (most reliable in China)
 echo   Using Tsinghua mirror...
@@ -55,8 +55,16 @@ exit /b 1
 :install_ok
 echo   Packages installed successfully!
 
-:: 4. Done
+:: 4. Render-server bundle (prebuilt Afterglow render-server; needs Node.js 24.4.1 or newer)
 echo.
-echo [4/4] Done! Run scripts\start.bat to launch.
+echo [4/5] Installing the render-server bundle...
+".venv\Scripts\python.exe" scripts\render-server\fetch_render_server.py
+if errorlevel 1 echo   [WARN] render-server bundle not installed, see above. Cards stay unavailable until it is.
+where node >nul 2>&1
+if errorlevel 1 echo   [WARN] node not found on PATH. The render-server needs Node.js 24.4.1 or newer.
+
+:: 5. Done
+echo.
+echo [5/5] Done! Start scripts\render-server-start.bat, then scripts\start.bat.
 echo ========================================
 pause

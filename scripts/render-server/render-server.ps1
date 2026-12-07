@@ -7,8 +7,9 @@
 #
 # Config: data\render-server\render-server.config.json, copied from render-server.config.example.json
 # on first use; paths in it are relative to that file. Logs: data\render-server\logs\.
-# The Afterglow-Frame checkout defaults to ..\Afterglow-Frame next to otae-bot (-Upstream to change);
-# build it there first: pnpm install; pnpm --filter @afterglow/render-server... build
+# Runs the prebuilt bundle pinned in bundle.json, unpacked by scripts\setup.ps1 (fetch_render_server.py)
+# into data\render-server\bin\<commit>\. -Upstream <Afterglow-Frame checkout> runs a source build
+# instead (pnpm install; pnpm --filter @afterglow/render-server... build).
 # See docs\operations\render_server.md. ASCII only: Windows PowerShell 5.1 reads BOM-less files as ANSI.
 
 param(
@@ -33,8 +34,14 @@ $ReservedFrom = 49152
 $LogDays = 14
 $RestartDelay = 5
 
-if (-not $Upstream) { $Upstream = Join-Path (Split-Path $Project -Parent) 'Afterglow-Frame' }
-$Main = Join-Path $Upstream 'apps\render-server\dist\main.js'
+if ($Upstream) {
+    $Main = Join-Path $Upstream 'apps\render-server\dist\main.js'
+    $MissingHint = "build the render-server in $Upstream first."
+} else {
+    $Pin = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'bundle.json') | ConvertFrom-Json
+    $Main = Join-Path $Project "data\render-server\bin\$($Pin.commit)\dist\main.js"
+    $MissingHint = 'run scripts\setup.ps1 (or .venv\Scripts\python.exe scripts\render-server\fetch_render_server.py) to install the pinned bundle.'
+}
 
 function Write-Info([string]$Text) { Write-Host "[INFO] $Text" }
 function Write-Log([string]$File, [string]$Text) {
@@ -129,7 +136,7 @@ function Invoke-Run {
     $server = Read-ServerConfig
     if ($server.Port -ge $ReservedFrom) { Fail "Port $($server.Port) is in Windows' dynamic range ($ReservedFrom-65535); pick one below, e.g. 41770." }
     $nodePath = Resolve-Node
-    if (-not (Test-Path $Main)) { Fail "$Main not found; build the render-server in $Upstream first." }
+    if (-not (Test-Path $Main)) { Fail "$Main not found; $MissingHint" }
     if (Get-ServerProcesses) { Fail 'render-server is already running; use -Action stop first.' }
     if (Get-NetTCPConnection -LocalPort $server.Port -State Listen -ErrorAction SilentlyContinue) {
         Fail "Port $($server.Port) is already in use by another process."
@@ -170,8 +177,8 @@ function Invoke-Start {
         return
     }
     if (Get-ServerProcesses) { Fail 'render-server is already running.' }
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Action', 'run',
-        '-Upstream', "`"$Upstream`"")
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Action', 'run')
+    if ($Upstream) { $arguments += @('-Upstream', "`"$Upstream`"") }
     if ($Node) { $arguments += @('-Node', "`"$Node`"") }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WorkingDirectory $Project -WindowStyle Minimized
     Write-Info 'render-server starting in a new window.'

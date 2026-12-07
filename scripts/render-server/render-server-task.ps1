@@ -1,7 +1,11 @@
 # Register (or remove) the scheduled task that runs the Afterglow render-server at boot.
 #
-#   render-server-task.ps1 [-Upstream D:\otae\Afterglow-Frame] [-Node C:\...\node.exe]   install and start
+#   render-server-task.ps1 [-Node C:\...\node.exe] [-Upstream D:\otae\Afterglow-Frame]   install and start
 #   render-server-task.ps1 -Uninstall                                                    stop and remove
+#
+# Without -Upstream the task runs the prebuilt bundle pinned in bundle.json (installed by
+# scripts\setup.ps1); the pin is read at every start, so an upgrade needs no re-registration.
+# -Upstream pins a source build in an Afterglow-Frame checkout instead.
 #
 # Run from an elevated PowerShell (a boot trigger needs administrator rights). The task runs as the
 # current user whether or not anyone is logged on (S4U: no password stored, local resources only),
@@ -36,8 +40,7 @@ if ($Uninstall) {
     exit 0
 }
 
-if (-not $Upstream) { $Upstream = Join-Path (Split-Path $Project -Parent) 'Afterglow-Frame' }
-$Upstream = (Resolve-Path $Upstream).Path
+if ($Upstream) { $Upstream = (Resolve-Path $Upstream).Path }
 # node.exe from PATH, else the usual install places (services often run without node on PATH).
 function Find-Node {
     $found = Get-Command node -ErrorAction SilentlyContinue
@@ -63,7 +66,8 @@ if (-not $Node) {
     if (-not $Node) { Write-Host '[ERROR] node not found on PATH or in the usual install folders; pass -Node <path to node.exe>.' -ForegroundColor Red; exit 1 }
 }
 # The task runs without this session's PATH: pin absolute paths now.
-$arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Script`" -Action run -Upstream `"$Upstream`" -Node `"$Node`" -TaskName `"$TaskName`""
+$arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Script`" -Action run -Node `"$Node`" -TaskName `"$TaskName`""
+if ($Upstream) { $arguments += " -Upstream `"$Upstream`"" }
 
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $Project
 $trigger = New-ScheduledTaskTrigger -AtStartup

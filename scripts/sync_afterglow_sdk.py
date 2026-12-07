@@ -11,6 +11,12 @@ Usage::
     python scripts/sync_afterglow_sdk.py [--upstream ../Afterglow-Frame] [--allow-dirty]
 
 Needs ``uv`` on PATH (``uv build``).
+
+The render-server that deployments run must come from the same upstream commit: after this,
+build and pin the prebuilt bundle with ``python scripts/render-server/build_bundle.py`` (it
+reads the commit from the wheel's version and refuses any other), upload the zip as the release
+asset named in ``scripts/render-server/bundle.json``, and commit the wheel and the pin together.
+See docs/operations/render_server.md.
 """
 
 from __future__ import annotations
@@ -105,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     pin(version)
     print(f"[sync] {wheel.relative_to(ROOT)} pinned as {PACKAGE}=={version}")
     print("[sync] install it: .venv/bin/python -m pip install -r requirements.txt")
+    print("[sync] then build the matching render-server bundle: python scripts/render-server/build_bundle.py")
     return 0
 
 
