@@ -79,7 +79,7 @@ AKEDATA_SPRITES_BASE = (
 
 DEFAULT_DIFFICULTY = {FAMILY_MONUMENT: "hard", FAMILY_WAR_ECHO: "cruel"}
 FAMILY_DIFFICULTIES = {
-    FAMILY_MONUMENT: ("normal", "hard"),
+    FAMILY_MONUMENT: ("normal", "hard", "ladder"),
     FAMILY_WAR_ECHO: ("normal", "hard", "cruel"),
 }
 
@@ -179,6 +179,24 @@ def operator_avatar_url(source_id: str) -> str:
     return f"{AKEDATA_SPRITES_BASE}/charremoteicon/icon_{value}.png"
 
 
+#: A ladder theme's (暴君武装) stages in the usage tables: its key tiers, the ones Skland keeps records for.
+LADDER_DIFFICULTY = "ladder"
+
+
+def _monument_usage_stages(group) -> list:
+    """普通 / 苦难 pairs of a classic theme; a ladder theme's key tiers (only they carry records), each boss in
+    order, tagged with :data:`LADDER_DIFFICULTY`."""
+    if not group.is_ladder:
+        return [dungeon for pair in group.stages for dungeon in pair]
+    stages = []
+    for ladder in group.ladders:
+        keys = set(ladder.key_levels)
+        for tier in ladder.tiers:
+            if (tier.level in keys) if keys else bool(tier.record.members):
+                stages.append(replace(tier, difficulty=LADDER_DIFFICULTY))
+    return stages
+
+
 def build_challenge_records(
     family: str,
     payload: MonumentPayload | WarEchoPayload,
@@ -207,30 +225,29 @@ def build_challenge_records(
     if family == FAMILY_MONUMENT and isinstance(payload, MonumentPayload):
         for group in payload.groups:
             activity_name = str(group.activity_name or group.name or "")
-            for pair in group.stages:
-                for dungeon in pair:
-                    if dungeon is None:
-                        continue
-                    rows.append(
-                        ChallengeRecordRow(
-                            activity_id=str(group.id or ""),
-                            activity_name=activity_name,
-                            scope_id="",
-                            scope_name="",
-                            stage_id=str(dungeon.id or ""),
-                            stage_name=str(dungeon.name or ""),
-                            difficulty=str(dungeon.difficulty or ""),
-                            activity_start_ts=int(group.start_ts or 0),
-                            activity_end_ts=int(group.end_ts or 0),
-                            scope_start_ts=0,
-                            scope_end_ts=0,
-                            passed=bool(dungeon.passed or dungeon.record.members),
-                            record_ts=int(dungeon.record.record_ts or 0),
-                            pass_time=int(dungeon.record.pass_time or 0),
-                            first_pass_ts=int(dungeon.record.first_pass_ts or 0),
-                            members=member_rows(dungeon.record),
-                        )
+            for dungeon in _monument_usage_stages(group):
+                if dungeon is None:
+                    continue
+                rows.append(
+                    ChallengeRecordRow(
+                        activity_id=str(group.id or ""),
+                        activity_name=activity_name,
+                        scope_id="",
+                        scope_name="",
+                        stage_id=str(dungeon.id or ""),
+                        stage_name=str(dungeon.name or ""),
+                        difficulty=str(dungeon.difficulty or ""),
+                        activity_start_ts=int(group.start_ts or 0),
+                        activity_end_ts=int(group.end_ts or 0),
+                        scope_start_ts=0,
+                        scope_end_ts=0,
+                        passed=bool(dungeon.passed or dungeon.record.members),
+                        record_ts=int(dungeon.record.record_ts or 0),
+                        pass_time=int(dungeon.record.pass_time or 0),
+                        first_pass_ts=int(dungeon.record.first_pass_ts or 0),
+                        members=member_rows(dungeon.record),
                     )
+                )
         return tuple(rows)
 
     if family == FAMILY_WAR_ECHO and isinstance(payload, WarEchoPayload):
@@ -876,7 +893,16 @@ class UsageStatsService:
     ) -> tuple[str, str, tuple[str, ...], str]:
         activity_id, rest = self._pick_activity(aggregates, terms, now_ts)
         scope_id, rest = self._pick_scope(aggregates, family, activity_id, rest, now_ts)
-        return activity_id, scope_id, rest, _normalize_difficulty(family, difficulty)
+        target = _normalize_difficulty(family, difficulty)
+        if not str(difficulty or "").strip():
+            # No difficulty asked for: a theme without the default (a ladder theme has only its key tiers)
+            # uses the one it has.
+            present = {item.difficulty for item in aggregates
+                       if item.activity_id == activity_id and item.scope_id == scope_id}
+            if present and target not in present:
+                allowed = FAMILY_DIFFICULTIES.get(family, ())
+                target = next((value for value in reversed(allowed) if value in present), target)
+        return activity_id, scope_id, rest, target
 
     def _stage_report(
         self,

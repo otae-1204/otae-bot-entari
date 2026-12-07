@@ -958,3 +958,35 @@ def test_endfield_store_uses_wal(tmp_path):
     store = _store(tmp_path)
     assert store.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert store.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+
+
+def test_ladder_theme_key_tiers_are_recorded_and_are_the_default_view(tmp_path):
+    """暴君武装 (ladder): its key tiers become 「关键档」 stages, and the current-theme overview uses them
+    instead of falling back to an older classic theme (prod 12-07: 使用率 showed 深林呓语)."""
+    from plugins.endfield.account.challenge.parsing import parse_monument
+    from tests.test_endfield_monument_ladder import _payload
+
+    raw = _payload()
+    ladder_raw, old_raw = raw["indieHardGroups"]
+    ladder_raw.update(activityStartTs="1796000000", activityEndTs="1799000000")
+    old_raw.update(activityStartTs="1790000000", activityEndTs="1792000000")
+    for boss in ladder_raw["dungeonGroups"]:
+        for tier in boss["dungeons"]:
+            if tier["bestRecord"]:
+                tier["bestRecord"]["chars"] = [{"charId": "chr_0004_aglina", "level": 90, "potentialLevel": 1}]
+    rows = build_challenge_records(FAMILY_MONUMENT, parse_monument(raw), _catalog())
+    ladder_rows = [row for row in rows if row.activity_id == "ladder"]
+    assert {row.difficulty for row in ladder_rows} == {"ladder"}
+    assert sorted(row.stage_name for row in ladder_rows) == sorted(
+        f"凶行揭明·{boss}{numeral}" for boss in ("三位一体", "聂菲斯") for numeral in "ⅢⅤⅧ")
+    assert [row.members for row in ladder_rows if row.stage_name.endswith("三位一体Ⅴ")][0]
+
+    store = _store(tmp_path)
+    _seed(store)
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    store.replace_challenge_snapshot("r1", "1", FAMILY_MONUMENT, rows, fetched_at=1000)
+    report = service.build_report("group", [_role("r1")], FAMILY_MONUMENT, now=1797500000)
+    assert isinstance(report, UsageOverviewReport)
+    assert (report.activity_name, report.difficulty_label) == ("暴君武装", "关键档")
+    old = service.build_report("group", [_role("r1")], FAMILY_MONUMENT, terms=("深林呓语",), now=1797500000)
+    assert old.difficulty == "hard"

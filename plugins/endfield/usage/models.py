@@ -26,6 +26,7 @@ DIFFICULTY_LABELS = {
     "normal": "普通",
     "hard": "困难",
     "cruel": "残酷",
+    "ladder": "关键档",
 }
 
 

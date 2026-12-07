@@ -226,6 +226,9 @@ def cases() -> dict:
     out["overview-hidden"] = w9h
     m6 = matrix_stages(MATRICES["m6"], 455, "hard")
     out["overview-5"] = overview("monument", "死寂争鸣", "hard", m6[:5], 403)
+    ladder_names = [f"凶行揭明·{boss}{numeral}" for boss in ("三位一体", "聂菲斯") for numeral in "ⅢⅤⅧ"]
+    out["overview-ladder"] = overview("monument", "暴君武装", "ladder", tuple(
+        replace(stage, stage_name=name, difficulty="ladder") for stage, name in zip(m6, ladder_names)), 402)
     out["overview-group"] = overview("monument", "丰碑留名·魇林", "hard", tuple(
         replace(s, sample_count=max(1, s.sample_count // 30), bound_role_count=19,
                 operators=tuple(rescaled(op, max(1, s.sample_count // 30)) for op in s.operators))
