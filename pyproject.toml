@@ -34,6 +34,7 @@ afterglow-frame = {path = "vendor/wheels/afterglow_frame-0.1.0+g6680be3-py3-none
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0"
+pytest-xdist = ">=3.6"
 ruff = ">=0.9"
 
 [tool.pytest.ini_options]

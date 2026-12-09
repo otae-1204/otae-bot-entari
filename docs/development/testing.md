@@ -5,10 +5,14 @@
 ## 运行
 
 ```bash
-.venv/bin/python -m pytest -q -p no:cacheprovider                      # 全量，约 2–3 分钟
+.venv/bin/python -m pytest -q -p no:cacheprovider -n auto              # 全量，并行，约 40 秒
+.venv/bin/python -m pytest -q -p no:cacheprovider                      # 全量，串行，约 4 分钟
 .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_forkout.py  # 单个文件
-.venv/bin/python -m pytest -q -p no:cacheprovider "tests/test_endfield_daily.py::DailyParallelFetchTests"  # 单个类或用例
+.venv/bin/python -m pytest -q -p no:cacheprovider "tests/test_endfield_daily.py::DailyAccountViewTests"  # 单个类或用例
 ```
+
+`-n` 来自 pytest-xdist（`requirements-dev.txt`）。串行时间大半花在约 20 个真实事件测试上：每个都在
+子进程里完整启动一次应用（约 7 秒，其中多数是 Entari 按源码重新编译插件模块），并行后互不等待。
 
 每次提交前跑全量；提交说明写通过数和仍失败的已知用例。
 

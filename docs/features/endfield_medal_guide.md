@@ -147,7 +147,7 @@
 pytest tests/test_endfield_medal.py          # 36 passed
 pytest tests/test_endfield_medal_missing_card.py   # F2：分组面板、古铜底线、无逐条色条、蜂窝坐标、空槽/缺图、分页
 pytest tests/test_endfield_medal_stats_card.py     # F1
-pytest tests/test_endfield_medal.py tests/test_endfield.py tests/test_endfield_visual.py   # 全绿
+pytest tests/test_endfield_medal.py tests/test_endfield.py   # 全绿
 ```
 
 ---
