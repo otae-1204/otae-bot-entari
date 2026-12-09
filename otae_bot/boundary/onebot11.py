@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from loguru import logger
 from satori import Api, EventType
@@ -51,7 +51,7 @@ from satori.adapters.onebot11.utils import (
     ROLE_MAPPING,
     USER_AVATAR_URL,
 )
-from satori.element import Author, Element, Message, Quote
+from satori.element import Author, Element, File, Message, Quote
 from satori.exception import ActionFailed, BadRequestException, NotFoundException
 from satori.model import (
     Channel,
@@ -68,6 +68,7 @@ from satori.model import (
 from satori.parser import Element as RawElement
 from satori.parser import escape, parse
 from satori.server import INTERNAL_URL_PAT, Request
+from starlette.responses import Response
 
 __all__ = ["OneBot11ForwardConfig", "OneBotBoundaryAdapter", "decode", "decode_elements"]
 
@@ -86,6 +87,11 @@ _SEND_ACTIONS = frozenset({
 # LLBot's wording (retcode 1200) when QQ accepted the message but its own echo did
 # not come back in time.
 _UNCONFIRMED_SEND = "waitForSelfEcho"
+# Received files: the segment only carries LLBot's file_id (its ``url`` is a path on the
+# LLBot machine, often empty). The element gets an ``internal:`` src that
+# ``account.download`` resolves through ``handle_internal`` -> get_private_file_url.
+_FILE_PATH = "_file/"
+FILE_MAX_BYTES = 32 * 1024 * 1024
 
 
 def share_uploads_by_path(enabled: bool) -> None:
@@ -124,10 +130,21 @@ async def decode_elements(
                     result.append(Quote(str(data.get("id", ""))))
             case "forward":
                 result.append(await _forward(str(data.get("id") or ""), net, expansion, depth))
+            case "file" if (src := _file_src(net, str(data.get("file_id") or ""))):
+                result.append(File(src, title=str(data.get("file") or data.get("name") or "") or None))
             case _:
                 # Everything else is stock and makes no API call.
                 result.extend(await stock_message._decode([seg], net))  # type: ignore[list-item]
     return result
+
+
+def _file_src(net: Any, file_id: str) -> str:
+    """``internal:`` URL for a received file, or "" when it cannot be resolved later."""
+    logins = getattr(net, "logins", None) or {}
+    if not file_id or len(logins) != 1:
+        return ""
+    ((self_id, login),) = logins.items()
+    return f"internal:{login.platform}/{self_id}/{_FILE_PATH}{quote(file_id, safe='')}"
 
 
 async def decode(content: list[dict], net: Any) -> str:
@@ -336,6 +353,29 @@ class OneBotBoundaryAdapter(OneBot11ForwardAdapter):
                 raise
             logger.warning(f"[boundary] {action} sent but not confirmed by QQ (waitForSelfEcho); treating it as sent")
         return {"message_id": ""}
+
+    async def handle_internal(self, request: Request, path: str) -> Response:
+        if not path.startswith(_FILE_PATH):
+            return await super().handle_internal(request, path)
+        # Only private files for now: group files need get_group_file_url with the group id.
+        file_id = unquote(path[len(_FILE_PATH):])
+        try:
+            url = str((await self.call_api("get_private_file_url", {"file_id": file_id})).get("url") or "")
+        except ActionFailed as exc:
+            raise FileNotFoundError(f"file {file_id!r} is not available: {exc}") from None
+        if not url.startswith(("http://", "https://")):
+            raise FileNotFoundError(f"file {file_id!r} has no download URL")
+        async with self.session.get(url) as resp:
+            if resp.status != 200:
+                raise FileNotFoundError(f"file {file_id!r} download failed: HTTP {resp.status}")
+            if (resp.content_length or 0) > FILE_MAX_BYTES:
+                raise ValueError(f"file {file_id!r} is larger than {FILE_MAX_BYTES} bytes")
+            data = bytearray()
+            async for chunk in resp.content.iter_chunked(64 * 1024):
+                data += chunk
+                if len(data) > FILE_MAX_BYTES:
+                    raise ValueError(f"file {file_id!r} is larger than {FILE_MAX_BYTES} bytes")
+        return Response(bytes(data))
 
     async def _upload_create(self, request: Request) -> dict[str, str]:
         """The server's default upload store (its temp dir, 600 s, same URL shape).

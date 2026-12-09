@@ -44,6 +44,7 @@ GACHA_ALIASES = {"抽卡", "gacha"}
 GACHA_HISTORY_ALIASES = {"抽卡记录", "历史抽卡", "gacha-history", "history"}
 GACHA_SYNC_ALIASES = {"抽卡同步", "同步抽卡", "gacha-sync", "sync"}
 GACHA_IMPORT_ALIASES = {"抽卡导入", "小黑盒导入", "xhh-import", "gacha-import", "import"}
+GACHA_EXPORT_ALIASES = {"抽卡导出", "gacha-export", "export"}
 CURRENCY_LOG_ALIASES = {
     "资源流水",
     "资源记录",
@@ -114,7 +115,13 @@ SUBCOMMAND_SPECS: tuple[tuple[Iterable[str], str, str, str], ...] = (
         GACHA_IMPORT_ALIASES,
         "抽卡",
         "/ef 抽卡导入",
-        "通过手机验证码导入小黑盒历史抽卡统计（限私聊）",
+        "导入 AKEGF 文件的逐抽记录，或用手机验证码导入小黑盒统计（限私聊）",
+    ),
+    (
+        GACHA_EXPORT_ALIASES,
+        "抽卡",
+        "/ef 抽卡导出",
+        "把逐抽记录导出为 AKEGF 文件（限私聊）",
     ),
     (
         ALIAS_ADD_ALIASES,
@@ -454,6 +461,8 @@ def _parse_personal_command(parts: list[str]) -> ParsedEndfieldCommand | None:
         )
     if head in GACHA_IMPORT_ALIASES:
         return ParsedEndfieldCommand("gacha_import", account_selector=" ".join(parts[1:]).strip())
+    if head in GACHA_EXPORT_ALIASES:
+        return ParsedEndfieldCommand("gacha_export", account_selector=" ".join(parts[1:]).strip() or "全部")
     if head in GACHA_HISTORY_ALIASES:
         remaining, pool_filter, error = _parse_pool_option(parts[1:])
         if error:
@@ -1153,7 +1162,8 @@ def format_help() -> str:
             "  /ef 日常 [全部|编号|昵称|UID后四位] —— 展示理智回复、日常活跃、每周事务及通行证进度看板",
             "  /ef 探索 [编号|昵称|UID后四位] —— 全部地区六类收集进度，默认主账号；/zmd 探索 同效",
             "  /ef 抽卡 [账号] | /ef 抽卡同步 [账号] [--full] —— 统计抽卡记录与欧气分析（超 3 张图合并转发）",
-            "  /ef 抽卡导入 [账号] —— 通过手机验证码导入小黑盒历史抽卡统计（限私聊）",
+            "  /ef 抽卡导入 [账号] —— 导入 AKEGF 文件或小黑盒统计（限私聊）",
+            "  /ef 抽卡导出 [账号] —— 把逐抽记录导出为 AKEGF 文件，默认全部账号（限私聊）",
             "  /ef 抽卡记录 [账号] [页码] [--池 <名称>] —— 分页检视抽卡历史明细",
             "  /ef 奖章 —— 统计当前版本蚀刻章总数及新增奖章",
             "  /ef 奖章 刷新 —— 同步 AKEData 最新奖章数据并更新版本对比基准",
@@ -1748,7 +1758,8 @@ def usage_subcommand_labels() -> dict[str, str]:
     groups = (
         ("持有率", OWNERSHIP_ALIASES), ("使用率", USAGE_ALIASES), ("影拓", MONUMENT_ALIASES),
         ("回响", WAR_ECHO_ALIASES), ("抽卡", GACHA_ALIASES), ("抽卡记录", GACHA_HISTORY_ALIASES - {"history"}),
-        ("抽卡同步", GACHA_SYNC_ALIASES), ("抽卡导入", GACHA_IMPORT_ALIASES), ("签到", ATTENDANCE_ALIASES),
+        ("抽卡同步", GACHA_SYNC_ALIASES), ("抽卡导入", GACHA_IMPORT_ALIASES),
+        ("抽卡导出", GACHA_EXPORT_ALIASES), ("签到", ATTENDANCE_ALIASES),
         ("日常", DASHBOARD_ALIASES), ("探索", EXPLORATION_ALIASES), ("奖章", MEDAL_ALIASES),
         ("档案", ARCHIVE_ALIASES), ("养成统计", INVESTMENT_ALIASES), ("资源流水", CURRENCY_LOG_ALIASES),
         ("基建", ACCOUNT_BASE_ALIASES), ("绑定", BIND_ALIASES), ("账号", ACCOUNT_ALIASES),

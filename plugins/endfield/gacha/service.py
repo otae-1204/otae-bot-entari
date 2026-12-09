@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Awaitable, Callable, Iterable
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from ..account.client import (
@@ -19,6 +20,7 @@ from ..account.client import (
     decode_account_credential,
 )
 from ..account.crypto import CredentialCipher
+from ..account.i18n import server_label
 from ..account.store import EndfieldRole, EndfieldStore, GachaRecord, XhhGachaImport, XhhGachaPool, XhhSixStar
 from .assets import GachaItemMetadata, GachaPoolBanner, GachaPoolRule, apply_gacha_metadata
 from .models import (
@@ -173,6 +175,18 @@ class EndfieldGachaService:
         self.store = store
         self.client = client
         self.cipher = cipher
+
+    async def account_region(self, role: EndfieldRole) -> str:
+        """AKEGF 的 region：SKPort 通行证为 ``global``，鹰角网络为 ``cn``。凭据读不出时按服务器名判断。"""
+        try:
+            account_token = await asyncio.to_thread(self.store.decrypt_token, role, self.cipher)
+            provider, _raw_account_token = decode_account_credential(account_token)
+        except ExitState:
+            raise
+        except Exception as exc:
+            logger.warning(f"[endfield] gacha export region fallback role={role.id}: {type(exc).__name__}")
+            return "global" if server_label(role.server_name or role.server_id) == "亚服" else "cn"
+        return "global" if provider == ACCOUNT_PROVIDER_SKPORT else "cn"
 
     async def sync(
         self,

@@ -60,6 +60,7 @@
 | `gacha_layout` | `v3` | 抽卡分析版式：`v3`（Afterglow）或 `v1`（旧版 Playwright 两栏，回滚用） |
 | `gacha_forward_above` | 3 | 抽卡分析图超过几张改为合并转发（0 = 关闭） |
 | `gacha_show_standard` | true | 是否展示基础寻访卡片 |
+| `akegf_signing_key` | 空 | 抽卡导出 AKEGF v1.2 签名私钥（密钥，`.env` 的 `ENDFIELD_AKEGF_SIGNING_KEY`，RSA PEM 或其 DER 的 Base64）；留空时导出未签名的 v1.1 |
 | `gacha_rerun_side` | `right` | 重构侧栏位置：`right` 或 `left` |
 
 ## 数据

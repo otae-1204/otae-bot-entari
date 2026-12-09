@@ -4,16 +4,22 @@ An element made here carries its bytes inline (``data:`` URL). The outbound
 pipeline (``otae_bot.pipeline.outbound_media``) uploads them through the sending
 account's ``upload.create`` when it has one, so plugins never write temporary
 files for sending and no local path ever leaves the bot.
+
+``download`` is the other direction: the bytes behind a received element's ``src``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import mimetypes
 from collections import OrderedDict
 from pathlib import Path
 from threading import Lock
+from typing import Any
 
 from arclet.entari import File, Image
+from starlette.requests import Request as StarletteRequest
+from starlette.responses import FileResponse
 
 _ASSET_CACHE_BYTES = 32 * 1024 * 1024
 _assets: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
@@ -64,3 +70,26 @@ def image_file(path: str | Path) -> Image:
     """An image element for a file on disk (help cards, shipped artwork), read as bytes."""
     path = Path(path)
     return image(read_asset(path), mimetypes.guess_type(path.name)[0])
+
+
+async def download(account: Any, src: str) -> bytes:
+    """Bytes behind a received element's ``src`` (``account`` is ``session.account``).
+
+    ``internal:`` URLs are resolved by the Satori server's own proxy. When that server
+    runs in this process (entari-plugin-server direct mode) it is called directly: on
+    POSIX it listens on a unix socket, which the stock HTTP ``download`` cannot reach.
+    Anything else goes through the account's stock ``download``.
+    """
+    server = getattr(getattr(account, "protocol", None), "server", None)
+    if src.startswith("internal:") and server is not None and hasattr(server, "fetch_proxy"):
+        response = await server.fetch_proxy(src, _local_request())
+        if isinstance(response, FileResponse):
+            return await asyncio.to_thread(Path(response.path).read_bytes)
+        return bytes(response.body)
+    return await account.download(src)
+
+
+def _local_request() -> StarletteRequest:
+    # The proxy only passes it on to the adapter's handle_internal.
+    return StarletteRequest({"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b""})
+

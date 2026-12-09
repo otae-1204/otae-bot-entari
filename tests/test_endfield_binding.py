@@ -242,7 +242,7 @@ class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
         async def xhh_import(*_):
             seen.append(message_log.is_sensitive(USER))
 
-        with mock.patch.object(endfield, "_handle_xhh_import", xhh_import), \
+        with mock.patch.object(endfield, "_handle_gacha_import", xhh_import), \
              mock.patch.object(endfield, "is_group", return_value=False), \
              mock.patch.object(endfield, "event_user_id", return_value=USER):
             await endfield._handle_personal_command(self.session, SimpleNamespace(),

@@ -1,0 +1,7 @@
+{
+  "provider": "otae-bot",
+  "kid": "-gYGa0h0X4qboVTWZRegcHChK5LCVwBQNZ_YG-jrpTY",
+  "alg": "PS256",
+  "status": "active",
+  "public_key": "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA9TN6FY1Or8XcoWESCFOx9Rrdr45CuxEE6riK1pucwKVRp3NXQyZW4iox-0eg702AmKMU_xzg5KIhL9ZHcTKcnT6oNgoRYo-2gLNPdW5baCbnW942-hE-_9oj4xZ8waNAu6hpNgKwo8brZdaTzvTEmMxgSaYlR2cQT71jhiQtn5KNFOrzZ-wd0NcKbuOAQMeBbiPAUhXIXemSTNyopOVdZLeTyrh0dCUq066Z8KdMKwWL3gia5iGQ4Tq64hgRMtNYtRAmUX4bxTbwnPyQACYtjBkCqA3qgRNiGPW4P5lRrTPcQS2_tSa72QjAQpbrV3UOTuK2Lti1O3Nsw_cNNOo8KgfbCGmJScVikkMtj2IQX9APpDnXq48XiSoql7CqaiN0qEF5fHcG_AMIILTU_VuUvy1ip_PEDvH_VLonPO_obUt8xSouQyaVavLMjFL6xmbJil-yK-THXQcJW8246UWkmDl1ysmahP7oina2KJIoDbkTGUhcOermVwTlggjAlI2VAgMBAAE"
+}
