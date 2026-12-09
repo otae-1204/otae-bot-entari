@@ -133,11 +133,14 @@
   配了 `plugins.endfield.akegf_signing_key` 签成 v1.2，否则 v1.1；私钥配置有误时报错，不静默降级。
   转换层 `plugins/endfield/gacha/akegf/`（`v1.py` 映射、`signing.py` 签名、`schemas/` 两份 schema）。
 
+- **补齐数据**（`feat/endfield-gacha-complete`）：赠礼、`kind`、`nameText`、`giftRewardLabel`、毫秒时间入库，
+  官方原始返回存新表 `gacha_record_raw(record_id → gacha_records.id, raw)`（不在 `gacha_records` 加列，那张表常用
+  `SELECT *`）；统计、保底经 `list_gacha_records` / `count_gacha_records`，显式只读 `kind = 'draw'`。
+  武器 `pool_type` 仍存自填的 `weapon`，导出时省略（官方值在原始返回里）。
+- **不做历史回填**：官方全量同步只回近 90 天，回填意义不大。已有记录缺的毫秒、赠礼、`nameText` 保持缺省
+  （导出时毫秒补 `000`），之后同步进来的记录自然带全。`is_free` 从抽卡功能上线起就按官方值写入，旧记录也可靠。
+
 ## 待定
 
-- 原始返回 JSON 的存法。建议存在 `endfield.db` 新表 `gacha_record_raw(record_id → gacha_records.id, raw)`，不在
-  `gacha_records` 加列（那张表常用 `SELECT *` 读全行，加大文本列会拖慢保底等统计）；只存官方同步的记录，约增 100 MB。
-- 武器赠礼样本、`giftRewardLabel` 的实际出现位置（实施前再抓一次，覆盖完整历史）。
-- **回填只能补近 90 天**：官方接口全量同步只回近 90 天，更早的记录拿不回毫秒时间、赠礼和 `nameText`，只能按现状导出
-  （毫秒补 `000`、无赠礼）。`is_free` 列上线时清过同步游标重拉，但当时 90 天之外的老记录 `is_free` 仍是默认的 0，
-  导出成 `false` 可能不准；是否对这些记录省略 `is_free` 待定。
+- 武器赠礼样本、`giftRewardLabel` 的实际出现位置（以 `gacha_record_raw` 里的真实返回为准）。
+- 导入（第五节）的实现。
