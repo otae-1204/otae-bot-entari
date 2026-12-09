@@ -13,7 +13,7 @@ from arclet.letoderea import ExitState
 from loguru import logger
 
 from otae_bot.infrastructure.changelog import ChangelogDataError, load_changelog
-from otae_bot.messaging.media import file, png
+from otae_bot.messaging.media import download, file, png
 from otae_bot.messaging.prompts import prompt
 
 from ..account.crypto import CredentialCipher
@@ -204,7 +204,7 @@ async def _handle_akegf_import(session, qq_user_id: str) -> None:
         await session.send("没有收到文件，导入已取消。需要时重新发送 /ef 抽卡导入。")
         return
     try:
-        data = await session.download(files[0].src)
+        data = await download(session.account, files[0].src)
     except ExitState:
         raise
     except Exception as exc:

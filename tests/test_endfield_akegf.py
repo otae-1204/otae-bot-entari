@@ -431,7 +431,7 @@ class ImportCommandTests(unittest.TestCase):
             sum(r.kind == "draw" for r in records), sum(r.kind != "draw" for r in records),
         )
         session = AsyncMock()
-        session.download = AsyncMock(return_value=download)
+        fetch = AsyncMock(return_value=download)
         replies = iter(answers)
 
         async def fake_prompt(_session, _message, timeout=60):
@@ -443,9 +443,10 @@ class ImportCommandTests(unittest.TestCase):
         verify = AsyncMock(return_value="otae-bot", side_effect=verify_error)
         with patch.object(gacha_handlers, "account_store", store), \
                 patch.object(gacha_handlers, "prompt", fake_prompt), \
-                patch.object(gacha_handlers, "verify_document", verify):
+                patch.object(gacha_handlers, "verify_document", verify), \
+                patch.object(gacha_handlers, "download", fetch):
             asyncio.run(gacha_handlers._handle_gacha_import(session, "10001", parse_command("抽卡导入")))
-        return [call.args[0] for call in session.send.await_args_list], store, session
+        return [call.args[0] for call in session.send.await_args_list], store, fetch
 
     def test_signed_file_is_imported_for_bound_roles(self):
         other = replace(ROLE, id=8, role_id="1200999999")
@@ -454,8 +455,8 @@ class ImportCommandTests(unittest.TestCase):
             [akegf.RoleExport(ROLE, RECORDS), akegf.RoleExport(other, RECORDS[:1])],
             signing_key=_PEM, app_version="", timestamp_ms=1780000000123,
         )
-        sent, store, session = self._run("1", "<file>", download=akegf.dumps(doc_other))
-        session.download.assert_awaited_once_with("internal:qq/1/_file/x")
+        sent, store, fetch = self._run("1", "<file>", download=akegf.dumps(doc_other))
+        self.assertEqual(fetch.await_args.args[1], "internal:qq/1/_file/x")
         (summary,) = sent
         self.assertIn("已导入「otae-bot」导出的抽卡记录", summary)
         self.assertIn("管理员（UID ****5678）：新增抽取 4 条、赠礼 2 条", summary)

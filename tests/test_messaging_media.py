@@ -7,6 +7,8 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from otae_bot.messaging import media
 
@@ -39,6 +41,44 @@ class MediaHelperTests(unittest.TestCase):
             os.utime(path, ns=(1, 2))
             self.assertEqual(media.read_asset(path), PNG + b"v2")
 
+
+
+class DownloadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_internal_url_goes_through_the_in_process_proxy(self):
+        from starlette.responses import Response
+
+        from otae_bot.messaging.media import download
+
+        server = SimpleNamespace(fetch_proxy=AsyncMock(return_value=Response(b"payload")))
+        account = SimpleNamespace(protocol=SimpleNamespace(server=server), download=AsyncMock())
+        self.assertEqual(await download(account, "internal:qq-client/1/_file/x"), b"payload")
+        self.assertEqual(server.fetch_proxy.await_args.args[0], "internal:qq-client/1/_file/x")
+        account.download.assert_not_awaited()
+
+    async def test_temporary_upload_file_response_is_read_from_disk(self):
+        import tempfile
+
+        from starlette.responses import FileResponse
+
+        from otae_bot.messaging.media import download
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "f.bin"
+            path.write_bytes(b"on disk")
+            server = SimpleNamespace(fetch_proxy=AsyncMock(return_value=FileResponse(path)))
+            account = SimpleNamespace(protocol=SimpleNamespace(server=server))
+            self.assertEqual(await download(account, "internal:qq-client/1/_tmp/f.bin"), b"on disk")
+
+    async def test_errors_propagate_and_other_urls_use_the_stock_download(self):
+        from otae_bot.messaging.media import download
+
+        server = SimpleNamespace(fetch_proxy=AsyncMock(side_effect=FileNotFoundError("gone")))
+        account = SimpleNamespace(protocol=SimpleNamespace(server=server), download=AsyncMock(return_value=b"http"))
+        with self.assertRaises(FileNotFoundError):
+            await download(account, "internal:qq-client/1/_file/x")
+        self.assertEqual(await download(account, "https://example.com/a.json"), b"http")
+        remote = SimpleNamespace(protocol=SimpleNamespace(), download=AsyncMock(return_value=b"remote"))
+        self.assertEqual(await download(remote, "internal:qq-client/1/_file/x"), b"remote")
 
 if __name__ == "__main__":
     unittest.main()
