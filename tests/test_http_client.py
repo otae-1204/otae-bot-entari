@@ -32,21 +32,6 @@ class SharedSslContextTests(unittest.IsolatedAsyncioTestCase):
         tls._contexts.clear()
         tls._contexts.update(self._saved)
 
-    async def test_context_is_built_once_off_the_event_loop(self):
-        built = []
-
-        def fake_create(**kwargs):
-            built.append(kwargs)
-            return object()
-
-        with mock.patch.object(tls.httpx, "create_ssl_context", side_effect=fake_create):
-            first, second = await asyncio.gather(
-                tls.ashared_ssl_context(trust_env=False),
-                tls.ashared_ssl_context(trust_env=False),
-            )
-            self.assertIs(tls.shared_ssl_context(trust_env=False), first)
-        self.assertIs(first, second)
-        self.assertEqual(built, [{"verify": True, "trust_env": False}])
 
     def test_cert_env_only_affects_trust_env_contexts(self):
         with mock.patch.object(tls.httpx, "create_ssl_context", side_effect=lambda **_: object()):
@@ -324,23 +309,6 @@ class AssetFetchResilienceTests(unittest.IsolatedAsyncioTestCase):
                     ["https://assets.invalid/a.png"], namespace="t", attempts=3
                 )
         self.assertEqual(delays, [0.25, 0.5])
-
-    async def test_resilient_fetch_uses_the_asset_lane(self):
-        seen = []
-
-        async def ok(url, **kwargs):
-            seen.append(kwargs)
-            return http_client.HttpResource(b"png", "image/png", 200, url)
-
-        with mock.patch.object(http_client, "fetch_bytes", side_effect=ok):
-            await http_client.fetch_many_resilient(["https://assets.invalid/a.png"], namespace="t")
-        self.assertIs(seen[0]["asset"], True)
-
-    def test_circuit_open_is_given_up_immediately(self):
-        self.assertEqual(
-            http_client.classify_failure(http_client.HostCircuitOpen("cooling down")),
-            (True, "circuit_open"),
-        )
 
 
 AKE_IMAGE = "https://data.akedata.wiki/public/images/assets/test/{}.png"

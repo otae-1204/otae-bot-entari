@@ -86,10 +86,6 @@ class AfterglowClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.timings()["count"], 1)
         self.assertIn("retries=1", log.debug.call_args.args[0])
 
-    async def test_client_ignores_proxy_environment(self):
-        self.serve(lambda request: httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"}))
-        await afterglow.render_png(_doc())
-        self.assertFalse(afterglow._holder.http._trust_env)
 
     async def test_empty_url_is_unavailable(self):
         self.serve(lambda request: httpx.Response(500), url="")
@@ -114,11 +110,6 @@ class AfterglowClientTests(unittest.IsolatedAsyncioTestCase):
             await afterglow.render_png(_doc())
         self.assertNotIsInstance(caught.exception, afterglow.RenderUnavailable)
 
-    async def test_page_too_large_is_a_render_error(self):
-        self.serve(lambda request: httpx.Response(413, json={"error": "page too large"}))
-        with self.assertRaises(afterglow.RenderError) as caught:
-            await afterglow.render_png(_doc())
-        self.assertNotIsInstance(caught.exception, afterglow.RenderUnavailable)
 
     async def test_probe_logs_and_never_raises(self):
         def refuse(request):

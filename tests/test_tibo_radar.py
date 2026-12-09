@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import sys
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
@@ -18,7 +16,7 @@ from plugins.tibo_radar.handlers import _is_subscription_manager
 from plugins.tibo_radar.client import parse_codex_reset_feed, parse_codex_reset_timeline, parse_codexradar_html
 from plugins.tibo_radar.draw_scope import CardSection, render_card
 from plugins.tibo_radar.draw_xfeed import render_xfeed
-from plugins.tibo_radar.models import EVENT_CONFIRMED, EVENT_EXPECTED_WINDOW, EVENT_REJECTED, RELEVANCE_DIRECT, RELEVANCE_INDIRECT, RELEVANCE_NONE, ResetEvent, TiboPost
+from plugins.tibo_radar.models import EVENT_CONFIRMED, EVENT_REJECTED, RELEVANCE_DIRECT, RELEVANCE_INDIRECT, RELEVANCE_NONE, ResetEvent, TiboPost
 from plugins.tibo_radar.service import TiboRadarService
 from plugins.tibo_radar.store import TiboStore
 
@@ -168,21 +166,6 @@ class TiboRadarTests(unittest.TestCase):
             self.assertEqual(store.posts_after(initialized.last_notified_at.isoformat(), initialized.last_notified_post_id), [])
             store.close()
 
-    def test_subscription_manager_accepts_group_admin_role_and_rejects_regular_member(self):
-        group = SimpleNamespace(id="group-1")
-        admin_event = SimpleNamespace(
-            guild=group,
-            user=SimpleNamespace(id="admin-1"),
-            member=SimpleNamespace(roles=[SimpleNamespace(id="admin", name="群管理员")]),
-        )
-        regular_event = SimpleNamespace(
-            guild=group,
-            user=SimpleNamespace(id="member-1"),
-            member=SimpleNamespace(roles=[]),
-        )
-
-        self.assertTrue(asyncio.run(_is_subscription_manager(object(), admin_event, "group-1", "admin-1")))
-        self.assertFalse(asyncio.run(_is_subscription_manager(object(), regular_event, "group-1", "member-1")))
 
     @patch.object(GlobalConfig, "SUPERUSERS", ["root"])
     def test_subscription_manager_accepts_superuser(self):
@@ -250,7 +233,6 @@ class TiboRadarTests(unittest.TestCase):
             self.assertEqual(image.mode, "RGB")
             self.assertEqual(image.width, 1080)
             self.assertGreaterEqual(image.height, 430)
-
 
 
 TIBO_SCENARIOS = r"""

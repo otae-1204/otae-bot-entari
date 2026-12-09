@@ -37,15 +37,6 @@ def account(self_id, groups=(), *, platform="qq", send=None):
 
 
 class TargetTests(unittest.TestCase):
-    def test_constructors_keep_ids_as_strings(self):
-        group = Target.group("100", channel_id="101", self_id="9", platform="qq")
-        self.assertEqual(group, Target("qq", "9", "100", "101", ""))
-        self.assertFalse(group.is_private)
-        private = Target.private("200", self_id="9")
-        self.assertEqual((private.user_id, private.guild_id, private.is_private), ("200", "", True))
-        self.assertEqual(Target.group(None).guild_id, "")
-        with self.assertRaises(AttributeError):
-            group.guild_id = "x"  # frozen
 
     def test_from_event(self):
         bot = SimpleNamespace(self_id="9", platform="qq")

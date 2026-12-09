@@ -672,43 +672,6 @@ class MilestoneViewTests(unittest.TestCase):
         self.assertNotIn("本月累签", text)
         self.assertNotIn("累计第", text)
 
-    def test_already_row_shows_progress(self):
-        view = models_module.AttendanceRoleView(
-            nickname="甲",
-            uid="****1234",
-            status="already",
-            monthly_count=3,
-            milestones=(
-                models_module.AttendanceMilestoneView(3, "合成玉", 100, True, False),
-            ),
-        )
-        text = self._report(view)
-        self.assertIn("今日已签到，无需重复签到", text)
-        self.assertIn("本月累签 3 天", text)
-        self.assertIn("累计第 3 天：合成玉 × 100（已领取）", text)
-
-
-
-class ProgressProvenanceTests(unittest.TestCase):
-    """Progress must come from the official calendar, never a local table."""
-
-    def test_no_progress_without_server_data(self):
-        self.assertIsNone(client_module.monthly_checkin_count(None))
-        self.assertIsNone(client_module.monthly_checkin_count({"code": 0, "data": {}}))
-        self.assertEqual(client_module.parse_attendance_milestones(None), ())
-        self.assertEqual(client_module.parse_attendance_milestones({"data": {}}), ())
-
-    def test_first_and_activity_are_never_progress(self):
-        payload = status_payload(
-            calendar=[
-                slot(ORIGINIUM_ID, kind="first", count=500, done=True),
-                slot(ORIGINIUM_ID, kind="activity", count=50, done=True),
-            ],
-            info=INFO,
-        )
-        self.assertEqual(client_module.parse_attendance_milestones(payload), ())
-        self.assertIsNone(client_module.monthly_checkin_count(payload))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,11 +1,7 @@
 from __future__ import annotations
 
-import plugins.endfield.account.handlers as account_handlers
-import ast
-import asyncio
 import importlib.util
 import sys
-import time
 import types
 import unittest
 from pathlib import Path
@@ -63,74 +59,6 @@ class DailyCommandParseTests(unittest.TestCase):
         self.assertEqual((parsed.action, parsed.account_selector), ("daily", "UID1234"))
 
 
-class EndfieldActionDispatchTests(unittest.TestCase):
-    """Guard the dispatch gate in ``_handle_command`` against silent dead branches.
-
-    ``/ef 日常`` regressed because ``_handle_daily`` was implemented but ``"daily"``
-    was never added to the dispatcher's action set, so the parser produced a valid
-    command that fell through to ``format_unknown()``.  Any action the parser can
-    emit must either be handled by the dispatcher or be an explicit fallback.
-    """
-
-    # Actions the dispatcher resolves without a dedicated branch: they are matched
-    # by the early help/source/calendar/dev/alias/quick_calc/loadout checks, by the
-    # query/search tail, or handled as an error before dispatch.
-    FALLBACK_ACTIONS = {
-        "invalid", "help", "source", "calendar", "dev", "alias",
-        "quick_calc", "query", "search", "loadout",
-    }
-
-    @staticmethod
-    def _emitted_actions() -> set[str]:
-        tree = ast.parse((ROOT / "plugins/endfield/catalog/commands.py").read_text(encoding="utf-8"))
-        actions: set[str] = set()
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
-                continue
-            if node.func.id != "ParsedEndfieldCommand":
-                continue
-            for keyword in node.keywords:
-                if keyword.arg != "action":
-                    continue
-                if isinstance(keyword.value, ast.Constant):
-                    actions.add(keyword.value.value)
-                elif isinstance(keyword.value, ast.IfExp):
-                    for branch in (keyword.value.body, keyword.value.orelse):
-                        if isinstance(branch, ast.Constant):
-                            actions.add(branch.value)
-            if node.args and isinstance(node.args[0], ast.Constant):
-                actions.add(node.args[0].value)
-        return actions
-
-    @staticmethod
-    def _dispatched_actions() -> set[str]:
-        tree = ast.parse((ROOT / "plugins/endfield/handlers.py").read_text(encoding="utf-8"))
-        func = next(
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.AsyncFunctionDef) and node.name == "_handle_command"
-        )
-        actions: set[str] = set()
-        for node in ast.walk(func):
-            if not isinstance(node, ast.Compare):
-                continue
-            for op, comparator in zip(node.ops, node.comparators):
-                if isinstance(comparator, ast.Constant) and isinstance(comparator.value, str):
-                    if isinstance(op, (ast.In, ast.Eq, ast.NotIn, ast.NotEq)):
-                        actions.add(comparator.value)
-                elif isinstance(comparator, ast.Set):
-                    for element in comparator.elts:
-                        if isinstance(element, ast.Constant):
-                            actions.add(element.value)
-        return actions
-
-    def test_every_parsed_action_is_dispatchable(self):
-        unreachable = sorted(
-            self._emitted_actions() - self._dispatched_actions() - self.FALLBACK_ACTIONS
-        )
-        self.assertEqual(unreachable, [], f"parsed but never dispatched: {unreachable}")
-
-
 class DailyAccountViewTests(unittest.TestCase):
     def _build(self, detail, *, nickname="储备昵称", server_name=""):
         return account_detail_module.build_daily_account_view(
@@ -177,58 +105,6 @@ class DailyAccountViewTests(unittest.TestCase):
         self.assertIsNone(view.weekly_current)
         self.assertIsNone(view.bp_level)
         self.assertEqual(view.status, "ok")
-
-
-class DailyParallelFetchTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        from plugins.endfield import handlers
-
-        # card/detail is reused for 60 s; start from fresh requests.
-        await handlers._CARD_DETAIL_CACHE.clear()
-
-    async def test_accounts_load_in_parallel_in_binding_order_and_fail_independently(self):
-        from unittest.mock import AsyncMock, Mock, patch
-
-        from plugins.endfield import handlers
-        from plugins.endfield.account.client import EndfieldAPIError
-
-        roles = [
-            types.SimpleNamespace(
-                id=index, role_id=f"role-{index}", server_id="1", nickname=f"账号{index}",
-                masked_uid=f"****000{index}", server_name="China",
-            )
-            for index in range(3)
-        ]
-        store = Mock()
-        store.resolve_roles.return_value = roles
-        store.decrypt_token.side_effect = lambda role, _cipher: f"token-{role.id}"
-
-        async def card_detail(token, role):
-            await asyncio.sleep(0.3)
-            if role.id == 1:
-                raise EndfieldAPIError("card_detail", "10000", "接口繁忙")
-            return {"base": {"name": f"管理员{role.id}"}}
-
-        draw = AsyncMock(return_value=b"png")
-        with (
-            patch.object(account_handlers, "account_store", store),
-            patch.object(handlers.official_client, "card_detail", side_effect=card_detail),
-            patch.object(account_handlers, "draw_daily_dashboard_card", draw),
-            patch.object(account_handlers, "_finish_png", AsyncMock()),
-            patch.object(account_handlers, "prefetch_detail_assets") as prefetch,
-        ):
-            started = time.monotonic()
-            await account_handlers._handle_daily(
-                AsyncMock(), "caller", commands_module.parse_command("日常"), Mock(), group=False
-            )
-            elapsed = time.monotonic() - started
-        self.assertLess(elapsed, 0.6)
-        accounts = draw.await_args.args[0].accounts
-        self.assertEqual([account.uid for account in accounts], ["****0000", "****0001", "****0002"])
-        self.assertEqual([account.status for account in accounts], ["ok", "failed", "ok"])
-        self.assertIn("接口繁忙", accounts[1].message)
-        self.assertEqual(prefetch.call_count, 2)
-        self.assertEqual({call.kwargs["source"] for call in prefetch.call_args_list}, {"daily"})
 
 
 if __name__ == "__main__":

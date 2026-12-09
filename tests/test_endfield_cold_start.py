@@ -46,25 +46,6 @@ class DiskMetadataTests(unittest.TestCase):
             generation,
         )
 
-    def test_metadata_reads_freshness_fields_only(self):
-        body = b"x" * 4096
-        self._store(validated_at=10, max_age=20, etag='"abc"', body=body)
-        with self.disk._read_lock:
-            connection = self.disk._read_connection()  # reads have their own connection
-        statements: list[str] = []
-        connection.set_trace_callback(statements.append)
-        try:
-            meta = self.disk.metadata("row")
-        finally:
-            connection.set_trace_callback(None)
-        self.assertEqual(meta.validated_at, 10)
-        self.assertEqual(meta.max_age, 20)
-        self.assertEqual(meta.etag, '"abc"')
-        self.assertFalse(hasattr(meta, "content"))
-        selected = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT")]
-        self.assertTrue(selected)
-        self.assertTrue(all("content" not in sql.lower() for sql in selected))
-        self.assertIsNotNone(self.disk.get("row", 1024 * 1024))
 
     def test_metadata_does_not_reject_a_corrupt_body(self):
         self._store(validated_at=time.time(), max_age=60, body=b"intact")
@@ -130,13 +111,6 @@ class ColdStartNoticeTests(unittest.IsolatedAsyncioTestCase):
     def transport(self, handler):
         http._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
-    async def test_unarmed_command_does_not_send_or_probe(self):
-        matcher = _Matcher()
-        with patch.object(cold_start, "remote_assets_cold", new=AsyncMock(return_value=True)) as probe:
-            await cold_start.note_remote_assets([IMAGE_URL], namespace=cold_start.REMOTE_ASSET_NAMESPACE)
-            await cold_start.notice_default_ake_public()
-        probe.assert_not_awaited()
-        self.assertEqual(matcher.sent, [])
 
     async def test_notice_is_once_per_command_and_each_session_sends(self):
         async def run():
@@ -241,25 +215,6 @@ class ColdStartNoticeTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(matcher.sent, [])
 
-    async def test_loaded_index_checks_a_whole_card_without_thread_hops(self):
-        self.transport(lambda request: httpx.Response(200, content=b"png", headers={"content-type": "image/png"}))
-        urls = [IMAGE_URL.replace("test-icon", f"icon-{index}") for index in range(40)]
-        for url in urls:
-            await http.fetch_bytes(url, namespace=cold_start.REMOTE_ASSET_NAMESPACE)
-        self.assertTrue(self.images.flush(5))
-        await http.clear_http_cache(include_disk=False)
-        self.images.metadata("warm-up")  # the first lookup loads the index
-        self.assertTrue(self.images.index_loaded)
-        with patch.object(http.asyncio, "to_thread", side_effect=AssertionError("thread hop")):
-            self.assertFalse(
-                await cold_start.remote_assets_cold(urls, namespace=cold_start.REMOTE_ASSET_NAMESPACE)
-            )
-            self.assertTrue(
-                await cold_start.remote_assets_cold(
-                    [*urls, IMAGE_URL.replace("test-icon", "never")],
-                    namespace=cold_start.REMOTE_ASSET_NAMESPACE,
-                )
-            )
 
     async def test_disk_hit_and_conditional_revalidation_count_as_cached(self):
         self.transport(

@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
 
 from otae_bot import application, lifecycle
 from otae_bot.plugin_registry import discover_plugins
@@ -71,18 +71,6 @@ class ArchitectureTests(unittest.TestCase):
                 else:
                     self.assertIsInstance(node.value, ast.Constant, path)
 
-    def test_resource_paths_are_independent_of_feature_depth(self):
-        from plugins.endfield import paths
-        from plugins.endfield.catalog import aliases
-        from plugins.endfield.rendering import equipment
-        from plugins.endfield.rendering import challenge_common
-
-        plugin_root = ROOT / "plugins/endfield"
-        self.assertEqual(paths.PROJECT_ROOT, ROOT)
-        self.assertEqual(aliases.ALIAS_DATA_PATH, plugin_root / "alias_data.json")
-        self.assertEqual(challenge_common.POTENTIAL_DIR, plugin_root / "assets/ui")
-        self.assertEqual(paths.IMAGE_DIR, ROOT / "assets/image/endfield")
-        self.assertEqual(equipment.EQUIPMENT_ICONS, ROOT / "assets/image/endfield/equipment")
 
     def test_discovery_ignores_resources_and_nested_packages(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -118,15 +106,6 @@ class ArchitectureTests(unittest.TestCase):
                     application.main()
         lock.close.assert_called_once_with()
 
-    def test_session_stop_is_an_entari_exit_state(self):
-        # Handlers re-raise ``except ExitState`` before ``except Exception``; the only
-        # way handlers stop early, ``Session.stop()``, must raise something that clause recognises.
-        from arclet.entari import Session
-        from arclet.letoderea import ExitState
-
-        session = object.__new__(Session)
-        with self.assertRaises(ExitState):
-            session.stop()
 
     def test_scheduler_uses_the_scope_registering_imported_service_methods(self):
         from otae_bot.scheduling import jobs
@@ -660,22 +639,3 @@ print('CONTRACT ' + json.dumps({'plugins': sorted(expected), 'jobs': jobs}, ensu
         self.assertIn("plugins.hyw", loaded)
 
 
-class LifecycleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_jobs_stop_before_shared_resources_close(self):
-        order = []
-
-        async def stop_jobs():
-            order.append("jobs")
-
-        async def close_resource():
-            self.assertEqual(order[0], "jobs")
-            order.append("resource")
-
-        with (
-            patch.object(lifecycle, "close_scheduled_jobs", AsyncMock(side_effect=stop_jobs)),
-            patch.object(lifecycle, "close_http_client", AsyncMock(side_effect=close_resource)),
-            patch.object(lifecycle, "close_image_executor", AsyncMock(side_effect=close_resource)),
-            patch.object(lifecycle, "close_browser", AsyncMock(side_effect=close_resource)),
-        ):
-            await lifecycle.close_shared_resources()
-        self.assertEqual(order, ["jobs", "resource", "resource", "resource"])

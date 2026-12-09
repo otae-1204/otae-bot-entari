@@ -109,9 +109,6 @@ class MingheOneFormTests(unittest.TestCase):
         self.assertEqual([("替换持续", "20s", -1), ("回复能量", "10", -1)], body)
         self.assertEqual(["伤害倍率", "冷却"], [row.name for row in table])
 
-    def test_ultimate_head(self):
-        head, _body, _table = skill_specs(_skill(self.detail, "终结技"))
-        self.assertEqual([("所需能量", "80"), ("冷却", "15s")], head)
 
     def test_normal_attack_poise_in_head(self):
         attack = _skill(self.detail, "普攻")

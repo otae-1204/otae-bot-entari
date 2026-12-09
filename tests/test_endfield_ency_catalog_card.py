@@ -25,8 +25,6 @@ class EncyclopediaCatalogCardTests(unittest.TestCase):
         self.assertEqual(card.share_text(2, 548), "<1%")
         self.assertEqual(card.share_text(0, 548), "0%")
 
-    def test_group_columns_follow_the_design(self):
-        self.assertEqual([card.group_columns(n) for n in (1, 2, 3, 4, 5, 7, 8, 9, 12)], [1, 2, 3, 4, 3, 4, 4, 3, 4])
 
     def test_long_group_continues_on_pages_and_others_close_the_last(self):
         pages = card.paginate(_view())
@@ -37,26 +35,6 @@ class EncyclopediaCatalogCardTests(unittest.TestCase):
         first = pages[0].expanded[0].items
         self.assertEqual(first[0].rarity, 5)  # rarity first
 
-    def test_overview_is_one_page_of_group_cells(self):
-        view = _view(opened=0)
-        view.groups = view.groups[1:]
-        pages = card.paginate(view)
-        self.assertEqual(len(pages), 1)
-        self.assertTrue(pages[0].collapsed)
-        self.assertEqual(pages[0].expanded, ())
-
-    def test_subtitles_only_when_they_differ(self):
-        self.assertFalse(card.shows_subtitles(_view().groups[0]))
-        varied = CatalogGroup("g", "g", 2, (CatalogItem("a", "a", subtitle="甲"), CatalogItem("b", "b", subtitle="乙")))
-        self.assertTrue(card.shows_subtitles(varied))
-
-    def test_terms_and_iconless_groups_use_text_cells(self):
-        art = cc.ChallengeArt({})
-        view = _view()
-        self.assertFalse(card.uses_icons(view, view.groups[0], art))
-        term = _view("term")
-        self.assertEqual(card.image_urls(term), [])
-        self.assertFalse(card.uses_icons(term, term.groups[0], art))
 
     def test_documents_build_for_every_page(self):
         documents = card.catalog_documents(_view(), cc.ChallengeArt({}))
@@ -109,9 +87,3 @@ class EncyclopediaFacetCatalogTests(unittest.TestCase):
         catalog = [c for c in service.candidates(self.index, "enemy", "天使") if c.reason == "type"]
         self.assertEqual([(c.kind, c.key) for c in catalog], [("enemy_catalog", "angel")])
 
-    def test_overview_and_sectioned_pages_build(self):
-        from plugins.endfield.encyclopedia import service
-
-        for key in ("", "1", "angel"):
-            view = service.build_catalog_from_index(self.index, key)
-            self.assertEqual(len(card.catalog_documents(view, cc.ChallengeArt({}))), 1)

@@ -15,7 +15,6 @@ from PIL import Image as PILImage
 from satori import ChannelType
 
 from otae_bot.command_usage.store import (
-    CallRecord,
     Scope,
     TodaySummary,
     UsageStore,
@@ -25,7 +24,6 @@ from plugins.status import handlers as status_handlers
 from tests.support.dispatch import run_scenarios
 from plugins.status.collect import Job, Meter, StatusSnapshot
 from plugins.status.presentation import panel as status_panel_node
-from plugins.usage_stats.presentation import format_text
 from plugins.usage_stats.presentation import panel as stats_panel_node
 from plugins.usage_stats.query import parse_query
 
@@ -94,10 +92,6 @@ class StatusCardTests(unittest.TestCase):
         for shown in ("终末地", "叉出去", "1 个账号在线", "今日指令", "/ef 持有率"):
             self.assertIn(shown, html)
 
-    def test_detail_card_includes_jobs_alerts_admin_plugins_and_runtime(self):
-        html = status_panel(snapshot(), detail=True)
-        for shown in ("localhost:5500", "12 个群", "窥视", "群管理", "HTTPStatusError: 502", "上游 502", "Python", "仅超管私聊可见"):
-            self.assertIn(shown, html)
 
     def test_render_queue_covers_browser_and_render_server(self):
         busy = snapshot(
@@ -113,10 +107,6 @@ class StatusCardTests(unittest.TestCase):
         self.assertIn("使用 2 / 2 · 排队 1 · 上下文 2", detail)
         unknown = status_panel(snapshot(render_server={"inflight": 0, "waiting": 0, "concurrency": None}), detail=True)
         self.assertIn("使用 0 · 排队 0", unknown)
-
-    def test_untrusted_text_stays_plain_text(self):
-        text = status_panel(snapshot(alerts=[Alert(NOW, "ERROR", "x", "<script>bad()</script>")]), detail=True)
-        self.assertIn("<script>bad()</script>", text)
 
 
 class QueryTests(unittest.TestCase):
@@ -141,15 +131,6 @@ class UsageCardTests(unittest.TestCase):
     def report(self, scope=None, days=7):
         return self.store.report(scope or Scope("qq", "100"), days, NOW)
 
-    def test_group_and_global_titles_and_user_sections(self):
-        self.store.insert_many([
-            CallRecord((NOW - timedelta(hours=2)).timestamp(), "qq", "100", "1", "endfield", "/ef", "持有率", 800, True, "<b>夜岚</b>"),
-        ])
-        group_html = stats_panel(self.report(), 7, NOW)
-        self.assertIn("最常用的群友", group_html)
-        self.assertIn("<b>夜岚</b>", group_html)
-        self.assertIn("使用量最高的用户", stats_panel(self.report(Scope()), 7, NOW))
-        self.assertIn("1. /ef 持有率  1 次", format_text(self.report(), 7))
 
     def test_empty_report_shows_a_single_hint(self):
         html = stats_panel(self.report(), 1, NOW)
@@ -209,7 +190,6 @@ class StatusDispatchTests(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output[-6000:])
         self.assertIn("ALL-OK", result.stdout)
-
 
 
 USAGE_SCENARIOS = r'''

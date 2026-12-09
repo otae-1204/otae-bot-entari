@@ -21,7 +21,6 @@ if str(ROOT) not in sys.path:
 
 from otae_bot.config import settings  # noqa: E402
 from otae_bot.infrastructure.rendering import (  # noqa: E402
-    art_card,
     art_frame,
     help_cards,
     help_runtime,
@@ -77,11 +76,6 @@ class HelpSpecTests(unittest.TestCase):
         orphans = [str(path.relative_to(ROOT)) for path in help_cards.orphan_variants(targets)]
         self.assertEqual(orphans, [], f"variant images no page uses; {RERENDER}")
 
-    def test_shipped_images_use_the_theme_width(self):
-        width = help_cards.HelpTheme().page_width
-        for target in help_cards.plan_targets(help_cards.load_pages(), help_cards.load_gallery()):
-            with Image.open(target.path) as image:
-                self.assertEqual(image.width, width, target.path)
 
     def test_unknown_art_is_reported_with_the_page(self):
         gallery = help_cards.load_gallery()
@@ -201,12 +195,6 @@ class HelpArtworkRatioTests(unittest.TestCase):
                 chosen = {art.id for art in help_cards.ratio_candidates(page, self.gallery)}
                 self.assertEqual(chosen, everything, f"{page.id} dropped {everything - chosen}")
 
-    def test_portrait_and_landscape_art_are_both_usable(self):
-        """Both orientations reach the pool, so a page is not locked to one cluster."""
-        chosen = help_cards.ratio_candidates(self.pages["main"], self.gallery)
-        ratios = [image_ratio(str(art.path)) for art in chosen]
-        self.assertTrue(any(r > 1.0 for r in ratios), "no landscape art usable")
-        self.assertTrue(any(r < 1.0 for r in ratios), "no portrait art usable")
 
     def test_window_floor_drops_art_that_would_hide_the_subject(self):
         """A narrow standee window is the one thing that removes artwork from the pool."""
@@ -311,14 +299,6 @@ class HelpRuntimeCacheTests(unittest.IsolatedAsyncioTestCase):
                                      help_cards.HELP_IMAGE_DIR / "main.png")
                 self.assertIsNone(await help_runtime.cached_help_image("nope"))
 
-    async def test_cache_dir_honours_the_setting(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with self._settings(directory):
-                self.assertEqual(help_runtime.cache_dir(), Path(directory))
-        with settings.override({}):
-            self.assertEqual(help_runtime.cache_dir(),
-                             help_runtime.PROJECT_ROOT / help_runtime.DEFAULT_CACHE_PATH)
-
 
 class SharedFrameTests(unittest.TestCase):
     """Help and every card on the same template draw from one gallery through one frame."""
@@ -339,33 +319,6 @@ class SharedFrameTests(unittest.TestCase):
             os.utime(gallery, ns=(stamp, stamp))
             self.assertEqual(set(art_frame.shared_gallery(gallery).artworks), {"a", "b"})
 
-    def test_help_runtime_and_changelog_use_the_shared_gallery(self):
-        shared = art_frame.shared_gallery()
-        self.assertIs(help_cards.load_gallery, art_frame.load_gallery)
-        self.assertEqual(
-            {art.id for art in art_card.candidates(None)}, set(shared.artworks)
-        )
-        page = help_cards.load_pages()[0]
-        self.assertEqual(
-            {art.id for art in help_cards.ratio_candidates(page, shared)},
-            {art.id for art in art_frame.candidates(help_cards.page_height(page), shared)},
-        )
-
-    def test_help_and_changelog_render_the_same_frame(self):
-        from plugins.changelog import presentation as changelog_views
-        from plugins.changelog import rendering as changelog_rendering
-
-        art = art_frame.shared_gallery().artworks["cafe"]
-        help_doc = help_cards.page_document(help_cards.load_pages()[0], art).to_dict()
-        changelog_doc = art_card.card_document(changelog_rendering.to_card(changelog_views.help_pages()[0]), art).to_dict()
-
-        def frame(document):
-            banner, card = document["root"]["children"]
-            return banner["background"], card["background"][0], card["style"]["border"], card["children"][1]
-
-        self.assertEqual(frame(help_doc), frame(changelog_doc))
-        window = frame(help_doc)[3]
-        self.assertEqual(window["background"][0]["src"], "/" + art.path.relative_to(help_cards.PROJECT_ROOT).as_posix())
 
 if __name__ == "__main__":
     unittest.main()

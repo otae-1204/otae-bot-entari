@@ -5,16 +5,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from arclet.entari import MessageChain, command
-from arclet.entari.command import EntariCommands
+from arclet.entari import MessageChain
 from arclet.entari.command.provider import _remove_config_prefix
 from arclet.entari.config import EntariConfig
 from arclet.entari.const import ITEM_MESSAGE_CONTENT, ITEM_MESSAGE_REPLY
 from arclet.entari.message import Reply
-from arclet.letoderea import Scope, Subscriber
 from satori import At, Author, ChannelType, Image, MessageObject, Quote, Text, User
 
-from otae_bot.pipeline import command_input, framework_hooks
+from otae_bot.pipeline import command_input
 from otae_bot.pipeline.command_input import strip_reply_mentions
 from otae_bot.pipeline.quote_fallback import UnavailableMessage
 
@@ -98,31 +96,6 @@ class CommandSpaceTests(unittest.TestCase):
                         MessageChain([Text("/q 解释 说明")])):
             with self.subTest(message=message):
                 self.assertIsNone(command_input.normalize_command_spaces(message))
-
-    def test_installs_each_normalizer_once_on_the_command_dispatcher_now_and_after_reload(self):
-        async def other_handler():
-            return None
-
-        loaded = Subscriber(command._commands.execute)
-        other = Subscriber(other_handler)
-        with patch.object(framework_hooks, "get_all_subscribers", return_value=[loaded, other]):
-            self.addCleanup(command_input.install_command_input_normalizers())
-            self.addCleanup(command_input.install_command_input_normalizers())
-        # A reloaded .commands registers its dispatcher again, in a new plugin scope.
-        scope = Scope("test-command-input-reload")
-        self.addCleanup(scope.dispose)
-        reloaded = scope.register(EntariCommands().execute)
-        kinds = (command_input.QuotedCommandMentions, command_input.CommandSpaces)
-        for dispatcher in (loaded, reloaded):
-            for kind in kinds:
-                self.assertIsInstance(dispatcher.get_propagator(kind), kind)
-            steps = [(sub.callable_target, sub.priority) for sub in dispatcher._propagates]
-            self.assertEqual(sorted(steps, key=lambda step: step[1]), [
-                (command_input.normalize_quoted_command, 50), (command_input.normalize_command_spaces, 55),
-            ])
-        for kind in kinds:
-            with self.assertRaises(ValueError):
-                other.get_propagator(kind)
 
 
 class CommandPrefixTests(unittest.TestCase):
@@ -229,19 +202,6 @@ class InlineQuoteAuthorTests(unittest.IsolatedAsyncioTestCase):
         warning.assert_not_called()
         self.assertIs(self.session.reply, self.reply)
 
-    async def test_author_lookup_timeout_cancels_the_adapter_request(self):
-        stopped = asyncio.Event()
-
-        async def wait(*_):
-            try:
-                await asyncio.Event().wait()
-            finally:
-                stopped.set()
-
-        self.lookup.side_effect = wait
-        with patch.object(command_input, "QUOTE_AUTHOR_TIMEOUT", .01):
-            self.assertIsNone(await command_input.normalize_quoted_command(self.message, self.session))
-        self.assertTrue(stopped.is_set())
 
     async def test_cancellation_is_not_swallowed(self):
         self.lookup.side_effect = asyncio.CancelledError

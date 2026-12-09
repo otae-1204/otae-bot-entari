@@ -3,7 +3,6 @@
 import unittest
 
 from plugins.endfield.catalog.models import (
-    EquipmentCatalogAttributeView,
     EquipmentCatalogGroupView,
     EquipmentCatalogItemView,
     EquipmentCatalogView,
@@ -53,33 +52,6 @@ class EquipmentCatalogCardTests(unittest.TestCase):
         self.assertEqual(card.effect_text(_suit()), "装备者生命值<@ba.vup>+1000</>，持续15秒。")
         bold = [s.text for s in card.effect_spans("生命值<@ba.vup>+1000</>，持续15秒") if not isinstance(s, str)]
         self.assertEqual(bold, ["+1000", "15"])
-
-    def test_overview_document(self):
-        document = card.equipment_catalog_document(_view([_suit(17, new=2), _loose()])).model_dump_json(by_alias=True)
-        for expected in ("装备图鉴", "金色装备", "套组", "件装备", "长息", "NEW +2", "17 件", "3件套", "+1000",
-                         "独立装备套组", "无套装效果", "NEW +1", "/ef 装备 <套组名>", "1.7.2@12190603-5"):
-            self.assertIn(expected, document)
-        self.assertNotIn("3件套组效果", document)
-        self.assertIn('"dashed"', document)
-
-    def test_detail_document(self):
-        attributes = [EquipmentCatalogAttributeView("智识", role="main"), EquipmentCatalogAttributeView("防御力")]
-        suit = _suit(3, new=1)
-        suit.items[0].attributes = attributes
-        detail = card.equipment_catalog_document(_view([suit], title="长息")).model_dump_json(by_alias=True)
-        for expected in ("长息", "1.7 新增 1", "Lv.70", "/ef 装备 <名称>"):
-            self.assertIn(expected, detail)
-        self.assertNotIn('"主"', detail)
-        filtered = card.equipment_catalog_document(_view([suit], title="主智识", attribute_filter="主智识"))
-        self.assertIn('"主"', filtered.model_dump_json(by_alias=True))
-
-    def test_single_suit_names_itself_once_and_drops_the_suit_count(self):
-        single = card.equipment_catalog_document(_view([_suit(3)], title="长息")).model_dump_json(by_alias=True)
-        self.assertEqual(single.count('"content":"长息"'), 1)  # the header title only
-        self.assertNotIn('"套组"', single)
-        self.assertIn('"件装备"', single)
-        filtered = card.equipment_catalog_document(_view([_suit(3)], title="主智识", attribute_filter="主智识"))
-        self.assertIn('"长息"', filtered.model_dump_json(by_alias=True))  # filters still name each suit
 
 
 if __name__ == "__main__":

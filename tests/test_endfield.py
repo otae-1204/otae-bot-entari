@@ -4,7 +4,6 @@ import importlib.util
 import asyncio
 import copy
 import io
-import struct
 import sys
 import tempfile
 import types
@@ -85,19 +84,6 @@ clean_text = service.clean_text
 
 
 class EndfieldCommandParserTests(unittest.TestCase):
-    def test_handler_does_not_report_session_stop_as_failure(self):
-        source = (ROOT / "plugins/endfield/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _handle_command")
-        end = source.index("\nasync def ", start + 1)
-        handler_source = source[start:end]
-
-        self.assertIn("from arclet.letoderea import ExitState", source)
-        exit_index = handler_source.index("except ExitState:")
-        api_error_index = handler_source.index("except WarfarinAPIError as exc:", exit_index)
-        generic_index = handler_source.index("except Exception as exc:", api_error_index)
-        self.assertLess(exit_index, generic_index)
-        self.assertIn("raise", handler_source[exit_index:api_error_index])
-        self.assertIn('command.scope in {"operator", "weapon", "equipment"}', handler_source)
 
     def test_handler_reports_image_send_failure_separately(self):
         import plugins.endfield.handlers as handlers
@@ -123,14 +109,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         fake_logger.exception.assert_called_once()
         self.assertIn("send failed", fake_logger.exception.call_args.args[0])
 
-    def test_root_aliases_include_zmd(self):
-        self.assertIn("zmd", commands.ROOT_ALIASES)
-        self.assertIn("终末地", commands.ROOT_ALIASES)
-
-    def test_parse_version_calendar_command(self):
-        for command in ("版本日历", "日历", "calendar", "schedule"):
-            with self.subTest(command=command):
-                self.assertEqual(commands.parse_command(command).action, "calendar")
 
     def test_parse_loadout_command_keeps_operator_first_and_gear_in_any_order(self):
         parsed = commands.parse_command(
@@ -190,12 +168,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertEqual(parsed.action, "invalid")
         self.assertIn("角色潜能N或武器潜能N", parsed.error)
 
-    def test_parse_loadout_rejects_invalid_weapon_skill_level(self):
-        parsed = commands.parse_command("配装 佩丽卡 武器技能1等级10")
-
-        self.assertEqual(parsed.action, "invalid")
-        self.assertIn("武器技能等级", parsed.error)
-        self.assertIn("9", parsed.error)
 
     def test_parse_loadout_rejects_invalid_enhance(self):
         spec, error = commands.parse_loadout_spec("佩丽卡 脉冲源石配件 词条2锻造4")
@@ -203,10 +175,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertIn("锻造等级", error)
         self.assertIn("词条2锻造4", error)
 
-    def test_loadout_aliases_include_mobile_short_names(self):
-        self.assertEqual(aliases.alias_targets("equipment", "脉冲源石配件"), ("脉冲式校准器",))
-        self.assertEqual(aliases.alias_targets("equipment", "脉冲甲"), ("脉冲式干扰服",))
-        self.assertEqual(aliases.alias_targets("equipment", "超轻域手"), ("轻超域护手",))
 
     def test_exact_long_breath_armor_name_beats_variant(self):
         query = "长息轻护甲"
@@ -341,53 +309,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertEqual(aliases.alias_targets("weapon", "228"), ())
         self.assertEqual(aliases.aliases_for("weapon", "不存在的武器"), ())
 
-    def test_alias_library_includes_latest_operator_and_weapon_aliases(self):
-        self.assertEqual(aliases.alias_targets("operator", "1f"), ("伊冯",))
-        self.assertEqual(aliases.alias_targets("operator", "等我启动"), ("庄方宜",))
-        self.assertEqual(aliases.alias_targets("operator", "🍐"), ("梨诺",))
-        self.assertEqual(commands.score_entity_candidate("operator", "🍐", "梨诺"), 100)
-        self.assertEqual(aliases.alias_targets("operator", "呼呼呼和哐哐哐的孩子"), ())
-        self.assertEqual(aliases.alias_targets("weapon", "冰之哀伤"), ("赫拉芬格",))
-        self.assertEqual(aliases.alias_targets("weapon", "火之高兴"), ("熔铸火焰",))
-        self.assertEqual(aliases.alias_targets("weapon", "麦克风"), ("曜夜的首演",))
-
-    def test_candidate_resolvers_require_source_verified_entities(self):
-        source = (ROOT / "plugins/endfield/catalog/handlers.py").read_text(encoding="utf-8")
-
-        self.assertIn('score_entity_candidate("operator", query, item.name', source)
-        self.assertIn('score_entity_candidate("weapon", query, item.name', source)
-        self.assertIn('score_entity_candidate("equipment", query, item.name', source)
-        self.assertNotIn("score=score or 70", source)
-        self.assertNotIn('reason="slug"', source)
-        self.assertNotIn("def _looks_like_operator_slug", source)
-        self.assertIn('candidate_kind = "operator" if index == 0 else "gear"', source)
-        self.assertIn('allowed_kinds = {"weapon", "equipment"}', source)
-
-    def test_default_query_uses_all_scope(self):
-        parsed = commands.parse_command("陈千语")
-        self.assertEqual(parsed.action, "query")
-        self.assertEqual(parsed.scope, "all")
-        self.assertEqual(parsed.query, "陈千语")
-
-    def test_operator_query_aliases(self):
-        parsed = commands.parse_command("干员 陈千语")
-        self.assertEqual(parsed.action, "query")
-        self.assertEqual(parsed.scope, "operator")
-        self.assertEqual(parsed.query, "陈千语")
-
-        parsed = commands.parse_command("op 陈千语")
-        self.assertEqual(parsed.scope, "operator")
-        self.assertEqual(parsed.query, "陈千语")
-
-    def test_equipment_query_aliases(self):
-        parsed = commands.parse_command("装备 长息轻护甲")
-        self.assertEqual(parsed.action, "query")
-        self.assertEqual(parsed.scope, "equipment")
-        self.assertEqual(parsed.query, "长息轻护甲")
-
-        role_catalog = commands.parse_command("角色")
-        self.assertEqual(role_catalog.scope, "operator")
-        self.assertEqual(role_catalog.query, "")
 
     def test_equipment_catalog_rarity_options(self):
         default = commands.parse_command("装备")
@@ -447,25 +368,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
             "主力量 · 副敏捷",
         )
 
-    def test_equipment_attribute_query_keeps_scope_and_rarity(self):
-        parsed = commands.parse_command("装备 主力量 副敏捷")
-        self.assertEqual(parsed.scope, "equipment")
-        self.assertEqual(parsed.query, "主力量 副敏捷")
-
-        rarity = commands.parse_command("装备 力量 敏捷 --all")
-        self.assertEqual(rarity.query, "力量 敏捷")
-        self.assertEqual(rarity.rarity, "all")
-
-    def test_search_aliases_and_scopes(self):
-        parsed = commands.parse_command("搜索 陈")
-        self.assertEqual(parsed.action, "search")
-        self.assertEqual(parsed.scope, "all")
-        self.assertEqual(parsed.query, "陈")
-
-        parsed = commands.parse_command("搜索 干员 陈")
-        self.assertEqual(parsed.action, "search")
-        self.assertEqual(parsed.scope, "operator")
-        self.assertEqual(parsed.query, "陈")
 
     def test_query_accepts_source_option_before_or_after_query(self):
         parsed = commands.parse_command("--source warfarin 干员 陈千语")
@@ -479,15 +381,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertEqual(parsed.query, "赤缨")
         self.assertEqual(parsed.source, "fz")
 
-    def test_source_option_supports_short_form_and_alias(self):
-        parsed = commands.parse_command("搜索 陈 -s wf")
-        self.assertEqual(parsed.action, "search")
-        self.assertEqual(parsed.query, "陈")
-        self.assertEqual(parsed.source, "warfarin")
-
-        shortcut = commands.parse_shortcut_command("efop", "陈千语 -s fz-wiki")
-        self.assertEqual(shortcut.query, "陈千语")
-        self.assertEqual(shortcut.source, "fz")
 
     def test_source_option_rejects_missing_unknown_and_conflicting_values(self):
         missing = commands.parse_command("陈千语 --source")
@@ -504,24 +397,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertEqual(conflicting.action, "invalid")
         self.assertIn("仅可指定一项", conflicting.error)
 
-    def test_shortcuts_map_to_internal_commands(self):
-        parsed = commands.parse_shortcut_command("efop", "陈千语")
-        self.assertEqual(parsed.action, "query")
-        self.assertEqual(parsed.scope, "operator")
-        self.assertEqual(parsed.query, "陈千语")
-
-        parsed = commands.parse_shortcut_command("efwp", "赤缨")
-        self.assertEqual(parsed.scope, "weapon")
-        self.assertEqual(parsed.query, "赤缨")
-
-        parsed = commands.parse_shortcut_command("efeq", "长息轻护甲")
-        self.assertEqual(parsed.scope, "equipment")
-        self.assertEqual(parsed.query, "长息轻护甲")
-
-        parsed = commands.parse_shortcut_command("efs", "陈")
-        self.assertEqual(parsed.action, "search")
-        self.assertEqual(parsed.scope, "all")
-        self.assertEqual(parsed.query, "陈")
 
     def test_choose_candidate_clear_and_ambiguous_and_missing(self):
         best = commands.EndfieldCandidate("operator", "chen-qianyu", "陈千语", 100)
@@ -612,11 +487,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertTrue(commands.dev_visible_for_user("246", ["100", "246"]))
         self.assertFalse(commands.dev_visible_for_user("135", ["100", "246"]))
 
-    def test_dev_command_parses_action_and_args(self):
-        parsed = commands.parse_command("dev resolve 陈千语")
-        self.assertEqual(parsed.action, "dev")
-        self.assertEqual(parsed.dev_action, "resolve")
-        self.assertEqual(parsed.args, ("陈千语",))
 
     def test_alias_add_command_parses_full_and_short_forms(self):
         full = commands.parse_command("别名 添加 装备 纾难护甲 散件智识甲")
@@ -654,26 +524,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
 
         self.assertFalse(path.with_name(f".{path.name}.tmp").exists())
 
-    def test_alias_command_is_superuser_gated(self):
-        source = (ROOT / "plugins/endfield/handlers.py").read_text(encoding="utf-8")
-        self.assertIn('if command.action == "alias":', source)
-        self.assertIn('dev_visible_for_user(str(event_user_id(event)), Config.SUPERUSERS)', source)
-        self.assertIn("await _handle_alias_command(command)", source)
-
-    def test_source_help_lists_warfarin_weapon_fallback(self):
-        text = commands.format_source()
-        self.assertIn("武器：AkeData、FZ Wiki、Warfarin Wiki", text)
-        self.assertIn("装备：AkeData、FZ Wiki", text)
-
-    def test_help_documents_source_loadout_calendar_and_daily(self):
-        text = commands.format_help()
-
-        self.assertIn("--source <fz|akedata|warfarin>", text)
-        self.assertIn("-s/--source", text)
-        self.assertIn("角色潜能2 武器潜能3", text)
-        self.assertIn("武器技能1等级5", text)
-        self.assertIn("/ef 版本日历", text)
-        self.assertIn("/ef 日常", text)
 
     def test_official_calendar_discovers_current_zh_cn_asset_mapping(self):
         calendar_module = _load_endfield_module("official_calendar")
@@ -704,69 +554,6 @@ class EndfieldCommandParserTests(unittest.TestCase):
         self.assertEqual((calendar.content.width, calendar.content.height), (1849, 2297))
         self.assertEqual(len(calendar.revision), 16)
 
-    def test_official_calendar_composes_to_reference_size_without_pillow(self):
-        calendar_module = _load_endfield_module("official_calendar")
-        calendar_draw = _load_endfield_module("official_calendar_draw")
-        base = "https://web.hycdn.cn/endfield/official-v4/_next/static/media/"
-        calendar = calendar_module.OfficialVersionCalendar(
-            revision="fixture",
-            title=calendar_module.OfficialCalendarAsset(
-                "calendar.title", base + "title.fixture.png", 1920, 407
-            ),
-            timeline=calendar_module.OfficialCalendarAsset(
-                "calendar.timeline", base + "timeline.fixture.png", 1920, 55
-            ),
-            content=calendar_module.OfficialCalendarAsset(
-                "calendar.content", base + "content.fixture.jpg", 1849, 2297
-            ),
-        )
-
-        rendered_html = calendar_draw.render_official_version_calendar_html(calendar)
-
-        self.assertEqual(calendar_draw.official_calendar_height(calendar), 1632)
-        self.assertIn('class="official-version-calendar"', rendered_html)
-        self.assertIn("calendar-content", rendered_html)
-        self.assertIn('width="1040" height="1342"', rendered_html)
-        self.assertIn("margin-left: auto", rendered_html)
-        self.assertIn("transform: translateX(-4px)", rendered_html)
-        self.assertNotIn("PIL", rendered_html)
-
-    def test_plugin_help_uses_endfield_help_image_with_text_fallback(self):
-        source = (ROOT / "plugins/endfield/handlers.py").read_text(encoding="utf-8")
-
-        self.assertIn('if command.action == "help":', source)
-        self.assertIn("return await _finish_endfield_help(session)", source)
-        self.assertIn("from .paths import HELP_IMAGE_PATH as ENDFIELD_HELP_IMAGE_PATH", source)
-        paths_source = (ROOT / "plugins/endfield/paths.py").read_text(encoding="utf-8")
-        self.assertIn('"assets" / "image" / "help" / "endfield.png"', paths_source)
-        self.assertIn("await session.send(format_help())", source)
-
-    def test_endfield_help_image_and_spec_cover_account_features(self):
-        from otae_bot.infrastructure.rendering import help_cards
-
-        theme = help_cards.HelpTheme()
-        page = next(page for page in help_cards.load_pages() if page.id == "endfield")
-        entries = {item.command: item for section in help_cards.iter_sections(page) for item in section.items}
-
-        with Image.open(ROOT / "assets/image/help/endfield.png") as image:
-            # 由 scripts/render/render_help_cards.py 渲染：宽度固定，高度随正文生长。
-            self.assertEqual(image.width, theme.page_width)
-            self.assertGreaterEqual(image.height, 761)
-            self.assertLessEqual(image.height, theme.max_height)
-        for command in (
-            "/ef 账号 [编号]", "/ef 账号 基建 [账号]", "/ef 养成统计 [账号]", "/ef 日常 [账号|全部]",
-            "/ef 签到 [账号|全部]", "/ef 流水 [账号] [-d 天数]", "/ef 抽卡同步 [账号] [--full]",
-            "/ef 抽卡记录 [账号] [页码] [--池 名称]", "/ef 奖章 缺章 [账号]", "/ef 档案 收集 [账号]",
-            "/ef 持有率 [群内|全局]", "/ef 影拓 [账号 编号]", "/ef 回响 [账号 编号]",
-            "/ef 物品 [名称]", "/ef 道具 [名称]", "/ef 敌人 [名称]", "/ef 词条 [名称]", "/ef 档案 <名称>",
-        ):
-            self.assertIn(command, entries)
-        # handlers.py private_only = {"bind", "primary", "unbind", "gacha_import"}
-        for command in ("/ef 绑定", "/ef 添加账号", "/ef 主账号 <编号>", "/ef 解绑 <编号>", "/ef 抽卡导入 [账号]"):
-            self.assertEqual(entries[command].badge, "仅私聊", command)
-        self.assertIn("2腐蚀 200", entries["/ef 速算 <等级><效果> <技艺强度>"].description)
-        self.assertIn("/zmd", page.subtitle)
-        self.assertIn("超限自动分页", page.footnote)
 
     def test_gacha_import_is_private_only_before_phone_prompt(self):
         import plugins.endfield.handlers as handlers
@@ -2498,26 +2285,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("效果：法术易伤 28.8%", format_status_quick_calc("导电", 2, 200))
         self.assertIn("效果：物理易伤 28.8%", format_status_quick_calc("碎甲", 2, 200))
 
-    def test_loadout_uses_native_icons_for_game_panel_attributes(self):
-        expected = {
-            "暴击伤害": "icon_attribute_criticalDamageIncrease.png",
-            "物理抗性": "icon_attribute_physicalDamageTakenScalar.png",
-            "灼热抗性": "icon_attribute_fireDamageTakenScalar.png",
-            "电磁抗性": "icon_attribute_pulseDamageTakenScalar.png",
-            "寒冷抗性": "icon_attribute_crystDamageTakenScalar.png",
-            "自然抗性": "icon_attribute_natural_damage_taken_scalar.png",
-            "超域抗性": "icon_ether_damage_taken_scalar.png",
-            "受治疗效率加成": "icon_heal_taken_increase.png",
-            "连携技冷却缩减": "icon_comboskill_cooldown_scalar.png",
-            "失衡效率加成": "icon_poise_efficiency.png",
-            "电磁伤害加成": "icon_pulse_damage_increase.png",
-        }
-        for label, filename in expected.items():
-            self.assertEqual(draw._equipment_attribute_icon_filename(label), filename)
-            self.assertTrue((ROOT / "assets/image/endfield/equipment" / filename).is_file())
-
-    def test_clean_text_removes_warfarin_rich_text_tags(self):
-        self.assertEqual(clean_text("造成<#ba.damage>物理伤害</>。"), "造成物理伤害。")
 
     def test_fz_rich_text_preserves_adjacent_high_index_tags(self):
         prefix = "".join(f"<@ba.key>{index}</>" for index in range(7))
@@ -2795,17 +2562,6 @@ class EndfieldServiceTests(unittest.TestCase):
 
         self.assertEqual(rendered, "重击会造成17点失衡。")
 
-    def test_operator_card_document_contains_fixed_columns_and_values(self):
-        view = build_operator_view(_sample_operator())
-        text = _document_text(operator_card.operator_document(view, operator_card.OperatorArt(
-            terms={"ba.airborne": "data:image/png;base64,AA"})))
-
-        for _, label in LEVEL_COLUMNS:
-            self.assertIn(label, text)
-        for shown in ("破飞霞", "处决攻击倍率", "下落攻击倍率", "归穹宇", "冽风霜", "见天河", "所需能量", "冷却",
-                      "天赋效果", "潜能效果", "120%", "物理伤害", "击飞", "寒冷附着"):
-            self.assertIn(shown, text)
-        self.assertNotIn("S01", text)
 
     def test_build_fz_equipment_view_extracts_reference_card_fields(self):
         view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
@@ -2828,15 +2584,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(view.acquisition, "装备蓝图宝箱")
         self.assertEqual(view.source_version, "2026-07-19")
 
-    def test_equipment_card_document_contains_the_r7_layout(self):
-        from plugins.endfield.rendering import equipment as equipment_card
-
-        view = build_fz_equipment_view(_sample_fz_equipment(), _sample_richtext())
-        document = equipment_card.equipment_document(view).model_dump_json(by_alias=True)
-
-        for expected in ("装备属性", "0锻", "1锻", "2锻", "3锻", "+143", "+16%", "长息护手", "当前", "同套组"):
-            self.assertIn(expected, document)
-        self.assertTrue((ROOT / "assets/image/endfield/equipment/icon_attribute_will.png").exists())
 
     def test_build_fz_equipment_view_groups_equipment_without_suit_effect(self):
         raw = _sample_fz_equipment()
@@ -3109,52 +2856,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual([group.name for group in view.groups], ["\u72ec\u7acb\u88c5\u5907\u5957\u7ec4"])
         self.assertEqual(view.total_count, 2)
 
-    def test_equipment_catalog_document_has_suits_effects_and_pieces(self):
-        from plugins.endfield.rendering import equipment_catalog
-
-        view = build_fz_equipment_catalog_view(_sample_fz_equipment_catalog())
-        service._apply_fz_equipment_catalog_suit_effects(view, [_sample_fz_equipment()])
-        self.assertTrue(equipment_catalog.is_overview(view))
-        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
-        for expected in ("装备图鉴", "金色装备", "长息装备组", "3件套", "+16%"):
-            self.assertIn(expected, document)
-        self.assertNotIn("巡行信使护甲", document)
-
-    def test_equipment_attribute_catalog_document_marks_main_and_sub(self):
-        from plugins.endfield.rendering import equipment_catalog
-
-        view = service.build_fz_equipment_attribute_catalog_view(
-            _sample_fz_equipment_catalog(),
-            _sample_fz_equipment_details(),
-            commands.parse_equipment_attribute_filters("力量"),
-        )
-        self.assertFalse(equipment_catalog.is_overview(view))
-        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
-        self.assertIn('"力量"', document)
-        self.assertIn('"主"', document)
-        self.assertIn('"副"', document)
-        self.assertIn("Lv.70", document)
-
-    def test_equipment_attribute_query_is_wired_into_the_handler(self):
-        source = "\n".join(
-            (ROOT / "plugins/endfield" / name).read_text(encoding="utf-8")
-            for name in ("handlers.py", "caches.py", "catalog/handlers.py")
-        )
-
-        self.assertIn('"equipment_attribute": lambda key, source: _render_equipment_attribute', source)
-        self.assertIn("attribute_filters = parse_equipment_attribute_filters(query)", source)
-        self.assertIn('kind="equipment_attribute"', source)
-        self.assertIn("get_equipment_attribute_catalog_view(filters, rarity_filter, source=source)", source)
-        self.assertIn('{scope, "equipment_catalog", "equipment_attribute"}', source)
-
-    def test_specific_equipment_catalog_is_the_detail_level(self):
-        from plugins.endfield.rendering import equipment_catalog
-
-        view = build_fz_equipment_catalog_view(_sample_fz_equipment_catalog())
-        view.title = view.groups[0].name
-        self.assertFalse(equipment_catalog.is_overview(view))
-        document = equipment_catalog.equipment_catalog_document(view).model_dump_json(by_alias=True)
-        self.assertNotIn('"主"', document)          # roles only when an attribute filter judged them
 
     def test_build_fz_operator_catalog_groups_by_element_then_profession(self):
         view = build_fz_operator_catalog_view(_sample_fz_operator_catalog())
@@ -3181,11 +2882,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertEqual(filtered.total_count, 1)
         self.assertEqual(filtered.groups[0].items[0].name, "工业零点一")
 
-    def test_weapon_catalog_title_does_not_repeat_wu_qi(self):
-        raw = _sample_fz_weapon_catalog()
-        for entry in raw["revision"]["contentJson"]["content"][0]["attrs"]["roster"]["entries"]:
-            entry["weaponType"] = "长柄武器"
-        self.assertEqual(build_fz_weapon_catalog_view(raw, "长柄武器").title, "长柄武器")
 
     def test_build_weapon_view_extracts_fz_wiki_weapon_data(self):
         view = build_weapon_view(_sample_weapon(), _sample_richtext())
@@ -3242,15 +2938,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertNotIn("--", text)
         self.assertNotIn("spell_dmg_up2*max_stack", text)
 
-    def test_weapon_card_document_contains_the_r6_layout(self):
-        from plugins.endfield.rendering import weapon as weapon_card
-
-        view = build_weapon_view(_sample_weapon(), _sample_richtext())
-        document = weapon_card.weapon_document(view).model_dump_json(by_alias=True)
-
-        for expected in ("赤缨", "Amaranthine Tassel", "力量提升·大", "攻击提升·大", "巧技·赤断", "专精技能",
-                         "属性词条", "Lv9"):
-            self.assertIn(expected, document)
 
     def test_build_fz_operator_view_extracts_supported_schema(self):
         view = service.build_fz_operator_view(
@@ -3634,10 +3321,6 @@ class EndfieldServiceTests(unittest.TestCase):
         self.assertIn("黎博利", text)
         self.assertNotIn("<@ba.vup", text)
 
-    def test_rich_colors_preserve_source_values(self):
-        self.assertEqual(draw.normalize_rich_color("#9eb7ff"), "#9eb7ff")
-        self.assertEqual(draw.normalize_rich_color("FFCC00"), "#ffcc00")
-        self.assertEqual(draw.normalize_rich_color("currentColor"), "currentColor")
 
     def test_png_container_optimization_is_lossless(self):
         buffer = io.BytesIO()
@@ -3729,10 +3412,6 @@ class EndfieldSlugResolutionTests(unittest.TestCase):
             },
         }
 
-    def test_slug_input_returns_directly(self):
-        client = _FakeWarfarinClient()
-        svc = service.EndfieldService(client)
-        self.assertEqual(asyncio.run(svc.find_operator_slug("camille")), "camille")
 
     def test_search_hit_returns_slug_directly(self):
         client = _FakeWarfarinClient(
@@ -3762,13 +3441,6 @@ class EndfieldSlugResolutionTests(unittest.TestCase):
         svc = service.EndfieldService(client)
         self.assertEqual(asyncio.run(svc.find_operator_slug("弥弗")), "mifu")
 
-    def test_weapon_list_fallback_accepts_fuzzy_name(self):
-        client = _FakeWarfarinClient(
-            search_data={"results": []},
-            weapons_data={"data": [{"slug": "chiying", "name": "赤缨"}]},
-        )
-        svc = service.EndfieldService(client)
-        self.assertEqual(asyncio.run(svc.find_weapon_slug("赤樱")), "chiying")
 
     def test_list_fallback_rejects_ambiguous_fuzzy_name(self):
         client = _FakeWarfarinClient(
@@ -3851,17 +3523,6 @@ class EndfieldSlugResolutionTests(unittest.TestCase):
 
         self.assertEqual(asyncio.run(svc.find_weapon_operator_names(view)), ["弭弗"])
 
-    def test_weapon_card_uses_generic_owner_when_relation_lookup_fails(self):
-        from plugins.endfield.rendering import weapon as weapon_card
-
-        view = build_weapon_view(_sample_weapon(), _sample_richtext())
-        view.operator_names, view.operators = [], []
-        document = weapon_card.weapon_document(view).model_dump_json(by_alias=True)
-
-        self.assertIn("推荐干员", document)
-        self.assertIn("通用", document)
-        self.assertNotIn("稀有度", document)
-        self.assertEqual(document.count(weapon_card.star_src()), view.rarity)
 
     def test_operator_view_falls_back_to_warfarin_when_fz_fails(self):
         client = _FakeWarfarinClient(

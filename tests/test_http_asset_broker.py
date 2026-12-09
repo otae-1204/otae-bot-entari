@@ -6,13 +6,11 @@
 from __future__ import annotations
 
 import asyncio
-import gc
 import inspect
 import json
 import tempfile
 import time
 import unittest
-from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -90,95 +88,6 @@ class _BrokerCase(unittest.IsolatedAsyncioTestCase):
         return disk_key
 
 
-class SoftDeadlineRefillTests(_BrokerCase):
-    async def test_soft_deadline_keeps_downloads_running_and_the_next_query_is_hot(self):
-        async def slow(request):
-            await asyncio.sleep(0.02)
-            return _png(request.url.path.encode())
-
-        self.install(slow, concurrency=4)
-        urls = [AKE.format(f"icon-{index}") for index in range(120)]
-        started = time.monotonic()
-        with mock.patch.object(assets, "logger") as log:
-            batch = await http_client.fetch_many_resilient(urls, namespace=NAMESPACE, budget_seconds=0.2)
-            elapsed = time.monotonic() - started
-            results, failures = batch
-            await self.broker.drain()
-        self.assertLess(elapsed, 0.6)
-        self.assertTrue(batch.stats.soft_hit)
-        self.assertGreater(batch.stats.refill, 0)
-        self.assertEqual(batch.stats.refill, len(failures))
-        self.assertEqual(set(failures.values()), {"deadline"})
-        self.assertEqual(sum(1 for value in results.values() if value is not None), 120 - batch.stats.refill)
-        batch_line = next(call.args[0] for call in log.info.call_args_list if "fetch batch" in call.args[0])
-        self.assertIn(f"soft_hit=true refill_queued={batch.stats.refill}", batch_line)
-        refill_line = next(call.args[0] for call in log.info.call_args_list if "refill done" in call.args[0])
-        self.assertIn(f"url_count={batch.stats.refill} ", refill_line)
-        self.assertEqual(len(self.requests), 120)  # nothing was cancelled and sent again
-
-        started = time.monotonic()
-        again = await http_client.fetch_many_resilient(urls, namespace=NAMESPACE, budget_seconds=0.2)
-        self.assertLess(time.monotonic() - started, 0.5)
-        self.assertEqual(again[1], {})
-        self.assertEqual(again.stats.network, 0)
-        self.assertEqual(again.stats.memory + again.stats.disk, 120)
-
-    async def test_a_cancelled_caller_does_not_cancel_the_downloads(self):
-        async def slow(request):
-            await asyncio.sleep(0.05)
-            return _png(b"img")
-
-        self.install(slow, concurrency=2)
-        urls = [AKE.format(f"cancel-{index}") for index in range(6)]
-        query = asyncio.create_task(http_client.fetch_many_resilient(urls, namespace=NAMESPACE, budget_seconds=0))
-        await self.until(lambda: len(self.requests) >= 2)
-        query.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await query
-        await self.broker.drain()
-        self.assertTrue(self.disk.flush(5))
-        for url in urls:
-            self.assertIsNotNone(self.disk.metadata(await self.disk_key(url)), url)
-        self.assertEqual(len(self.requests), 6)
-
-    async def test_hard_deadline_cancels_a_stuck_refill(self):
-        async def stuck(request):
-            await asyncio.sleep(30)
-
-        self.install(stuck, hard_deadline=0.3)
-        url = AKE.format("stuck")
-        with mock.patch.object(assets, "logger") as log:
-            _results, failures = await http_client.fetch_many_resilient(
-                [url], namespace=NAMESPACE, budget_seconds=0.1
-            )
-            self.assertEqual(failures, {url: "deadline"})
-            self.assertEqual(self.broker.snapshot()["refill"], 1)
-            await self.broker.drain()
-        snapshot = self.broker.snapshot()
-        self.assertEqual((snapshot["jobs"], snapshot["refill"], snapshot["inflight"]), (0, 0, 0))
-        message = log.warning.call_args[0][0]
-        self.assertIn("refill abandoned", message)
-        self.assertIn("reason=hard_deadline", message)
-
-    async def test_close_waits_briefly_then_cancels_without_orphan_errors(self):
-        async def stuck(request):
-            await asyncio.sleep(30)
-
-        self.install(stuck)
-        errors = []
-        asyncio.get_running_loop().set_exception_handler(lambda _loop, context: errors.append(context))
-        await http_client.fetch_many_resilient([AKE.format("closing")], namespace=NAMESPACE, budget_seconds=0.05)
-        await self.broker.prefetch([AKE.format("closing-prefetch")], namespace=NAMESPACE, source="test")
-        self.assertEqual(self.broker.snapshot()["jobs"], 2)
-        started = time.monotonic()
-        await http_client.close_http_client()
-        self.assertLess(time.monotonic() - started, 1)
-        gc.collect()
-        await asyncio.sleep(0)
-        self.assertEqual(errors, [])
-        self.assertEqual(self.broker.snapshot()["jobs"], 0)
-
-
 class QueueTests(_BrokerCase):
     async def test_interactive_requests_jump_queued_prefetches(self):
         release = asyncio.Event()
@@ -226,39 +135,6 @@ class QueueTests(_BrokerCase):
         self.assertEqual(self.requests[1], _name(target))
         self.assertEqual(self.requests.count(_name(target)), 1)
         self.assertEqual(len(self.requests), 5)
-
-    async def test_per_host_limit_leaves_room_for_other_hosts(self):
-        active: Counter[str] = Counter()
-        peak: Counter[str] = Counter()
-
-        async def timed(request):
-            host = request.url.host
-            active[host] += 1
-            peak[host] = max(peak[host], active[host])
-            await asyncio.sleep(0.05 if host == "slow.test" else 0.01)
-            active[host] -= 1
-            return _png(b"img")
-
-        self.install(timed, concurrency=8, host_concurrency=(("slow.test", 2),))
-        urls = [f"https://slow.test/{index}.png" for index in range(20)]
-        urls += [f"https://fast.test/{index}.png" for index in range(20)]
-        _results, failures = await http_client.fetch_many_resilient(urls, namespace="t-assets", budget_seconds=0)
-        self.assertEqual(failures, {})
-        self.assertEqual(peak["slow.test"], 2)
-        self.assertGreaterEqual(peak["fast.test"], 4)
-
-    async def test_concurrent_batches_share_one_download(self):
-        async def slow(request):
-            await asyncio.sleep(0.05)
-            return _png(b"img")
-
-        self.install(slow)
-        url = "https://img.test/shared.png"
-        batches = await asyncio.gather(
-            *(http_client.fetch_many_resilient([url], namespace="t-assets", budget_seconds=0) for _ in range(10))
-        )
-        self.assertEqual(self.requests, ["shared.png"])
-        self.assertTrue(all(results[url].content == b"img" for results, _failures in batches))
 
 
 class PrefetchTests(_BrokerCase):

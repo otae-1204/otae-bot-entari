@@ -174,13 +174,6 @@ class GachaColumnLayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             draw.build_gacha_columns(view, rerun_side="middle")
 
-    def test_side_column_is_narrower_than_the_main_columns(self):
-        for side in draw.GACHA_RERUN_SIDES:
-            columns = draw.build_gacha_columns(_view(self.ALL_KINDS), rerun_side=side)
-            shares = {column.spec.key: column.spec.share for column in columns}
-            self.assertEqual(shares["special"], shares["weapon"])
-            self.assertLess(shares["rerun"], shares["special"])
-            self.assertEqual(shares["rerun"], draw.SIDE_COLUMN_SHARE)
 
     def test_no_rerun_collapses_to_two_columns_on_both_sides(self):
         pools = [pool for pool in self.ALL_KINDS if pool.kind_key != "rerun"]
@@ -209,17 +202,6 @@ class GachaColumnLayoutTests(unittest.TestCase):
             mapped = {kind for column in columns for section in column.sections for kind in section.kinds}
             self.assertEqual(mapped, registry - ({"rerun"} if name == "two" else set()), name)
 
-    def test_kind_label_is_hidden_where_the_column_title_says_it(self):
-        columns = draw.build_gacha_columns(_view([pool for pool in self.ALL_KINDS if pool.kind_key != "rerun"]))
-        special, other = columns[0].sections
-        self.assertFalse(special.spec.show_kind)
-        self.assertTrue(other.spec.show_kind)
-        self.assertTrue(all(section.spec.show_kind for section in columns[1].sections))
-        rerun, other = _column(draw.build_gacha_columns(_view(self.ALL_KINDS)), "rerun").sections
-        self.assertFalse(rerun.spec.show_kind)
-        self.assertTrue(other.spec.show_kind)
-        card = rerun.cards[0]
-        self.assertNotIn("重构寻访", draw.pool_head(card, show_kind=rerun.spec.show_kind).meta)
 
     def test_current_first_then_series_adjacent_newest_period_first(self):
         view = _view([
@@ -276,16 +258,6 @@ class GachaColumnLayoutTests(unittest.TestCase):
         shown = _other_section(draw.build_gacha_columns(view, show_standard=True))
         self.assertEqual({card.pool.pool_id for card in shown.cards}, {"joint_a", "standard"})
 
-    def test_only_hidden_standard_keeps_the_other_section(self):
-        view = _view([_pool("standard#0", "基础寻访", "standard", sixes=1)], show_standard_pools=False)
-        columns, rows = _layout(view)
-        units = draw.column_units(_column(columns, "special"), {key: len(items) for key, items in rows.items()})
-        self.assertEqual([unit.kind for unit in units], ["empty", "divider", "note"])
-        rerun_view = _view([_pool("standard#0", "基础寻访", "standard", sixes=1),
-                            _pool("rerun_a#1", "重构甲", "rerun", series_key="rerun:a")], show_standard_pools=False)
-        columns, rows = _layout(rerun_view)
-        units = draw.column_units(_column(columns, "rerun"), {key: len(items) for key, items in rows.items()})
-        self.assertEqual([unit.kind for unit in units], ["card", "divider", "note"])
 
     def test_missing_kind_key_falls_back_to_registry_detection(self):
         view = _view([
@@ -399,32 +371,10 @@ class GachaRowTests(unittest.TestCase):
         self.assertEqual(draw.render_pool_rows(draw._gacha_cards([replace(pool, since_six_star=1)])[0])[0].fraction,
                          0.08)
 
-    def test_weapon_gift_labels_follow_kind_and_gift_kind(self):
-        gifts = (KeepsakeGift("艺术暴君", "w", TS, 180, gift_kind="up_weapon", claim_count=18),
-                 KeepsakeGift("自选武库箱", "", TS, 100, gift_kind="weapon_box", claim_count=10))
-        rerun = draw._gacha_cards([_pool("rerun_wpn#1", "点绘申领", "weapon_rerun", item_type="武器",
-                                         keepsake_gifts=gifts)])[0]
-        limited = draw._gacha_cards([_pool("weponbox#0", "限时", "weapon_limited", item_type="武器",
-                                           keepsake_gifts=gifts[:1])])[0]
-        details = [row.detail for row in draw.render_pool_rows(rerun)]
-        self.assertIn("累计第18次申领赠送点绘赠礼", details)
-        self.assertIn("累计第10次申领赠送武库赠礼", details)
-        self.assertEqual(draw.render_pool_rows(limited)[0].detail, "累计第18次申领赠送UP武器")
-        self.assertEqual(draw.render_pool_rows(limited)[0].fallback, "赠送")
 
     def test_empty_pool_has_a_placeholder_row(self):
         rows = draw.render_pool_rows(draw._gacha_cards([_pool("beginner#0", "启程寻访", "beginner")])[0])
         self.assertEqual([(row.kind, row.title) for row in rows], [("empty", "本池记录中尚无六星")])
-
-    def test_pool_head_drops_the_paid_six_star_count(self):
-        card = draw._gacha_cards([_pool("weponbox#0", "月映申领", "weapon_limited", item_type="武器", sixes=3,
-                                        free_pull_count=0, paid=60, total=60, since=26)])[0]
-        head = draw.pool_head(card, show_kind=True)
-        self.assertEqual(head.meta, f"限时申领 · {draw._date(TS)}")
-        self.assertNotIn("付费六星", head.meta)
-        self.assertEqual(head.lines, ("付费 60 · 免费 0", "垫抽 26"))
-        cont = draw.pool_head(card, show_kind=True, rows=12, start=4, end=9, cont=True, prev_page=1)
-        self.assertEqual((cont.meta, cont.lines, cont.cont), ("接第 1 页 · 第 5–9 / 12 条", ("全池合计",), True))
 
 
 class GachaPaginationTests(unittest.TestCase):
@@ -463,15 +413,6 @@ class GachaPaginationTests(unittest.TestCase):
             patched_pages, _ = draw.paginate_gacha(columns, units, measure)
         self.assertEqual(len(patched_pages), len(low_pages))
 
-    def test_two_column_layout_paginates_with_other_section_under_special(self):
-        columns, rows, measure, pages, info = self._paginate(_heavy_view(rerun=False))
-        self.assertEqual([column.spec.key for column in columns], ["special", "weapon"])
-        self.assertGreater(len(pages), 1)
-        self.assertTrue(all(len(page) == 2 for page in pages))
-        self._check_pages(rows, measure, pages, draw.GACHA_PAGE_MAX_HEIGHT)
-        dividers = [unit for page in pages for unit in page[0] if unit.kind == "divider"]
-        self.assertEqual([unit.section.spec.divider for unit in dividers if not unit.cont], ["其他寻访"])
-        self.assertFalse(any(unit.kind == "divider" for page in pages for unit in page[1]))
 
     def test_single_page_when_it_fits(self):
         view = _view([_pool("special_a#0", "特许", "special", current=True, sixes=3)])

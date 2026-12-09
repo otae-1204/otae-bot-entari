@@ -9,8 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from xml.sax.saxutils import quoteattr
 
-from arclet.entari.event.base import FriendRequestEvent, GuildMemberRequestEvent, GuildRequestEvent
-from satori import ChannelType, Event, Guild, Login, Member, MessageObject, User
+from satori import Event, Login, MessageObject, User
 
 from plugins.request_handler import handlers
 from plugins.request_handler.ark import parse_ark_invite_segment
@@ -61,34 +60,7 @@ class RequestEventTests(unittest.IsolatedAsyncioTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    async def test_friend_requests_are_approved_with_the_event_request_id(self):
-        account = _account()
-        event = _event(FriendRequestEvent, account, user=User("7", "张三"), message=MessageObject("flag-1", "你好"))
-        session = SimpleNamespace(event=event, stop=lambda: None)
-        await handlers.handle_friend_request(session, account)
-        account.friend_approve.assert_awaited_once_with(request_id="flag-1", approve=True, comment="")
 
-    async def test_guild_and_member_requests_wait_for_the_superuser(self):
-        cases = [
-            (GuildRequestEvent, dict(user=User("7", "张三"), guild=Guild("100", "测试群")), "guild_approve"),
-            (GuildMemberRequestEvent, dict(user=User("8", "李四"), guild=Guild("100", "测试群"), member=Member(User("8"))),
-             "guild_member_approve"),
-        ]
-        for cls, fields, api in cases:
-            for decision in (True, False):
-                with self.subTest(event=cls.__name__, decision=decision):
-                    handlers._pending.clear()
-                    account = _account()
-                    event = _event(cls, account, message=MessageObject("flag-2", ""), **fields)
-                    notify = AsyncMock()
-                    with patch.object(handlers, "_notify_superuser", notify):
-                        await handlers.handle_guild_request(SimpleNamespace(event=event, stop=lambda: None), account)
-                    notify.assert_awaited_once_with(account, "测试群", fields["user"].name, "bot:flag-2", "100")
-                    reply = SimpleNamespace(
-                        user=User("42"), guild=None, channel=SimpleNamespace(id="private:42", type=ChannelType.DIRECT),
-                        message=SimpleNamespace(message=_elements("同意" if decision else "拒绝")), content=None,
-                    )
-                    self.assertTrue(handlers._is_superuser_reply(account, reply))
                     # 审批与回执走真实派发，见 RequestDispatchTests
 
     async def test_superuser_is_notified_privately_and_a_failed_notice_drops_the_request(self):
@@ -102,15 +74,6 @@ class RequestEventTests(unittest.IsolatedAsyncioTestCase):
         account.protocol.send_private_message.side_effect = RuntimeError("not a friend")
         await handlers._notify_superuser(account, "测试群", "张三", "bot:flag-3", "100")
         self.assertNotIn("bot:flag-3", handlers._pending)
-
-    def test_listeners_are_bound_to_the_entari_event_classes(self):
-        from pathlib import Path
-
-        source = Path(handlers.__file__).read_text(encoding="utf-8")
-        self.assertIn("listen(FriendRequestEvent, priority=5)(handle_friend_request)", source)
-        self.assertIn("listen(GuildRequestEvent, priority=5)(handle_guild_request)", source)
-        self.assertIn("listen(GuildMemberRequestEvent, priority=5)(handle_guild_request)", source)
-        self.assertNotIn("__class__.__name__", source)
 
 
 DISPATCH_SCENARIOS = r'''

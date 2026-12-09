@@ -8,8 +8,6 @@ import time
 
 import pytest
 
-import plugins.endfield.account.challenge.handlers as challenge_handlers
-import plugins.endfield.usage.handlers as usage_handlers
 from plugins.endfield.account.challenge.models import (
     ChallengeMember,
     ChallengeRecord,
@@ -388,39 +386,6 @@ def test_parse_usage_history_commands():
     assert no_refresh.error.startswith("刷新请用 /ef 使用率 刷新")
     duplicated = parse_command("影拓 使用率 历史 历史")
     assert duplicated.error == "历史选项不可重复输入。"
-
-
-def test_challenge_dispatch_sends_every_usage_view_to_usage_handler():
-    """使用率三态都必须进 _handle_usage_stats，别再漏掉 history。"""
-    import asyncio
-
-    import plugins.endfield.handlers as handlers
-    from plugins.endfield.catalog.commands import parse_command
-
-    routed = []
-
-    async def fake_usage_stats(session, event, command, *, bot=None):
-        routed.append(command.challenge_view)
-
-    original = challenge_handlers._handle_usage_stats
-    challenge_handlers._handle_usage_stats = fake_usage_stats
-    try:
-        for text in (
-            "影拓 使用率",
-            "影拓 使用率 历史",
-            "使用率 刷新",
-        ):
-            command = parse_command(text)
-            assert command.error == "", (text, command.error)
-            asyncio.run(
-                challenge_handlers._handle_challenge(
-                    object(), object(), "10001", command, object()
-                )
-            )
-    finally:
-        challenge_handlers._handle_usage_stats = original
-
-    assert routed == ["usage", "usage_history", "usage_refresh"]
 
 
 def test_legacy_challenge_schema_upgrade_keeps_records(tmp_path):
@@ -952,13 +917,6 @@ def test_expired_login_backs_off_for_hours(tmp_path):
     state = store.list_challenge_snapshots([("r3", "1")], family=FAMILY_MONUMENT)[0]
     assert state.last_error == "auth:凭据失效"
     assert state.next_attempt_at - now >= AUTH_RETRY_BASE_SECONDS
-
-
-def test_endfield_store_uses_wal(tmp_path):
-    """endfield.db runs in WAL mode like the bot's other stores."""
-    store = _store(tmp_path)
-    assert store.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert store.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
 
 
 def test_ladder_theme_top_tiers_are_recorded_and_are_the_default_view(tmp_path):

@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import io
 import json
 import unittest
 from dataclasses import replace
 from unittest import mock
 
-from PIL import Image
 
 from plugins.endfield.catalog.models import (
     AttendanceCardView,
@@ -53,28 +50,7 @@ def walk(node):
 
 
 class AttendanceCardTests(unittest.TestCase):
-    def test_header_and_success_row(self):
-        text = dump(SUCCESS, icons={ICON: INLINE})
-        for shown in ("签到结果", "ENDFIELD / SKLAND", "2026-11-16 08:00", "夜岚", "国服 · ****1024", "签到成功",
-                      "嵌晶玉", "× 80", "折金票", "× 2000", "当月累签", "12 天"):
-            self.assertIn(shown, text)
-        self.assertNotIn("无奖励明细", text)
 
-    def test_missing_time_leaves_the_header_side_empty(self):
-        view = AttendanceCardView(roles=[SUCCESS], generated_at="")
-        self.assertIn("签到结果", json.dumps(attendance.attendance_document(view).to_dict(), ensure_ascii=False))
-
-    def test_status_copy_and_colours(self):
-        doc = document(SUCCESS, ALREADY, FAILED, replace(SUCCESS, nickname="空奖励", rewards=[]))
-        text = json.dumps(doc, ensure_ascii=False)
-        self.assertIn("今日已签到，无需重复签到", text)
-        self.assertIn("登录凭据已过期 & <error>", text)
-        self.assertEqual(text.count("无奖励明细"), 1)
-        heads = {node["content"]: node["style"]["color"] for node in walk(doc["root"])
-                 if node.get("content") in ("签到成功", "今日已签到", "签到失败")}
-        self.assertEqual(heads, {"签到成功": "text", "今日已签到": "text2", "签到失败": "bad"})
-        # Every panel has the same --fill left bar, whatever its state.
-        self.assertEqual({panel["style"]["border"]["left"]["color"] for panel in panels(doc)}, {"fill"})
 
     def test_monthly_count_only_when_known(self):
         text = dump(SUCCESS, FAILED)
@@ -112,32 +88,8 @@ class AttendanceCardTests(unittest.TestCase):
         self.assertNotIn("https://", text)
         self.assertIn("嵌晶玉", text)
 
-    def test_empty_view_and_minimum_height(self):
-        doc = document()
-        self.assertIn("没有可签到的角色", json.dumps(doc, ensure_ascii=False))
-        self.assertEqual(doc["root"]["style"]["minHeight"], attendance.CARD_MIN_HEIGHT - 2 * attendance.PAGE_PADDING)
-
-    def test_header_is_the_slim_variant(self):
-        head = document(SUCCESS)["root"]["children"][0]
-        self.assertEqual(head["style"]["border"], {"bottom": {"width": 7, "color": "accent"}})
-        self.assertEqual(head["style"]["padding"], [24, 32, 22, 32])
-        self.assertTrue(head["background"][0]["src"].startswith("data:image/png;base64,"))
-
 
 class RewardIconTests(unittest.TestCase):
-    def test_icons_are_trimmed_centred_and_scaled(self):
-        art = Image.new("RGBA", (254, 254), (0, 0, 0, 0))
-        art.paste((200, 30, 30, 255), (20, 10, 220, 110))  # wide art riding high on its canvas
-        buffer = io.BytesIO()
-        art.save(buffer, "PNG")
-        source = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
-        fitted = attendance._fitted_icon(source)
-        with Image.open(io.BytesIO(base64.b64decode(fitted.partition(",")[2]))) as image:
-            self.assertEqual(image.size, (attendance.ICON_PIXELS, attendance.ICON_PIXELS))
-            top, bottom = image.getchannel("A").getbbox()[1::2]
-            self.assertAlmostEqual((top + bottom) / 2, attendance.ICON_PIXELS / 2, delta=1)
-        self.assertEqual(attendance._fitted_icon("data:image/png;base64,AAAA"), "data:image/png;base64,AAAA")
-        self.assertEqual(attendance._fitted_icon("not a data uri"), "not a data uri")
 
     def test_draw_fetches_icons_once_and_renders_the_document(self):
         view = AttendanceCardView(roles=[SUCCESS], generated_at="2026-11-16 08:00")

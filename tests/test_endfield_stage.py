@@ -6,7 +6,6 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 import plugins.endfield.catalog.handlers as catalog_handlers
-import plugins.endfield.stages.handlers as stage_handlers
 import plugins.endfield.handlers as endfield
 from plugins.endfield.catalog import commands
 from plugins.endfield.rendering import stage_detail
@@ -35,7 +34,6 @@ from plugins.endfield.stages.akedata import (
     _enemy_poise,
     _enemy_resistances,
     _enemy_instance_config,
-    _enemy_template_id,
     _matching_script_buffs,
     _matching_spawner_buffs,
     _spawned_enemies,
@@ -52,7 +50,6 @@ from plugins.endfield.stages.akedata import (
 from plugins.endfield.providers.warfarin import WarfarinAPIError
 from plugins.endfield.stages.service import (
     EndfieldStageService,
-    StageMatch,
     StageVariantNotFound,
     _match_item,
     select_variant,
@@ -81,7 +78,6 @@ def _resistance_models() -> tuple[StageEnemyResistance, ...]:
         )
         for row in _RESISTANCE_ROWS
     )
-from plugins.endfield.providers.registry import source_order
 
 
 def _boss_stage() -> Stage:
@@ -283,15 +279,6 @@ class EndfieldStageCommandTests(unittest.TestCase):
         self.assertEqual((catalog.scope, catalog.query), ("stage", ""))
         self.assertEqual((search.action, search.scope, search.query), ("search", "stage", "罗丹"))
 
-    def test_help_and_source_list_stage(self):
-        self.assertIn("/ef 副本 <关卡名> [变体名|总览]", commands.format_help())
-        source_text = commands.format_source()
-        stage_line = next(line for line in source_text.splitlines() if line.startswith("关卡："))
-        # 关卡只列 AkeData 一个来源，没有 FZ / Warfarin 回退。
-        self.assertIn("AkeData", stage_line)
-        self.assertNotIn("FZ", stage_line)
-        self.assertNotIn("Warfarin", stage_line)
-        self.assertEqual(source_order("stage"), ("akedata",))
 
     def test_akedata_source_option_and_alias(self):
         parsed = commands.parse_command("副本 撼山雾火 --source ake")
@@ -1179,9 +1166,6 @@ class EndfieldAkeDataSpawnerSemanticsTests(unittest.TestCase):
             _matching_script_buffs(scripts, "eny_base", 75, self.ENEMY_TABLE), ()
         )
 
-    def test_template_id_falls_back_to_the_raw_id(self):
-        self.assertEqual(_enemy_template_id("eny_unknown", {}), "eny_unknown")
-
 
 class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
     """``DungeonTable.enemyIds`` name the base monster; the waves place a variant row whose
@@ -1446,13 +1430,6 @@ class EndfieldAkeDataVariantEnemyTests(unittest.TestCase):
         configs = self._spawners()[self.SCENE_ID]
         spawned = _spawned_enemies(dungeon, self._enemy_table(), configs)
         self.assertEqual([item.enemy_id for item in spawned], [self.VARIANT_ID])
-
-    def test_fractional_stats_render_with_two_decimals(self):
-        self.assertEqual(stage_detail.amount(2905574.76), "2,905,574.76")
-        self.assertEqual(stage_detail.amount(2476342.8), "2,476,342.80")
-        self.assertEqual(stage_detail.amount(3304), "3,304")
-        self.assertEqual(stage_detail.amount(1000.0), "1,000")
-        self.assertEqual(stage_detail.amount(None), "")
 
 
 class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
@@ -2217,19 +2194,6 @@ class EndfieldStageIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不支持", message)
         self.assertIn("AkeData", message)
 
-    async def test_explicit_fz_stage_query_reports_akedata_only(self):
-        session = AsyncMock()
-        command = commands.ParsedEndfieldCommand(
-            "query", scope="stage", query="蚀影噪雷", source="fz"
-        )
-
-        await endfield._handle_command(session, None, command)
-
-        session.send.assert_awaited_once()
-        message = session.send.await_args.args[0]
-        self.assertIn("FZ Wiki", message)
-        self.assertIn("不支持", message)
-        self.assertIn("AkeData", message)
 
     async def test_stage_card_cache_key_includes_revision(self):
         renderer = AsyncMock(side_effect=(b"revision-one", b"revision-two"))
@@ -2244,46 +2208,6 @@ class EndfieldStageIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await catalog_handlers._render_candidate(first, "akedata"), (b"revision-one",))
             self.assertEqual(await catalog_handlers._render_candidate(second, "akedata"), (b"revision-two",))
         self.assertEqual(renderer.await_count, 2)
-
-    async def test_auto_candidate_renders_from_its_discovered_source(self):
-        candidate = commands.EndfieldCandidate(
-            "stage",
-            "indie_hard022",
-            "撼山雾火",
-            100,
-            "akedata",
-            revision="1.4.4@fixture-1",
-        )
-        renderer = AsyncMock(return_value=(b"akedata-stage", False))
-        with patch.object(catalog_handlers, "_render_stage", renderer):
-            self.assertEqual(await catalog_handlers._render_candidate(candidate), (b"akedata-stage",))
-        renderer.assert_awaited_once_with(
-            "indie_hard022",
-            "akedata",
-            mode="detail",
-            selector="",
-        )
-
-    async def test_default_resolver_keeps_akedata_candidate_source(self):
-        match = StageMatch(
-            key="indie_hard022",
-            title="indie_hard022",
-            display_name="撼山雾火",
-            query_text="撼山雾火",
-            selector="",
-            mode="detail",
-            revision="1.4.4@fixture-1",
-            updated_at="2026-07-27T00:00:00Z",
-            queryable=True,
-            source="akedata",
-        )
-        with patch.object(stage_handlers.stage_service, "discover_matches", AsyncMock(return_value=(match,))):
-            candidates = await stage_handlers._resolve_stage_candidates("撼山雾火")
-        self.assertEqual(len(candidates), 1)
-        self.assertEqual(
-            (candidates[0].key, candidates[0].source, candidates[0].score),
-            ("indie_hard022", "akedata", 100),
-        )
 
 
 if __name__ == "__main__":

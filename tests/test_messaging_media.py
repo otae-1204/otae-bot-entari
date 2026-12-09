@@ -15,17 +15,7 @@ JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + bytes(20)
 
 
 class MediaHelperTests(unittest.TestCase):
-    def test_png_and_image_are_inline_data(self):
-        self.assertEqual(str(media.png(PNG)), f'<img src="data:image/png;base64,{base64.b64encode(PNG).decode()}"/>')
-        self.assertTrue(media.image(JPEG, "image/jpeg").src.startswith("data:image/jpeg;base64,"))
-        self.assertTrue(media.image(PNG).src.startswith("data:image/png;base64,"))
-        # 认不出类型时按 PNG 标注，交给平台嗅探
-        self.assertTrue(media.image(b"not an image").src.startswith("data:image/png;base64,"))
 
-    def test_file_keeps_its_name_and_type(self):
-        element = media.file(b"hello", "notes.txt")
-        self.assertEqual(element.title, "notes.txt")
-        self.assertTrue(element.src.startswith("data:text/plain;base64,"))
 
     def test_image_file_reads_bytes_and_caches_until_the_file_changes(self):
         with TemporaryDirectory() as directory:

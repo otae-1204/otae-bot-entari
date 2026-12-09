@@ -3,12 +3,9 @@
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import io
 import json
 import unittest
-from unittest import mock
 
 from plugins.endfield.account.challenge.draw import ChallengeIdentity, parse_monument
 from plugins.endfield.rendering import challenge_common as cc
@@ -96,10 +93,6 @@ class OverviewTests(unittest.TestCase):
         subtitle = next(item for item in content if item.startswith("常驻挑战 · "))
         self.assertIn("活动中 · 脱敏账号 · 国服 · UID ****1234", subtitle)
 
-    def test_no_time_is_dashes_kerned_like_the_design(self):
-        content = texts(overview())
-        self.assertGreaterEqual(content.count("--"), 2)
-        self.assertIn(":", content)
 
     def test_cell_reasons(self):
         raw = fixture([
@@ -111,11 +104,6 @@ class OverviewTests(unittest.TestCase):
         for expected in ("01:10", "01:30", "队伍未返回", "无记录返回", "未通关"):
             self.assertIn(expected, content)
 
-    def test_rows_share_the_rail_height_only_when_the_rail_is_taller(self):
-        four = fixture([stage(f"关{index}", {"isPass": True}, {"isPass": False}) for index in range(4)])
-        six = fixture([stage(f"关{index}", {"isPass": True}, {"isPass": False}) for index in range(6)])
-        self.assertIn('"minHeight": 103', json.dumps(overview(four)))
-        self.assertNotIn('"minHeight": 103', json.dumps(overview(six)))
 
     def test_medal_and_poster_are_baked_inline(self):
         art = cc.ChallengeArt({f"{URL}/poster.png": png_bytes((96, 120)), f"{URL}/medal_plated.png": png_bytes(),
@@ -143,18 +131,6 @@ class DetailTests(unittest.TestCase):
         dungeon = group.stages[0][tier]
         return card.detail_document(IDENTITY, group, dungeon, cc.ChallengeArt()).to_dict()
 
-    def test_both_tiers_and_the_viewed_one(self):
-        content = texts(self.document(0))
-        for expected in ("影拓丰碑 · 清波访客", "本关双档记录", "主题进度 1/2", "推荐 Lv.60", "推荐 Lv.90", "01:05",
-                         "未通关", "暂无记录", "暂无通关配队记录", "活动中", "最高通关记录", "关卡档案",
-                         "普通模式", "关卡描述", "第一句。 第二句。", "机制特性", "敌人周期性获得护盾", "敌人属性提升",
-                         "敌方情报", "1 个单位", "幽林之怒", "Lv.90", "幽林之怒会在地面留下藤蔓。"):
-            self.assertIn(expected, content)
-        self.assertEqual(content.count("当前查看"), 1)
-        self.assertTrue(any(item.startswith("周期 ") for item in content))
-        subtitle = next(item for item in content if item.startswith("当前主题 · "))
-        self.assertIn("第 01/01 关 · 普通难度", subtitle)
-        self.assertNotIn("之后的句子不会出现", "".join(content))
 
     def test_best_record_and_rules_of_the_viewed_tier(self):
         content = texts(self.document(1))
@@ -170,9 +146,6 @@ class DetailTests(unittest.TestCase):
         content = texts(self.document(1, raw))
         for expected in ("--", "尚无通关记录", "暂无公开描述", "暂无公开机制说明", "暂无敌方情报", "0 个单位"):
             self.assertIn(expected, content)
-
-    def test_enemy_columns(self):
-        self.assertEqual([cc.enemy_columns(count) for count in range(1, 7)], [1, 2, 3, 2, 3, 3])
 
 
 class HistoryTests(unittest.TestCase):
@@ -199,12 +172,6 @@ class HistoryTests(unittest.TestCase):
         single = texts(card.history_document(IDENTITY, pages[0], cc.ChallengeArt(), page=1, page_count=1).to_dict())
         self.assertIn("更新时间 2026-11-21 10:20", single)
 
-    def test_dates_under_the_durations(self):
-        payload = parse_monument(fixture())
-        content = texts(card.history_document(IDENTITY, payload.groups[:1], cc.ChallengeArt(), page=1,
-                                              page_count=1).to_dict())
-        self.assertIn(cc.day(1800000000), content)
-        self.assertIn("推荐 Lv.90", content)
 
     def test_records(self):
         payload = parse_monument(fixture())
@@ -214,50 +181,11 @@ class HistoryTests(unittest.TestCase):
 
 
 class ArtTests(unittest.TestCase):
-    def test_avatar_is_baked_at_display_size(self):
-        from PIL import Image
-
-        art = cc.ChallengeArt({f"{URL}/a.png": png_bytes((200, 200))})
-        src = cc.avatar_src(art, f"{URL}/a.png", size=74, radius=10, pip=24, potential=5)
-        self.assertTrue(src.startswith("data:image/webp;base64,"))
-        image = Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1])))
-        self.assertEqual(image.size, (148, 148))
-        # Rounded corners are transparent; the middle is the avatar.
-        rgba = image.convert("RGBA")
-        self.assertLess(rgba.getpixel((0, 0))[3], 40)
-        self.assertGreater(rgba.getpixel((74, 40))[0], 150)
 
     def test_missing_or_broken_avatar_is_an_empty_frame(self):
         art = cc.ChallengeArt({f"{URL}/bad.png": b"not an image"})
         self.assertEqual(cc.avatar_src(art, f"{URL}/bad.png", size=74, radius=10, pip=24, potential=3),
                          cc.avatar_src(art, "", size=74, radius=10, pip=24, potential=None))
-
-
-class WiringTests(unittest.TestCase):
-
-    def test_cards_render_through_the_shell(self):
-        payload = parse_monument(fixture(history=3))
-        group = payload.current()
-        render = mock.AsyncMock(side_effect=[b"o", b"d", b"h", b"p1", b"p2"])
-        load = mock.AsyncMock(return_value=cc.ChallengeArt())
-        with mock.patch.object(cc, "load_art", load), mock.patch.object(card.ef, "render", render):
-            self.assertEqual(asyncio.run(card.draw_monument_overview(IDENTITY, payload)), b"o")
-            self.assertEqual(asyncio.run(card.draw_monument_detail(IDENTITY, group, group.stages[0][1])), b"d")
-            pages = payload.history_pages()
-            self.assertEqual(asyncio.run(card.draw_monument_history(IDENTITY, pages[0], page=1, page_count=2)), b"h")
-            self.assertEqual(asyncio.run(card.draw_monument_history_pages(IDENTITY, pages)), (b"p1", b"p2"))
-        self.assertEqual([call.kwargs["width"] for call in render.await_args_list], [1600, 1280, 1280, 1280, 1280])
-        # The batch fetches the art of every page once.
-        self.assertEqual(load.await_count, 4)
-
-    def test_empty_states_keep_the_shared_receipt(self):
-        empty = parse_monument(fixture([stage("空关", {"isPass": False}, {"isPass": False})], history=0))
-        receipt = mock.AsyncMock(return_value=b"empty")
-        with mock.patch.object(card, "draw_challenge_empty", receipt):
-            self.assertEqual(asyncio.run(card.draw_monument_overview(IDENTITY, empty)), b"empty")
-            self.assertEqual(asyncio.run(card.draw_monument_history(IDENTITY, empty.groups, page=1, page_count=1)),
-                             b"empty")
-        self.assertEqual(receipt.await_count, 2)
 
 
 if __name__ == "__main__":

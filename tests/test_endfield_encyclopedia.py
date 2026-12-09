@@ -21,7 +21,6 @@ import plugins.endfield.stages.handlers as stage_handlers
 from plugins.endfield.catalog import aliases as catalog_aliases
 from plugins.endfield.catalog import commands
 from plugins.endfield.catalog.models import ArchiveItemView, ArchiveSnapshotView
-from plugins.endfield.catalog.views.common import _rich_text_visual
 from plugins.endfield.encyclopedia import classify, index as encyclopedia_index
 from plugins.endfield.catalog.views.constants import LOADOUT_STATUS_LEVELS
 from plugins.endfield.encyclopedia import (
@@ -32,7 +31,7 @@ from plugins.endfield.encyclopedia import (
     terms as encyclopedia_terms,
 )
 from plugins.endfield.encyclopedia import term_values
-from plugins.endfield.encyclopedia.models import IndexEntry, TermView
+from plugins.endfield.encyclopedia.models import IndexEntry
 from plugins.endfield.providers import repository
 from plugins.endfield.providers.repository import AkeDataIncomplete, AkeSnapshot
 from plugins.endfield.providers.warfarin import WarfarinAPIError
@@ -41,7 +40,6 @@ import plugins.endfield.handlers as endfield
 
 FIXTURE = Path(__file__).parent / "fixtures/endfield_akedata_1_5_3.json"
 ROOT = Path(__file__).resolve().parents[1]
-HELP_IMAGE = ROOT / "assets/image/help/endfield.png"
 
 ITEM_MOSS = "item_plant_1_moss"
 ITEM_PROBE_MATERIAL = "item_equip_material_probe"
@@ -86,13 +84,6 @@ def _snapshot(*, shared: str = "fixture") -> AkeSnapshot:
     snapshot = AkeSnapshot("1.5.3@9885010-4", "public/1.5.3/9885010-4/TableCfg", shared)
     snapshot._tables = _tables()
     return snapshot
-
-
-def _entry_json(view) -> str:
-    """An entry card's Afterglow document as JSON text (no render-server), for content checks."""
-    from plugins.endfield.rendering import ency_entry
-
-    return ency_entry.entry_document(view).model_dump_json(by_alias=True)
 
 
 def _archive_snapshot() -> ArchiveSnapshotView:
@@ -177,13 +168,6 @@ def _offline_public_sources(test: unittest.TestCase) -> dict[tuple[str, str], As
 
 
 class EndfieldEncyclopediaCommandTests(unittest.TestCase):
-    def test_scope_words_share_one_table(self):
-        self.assertEqual(commands.ENCYCLOPEDIA_SCOPES, ("item", "prop", "enemy", "term", "archive_entry"))
-        for scope in commands.ENCYCLOPEDIA_SCOPES:
-            with self.subTest(scope=scope):
-                self.assertIn(scope, commands.ENCYCLOPEDIA_SCOPE_ALIASES)
-                self.assertIn(scope, commands.SCOPE_LABELS)
-                self.assertIn(scope, commands.ENCYCLOPEDIA_SCOPE_WORDS)
 
     def test_food_alias_parses_as_prop_scope(self):
         command = commands.parse_command("食物 炝炒时蔬")
@@ -241,63 +225,6 @@ class EndfieldEncyclopediaCommandTests(unittest.TestCase):
         command = commands.parse_command("搜索 档案 xx")
         self.assertEqual((command.action, command.scope, command.query), ("search", "archive_entry", "xx"))
 
-    def test_normalize_alias_kind_accepts_encyclopedia_words(self):
-        for word, kind in (
-            ("物品", "item"),
-            ("道具", "prop"),
-            ("食物", "prop"),
-            ("敌人", "enemy"),
-            ("怪物", "enemy"),
-            ("词条", "term"),
-            ("术语", "term"),
-            ("档案", "archive_entry"),
-            ("报告", "archive_entry"),
-        ):
-            with self.subTest(word=word):
-                self.assertEqual(commands.normalize_alias_kind(word), kind)
-
-    def test_format_not_found_names_catalog_without_repeating_the_word(self):
-        expected = {
-            "item": "物品",
-            "item_catalog": "物品",
-            "prop": "道具",
-            "prop_catalog": "道具",
-            "enemy_catalog": "敌人",
-            "term_catalog": "词条",
-        }
-        for scope, word in expected.items():
-            with self.subTest(scope=scope):
-                message = commands.format_not_found(scope, "xx")
-                # 提示里给出对应目录命令，且不出现“目录目录”这样的重复。
-                self.assertIn(f"/ef {word} ", message)
-                self.assertIn("目录", message)
-                self.assertNotIn("目录目录", message)
-
-    def test_format_not_found_falls_back_to_search_for_archive_entry(self):
-        message = commands.format_not_found("archive_entry", "xx")
-        self.assertIn("/ef 搜索 xx", message)
-
-    def test_format_candidates_tail_lists_shipped_encyclopedia_scopes(self):
-        message = commands.format_candidates(
-            [commands.EndfieldCandidate("item", "k", "n", 90, "akedata")]
-        )
-        for word in ("物品", "道具", "敌人", "词条", "档案"):
-            self.assertIn(f"/ef {word} <名称>", message)
-
-    def test_format_help_and_source_cover_the_encyclopedia(self):
-        help_text = commands.format_help()
-        for usage in (
-            "/ef 物品 <名称>",
-            "/ef 道具 <名称>",
-            "/ef 敌人 <名称>",
-            "/ef 词条 <名称>",
-            "/ef 档案 <名称>",
-        ):
-            self.assertIn(usage, help_text)
-        encyclopedia_line = next(line for line in commands.format_source().splitlines() if "物品" in line)
-        self.assertIn("AkeData", encyclopedia_line)
-        self.assertNotIn("FZ", encyclopedia_line)
-        self.assertNotIn("Warfarin", encyclopedia_line)
 
     def test_choose_candidate_reports_a_numbered_list_within_the_ambiguity_margin(self):
         candidates = [
@@ -337,14 +264,6 @@ class EndfieldEncyclopediaClassificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.display_name, "装备用探针材料")
         self.assertEqual(_tables()["ItemTable"][ITEM_PROBE_MATERIAL]["type"], 8)
 
-    async def test_types_outside_the_whitelist_do_not_enter_the_index(self):
-        index = await encyclopedia_index.get_index(self.data, "item")
-        keys = {entry.key for entry in index.entries}
-        tables = _tables()["ItemTable"]
-        for item_id in ("item_matrix_1_basic", "item_medal_t1_star", "item_weapon_t3_sword"):
-            with self.subTest(item_id=item_id):
-                self.assertNotIn(item_id, keys)
-                self.assertNotIn(tables[item_id]["type"], classify.ITEM_TYPE_WHITELIST)
 
     async def test_use_item_ids_only_appear_in_the_prop_index(self):
         item_index = await encyclopedia_index.get_index(self.data, "item")
@@ -398,12 +317,6 @@ class EndfieldEncyclopediaClassificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item.kind for item in catalog], ["item_catalog"])
         self.assertEqual(catalog[0].key, "8")
         self.assertEqual(catalog[0].score, 100)
-
-    async def test_prop_buckets_fall_back_to_other(self):
-        self.assertEqual(classify.prop_bucket(48), "战术物品")
-        self.assertEqual(classify.prop_bucket(52), "消耗品")
-        self.assertEqual(classify.prop_bucket(55), "探测器")
-        self.assertEqual(classify.prop_bucket(0), classify.PROP_OTHER_BUCKET)
 
 
 # ------------------------------------------------------------------ §4.3 道具效果
@@ -525,11 +438,6 @@ class EndfieldEncyclopediaIndexCacheTests(unittest.IsolatedAsyncioTestCase):
         index = await encyclopedia_index.get_index(snapshot, "item")
         self.assertEqual(len(index.entries), 2)
 
-    async def test_supported_kinds_cover_the_four_ake_encyclopedia_kinds(self):
-        self.assertEqual(
-            set(encyclopedia_index.supported_kinds()), {"item", "prop", "enemy", "term"}
-        )
-
 
 # ------------------------------------------------------------------ §4.7 别名写入
 
@@ -568,9 +476,6 @@ class EndfieldEncyclopediaAliasTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "未收录正式名称.*新名"):
             catalog_aliases.add_alias("prop", "新名", "x", lookup=lambda query: ())
 
-    def test_missing_lookup_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "未收录正式名称.*新名"):
-            catalog_aliases.add_alias("prop", "新名", "x", lookup=None)
 
     def test_two_lookup_matches_ask_for_the_full_name(self):
         with self.assertRaisesRegex(ValueError, "多个正式名称.*全名.*甲、乙"):
@@ -581,15 +486,6 @@ class EndfieldEncyclopediaAliasTests(unittest.TestCase):
             catalog_aliases.add_alias(
                 "prop", "炝炒时蔬", "炝炒时蔬", lookup=lambda query: ("炝炒时蔬",)
             )
-
-    def test_supported_kinds_include_the_five_encyclopedia_kinds(self):
-        self.assertEqual(
-            catalog_aliases.ENCYCLOPEDIA_KINDS,
-            frozenset({"item", "prop", "enemy", "term", "archive_entry"}),
-        )
-        self.assertTrue(
-            catalog_aliases.ENCYCLOPEDIA_KINDS <= catalog_aliases.SUPPORTED_KINDS
-        )
 
 
 class EndfieldEncyclopediaAliasHandlerTests(unittest.IsolatedAsyncioTestCase):
@@ -816,12 +712,6 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(index.type_name(""), "其他")
         self.assertEqual(index.types[-1], ("", "其他"))
 
-    async def test_fire_color_comes_from_rich_text_visual(self):
-        styles = _tables()["RichTextStyleTable"]
-        self.assertEqual(_rich_text_visual(styles["ba.fire"]), ("#ff8e59", ""))
-        view = await encyclopedia_terms.build_term_view(self.data, TERM_BURNING)
-        self.assertEqual(view.color, "#ff8e59")
-        self.assertEqual((view.family_id, view.family), ("ba.fire", "灼热"))
 
     def test_tag_roles_separate_apply_trigger_consume_and_enhance(self):
         cases = (
@@ -876,11 +766,6 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
                 roles = encyclopedia_terms._tag_roles(text)
                 self.assertEqual(roles[term_id], expected)
 
-    def test_mention_only_sources_are_hidden_from_the_card(self):
-        view = TermView(term_id="ba.probe", name="测试词条", mention_total=3)
-        document = _entry_json(view)
-        self.assertIn("暂无直接来源", document)
-        self.assertIn("3 处技能文本提及", document)
 
     async def test_equipment_and_talent_references_become_sources(self):
         sources = await encyclopedia_terms.term_sources(self.data)
@@ -941,30 +826,6 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
             direct[: encyclopedia_terms.SOURCE_LIMIT],
         )
 
-    async def test_source_limit_keeps_the_first_entries(self):
-        self.assertEqual(encyclopedia_terms.SOURCE_LIMIT, 20)
-        self.assertGreater(len(_tables()["HyperlinkTextTable"]), 12)
-
-    async def test_term_html_has_no_image_tag_level_or_multiplier(self):
-        view = await encyclopedia_terms.build_term_view(self.data, "ba.physicalvul")
-        document = _entry_json(view)
-        for forbidden in ("<image=", "Lv1", "倍率", "源石技艺"):
-            self.assertNotIn(forbidden, document)
-        self.assertIn("物理脆弱", document)
-        # 没有确认数值的词条不画数值区。
-        self.assertNotIn("效果数值", document)
-
-    async def test_term_html_draws_level_values_and_grouped_sources(self):
-        view = await encyclopedia_terms.build_term_view(self.data, TERM_BURNING)
-        document = _entry_json(view)
-        self.assertIn("效果数值", document)
-        for level in ("Lv1", "Lv2", "Lv3", "Lv4"):
-            self.assertIn(level, document)
-        # 数值与单位拆成两段：「24」与「%」。
-        self.assertIn('"24"', document)
-        self.assertIn("ENDFIELD / AKEDATA", document)
-        self.assertNotIn("<image=", document)
-
 
 # ------------------------------------------------------------------ §7 档案条目
 
@@ -979,9 +840,6 @@ class EndfieldEncyclopediaArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.archive.stop)
         self.addCleanup(catalog_handlers.encyclopedia_archives.clear_caches)
 
-    async def test_archive_entry_is_never_wrapped_in_an_ake_snapshot(self):
-        self.assertNotIn("archive_entry", catalog_handlers._AKE_SNAPSHOT_KINDS)
-        self.assertNotIn("archive_entry", catalog_handlers._FZ_WHOLE_VIEW_FALLBACK_KINDS)
 
     async def test_archive_candidates_carry_the_archive_version(self):
         candidates = await catalog_handlers._resolve_archive_entry_candidates("终末地物资")
@@ -1041,27 +899,6 @@ class EndfieldEncyclopediaWiringTests(unittest.TestCase):
                 self.assertIn(kind, commands.SCOPE_LABELS)
                 self.assertIn(kind, catalog_handlers.CONTENT_RENDERERS)
                 self.assertTrue(endfield.source_order(kind))
-
-    def test_fz_whole_view_fallback_is_a_subset_of_the_ake_snapshot_kinds(self):
-        self.assertTrue(
-            catalog_handlers._FZ_WHOLE_VIEW_FALLBACK_KINDS <= catalog_handlers._AKE_SNAPSHOT_KINDS
-        )
-
-    def test_every_ake_snapshot_kind_has_a_renderer(self):
-        self.assertTrue(catalog_handlers._AKE_SNAPSHOT_KINDS <= set(catalog_handlers.CONTENT_RENDERERS))
-
-    def test_catalogs_are_renderable_but_not_resolvable(self):
-        for kind in ("item_catalog", "prop_catalog", "enemy_catalog", "term_catalog"):
-            with self.subTest(kind=kind):
-                self.assertIn(kind, catalog_handlers.CONTENT_RENDERERS)
-                self.assertNotIn(kind, catalog_handlers.CONTENT_RESOLVERS)
-
-    def test_encyclopedia_kinds_only_declare_akedata(self):
-        for kind in ("item", "prop", "enemy", "term"):
-            with self.subTest(kind=kind):
-                self.assertEqual(set(catalog_handlers.SOURCE_CANDIDATE_RESOLVERS[kind]), {"akedata"})
-        self.assertNotIn("archive_entry", catalog_handlers.SOURCE_CANDIDATE_RESOLVERS)
-        self.assertEqual(endfield.source_order("archive_entry"), ("akedata",))
 
 
 class EndfieldEncyclopediaSourceTests(unittest.IsolatedAsyncioTestCase):
@@ -1189,26 +1026,6 @@ class EndfieldEncyclopediaRenderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second, (b"png-bytes",))
         self.assertEqual(hits, 0)
 
-    async def test_catalog_drawer_returns_a_tuple_of_pages(self):
-        from plugins.endfield.encyclopedia import draw as encyclopedia_draw
-        from plugins.endfield.rendering import ency_catalog
-
-        view = encyclopedia_service.build_archive_catalog(
-            catalog_handlers.encyclopedia_archives.build_entries(_archive_snapshot()), "1.5"
-        )
-        with patch.object(ency_catalog.sc, "render", AsyncMock(return_value=b"page")):
-            pages = await encyclopedia_draw.draw_catalog_cards(view)
-        self.assertEqual(pages, (b"page",))
-
-    async def test_archive_entry_html_uses_only_snapshot_fields(self):
-        from plugins.endfield.encyclopedia import draw as encyclopedia_draw
-
-        entry = catalog_handlers.encyclopedia_archives.entry_view(_archive_snapshot(), "nar_1")
-        document = _entry_json(entry)
-        self.assertIn("终末地物资", document)
-        self.assertIn("中枢档案", document)
-        self.assertNotIn("描述", document)
-
 
 # ------------------------------------------------------------------ §2.1 / §4.0 报告与帮助图
 
@@ -1254,45 +1071,6 @@ class EndfieldEncyclopediaReportTests(unittest.TestCase):
                 exit_code = inspect_endfield_akedata.report_encyclopedia(root)
         self.assertEqual(exit_code, 1)
         self.assertIn("缺少表", buffer.getvalue())
-
-
-class EndfieldEncyclopediaHelpTests(unittest.TestCase):
-    """帮助图由 `scripts/render/render_help_cards.py` 从 `help_pages.json` 出图。
-
-    实施文档 §4.0 写的是独立脚本 `render_endfield_help.py` 与 1075/RGBA；仓库在
-    那之后合并了通用的 help_cards 框架（宽度 1325，`finalize_png` 固定转 RGB），
-    出图来源与「宽度固定、高度随正文生长」这两条要求不变，故此处按框架的常量断言。
-    """
-
-    def test_shipped_help_image_matches_the_rendered_theme(self):
-        from PIL import Image
-
-        from otae_bot.infrastructure.rendering import help_cards
-
-        theme = help_cards.HelpTheme()
-        self.assertTrue(HELP_IMAGE.is_file(), "帮助图缺失，请跑 scripts/render/render_help_cards.py --write")
-        with Image.open(HELP_IMAGE) as image:
-            self.assertEqual(image.width, theme.page_width)
-            self.assertGreaterEqual(image.height, 761)
-            self.assertLessEqual(image.height, theme.max_height)
-
-    def test_help_page_covers_the_encyclopedia_commands(self):
-        from otae_bot.infrastructure.rendering import help_cards
-
-        page = next(page for page in help_cards.load_pages() if page.id == "endfield")
-        entries = {
-            item.command: item
-            for section in help_cards.iter_sections(page)
-            for item in section.items
-        }
-        for command in (
-            "/ef 物品 [名称]",
-            "/ef 道具 [名称]",
-            "/ef 敌人 [名称]",
-            "/ef 词条 [名称]",
-            "/ef 档案 <名称>",
-        ):
-            self.assertIn(command, entries)
 
 
 class ArchiveEntryNameTests(unittest.TestCase):

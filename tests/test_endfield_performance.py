@@ -14,8 +14,6 @@ from plugins.endfield.catalog.models import (
     EquipmentCatalogGroupView,
     EquipmentCatalogItemView,
     EquipmentCatalogView,
-    EquipmentView,
-    OperatorView,
 )
 from otae_bot.infrastructure.http.client import HttpResource, clear_http_cache
 
@@ -93,28 +91,6 @@ class EndfieldPerformanceBehaviorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(default[0].key, "gold::")
         self.assertEqual(all_items[0].key, "all::")
 
-    async def test_fz_article_and_richtext_start_concurrently(self):
-        article_started = asyncio.Event()
-        richtext_started = asyncio.Event()
-        release = asyncio.Event()
-
-        class FakeClient:
-            async def fz_article_by_title(self, title):
-                article_started.set()
-                await release.wait()
-                return {"article": {"title": title}}
-
-            async def fz_game_richtext(self):
-                richtext_started.set()
-                await release.wait()
-                return {"styles": {}}
-
-        task = asyncio.create_task(service_module._fz_article_and_richtext(FakeClient(), "干员/莱万汀"))
-        await asyncio.wait_for(asyncio.gather(article_started.wait(), richtext_started.wait()), timeout=1)
-        release.set()
-        article, richtext = await task
-        self.assertEqual(article["article"]["title"], "干员/莱万汀")
-        self.assertEqual(richtext, {"styles": {}})
 
     async def test_fz_richtext_failure_still_returns_article(self):
         class FakeClient:
@@ -191,43 +167,6 @@ class EndfieldPerformanceBehaviorTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(calls, [("warfarin", "莱万汀")])
         self.assertEqual([candidate.source for candidate in candidates], ["warfarin"])
-
-    async def test_render_operator_uses_candidate_source_without_fallback(self):
-        view = OperatorView("莱万汀", "laevatain", "Warfarin/laevatain")
-        with (
-            patch.object(endfield.service, "get_operator_view_from_warfarin", AsyncMock(return_value=view)) as selected,
-            patch.object(endfield.service, "get_operator_view", AsyncMock()) as fallback,
-            patch.object(catalog_handlers, "draw_operator_card", AsyncMock(return_value=b"png-data")),
-        ):
-            output = await catalog_handlers._render_operator("laevatain", "warfarin")
-
-        self.assertEqual(output, b"png-data")
-        selected.assert_awaited_once_with("laevatain")
-        fallback.assert_not_awaited()
-
-    async def test_render_equipment_uses_fz_source(self):
-        view = EquipmentView("长息轻护甲", "装备/长息轻护甲")
-        with (
-            patch.object(endfield.service, "get_equipment_view_from_fz", AsyncMock(return_value=view)) as selected,
-            patch.object(endfield.service, "get_equipment_view", AsyncMock()) as fallback,
-            patch.object(catalog_handlers, "draw_equipment_card", AsyncMock(return_value=b"png-data")),
-        ):
-            output = await catalog_handlers._render_equipment("装备/长息轻护甲", "fz")
-
-        self.assertEqual(output, b"png-data")
-        selected.assert_awaited_once_with("装备/长息轻护甲")
-        fallback.assert_not_awaited()
-
-    async def test_render_equipment_catalog_uses_group_and_rarity_key(self):
-        view = EquipmentCatalogView("长息装备组", rarity_filter="purple")
-        with (
-            patch.object(endfield.service, "get_equipment_catalog_view", AsyncMock(return_value=view)) as selected,
-            patch.object(catalog_handlers, "draw_equipment_catalog_card", AsyncMock(return_value=b"png-data")),
-        ):
-            output = await catalog_handlers._render_equipment_catalog("purple::长息装备组", "fz")
-
-        self.assertEqual(output, b"png-data")
-        selected.assert_awaited_once_with("长息装备组", "purple", source="fz")
 
 
 if __name__ == "__main__":

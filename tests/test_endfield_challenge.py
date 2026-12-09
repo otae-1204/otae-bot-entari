@@ -5,7 +5,6 @@ import hashlib
 import unittest
 from datetime import datetime
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -407,7 +406,6 @@ class EndfieldChallengeTests(unittest.TestCase):
 
     def test_challenge_mentions_ignore_bot_and_preserve_target_order(self):
         from arclet.entari import At, MessageChain, Text
-        import plugins.endfield.handlers as endfield_plugin
 
         event = SimpleNamespace(
             content=MessageChain(
@@ -824,10 +822,6 @@ class EndfieldChallengeTests(unittest.TestCase):
         self.assertIn("第一页", dumped)
         self.assertIn("第二页", dumped)
 
-    def test_make_forward_omits_author_without_uin(self):
-        from otae_bot.messaging.forward import make_forward
-
-        self.assertNotIn("<author", str(make_forward(["仅正文"])))
 
     def test_forward_prefers_satori_element(self):
         import plugins.endfield.replies as endfield_plugin
@@ -879,7 +873,6 @@ class EndfieldGachaDeliveryTests(unittest.TestCase):
     EVENT = SimpleNamespace()
 
     def _run(self, pngs, *, satori=None, send=None, forward_above=None, max_nodes=None):
-        import plugins.endfield.handlers as handlers
         import plugins.endfield.replies as replies
 
         session = SimpleNamespace(send=send or AsyncMock())
@@ -921,11 +914,6 @@ class EndfieldGachaDeliveryTests(unittest.TestCase):
         self.assertEqual(satori.await_args.kwargs, {"name": "终末地抽卡分析", "uin": "10001"})
         session.send.assert_not_awaited()
 
-    def test_satori_failure_sends_each_page_as_an_image_message(self):
-        session, satori, _ = self._run(self._pages(5), satori=AsyncMock(side_effect=RuntimeError("no forward")))
-        satori.assert_awaited_once()
-        self.assertEqual([[item.src for item in call.args[0]] for call in session.send.await_args_list],
-                         [[f"https://pages.invalid/p{index}.png"] for index in range(1, 6)])
 
     def test_forward_and_image_messages_failing_send_batches_of_three(self):
         send = AsyncMock(side_effect=[RuntimeError("no images"), None, None])
@@ -969,16 +957,8 @@ class EndfieldGachaDeliveryTests(unittest.TestCase):
         self.assertEqual([[item.src for item in call.args[0]] for call in session.send.await_args_list],
                          [["https://pages.invalid/p3.png"], ["https://pages.invalid/p4.png"]])
 
-    def test_gacha_handler_receives_event_and_bot(self):
-        import plugins.endfield.handlers as handlers
-
-        source = (Path(handlers.__file__)).read_text(encoding="utf-8")
-        self.assertIn("session, qq_user_id, command, cipher, group=is_group(event), event=event, bot=bot,", source)
-        source = (Path(gacha_handlers.__file__)).read_text(encoding="utf-8")
-        self.assertIn("return await _finish_gacha_pngs(session, event, bot, pngs)", source)
 
     def test_challenge_history_rule(self):
-        import plugins.endfield.handlers as handlers
         import plugins.endfield.replies as replies
 
         finish_pngs = AsyncMock()

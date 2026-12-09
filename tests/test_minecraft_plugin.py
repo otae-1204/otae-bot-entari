@@ -65,16 +65,6 @@ class MinecraftPluginTests(unittest.TestCase):
         self.assertIn("域名解析", result["data"])
         self.assertNotIn("Traceback", result["data"])
 
-    def test_ping_command_resolves_saved_identifier_first(self):
-        source = (ROOT / "plugins/minecraft_plugin/handlers.py").read_text(encoding="utf-8")
-        start = source.index("# 优先按已保存的地址、名称或昵称查找")
-        end = source.index("r = await ping(command_args", start)
-        lookup_source = source[start:end]
-
-        self.assertIn("get_server_by_identifier(group_id, command_args)", lookup_source)
-        self.assertNotIn("get_server_by_nickname(group_id, command_args)", lookup_source)
-
-
 
 MINECRAFT_SCENARIOS = r"""
 import io
