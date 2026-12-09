@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from loguru import logger
 
 from otae_bot.infrastructure.http.tls import ashared_ssl_context
 
@@ -52,15 +53,23 @@ async def verify_document(doc: dict[str, Any], *, client: httpx.AsyncClient | No
 
 async def _directory_entry(provider: str, kid: str, client: httpx.AsyncClient | None) -> dict[str, Any]:
     url = DIRECTORY.format(provider=quote(provider, safe=""), kid=quote(kid, safe=""))
-    try:
-        if client is None:
-            verify = await ashared_ssl_context(trust_env=False)
-            async with httpx.AsyncClient(timeout=10, trust_env=False, verify=verify) as owned:
-                response = await owned.get(url)
-        else:
-            response = await client.get(url)
-    except httpx.HTTPError as error:
-        raise VerificationError("暂时连不上 AKEGF 签名公钥目录，请稍后再试。") from error
+    response = None
+    for attempt in (1, 2):  # 网络类错误重试一次
+        try:
+            if client is None:
+                verify = await ashared_ssl_context(trust_env=False)
+                async with httpx.AsyncClient(timeout=10, trust_env=False, verify=verify) as owned:
+                    response = await owned.get(url)
+            else:
+                response = await client.get(url)
+            break
+        except httpx.HTTPError as error:
+            logger.warning(f"[endfield-akegf] key directory attempt={attempt} {url}: {type(error).__name__}: {error!r}")
+            if attempt == 2:
+                raise VerificationError("暂时连不上 AKEGF 签名公钥目录，请稍后再试。") from error
+    assert response is not None
+    if response.status_code != 200:
+        logger.warning(f"[endfield-akegf] key directory {url}: HTTP {response.status_code}")
     if response.status_code == 404:
         raise VerificationError(f"导出工具「{provider}」的签名公钥没有在 AKEGF 登记，无法确认来源。")
     if response.status_code != 200:
