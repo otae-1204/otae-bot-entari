@@ -115,7 +115,6 @@ A1 基线里留下的都是有意不动的，原因如下（新增同类调用�
 
 | 用例 | 情况 |
 |---|---|
-| `tests/test_hyw_retry.py` | 与执行顺序有关：全量时 4 个用例 + 2 个子测试失败，单独跑通过 |
 | `tests/test_changelog.py::DataIntegrityTests` 的 3 个 | 分支上有未被 `plugins/changelog/changelog.json` 收录的提交时失败：`test_git_history_is_fully_covered_by_the_data`、`test_draft_is_empty_when_nothing_is_uncovered`，提交日期落在最新版本区间之外时还有 `test_version_windows_cover_every_commit_date`。用 `python scripts/generate_changelog.py --check` 核对 |
 
 不稳定（计时相关，负载下偶发）：

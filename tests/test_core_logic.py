@@ -7,7 +7,6 @@ import importlib.util
 import json
 import asyncio
 import base64
-import logging
 import tarfile
 import threading
 import time
@@ -25,7 +24,6 @@ if str(ROOT) not in sys.path:
 
 from tests.support.loaders import _load_bili_new_module, _load_module  # noqa: E402
 
-logging.disable(logging.CRITICAL)
 
 def _load_mcsm_store_class():
     spec = importlib.util.spec_from_file_location("mcsm_store_for_test", ROOT / "plugins/mcsm/store.py")
