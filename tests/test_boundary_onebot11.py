@@ -23,11 +23,13 @@ from otae_bot.boundary import ONEBOT11_ADAPTER, SERVER_PLUGIN, server_plugin_con
 from otae_bot.config import settings
 from tests.support.config import loaded_config_file
 from otae_bot.boundary.onebot11 import (
+    FILE_MAX_BYTES,
     FORWARD_MAX_DEPTH,
     FORWARD_MAX_MESSAGES,
     OneBot11ForwardConfig,
     OneBotBoundaryAdapter,
     decode,
+    decode_elements,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -221,6 +223,79 @@ class LoginFeatureTests(unittest.IsolatedAsyncioTestCase):
         adapter.logins[SELF] = login  # what the stock _login_update does before posting
         self.assertEqual(login.features, adapter.features)
         self.assertEqual((await adapter.get_logins())[0].features, adapter.features)
+
+
+class _FakeDownload:
+    def __init__(self, body: bytes, status: int = 200, length: int | None = None):
+        self.status = status
+        self.content_length = len(body) if length is None else length
+        self.content = Mock()
+
+        async def iter_chunked(size: int):
+            for start in range(0, len(body), size):
+                yield body[start:start + size]
+
+        self.content.iter_chunked = iter_chunked
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def _logged_in(adapter: OneBotBoundaryAdapter) -> OneBotBoundaryAdapter:
+    adapter.logins[SELF] = Login(
+        sn=0, status=LoginStatus.ONLINE, adapter="onebot", platform="qq-client", user=User(SELF), features=[],
+    )
+    return adapter
+
+
+FILE_SEGMENT = {"type": "file", "data": {
+    "file": "AKEGF-v1.2.json", "url": "", "file_id": "/a1b2-c3", "path": "", "file_size": "1234",
+}}
+
+
+class ReceivedFileTests(unittest.IsolatedAsyncioTestCase):
+    async def test_file_gets_an_internal_src_that_survives_the_client_parser(self):
+        adapter, fake = make_adapter()
+        _logged_in(adapter)
+        (element,) = await decode_elements([FILE_SEGMENT], adapter)
+        self.assertEqual(element.src, f"internal:qq-client/{SELF}/_file/%2Fa1b2-c3")
+        self.assertEqual(element.title, "AKEGF-v1.2.json")
+        (parsed,) = parse(await decode([FILE_SEGMENT], adapter))
+        self.assertEqual((parsed.type, parsed.attrs["src"]), ("file", element.src))
+        self.assertEqual(fake.calls, [])  # resolved only when downloaded
+
+    async def test_without_a_single_login_the_stock_element_is_kept(self):
+        adapter, _ = make_adapter()
+        (element,) = await decode_elements([FILE_SEGMENT], adapter)
+        self.assertEqual(element.src, "AKEGF-v1.2.json")
+
+    async def test_internal_file_resolves_through_private_file_url(self):
+        adapter, fake = make_adapter(get_private_file_url={"url": "https://download.example/f"})
+        adapter.session = Mock()
+        adapter.session.get = Mock(return_value=_FakeDownload(b'{"info":{}}'))
+        response = await adapter.handle_internal(Mock(), "_file/%2Fa1b2-c3")
+        self.assertEqual(response.body, b'{"info":{}}')
+        self.assertEqual(fake.calls, [("get_private_file_url", {"file_id": "/a1b2-c3"})])
+        adapter.session.get.assert_called_once_with("https://download.example/f")
+
+    async def test_unavailable_or_oversized_files_raise_what_the_proxy_maps_to_404_and_403(self):
+        adapter, _ = make_adapter()  # get_private_file_url fails
+        with self.assertRaises(FileNotFoundError):
+            await adapter.handle_internal(Mock(), "_file/x")
+        adapter, _ = make_adapter(get_private_file_url={"url": "https://download.example/f"})
+        adapter.session = Mock()
+        adapter.session.get = Mock(return_value=_FakeDownload(b"x", length=FILE_MAX_BYTES + 1))
+        with self.assertRaises(ValueError):
+            await adapter.handle_internal(Mock(), "_file/x")
+        adapter.session.get = Mock(return_value=_FakeDownload(b"x" * (FILE_MAX_BYTES + 1), length=0))
+        with self.assertRaises(ValueError):
+            await adapter.handle_internal(Mock(), "_file/x")
+        adapter.session.get = Mock(return_value=_FakeDownload(b"", status=404))
+        with self.assertRaises(FileNotFoundError):
+            await adapter.handle_internal(Mock(), "_file/x")
 
 
 class ForwardDecodeTests(unittest.IsolatedAsyncioTestCase):
