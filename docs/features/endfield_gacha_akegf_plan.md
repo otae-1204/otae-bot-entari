@@ -3,7 +3,7 @@
 状态：方案，暂不实施（2026-11-24 起草；2026-11-27 补充 v1.2 签名）。
 
 > **2026-11-27 更新：标准已到 v1.1 / v1.2**（文档 <https://www.akedata.wiki/?plugin=akegf&id=standard>，
-> 原文与 schema 存于 `docs/features/akegf/`）。下文按 v0.3 写的字段映射基本沿用，差异见第八节。
+> 原文存于 `docs/features/akegf/`，schema 在 `plugins/endfield/gacha/akegf/schemas/`）。下文按 v0.3 写的字段映射基本沿用，差异见第八节。
 
 
 ## 一、现状
