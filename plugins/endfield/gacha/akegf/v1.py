@@ -53,7 +53,7 @@ def _order(record: GachaRecord) -> tuple[Any, ...]:
     # 角色在前、武器在后，各自按时间；同一秒内按流水号（数字串先比长度，不转 int）。
     return (
         _RECORD_TYPES.get(record.item_type) != "char",
-        record.gacha_ts,
+        record.gacha_ts_ms or record.gacha_ts * 1000,
         len(record.seq_id),
         record.seq_id,
     )
@@ -61,7 +61,8 @@ def _order(record: GachaRecord) -> tuple[Any, ...]:
 
 def pull(record: GachaRecord) -> dict[str, Any]:
     record_type = _RECORD_TYPES.get(record.item_type)
-    entry: dict[str, Any] = {"kind": "draw"}
+    draw = record.kind == "draw"
+    entry: dict[str, Any] = {"kind": record.kind or "unknown"}
     if record_type:
         entry["record_type"] = record_type
     _put(entry, "seq_id", record.seq_id)
@@ -70,16 +71,23 @@ def pull(record: GachaRecord) -> dict[str, Any]:
     if record.pool_type not in _SYNTHETIC_POOL_TYPES:
         _put(entry, "pool_type", record.pool_type)
     _put(entry, "item_id", record.item_id)
-    _put(entry, "item_name", record.item_name)
+    # 赠礼没有 charName / weaponName，标准允许用 nameText 作获得物名称。
+    _put(entry, "item_name", record.item_name or ("" if draw else record.name_text))
+    _put(entry, "name_text", record.name_text)
     if 1 <= record.rarity <= 99:
         entry["rarity"] = record.rarity
-    if record.gacha_ts > 0:
-        entry["gacha_ts"] = record.gacha_ts * 1000  # 库里只存到秒
-    entry["is_new"] = bool(record.is_new)
-    if record_type == "char":
-        entry["is_free"] = bool(record.is_free)
-    elif record_type == "weapon":
+    if record.gacha_ts_ms > 0:
+        entry["gacha_ts"] = record.gacha_ts_ms
+    elif record.gacha_ts > 0:
+        entry["gacha_ts"] = record.gacha_ts * 1000  # 补齐前入库的旧记录只有秒
+    if draw:
+        # 赠礼的这两项官方不给，库里是默认的 0，写出去就成了「明确为否」，所以只给抽取写。
+        entry["is_new"] = bool(record.is_new)
+        if record_type == "char":
+            entry["is_free"] = bool(record.is_free)
+    if record_type == "weapon":
         _put(entry, "weapon_type", record.weapon_type)
+    _put(entry, "gift_reward_label", record.gift_reward_label)
     return entry
 
 

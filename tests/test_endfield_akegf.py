@@ -71,6 +71,15 @@ RECORDS = (
     _char("10", 1767200000),
     _char("9", 1767200000, item_id="chr_0003_endmin", item_name="管理员", rarity=5, is_new=False, is_free=True),
     _char("11", 1767250000, pool_name="", item_id=""),
+    # 赠礼：官方不给 charId / charName / 星级 / isNew / isFree，库里是默认值。
+    _char(
+        "12", 1767260000, kind="gift_operator_token", item_id="", item_name="", rarity=0, is_new=False,
+        name_text="莱万汀的信物", gacha_ts_ms=1767260000123,
+    ),
+    _weapon(
+        "4", 1767310000, kind="gift_weapon", item_name="玉中身", rarity=0, gift_reward_label="篆玉赠礼",
+        gacha_ts_ms=1767310000456,
+    ),
 )
 
 
@@ -164,9 +173,9 @@ class ExportDocumentTests(unittest.TestCase):
         pulls = _export()["endfield"][0]["list"]
         # 角色在前（同一秒按流水号数值序），武器在后。
         self.assertEqual([(p["record_type"], p["seq_id"]) for p in pulls], [
-            ("char", "9"), ("char", "10"), ("char", "11"), ("weapon", "3"),
+            ("char", "9"), ("char", "10"), ("char", "11"), ("char", "12"), ("weapon", "3"), ("weapon", "4"),
         ])
-        char, weapon, blank = pulls[1], pulls[3], pulls[2]
+        char, weapon, blank = pulls[1], pulls[4], pulls[2]
         self.assertEqual(char, {
             "kind": "draw", "record_type": "char", "seq_id": "10", "pool_id": "special_1_0_1",
             "pool_name": "熔火灼痕", "pool_type": "E_CharacterGachaPoolType_Special", "item_id": "chr_0016_laevat",
@@ -179,6 +188,21 @@ class ExportDocumentTests(unittest.TestCase):
         # 空串省略。
         self.assertNotIn("pool_name", blank)
         self.assertNotIn("item_id", blank)
+
+    def test_gifts_use_name_text_and_omit_unknown_flags(self):
+        pulls = {p["seq_id"]: p for p in _export()["endfield"][0]["list"]}
+        self.assertEqual(pulls["12"], {
+            "kind": "gift_operator_token", "record_type": "char", "seq_id": "12", "pool_id": "special_1_0_1",
+            "pool_name": "熔火灼痕", "pool_type": "E_CharacterGachaPoolType_Special", "item_name": "莱万汀的信物",
+            "name_text": "莱万汀的信物", "gacha_ts": 1767260000123,
+        })
+        weapon_gift = pulls["4"]
+        self.assertEqual(
+            (weapon_gift["kind"], weapon_gift["item_name"], weapon_gift["gift_reward_label"], weapon_gift["gacha_ts"]),
+            ("gift_weapon", "玉中身", "篆玉赠礼", 1767310000456),
+        )
+        self.assertNotIn("is_new", weapon_gift)
+        self.assertNotIn("rarity", weapon_gift)
 
 
 class ExportCommandTests(unittest.TestCase):
@@ -212,7 +236,7 @@ class ExportCommandTests(unittest.TestCase):
         store = Mock()
         store.resolve_roles.return_value = [ROLE]
         store.list_sync_states.return_value = []
-        store.list_gacha_records.return_value = list(records)
+        store.list_gacha_events.return_value = list(records)
         service = Mock()
         service.sync = AsyncMock(side_effect=sync_error)
         service.account_region = AsyncMock(return_value="cn")
@@ -235,7 +259,7 @@ class ExportCommandTests(unittest.TestCase):
         doc = json.loads(base64.b64decode(payload))
         _validate(doc)
         self.assertTrue(signing.verify(doc, _KEY.public_key()))
-        self.assertIn("1 个角色共 4 条", summary)
+        self.assertIn("1 个角色共 6 条抽卡记录，含赠礼 2 条", summary)
         self.assertIn(akegf.HOMEPAGE, summary)
 
     def test_sync_failure_still_exports_saved_records(self):

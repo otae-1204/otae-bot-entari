@@ -240,9 +240,10 @@ async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfield
         except Exception as exc:
             logger.warning(f"[endfield-gacha] export sync failed role={role.id}: {type(exc).__name__}: {exc}")
             stale.append(role.nickname)
-        records = await asyncio.to_thread(account_store.list_gacha_records, role, limit=1_000_000)
+        records = await asyncio.to_thread(account_store.list_gacha_events, role)
         exports.append(akegf.RoleExport(role, records, await gacha_service.account_region(role)))
     total = sum(len(item.records) for item in exports)
+    gifts = sum(record.kind != "draw" for item in exports for record in item.records)
     if not total:
         await session.send("还没有可导出的抽卡记录。发送 /ef 抽卡同步 拉取近 90 天记录后再导出。")
         return
@@ -261,7 +262,8 @@ async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfield
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     owner = roles[0].role_id if len(roles) == 1 else "all"
     await session.send(MessageChain([file(akegf.dumps(doc), f"AKEGF-{version}-{owner}-{stamp}.json", "application/json")]))
-    lines = [f"已导出 {len(exports)} 个角色共 {total} 条抽卡记录（AKEGF {version}）。"]
+    gift_note = f"，含赠礼 {gifts} 条" if gifts else ""
+    lines = [f"已导出 {len(exports)} 个角色共 {total} 条抽卡记录{gift_note}（AKEGF {version}）。"]
     if stale:
         lines.append(f"{'、'.join(stale)} 同步失败，导出的是此前已保存的记录。")
     lines.append(f"AKEGF 格式说明与支持导入的工具：{akegf.HOMEPAGE}")
