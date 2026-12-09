@@ -2386,8 +2386,16 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         weapons = await client.weapon_records(role, "u8")
         self.assertEqual([query["lang"] for query in captured_queries], ["zh-cn", "zh-cn"])
         self.assertNotIn("pool_id", captured_queries[1])
-        self.assertEqual((len(chars.records), chars.records[0].rarity, chars.next_seq_id, chars.has_more), (1, 5, "1", True))
+        self.assertEqual((len(chars.records), chars.records[0].rarity, chars.next_seq_id, chars.has_more), (2, 5, "1", True))
         self.assertTrue(chars.records[0].is_free)
+        self.assertEqual(chars.records[0].kind, "draw")
+        # 赠礼保留下来（AKEGF 导出要用），名字不套用「未知角色」，原始返回原样存一份。
+        gift = chars.records[1]
+        self.assertEqual(
+            (gift.kind, gift.name_text, gift.item_name, gift.item_id, gift.seq_id),
+            ("gift_intel_book", "寻访情报书", "", "", "1"),
+        )
+        self.assertEqual(json.loads(gift.raw), {"kind": "gift_intel_book", "nameText": "寻访情报书", "seqId": "1"})
         self.assertEqual(weapons.records[0].pool_id, "w")
         self.assertEqual((weapons.records[0].rarity, weapons.records[0].weapon_type), (4, "剑"))
         await http.aclose()

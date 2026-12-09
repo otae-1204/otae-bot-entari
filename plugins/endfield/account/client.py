@@ -862,7 +862,7 @@ class EndfieldOfficialClient:
         records = tuple(
             _character_record(role, item, pool_type, pool_name, page_pool_version)
             for item in items
-            if item.get("seqId") is not None and item.get("charId")
+            if item.get("seqId") is not None and (item.get("charId") or _gacha_kind(item) != "draw")
         )
         next_seq_id = str(items[-1].get("seqId") or "") if items else ""
         return GachaPage(records, _response_has_more(payload), next_seq_id)
@@ -883,7 +883,7 @@ class EndfieldOfficialClient:
         records = tuple(
             _weapon_record(role, item, pool_id, pool_name, page_pool_version)
             for item in items
-            if item.get("seqId") is not None and item.get("weaponId")
+            if item.get("seqId") is not None and (item.get("weaponId") or _gacha_kind(item) != "draw")
         )
         next_seq_id = str(items[-1].get("seqId") or "") if items else ""
         return GachaPage(records, _response_has_more(payload), next_seq_id)
@@ -1467,10 +1467,12 @@ def _character_record(
             default=pool_type,
         ),
         pool_type=pool_type, seq_id=str(item.get("seqId")), gacha_ts=_normalize_timestamp(item.get("gachaTs")),
-        item_id=str(item.get("charId") or ""), item_name=localized_text(item.get("charName"), default="未知角色"),
+        item_id=str(item.get("charId") or ""),
+        item_name=localized_text(item.get("charName"), default="未知角色" if _gacha_kind(item) == "draw" else ""),
         rarity=_normalize_rarity(item.get("rarity")), item_type="角色",
         is_new=_as_bool(item.get("isNew")), is_free=_as_bool(item.get("isFree")),
         pool_version=_record_pool_version(item, page_pool_version),
+        **_gacha_extras(item),
     )
 
 
@@ -1485,12 +1487,31 @@ def _weapon_record(
             default=pool_id,
         ),
         pool_type="weapon", seq_id=str(item.get("seqId")), gacha_ts=_normalize_timestamp(item.get("gachaTs")),
-        item_id=str(item.get("weaponId") or ""), item_name=localized_text(item.get("weaponName"), default="未知武器"),
+        item_id=str(item.get("weaponId") or ""),
+        item_name=localized_text(item.get("weaponName"), default="未知武器" if _gacha_kind(item) == "draw" else ""),
         rarity=_normalize_rarity(item.get("rarity")), item_type="武器",
         weapon_type=localized_text(item.get("weaponType")), is_new=_as_bool(item.get("isNew")),
         is_free=_as_bool(item.get("isFree")),
         pool_version=_record_pool_version(item, page_pool_version),
+        **_gacha_extras(item),
     )
+
+
+def _gacha_kind(item: dict[str, Any]) -> str:
+    """官方 kind；缺省为 draw（早期返回不带这个字段）。"""
+    return str(item.get("kind") or "").strip() or "draw"
+
+
+def _gacha_extras(item: dict[str, Any]) -> dict[str, Any]:
+    """AKEGF 需要、统计用不到的字段：kind、nameText、giftRewardLabel、毫秒时间与原始 JSON。"""
+    timestamp = _as_int(item.get("gachaTs"))
+    return {
+        "kind": _gacha_kind(item),
+        "name_text": localized_text(item.get("nameText")),
+        "gacha_ts_ms": timestamp if timestamp >= 1_000_000_000_000 else 0,
+        "gift_reward_label": localized_text(item.get("giftRewardLabel")),
+        "raw": json.dumps(item, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
+    }
 
 
 def _walk_dicts(value: Any):
