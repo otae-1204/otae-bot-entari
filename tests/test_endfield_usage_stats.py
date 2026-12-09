@@ -39,6 +39,16 @@ from plugins.endfield.usage.service import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_akedata_locale(monkeypatch):
+    """refresh_roles 会去 AKEData 取挑战关卡中文对照（最多等 5 秒）；测试不联网。"""
+
+    async def unavailable():
+        return None
+
+    monkeypatch.setattr("plugins.endfield.usage.service._challenge_locale", unavailable)
+
+
 def _role(
     role_id: str, *, server_id: str = "1", qq: str = "10001", server_name: str = ""
 ) -> EndfieldRole:
