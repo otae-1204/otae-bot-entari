@@ -1,15 +1,64 @@
 {
   "schema": 2,
-  "head": "408ad8e",
+  "head": "00b32f5",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
-    "last_date": "2026-12-07",
-    "commit_count": 780,
-    "merge_commit_count": 36,
-    "version_count": 75
+    "last_date": "2026-12-09",
+    "commit_count": 793,
+    "merge_commit_count": 49,
+    "version_count": 76
   },
   "releases": [
+    {
+      "version": "v2.1.3",
+      "date": "2026-12-09",
+      "from": "2026-12-07",
+      "to": "2026-12-09",
+      "title": "抽卡记录导入导出与聂菲斯血量修复",
+      "summary": "终末地抽卡记录支持 AKEGF 格式，影拓丰碑修复「暴君武装」聂菲斯的血量显示。",
+      "tags": [
+        "终末地",
+        "AKEGF",
+        "影拓丰碑"
+      ],
+      "highlights": [
+        {
+          "kind": "feat",
+          "date": "2026-12-09",
+          "text": "终末地抽卡记录支持导出为 AKEGF，保留赠礼、毫秒时间与卡池名称。私聊发送带签名的 AKEGF 文件即可导入已有记录。",
+          "commits": [
+            "948d588",
+            "32362e3",
+            "760b864",
+            "180fe98",
+            "e4b276b",
+            "d0eaa9f",
+            "170d9bb",
+            "99555ce",
+            "ca5a396",
+            "e934ee2",
+            "75f0067"
+          ]
+        },
+        {
+          "kind": "fix",
+          "date": "2026-12-09",
+          "text": "修复影拓丰碑「暴君武装」聂菲斯血量偏低的问题，关卡资料按各档的实际敌人和出生加成计算。",
+          "commits": [
+            "00b32f5"
+          ]
+        },
+        {
+          "kind": "docs",
+          "date": "2026-12-07",
+          "text": "补充终末地抽卡记录交换格式 AKEGF 的标准和使用方案。",
+          "commits": [
+            "10702ea"
+          ]
+        }
+      ]
+    },
     {
       "version": "v2.1.2",
       "date": "2026-12-07",
