@@ -8,6 +8,7 @@ import json
 import types
 import unittest
 from pathlib import Path
+from dataclasses import replace
 from unittest.mock import AsyncMock, Mock, patch
 
 import jsonschema
@@ -275,3 +276,211 @@ class ExportCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── 导入 ──
+
+import httpx  # noqa: E402
+
+from plugins.endfield.account.store import EndfieldStore  # noqa: E402
+from plugins.endfield.gacha.akegf import verify as akegf_verify  # noqa: E402
+
+_KID = signing.kid_of(_KEY.public_key())
+
+
+def _directory(http_status: int = 200, **changes) -> httpx.AsyncClient:
+    entry = {
+        "provider": "otae-bot", "kid": _KID, "alg": "PS256", "status": "active",
+        "public_key": signing.b64u(_KEY.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo,
+        )),
+    }
+    entry.update(changes)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == f"/v1/providers/otae-bot/keys/{_KID}.json", request.url
+        return httpx.Response(http_status, json=entry)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+class ImportDocumentTests(unittest.TestCase):
+    def test_load_rejects_duplicates_surrogates_and_garbage(self):
+        for data in (b'{"a":1,"a":2}', b'{"a":"\\ud800"}', b"\xff\xfe", b"[1]", b"not json"):
+            with self.subTest(data=data), self.assertRaises(v1.DocumentError):
+                v1.load(data)
+        self.assertEqual(v1.load("﻿{}".encode("utf-8")), {})
+
+    def test_validate_by_declared_version(self):
+        self.assertEqual(v1.validate(_export()), "v1.1")
+        self.assertEqual(v1.validate(_export(signing_key=_PEM)), "v1.2")
+        for doc in ({"info": {"version": "v0.3"}, "endfield": []}, {"endfield": []}):
+            with self.subTest(doc=doc), self.assertRaisesRegex(v1.DocumentError, "目前只支持 v1.2"):
+                v1.validate(doc)
+        broken = _export()
+        broken["endfield"][0]["list"][0].pop("pool_id")  # draw 必填
+        with self.assertRaisesRegex(v1.DocumentError, "不符合 AKEGF v1.1 格式"):
+            v1.validate(broken)
+
+    def test_round_trip_back_to_records(self):
+        account = _export()["endfield"][0]
+        self.assertEqual(v1.account_key(account), ("1", ROLE.role_id))
+        self.assertEqual(v1.account_key({"uid": "9"}), ("1", "9"))  # 国服缺 server_id 默认 "1"
+        records, skipped = v1.parse_records(account, ROLE)
+        self.assertEqual(skipped, 0)
+        by_seq = {(r.item_type, r.seq_id): r for r in records}
+        original = {(r.item_type, r.seq_id): r for r in RECORDS}
+        self.assertEqual(by_seq.keys(), original.keys())
+        char = by_seq[("角色", "10")]
+        self.assertEqual(
+            (char.pool_type, char.gacha_ts, char.gacha_ts_ms, char.is_new, char.kind),
+            ("E_CharacterGachaPoolType_Special", 1767200000, 1767200000000, True, "draw"),
+        )
+        weapon_gift = by_seq[("武器", "4")]
+        self.assertEqual(
+            (weapon_gift.pool_type, weapon_gift.kind, weapon_gift.gift_reward_label, weapon_gift.gacha_ts_ms),
+            ("weapon", "gift_weapon", "篆玉赠礼", 1767310000456),
+        )
+
+    def test_records_that_cannot_be_aligned_are_skipped(self):
+        account = {"uid": "1", "list": [
+            {"kind": "draw", "pool_id": "p", "item_name": "x", "rarity": 5, "gacha_ts": 1767200000000},  # 无 seq_id
+            {"kind": "gift_intel_book", "record_type": "char", "seq_id": "3"},  # 无 pool_id
+            {"kind": "draw", "seq_id": "4", "pool_id": "p", "item_name": "x", "rarity": 5, "gacha_ts": 1767200000000},
+        ]}
+        records, skipped = v1.parse_records(account, ROLE)
+        self.assertEqual((records, skipped), ([], 3))
+
+
+class VerifyTests(unittest.IsolatedAsyncioTestCase):
+    async def _verify(self, doc, **directory):
+        async with _directory(**directory) as client:
+            return await akegf_verify.verify_document(doc, client=client)
+
+    async def test_signed_document_verifies(self):
+        self.assertEqual(await self._verify(_export(signing_key=_PEM)), "otae-bot")
+
+    async def test_failures_are_reported_separately(self):
+        signed = _export(signing_key=_PEM)
+        tampered = json.loads(json.dumps(signed))
+        tampered["endfield"][0]["list"][0]["rarity"] = 6
+        cases = (
+            (tampered, {}, "可能在导出后被改动过"),
+            (signed, {"status": "revoked"}, "已被撤销"),
+            (signed, {"status_code": 404}, "没有在 AKEGF 登记"),
+            (signed, {"status_code": 503}, "暂时不可用"),
+            (signed, {"alg": "RS256"}, "与文件不符"),
+            (signed, {"public_key": "AAAA"}, "公钥无效"),
+        )
+        for doc, directory, reason in cases:
+            http_status = directory.pop("status_code", 200)
+            with self.subTest(reason=reason), self.assertRaisesRegex(akegf_verify.VerificationError, reason):
+                await self._verify(doc, http_status=http_status, **directory)
+
+    async def test_example_provider_and_unsigned_are_rejected_without_lookup(self):
+        example = json.loads((FIXTURES / "example-signed.json").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(akegf_verify.VerificationError, "只能用于测试"):
+            await akegf_verify.verify_document(example, client=Mock())
+        with self.assertRaisesRegex(akegf_verify.VerificationError, "缺少签名"):
+            await akegf_verify.verify_document(_export(), client=Mock())
+
+    async def test_unreachable_directory(self):
+        def handler(request):
+            raise httpx.ConnectError("down")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaisesRegex(akegf_verify.VerificationError, "暂时连不上"):
+                await akegf_verify.verify_document(_export(signing_key=_PEM), client=client)
+
+
+class ImportStoreTests(unittest.TestCase):
+    def test_import_never_overwrites_and_official_sync_takes_over(self):
+        store = EndfieldStore(":memory:")
+        try:
+            official = RECORDS[1]  # char seq 10
+            store.insert_gacha_records([official])
+            imported = [replace(r, item_name="导入的名字") for r in RECORDS]
+            draws, gifts = store.import_gacha_records(imported)
+            self.assertEqual((draws, gifts), (3, 2))  # seq 10 已有，不动
+            self.assertEqual(store.import_gacha_records(imported), (0, 0))
+            rows = {
+                str(row["seq_id"]) + row["item_type"]: (row["item_name"], row["source"])
+                for row in store.conn.execute("SELECT * FROM gacha_records")
+            }
+            self.assertEqual(rows["10角色"], ("莱万汀", "official"))
+            self.assertEqual(rows["9角色"], ("导入的名字", "import"))
+            # 官方同步遇到导入的那条：照常覆盖并改回 official。
+            store.insert_gacha_records([RECORDS[2]])
+            row = store.conn.execute("SELECT item_name, source FROM gacha_records WHERE seq_id = '9'").fetchone()
+            self.assertEqual(tuple(row), ("管理员", "official"))
+            # 导入的抽取计入统计。
+            self.assertEqual(store.count_gacha_records(ROLE), 3)  # 4 条抽取里 seq 11 没有 item_id，不进统计
+        finally:
+            store.close()
+
+
+class ImportCommandTests(unittest.TestCase):
+    def _run(self, *answers, roles=(ROLE,), download=b"", verify_error=None):
+        import plugins.endfield.gacha.handlers as gacha_handlers
+        from arclet.entari import File, MessageChain
+        from plugins.endfield.catalog.commands import parse_command
+
+        store = Mock()
+        store.list_roles.return_value = list(roles)
+        store.import_gacha_records.side_effect = lambda records: (
+            sum(r.kind == "draw" for r in records), sum(r.kind != "draw" for r in records),
+        )
+        session = AsyncMock()
+        session.download = AsyncMock(return_value=download)
+        replies = iter(answers)
+
+        async def fake_prompt(_session, _message, timeout=60):
+            answer = next(replies)
+            if answer == "<file>":
+                return MessageChain([File("internal:qq/1/_file/x", title="a.json")])
+            return MessageChain(answer)
+
+        verify = AsyncMock(return_value="otae-bot", side_effect=verify_error)
+        with patch.object(gacha_handlers, "account_store", store), \
+                patch.object(gacha_handlers, "prompt", fake_prompt), \
+                patch.object(gacha_handlers, "verify_document", verify):
+            asyncio.run(gacha_handlers._handle_gacha_import(session, "10001", parse_command("抽卡导入")))
+        return [call.args[0] for call in session.send.await_args_list], store, session
+
+    def test_signed_file_is_imported_for_bound_roles(self):
+        other = replace(ROLE, id=8, role_id="1200999999")
+        doc = _export(signing_key=_PEM)
+        doc_other = akegf.export_document(
+            [akegf.RoleExport(ROLE, RECORDS), akegf.RoleExport(other, RECORDS[:1])],
+            signing_key=_PEM, app_version="", timestamp_ms=1780000000123,
+        )
+        sent, store, session = self._run("1", "<file>", download=akegf.dumps(doc_other))
+        session.download.assert_awaited_once_with("internal:qq/1/_file/x")
+        (summary,) = sent
+        self.assertIn("已导入「otae-bot」导出的抽卡记录", summary)
+        self.assertIn("管理员（UID ****5678）：新增抽取 4 条、赠礼 2 条", summary)
+        self.assertIn("UID ****9999 不是你绑定的角色，已跳过", summary)
+        store.import_gacha_records.assert_called_once()
+        del doc
+
+    def test_unsigned_and_foreign_files_are_refused(self):
+        sent, store, _ = self._run("1", "<file>", download=akegf.dumps(_export()))
+        self.assertIn("未签名的 AKEGF v1.1 文件", sent[0])
+        stranger = replace(ROLE, role_id="1299999999")
+        sent, store, _ = self._run("1", "<file>", roles=(stranger,), download=akegf.dumps(_export(signing_key=_PEM)))
+        self.assertIn("都不是你绑定的账号", sent[0])
+        store.import_gacha_records.assert_not_called()
+
+    def test_verification_and_format_errors_are_relayed(self):
+        sent, store, _ = self._run(
+            "1", "<file>", download=akegf.dumps(_export(signing_key=_PEM)),
+            verify_error=akegf_verify.VerificationError("签名与文件内容不符"),
+        )
+        self.assertEqual(sent, ["签名与文件内容不符"])
+        sent, _, _ = self._run("1", "<file>", download=b"oops")
+        self.assertIn("不是有效的 AKEGF JSON", sent[0])
+        store.import_gacha_records.assert_not_called()
+
+    def test_menu_and_missing_file(self):
+        self.assertEqual(self._run("3")[0], ["无法识别所选来源，导入已取消。"])
+        self.assertEqual(self._run("1", "hello")[0], ["没有收到文件，导入已取消。需要时重新发送 /ef 抽卡导入。"])

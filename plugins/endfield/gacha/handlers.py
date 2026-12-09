@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from time import perf_counter
 
-from arclet.entari import MessageChain, Session, Text
+from arclet.entari import File, MessageChain, Session, Text
 from arclet.letoderea import ExitState
 from loguru import logger
 
@@ -25,6 +25,8 @@ from ..rendering.cards import draw_gacha_analysis_cards, draw_gacha_history_card
 from ..replies import _finish_png, _finish_pngs, _send_forward_pngs
 from ..state import account_store, gacha_asset_cache, official_client
 from . import akegf
+from .akegf import v1 as akegf_v1
+from .akegf.verify import VerificationError, verify_document
 from .assets import apply_gacha_metadata
 from .service import EndfieldGachaService, filter_xhh_import_six_stars, format_timestamp, ROLE_TASKS, TaskAlreadyRunning
 from .xhh import XhhLoginSession
@@ -163,6 +165,98 @@ async def _handle_gacha_history(session, qq_user_id: str, command: ParsedEndfiel
         ],
     )
     return await _finish_png(session, await draw_gacha_history_card(view))
+
+
+async def _handle_gacha_import(session, qq_user_id: str, command: ParsedEndfieldCommand) -> None:
+    """/ef 抽卡导入：先选来源，和绑定一样的二级选择。"""
+    choice = await _prompt_text(
+        session,
+        "请选择导入来源：\n1. AKEGF 文件（其他抽卡工具导出的逐抽记录）\n2. 小黑盒（手机验证码，导入卡池统计）\n"
+        "回复数字 1 或 2，如需放弃请回复“取消”。",
+        timeout=90,
+    )
+    if choice is None:
+        await session.send("导入流程已取消或等待超时。")
+        return
+    normalized = choice.casefold()
+    if normalized in {"1", "akegf", "文件"}:
+        return await _handle_akegf_import(session, qq_user_id)
+    if normalized in {"2", "小黑盒", "xhh"}:
+        return await _handle_xhh_import(session, qq_user_id, command)
+    await session.send("无法识别所选来源，导入已取消。")
+
+
+async def _handle_akegf_import(session, qq_user_id: str) -> None:
+    roles = await asyncio.to_thread(account_store.list_roles, qq_user_id)
+    if not roles:
+        await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")
+        return
+    answer = await prompt(
+        session,
+        f"请在 2 分钟内发送 AKEGF 文件（.json），需为导出工具签名的 {akegf_v1.SIGNED} 文件。如需放弃请回复“取消”。",
+        timeout=120,
+    )
+    if answer is None:
+        await session.send("导入流程已取消或等待超时。")
+        return
+    files = list(answer.get(File)) if isinstance(answer, MessageChain) else []
+    if not files:
+        await session.send("没有收到文件，导入已取消。需要时重新发送 /ef 抽卡导入。")
+        return
+    try:
+        data = await session.download(files[0].src)
+    except ExitState:
+        raise
+    except Exception as exc:
+        logger.warning(f"[endfield-akegf] import download failed user={qq_user_id}: {type(exc).__name__}: {exc}")
+        await session.send("文件下载失败，可能已过期。请重新发送 /ef 抽卡导入 再试一次。")
+        return
+    try:
+        doc = akegf_v1.load(data)
+        version = akegf_v1.validate(doc)
+        if version != akegf_v1.SIGNED:
+            await session.send(
+                f"这是未签名的 AKEGF {version} 文件，无法确认记录没有被改动过。"
+                f"请在导出工具里选择导出 {akegf_v1.SIGNED}（带签名）后再导入。"
+            )
+            return
+        provider = await verify_document(doc)
+    except (akegf_v1.DocumentError, VerificationError) as exc:
+        await session.send(str(exc))
+        return
+    bound = {(role.server_id, role.role_id): role for role in roles}
+    lines: list[str] = []
+    foreign: list[str] = []
+    for account in doc["endfield"]:
+        server_id, uid = akegf_v1.account_key(account)
+        role = bound.get((server_id, uid))
+        if role is None:
+            foreign.append(f"****{uid[-4:]}")
+            continue
+        records, skipped = akegf_v1.parse_records(account, role)
+        draws, gifts = await asyncio.to_thread(account_store.import_gacha_records, records)
+        existing = len(records) - draws - gifts
+        line = f"{role.nickname}（UID {role.masked_uid}）：新增抽取 {draws} 条"
+        if gifts:
+            line += f"、赠礼 {gifts} 条"
+        if existing:
+            line += f"；{existing} 条已有，未改动"
+        if skipped:
+            line += f"；{skipped} 条缺少卡池或流水号，已跳过"
+        lines.append(line)
+        logger.info(
+            f"[endfield-akegf] import user={qq_user_id} role={role.id} provider={provider} "
+            f"draws={draws} gifts={gifts} existing={existing} skipped={skipped}"
+        )
+    if not lines:
+        await session.send(
+            f"文件里的角色（UID {'、'.join(foreign)}）都不是你绑定的账号。只能导入自己已绑定角色的记录，"
+            "请先私聊发送 /ef 绑定 添加对应账号。"
+        )
+        return
+    if foreign:
+        lines.append(f"UID {'、'.join(foreign)} 不是你绑定的角色，已跳过。")
+    await session.send(f"已导入「{provider}」导出的抽卡记录：\n" + "\n".join(lines))
 
 
 async def _handle_xhh_import(session, qq_user_id: str, command: ParsedEndfieldCommand) -> None:

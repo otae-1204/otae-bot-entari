@@ -375,6 +375,7 @@ class EndfieldStore:
                     name_text TEXT NOT NULL DEFAULT '',
                     gacha_ts_ms INTEGER NOT NULL DEFAULT 0,
                     gift_reward_label TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT 'official',
                     UNIQUE(role_id, server_id, pool_id, seq_id)
                 );
                 CREATE TABLE IF NOT EXISTS gacha_record_raw (
@@ -571,6 +572,7 @@ class EndfieldStore:
                 ("name_text", "TEXT NOT NULL DEFAULT ''"),
                 ("gacha_ts_ms", "INTEGER NOT NULL DEFAULT 0"),
                 ("gift_reward_label", "TEXT NOT NULL DEFAULT ''"),
+                ("source", "TEXT NOT NULL DEFAULT 'official'"),  # official：官方同步；import：AKEGF 导入
             ):
                 # 抽卡记录补齐（AKEGF）：旧行都是抽取；毫秒、赠礼等由之后的全量同步补写（只能补近 90 天）。
                 if column not in columns:
@@ -1517,7 +1519,8 @@ class EndfieldStore:
                         pool_version = excluded.pool_version,
                         name_text = excluded.name_text,
                         gacha_ts_ms = excluded.gacha_ts_ms,
-                        gift_reward_label = excluded.gift_reward_label
+                        gift_reward_label = excluded.gift_reward_label,
+                        source = 'official'
                     WHERE gacha_records.kind = excluded.kind
                     """,
                     [
@@ -1564,6 +1567,44 @@ class EndfieldStore:
                 self.conn.rollback()
                 raise
         return inserted
+
+    def import_gacha_records(self, records: Iterable[GachaRecord]) -> tuple[int, int]:
+        """写入导入的记录（source=import），已有的同卡池同流水号一律不动。返回新增的 (抽取, 赠礼) 条数。
+
+        官方同步之后遇到同一条会照常覆盖并改回 official，所以官方记录始终优先。
+        """
+        now = int(time.time())
+        draws = gifts = 0
+        with self._lock:
+            try:
+                self.conn.execute("BEGIN")
+                for record in records:
+                    cursor = self.conn.execute(
+                        """
+                        INSERT INTO gacha_records(
+                            role_id, server_id, pool_id, pool_name, pool_type, seq_id, gacha_ts,
+                            item_id, item_name, rarity, item_type, weapon_type, is_new, is_free,
+                            pool_version, created_at, kind, name_text, gacha_ts_ms, gift_reward_label, source
+                        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'import')
+                        ON CONFLICT(role_id, server_id, pool_id, seq_id) DO NOTHING
+                        """,
+                        (
+                            record.role_id, record.server_id, record.pool_id, record.pool_name, record.pool_type,
+                            record.seq_id, int(record.gacha_ts), record.item_id, record.item_name, int(record.rarity),
+                            record.item_type, record.weapon_type, 1 if record.is_new else 0, 1 if record.is_free else 0,
+                            now, record.kind, record.name_text, int(record.gacha_ts_ms or 0), record.gift_reward_label,
+                        ),
+                    )
+                    if cursor.rowcount:
+                        if record.kind == GACHA_DRAW:
+                            draws += 1
+                        else:
+                            gifts += 1
+                self.conn.commit()
+            except BaseException:
+                self.conn.rollback()
+                raise
+        return draws, gifts
 
     def get_sync_state(self, role: EndfieldRole, stream_key: str) -> SyncState:
         with self._lock:

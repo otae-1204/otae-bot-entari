@@ -776,7 +776,7 @@ class EndfieldCommandParserTests(unittest.TestCase):
         def run(command, *, group: bool):
             session = AsyncMock()
             downstream = {
-                "_handle_xhh_import": AsyncMock(),
+                "_handle_gacha_import": AsyncMock(),
                 "_handle_binding": AsyncMock(),
                 "prompt": AsyncMock(side_effect=AssertionError("must not prompt")),
                 "prompt_silently": AsyncMock(side_effect=AssertionError("must not prompt")),
@@ -805,9 +805,9 @@ class EndfieldCommandParserTests(unittest.TestCase):
                 store.set_primary.assert_not_called()
                 store.unbind.assert_not_called()
 
-        # 私聊时同一条命令照常进入小黑盒导入流程。
+        # 私聊时同一条命令照常进入导入流程（先选来源）。
         session, downstream, _ = run(handlers.parse_command("抽卡导入"), group=False)
-        downstream["_handle_xhh_import"].assert_awaited_once()
+        downstream["_handle_gacha_import"].assert_awaited_once()
 
 
 def _sample_operator(levels: tuple[int, ...] = (9, 10, 11, 12)):
@@ -4147,9 +4147,13 @@ async def main():
             assert len(sent) == 1 and is_image(sent[0], 2), sent
 
         # 小黑盒导入与配装的 prompt
-        sent = await dialog('/ef 抽卡导入', 'abc')
-        assert sent[0].startswith('请输入小黑盒账号') and sent[1:] == ['手机号格式不符合规范，导入已取消。'], sent
+        sent = await dialog('/ef 抽卡导入', '2', 'abc')
+        assert sent[0].startswith('请选择导入来源') and sent[1].startswith('请输入小黑盒账号'), sent
+        assert sent[2:] == ['手机号格式不符合规范，导入已取消。'], sent
         assert (await dialog('/ef 抽卡导入', '取消'))[1:] == ['导入流程已取消或等待超时。']
+        sent = await dialog('/ef 抽卡导入', '1', '这不是文件')
+        assert sent[1].startswith('请在 2 分钟内发送 AKEGF 文件'), sent
+        assert sent[2:] == ['没有收到文件，导入已取消。需要时重新发送 /ef 抽卡导入。'], sent
         sent = await dialog('/ef 配装', '取消')
         assert sent[0].startswith('请输入干员名称') and sent[1:] == ['配装参数有误：已取消配置。。'], sent
 

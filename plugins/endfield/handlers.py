@@ -122,7 +122,7 @@ from .account.handlers import (
     _handle_daily,
     _handle_exploration,
 )
-from .gacha.handlers import _handle_gacha, _handle_gacha_export, _handle_gacha_history, _handle_xhh_import
+from .gacha.handlers import _handle_gacha, _handle_gacha_export, _handle_gacha_history, _handle_gacha_import
 from .account.challenge.handlers import _handle_challenge
 from .ownership.handlers import _handle_ownership_stats
 from .medals.handlers import _handle_medal, _handle_medal_missing
@@ -434,7 +434,7 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
             )
         if command.action == "gacha_import":
             with sensitive_input(qq_user_id):
-                return await _handle_xhh_import(session, qq_user_id, command)
+                return await _handle_gacha_import(session, qq_user_id, command)
         if command.action == "gacha_export":
             cipher = CredentialCipher.from_settings()
             return await _handle_gacha_export(session, qq_user_id, command, cipher)
