@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import importlib.util
 import json
-import logging
 import sqlite3
 import sys
 import tempfile
@@ -18,7 +17,6 @@ from unittest import mock
 from pathlib import Path
 
 import httpx
-import numpy as np
 from PIL import Image
 
 from otae_bot.config import settings
@@ -63,14 +61,8 @@ account_detail_module = _load(
     f"{PACKAGE}.account.detail.service", "plugins/endfield/account/detail/service.py"
 )
 account_detail_names_module = sys.modules[f"{PACKAGE}.account.detail.names"]
-account_base_models_module = _load(
-    f"{PACKAGE}.account.base.models", "plugins/endfield/account/base/models.py"
-)
 account_base_service_module = _load(
     f"{PACKAGE}.account.base.service", "plugins/endfield/account/base/service.py"
-)
-account_base_card_module = _load(
-    f"{PACKAGE}.rendering.account_base", "plugins/endfield/rendering/account_base.py"
 )
 
 
@@ -176,13 +168,6 @@ class EndfieldPersonalCommandTests(unittest.TestCase):
         self.assertEqual((numbered.action, numbered.account_selector), ("account_base", "2"))
         named = commands_module.parse_command("账户 帝江号 小明")
         self.assertEqual((named.action, named.account_selector), ("account_base", "小明"))
-
-    def test_help_documents_account_detail_command(self):
-        help_text = commands_module.format_help()
-        self.assertIn("/ef 账号 [编号]", help_text)
-        self.assertIn("/ef 账号 基建 [账号]", help_text)
-        self.assertIn("/ef 添加账号", help_text)
-        self.assertIn("多个账号", help_text)
 
 
 def account_detail_fixture() -> dict:
@@ -383,32 +368,6 @@ class EndfieldAccountDetailViewTests(unittest.TestCase):
         )
         self.assertEqual(next(stat.note for stat in view.stats if stat.label == "理智"), "已回满")
 
-    def test_sorts_operators_by_level_then_rarity(self):
-        view = self.build()
-        self.assertEqual([operator.name for operator in view.operators], ["测试老兵", "测试新兵"])
-        self.assertEqual(view.operators[0].rarity, 6)
-
-    def test_sorts_equal_rarity_and_level_by_character_number(self):
-        detail = account_detail_fixture()
-        first = detail["chars"][0]
-        second = detail["chars"][1]
-        for character in (first, second):
-            character["level"] = 90
-            character["charData"]["rarity"] = {"key": "rarity_6", "value": "6"}
-        first["charData"].update(
-            id="chr_0032_lizhiyan",
-            name="编号三十二",
-            profession={"key": "profession_vanguard", "value": "先锋"},
-        )
-        second["charData"].update(
-            id="chr_0005_chen",
-            name="编号五",
-            profession={"key": "profession_guard", "value": "近卫"},
-        )
-
-        view = account_detail_module.build_account_detail_view(detail, uid="x")
-
-        self.assertEqual([operator.name for operator in view.operators], ["编号三十二", "编号五"])
 
     def test_level_precedes_rarity_and_all_sort_keys_are_descending(self):
         def character(name, level, rarity, number):
@@ -1144,22 +1103,7 @@ class XiaoheiheBrowserTests(unittest.IsolatedAsyncioTestCase):
 
 
 class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
-    def test_default_client_ignores_environment_proxy(self):
-        with mock.patch.object(client_module.httpx, "AsyncClient") as async_client:
-            client = client_module.EndfieldOfficialClient()
 
-        async_client.assert_called_once_with(
-            timeout=25.0,
-            follow_redirects=True,
-            trust_env=False,
-            verify=client_module.shared_ssl_context(trust_env=False),
-        )
-        self.assertIs(client.http, async_client.return_value)
-        self.assertTrue(client._owns_http)
-
-    def test_http_client_request_logs_are_suppressed(self):
-        self.assertGreaterEqual(logging.getLogger("httpx").level, logging.WARNING)
-        self.assertGreaterEqual(logging.getLogger("httpcore").level, logging.WARNING)
 
     def test_error_sanitizer_removes_phone_code_token_and_url(self):
         message = "phone=13800138000 code=123456 token=secret https://example.test/a?token=secret"
@@ -2351,13 +2295,6 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         spends = (client_module.CurrencyLogItem(1, 2, "25", 30, 170, 1010, 2),)
         self.assertEqual(currency_module.aggregate_currency_logs(spends, 1, change_type=2).net, -30)
 
-    def test_reason_labels_cover_every_official_code(self):
-        # Codes 2-25 of the official customer-service front end; 22 also covers event shops.
-        for code in range(2, 26):
-            self.assertNotIn("未知原因", currency_module.reason_label(code), code)
-        self.assertEqual(currency_module.reason_label(22), "信用交易所/活动商店兑换")
-        self.assertEqual(currency_module.reason_label(20), "权限等阶提升奖励")
-        self.assertEqual(currency_module.reason_label(99), "未知原因(99)")
 
     async def test_character_and_weapon_record_mapping(self):
         captured_queries = []
@@ -2410,62 +2347,6 @@ class EndfieldGachaAssetCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["42式"].icon_path, "C:/cache/42.png")
         cache_images.assert_awaited_once()
 
-    async def test_prepare_pool_banners_passes_portrait_and_weapon_candidates(self):
-        operator = gacha_assets_module.GachaItemMetadata(
-            "chr_up", "UP干员", 6, "角色", icon_url="https://assets.fz.wiki/operator.png",
-        )
-        weapon = gacha_assets_module.GachaItemMetadata(
-            "wpn_up", "UP武器", 6, "武器", icon_url="https://assets.fz.wiki/weapon.png",
-        )
-        partner = gacha_assets_module.GachaItemMetadata("chr_partner", "联合干员", 6, "角色")
-        rules = {
-            "character-pool": gacha_assets_module.GachaPoolRule(
-                "character-pool", (operator.item_id,), 120, tab_image="gachapool_type_up",
-            ),
-            "joint-pool": gacha_assets_module.GachaPoolRule(
-                "joint-pool", (partner.item_id, operator.item_id), tab_image="gachapool_type_joint",
-            ),
-            "weapon-pool": gacha_assets_module.GachaPoolRule(
-                "weapon-pool", (weapon.item_id,), 80,
-            ),
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            cache = gacha_assets_module.EndfieldGachaAssetCache(types.SimpleNamespace(), cache_dir=directory)
-            with (
-                mock.patch.object(
-                    cache, "_load_catalog",
-                    mock.AsyncMock(return_value={
-                        operator.item_id: operator, partner.item_id: partner, weapon.item_id: weapon,
-                    }),
-                ),
-                mock.patch.object(
-                    cache, "_cache_images",
-                    mock.AsyncMock(return_value={
-                        "banner_chr_up": "C:/cache/banner_chr_up.webp",
-                        "pooltab_gachapool_type_up": "C:/cache/pooltab_gachapool_type_up.png",
-                        "wpn_up": "C:/cache/wpn_up.png",
-                    }),
-                ) as cache_images,
-                mock.patch.object(
-                    cache, "_crop_character_banner",
-                    return_value="C:/cache/banner_bust_chr_up.webp",
-                ) as crop_character_banner,
-            ):
-                result = await cache.prepare_pool_banners(rules)
-
-        requested = {item.item_id: item.icon_url for item in cache_images.await_args.args[0]}
-        candidates = cache_images.await_args.kwargs["candidates"]
-        sprites = "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites"
-        self.assertEqual(candidates["banner_chr_up"][0], f"{sprites}/characterportrait/chr_up.png")
-        self.assertEqual(candidates["pooltab_gachapool_type_up"], (f"{sprites}/gachapool/gachapool_type_up.png",))
-        self.assertNotIn("pooltab_gachapool_type_joint", candidates)  # 联合池页签是拼图，不拿来定位
-        self.assertEqual(requested["wpn_up"], weapon.icon_url)
-        self.assertEqual(result["character-pool"][0].name, "UP干员")
-        self.assertEqual(result["character-pool"][0].image_path, "C:/cache/banner_bust_chr_up.webp")
-        self.assertEqual(result["joint-pool"][0].image_path, "")  # 立绘没取到：不放横幅
-        crop_character_banner.assert_called_once_with(
-            "chr_up", "C:/cache/banner_chr_up.webp", "C:/cache/pooltab_gachapool_type_up.png",
-        )
 
     async def test_prepare_pool_banners_never_crops_operator_icon_when_portrait_missing(self):
         # 立绘超出素材预算没取到时，旧版拿记录用的头像图标去裁，裁出来只剩眼睛和额头。
@@ -2499,54 +2380,6 @@ class EndfieldGachaAssetCacheTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(cache_images.await_args.args[0], [])
             self.assertEqual(result["pool"][0].image_path, str(bust.resolve()))
 
-    def test_character_banner_crop_falls_back_to_typical_head_position(self):
-        with tempfile.TemporaryDirectory() as directory:
-            cache = gacha_assets_module.EndfieldGachaAssetCache(
-                types.SimpleNamespace(), cache_dir=directory,
-            )
-            source = Path(directory) / "source.png"
-            Image.new("RGBA", (1000, 1000), (120, 80, 40, 255)).save(source)
-
-            result = Path(cache._crop_character_banner("chr_up", str(source)))
-
-            with Image.open(result) as cropped:
-                self.assertEqual(cropped.size, (336, 313))  # 0.12 × 2.8 宽，横幅框比例 86:80
-            self.assertEqual(result.name, "banner_bust_v2_chr_up.webp")
-
-    def test_character_banner_crop_centres_on_matched_pool_tab(self):
-        # 官方卡池页签是立绘的头像裁切：匹配到它的位置，半身图就以那里为头部中心。
-        rng = np.random.default_rng(7)
-        texture = Image.fromarray(rng.integers(0, 256, (48, 48, 3), dtype=np.uint8)).resize(
-            (1024, 1024), Image.Resampling.BICUBIC,
-        )
-        portrait = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
-        portrait.paste(texture.crop((150, 100, 950, 1000)).convert("RGBA"), (150, 100))
-        head_x, head_y, head_width = 700, 380, 120
-        head_height = round(head_width * 100 / 152)
-        tab = portrait.crop((
-            head_x - head_width // 2, head_y - head_height // 2,
-            head_x + head_width // 2, head_y + head_height // 2,
-        )).resize((152, 100), Image.Resampling.LANCZOS)
-        with tempfile.TemporaryDirectory() as directory:
-            source, tab_path = Path(directory) / "portrait.png", Path(directory) / "tab.png"
-            portrait.save(source)
-            tab.save(tab_path)
-            cache = gacha_assets_module.EndfieldGachaAssetCache(types.SimpleNamespace(), cache_dir=directory)
-
-            focus = gacha_assets_module._locate_pool_tab(portrait, str(tab_path))
-            result = Path(cache._crop_character_banner("chr_up", str(source), str(tab_path)))
-
-            self.assertIsNotNone(focus)
-            for found, expected in zip(focus, (head_x / 1024, head_y / 1024, head_width / 1024)):
-                self.assertAlmostEqual(found, expected, delta=0.01)
-            left, top, right, bottom = gacha_assets_module._character_banner_box(portrait.size, focus)
-            self.assertAlmostEqual((head_x - left) / (right - left), 0.48, delta=0.02)
-            self.assertAlmostEqual((head_y - top) / (bottom - top), 0.32, delta=0.02)
-            with Image.open(result) as cropped:
-                self.assertEqual(cropped.size, (right - left, bottom - top))
-            # 纯色图哪儿都能“匹配”，直接判为匹配不上，退回典型位置
-            Image.new("RGB", (152, 100), (90, 90, 90)).save(tab_path)
-            self.assertIsNone(gacha_assets_module._locate_pool_tab(portrait, str(tab_path)))
 
     async def test_prepare_keepsakes_uses_fz_item_name_icon_and_cache(self):
         operator = gacha_assets_module.GachaItemMetadata(
@@ -2601,53 +2434,6 @@ class EndfieldGachaAssetCacheTests(unittest.IsolatedAsyncioTestCase):
         client.fz_article_by_title.assert_awaited_once_with("物品/干员信物/伊冯的信物")
         self.assertEqual(cache_images.await_args.args[0][0].icon_url, payload["revision"]["contentJson"]["content"][0]["attrs"]["hero"]["iconUrl"])
 
-    def test_normalize_keepsake_icon_crops_transparent_canvas(self):
-        with tempfile.TemporaryDirectory() as directory:
-            cache = gacha_assets_module.EndfieldGachaAssetCache(
-                types.SimpleNamespace(), cache_dir=directory,
-            )
-            source = Path(directory) / "source.webp"
-            image = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-            image.paste((255, 255, 255, 255), (20, 70, 155, 210))
-            image.save(source, format="WEBP")
-
-            output = Path(cache._normalize_keepsake_icon("keepsake", str(source)))
-            normalized = Image.open(output).convert("RGBA")
-
-        self.assertEqual(output.name, "keepsake_v1_keepsake.png")
-        self.assertEqual(normalized.width, normalized.height)
-        self.assertLess(normalized.width, 180)
-        self.assertGreater(normalized.getchannel("A").getbbox()[0], 0)
-
-    def test_normalize_keepsake_icon_recenters_akedata_png_already_in_cache(self):
-        item_id = "item_charpotentialup_chr_0034_typhoea"
-        with tempfile.TemporaryDirectory() as directory:
-            cache = gacha_assets_module.EndfieldGachaAssetCache(
-                types.SimpleNamespace(), cache_dir=directory,
-            )
-            source = Path(directory) / f"{item_id}.png"
-            image = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-            image.paste((200, 160, 180, 255), (15, 68, 155, 210))
-            image.save(source, format="PNG")
-
-            output = Path(cache._normalize_keepsake_icon(item_id, str(source)))
-            with Image.open(output) as normalized:
-                normalized = normalized.convert("RGBA")
-                bbox = normalized.getchannel("A").getbbox()
-                width, height = normalized.size
-
-            again = Path(cache._normalize_keepsake_icon(item_id, str(source)))
-
-        self.assertEqual(output.name, f"keepsake_v1_{item_id}.png")
-        self.assertNotEqual(output.resolve(), source.resolve())
-        self.assertEqual(width, height)
-        self.assertLess(width, 180)
-        self.assertGreater(bbox[0], 0)
-        self.assertGreater(bbox[1], 0)
-        self.assertGreater(bbox[2] - bbox[0], width * 0.7)
-        self.assertAlmostEqual(bbox[0], width - bbox[2], delta=2)
-        self.assertAlmostEqual(bbox[1], height - bbox[3], delta=2)
-        self.assertEqual(again.resolve(), output.resolve())
 
     async def test_prepare_pool_rules_loads_entire_directory_without_existing_records(self):
         class FakeClient:

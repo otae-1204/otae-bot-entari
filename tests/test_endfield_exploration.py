@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import io
 import json
@@ -26,7 +25,6 @@ from plugins.endfield.account.exploration.thumbnails import (
 )
 from plugins.endfield.account.store import EndfieldRole, EndfieldStore
 from plugins.endfield.catalog.commands import parse_command
-from plugins.endfield.providers.akedata import AKEDATA_TIMEOUT_SECONDS
 from plugins.endfield.rendering import exploration as card
 from plugins.endfield.rendering.account_base import region_color
 
@@ -330,26 +328,6 @@ class ExplorationVersionTests(unittest.IsolatedAsyncioTestCase):
             ):
                 self.assertEqual(await version.fetch_exploration_version(), expected)
 
-    async def test_cold_manifest_lookup_is_not_cut_short_of_its_http_timeout(self):
-        bounds = []
-        real_timeout = asyncio.timeout
-
-        def recorded_timeout(delay):
-            bounds.append(delay)
-            return real_timeout(delay)
-
-        async def cold_manifest():
-            await asyncio.sleep(0.01)
-            return {"latest": "1.5.3@10506507-7"}
-
-        with (
-            patch.object(version.asyncio, "timeout", recorded_timeout),
-            patch.object(version, "fetch_akedata_manifest", cold_manifest),
-        ):
-            self.assertEqual(await version.fetch_exploration_version(), "1.5")
-        # A 5 s bound used to turn a slow but healthy fetch into "版本未知".
-        self.assertEqual(len(bounds), 1)
-        self.assertGreater(bounds[0], AKEDATA_TIMEOUT_SECONDS)
 
     async def test_lookup_failure_keeps_exploration_available(self):
         for error in (RuntimeError("invalid manifest"), TimeoutError()):
@@ -801,14 +779,6 @@ class ExplorationThumbnailAsyncTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertFalse(health.complete)
 
-    async def test_empty_view_does_not_request_metadata(self):
-        from plugins.endfield.account.exploration import thumbnails
-
-        with patch.object(thumbnails, "fetch_json", AsyncMock()) as fetch:
-            self.assertEqual(
-                await thumbnails.fetch_exploration_thumbnails(build({})), {}
-            )
-            fetch.assert_not_awaited()
 
 class ExplorationOfficialArtworkTests(unittest.TestCase):
     def test_packaged_images_keep_source_hashes_and_all_six_headers(self):

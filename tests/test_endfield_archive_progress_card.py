@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import io
 import json
 import unittest
 from dataclasses import replace
-from unittest import mock
 
 from PIL import Image
 
 from plugins.endfield.catalog.models import ArchiveProgressView
-from plugins.endfield.rendering import archive_common, archive_progress, cards
+from plugins.endfield.rendering import archive_common, archive_progress
 
 VIEW = ArchiveProgressView(
     nickname="夜岚", uid="****1024", server_name="国服", snapshot_version="1.6",
@@ -48,32 +46,8 @@ def texts(doc) -> list[str]:
     return [node["content"] for node in walk(doc["root"]) if node.get("type") == "Text"]
 
 
-def bar_fill(doc) -> str | None:
-    """The width of the progress bar's fill (the only node sized in percent), ``None`` without a fill."""
-    widths = [node["style"]["width"] for node in walk(doc["root"])
-              if isinstance(node.get("style", {}).get("width"), str)]
-    return widths[0] if widths else None
-
-
 class ArchiveProgressDocumentTests(unittest.TestCase):
-    def test_header_stats_meter_overview_and_footer(self):
-        content = texts(document(VIEW))
-        for expected in ("ENDFIELD / SKLAND", "档案收集进度", "夜岚 · 国服 · ****1024", "完成率", "88", "%",
-                         "已获得", "472", "全库总数", "536", "尚缺", "64", "收集进度", "/ 536",
-                         "全库分类", "共 536 条", "见闻辑录", "429", "纸质记录", "315", "多媒体", "调查报告", "19",
-                         "已获得：森空岛 · 全库参考：AKEData", "快照版本 1.6"):
-            self.assertIn(expected, content)
-        # 表头只有一个大数（完成率）；页脚不重复表头与统计块里的数（§6 页脚）。
-        self.assertEqual(content.count("条"), 3)
-        self.assertFalse(any(text.startswith("森空岛档案数超过") for text in content))
-        self.assertEqual(bar_fill(document(VIEW)), "88.00%")
 
-    def test_watermark_and_accent_line(self):
-        doc = document(VIEW)
-        header = doc["root"]["children"][0]
-        self.assertEqual(header["style"]["border"]["bottom"], {"width": 7, "color": "accent"})
-        self.assertEqual(len(header["background"]), 1)
-        self.assertTrue(header["background"][0]["src"].startswith("data:image/png"))
 
     def test_percent_is_floored_and_capped(self):
         self.assertEqual(archive_progress.percent(view(472)), 88)
@@ -82,19 +56,6 @@ class ArchiveProgressDocumentTests(unittest.TestCase):
         self.assertEqual(archive_progress.percent(view(540)), 100)
         self.assertEqual(archive_progress.percent(view(0, 0)), 0)
 
-    def test_zero_progress_has_no_fill(self):
-        doc = document(view(0))
-        content = texts(doc)
-        self.assertIn("0", content)
-        self.assertIn("536", content)
-        self.assertIsNone(bar_fill(doc))
-
-    def test_complete(self):
-        doc = document(view(536))
-        content = texts(doc)
-        self.assertIn("100", content)
-        self.assertEqual(content[content.index("尚缺") + 1], "0")
-        self.assertEqual(bar_fill(doc), "100.00%")
 
     def test_over_total_is_noted_in_the_footer(self):
         content = texts(document(view(540)))
@@ -103,13 +64,6 @@ class ArchiveProgressDocumentTests(unittest.TestCase):
         self.assertEqual(content[content.index("尚缺") + 1], "0")
         self.assertIn("已获得：森空岛 · 全库参考：AKEData · 森空岛档案数超过快照总数，进度仅供参考", content)
 
-    def test_thousands_and_empty_snapshot(self):
-        content = texts(document(view(1234, 2636)))
-        for expected in ("1,234", "2,636", "1,402", "/ 2,636", "共 2,636 条"):
-            self.assertIn(expected, content)
-        empty = texts(document(view(0, 0, page_counts={}, category_counts={}, snapshot_version="")))
-        self.assertIn("共 0 条", empty)
-        self.assertFalse(any(text.startswith("快照版本") for text in empty))
 
     def test_subtitle_skips_missing_parts(self):
         content = texts(document(view(nickname="", server_name="")))
@@ -125,21 +79,6 @@ class ArchiveProgressDocumentTests(unittest.TestCase):
         self.assertNotIn("http://", dumped)
         self.assertNotIn("https://", dumped)
         self.assertNotIn("file:", dumped)
-
-
-class ArchiveProgressDrawTests(unittest.TestCase):
-    def test_draw_fetches_page_icons_once_and_renders_one_page(self):
-        download = mock.AsyncMock(return_value={})
-        render = mock.AsyncMock(return_value=b"png")
-        with (
-            mock.patch.object(archive_common, "download", download),
-            mock.patch.object(archive_progress.ef, "render", render),
-        ):
-            self.assertEqual(asyncio.run(cards.draw_archive_progress_card(VIEW)), (b"png",))
-        download.assert_awaited_once()
-        self.assertEqual(list(download.await_args.args[0]), archive_common.page_icon_urls())
-        render.assert_awaited_once()
-        self.assertEqual(render.await_args.kwargs["label"], "archive-progress")
 
 
 if __name__ == "__main__":

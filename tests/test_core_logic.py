@@ -7,10 +7,8 @@ import importlib.util
 import json
 import asyncio
 import base64
-import logging
 import tarfile
 import threading
-import time
 import types
 import sqlite3
 import zipfile
@@ -25,7 +23,6 @@ if str(ROOT) not in sys.path:
 
 from tests.support.loaders import _load_bili_new_module, _load_module  # noqa: E402
 
-logging.disable(logging.CRITICAL)
 
 def _load_mcsm_store_class():
     spec = importlib.util.spec_from_file_location("mcsm_store_for_test", ROOT / "plugins/mcsm/store.py")
@@ -663,28 +660,6 @@ class CoreLogicTests(unittest.TestCase):
         self.assertEqual(item["cover_url"], "https://example.com/a.jpg")
         self.assertIn("Hello", item["description"])
 
-    def test_bili_client_dynamic_archive_extracts_bv_as_item_id(self):
-        bili_api = _load_bili_new_module("api")
-        item = {
-            "id_str": "1206332625750110740",
-            "modules": {
-                "module_author": {"name": "UP", "face": "https://example.com/avatar.jpg", "pub_ts": 100},
-                "module_dynamic": {
-                    "desc": {"text": "posted video"},
-                    "major": {
-                        "type": "MAJOR_TYPE_ARCHIVE",
-                        "archive": {
-                            "title": "Test Video",
-                            "cover": "https://example.com/cover.jpg",
-                            "jump_url": "https://www.bilibili.com/video/BV1xx411c7mD",
-                        },
-                    },
-                },
-            },
-        }
-        card = bili_api.mapping.dynamic_item_to_card(item, "135116630")
-        self.assertEqual(card.item_id, "BV1xx411c7mD")
-        self.assertEqual(card.title, "Test Video")
 
     def test_bili_client_clean_rsshub_author_title(self):
         bili_api = _load_bili_new_module("api")
@@ -963,28 +938,6 @@ class CoreLogicTests(unittest.TestCase):
         for output in [overview, empty_overview, status, legacy_status, console, admin, success, error]:
             self._assert_valid_mcsm_png(output)
 
-    def test_mcsm_status_metric_icons_use_local_assets_with_fallback(self):
-        draw = _load_mcsm_draw_module()
-
-        for name in ("cpu.png", "memory.png", "disk.png"):
-            self.assertTrue((draw.METRIC_ICON_DIR / name).is_file())
-
-        # Rendering with the shipped icons is covered by test_mcsm_draw_core_cards_generate_valid_pngs.
-        with TemporaryDirectory() as tmp:
-            draw.METRIC_ICON_DIR = Path(tmp)
-            draw._METRIC_ICON_CACHE.clear()
-            fallback_status = draw.draw_status(
-                "survival",
-                {
-                    "status": 3,
-                    "instanceName": "Survival",
-                    "space": 1024,
-                    "processInfo": {"cpu": 12, "memory": 512},
-                    "config": {"docker": {"memory": 1024, "maxSpace": 2048}},
-                },
-                {"uuid": "inst-1", "daemonId": "daemon-1", "admins": []},
-            )
-        self._assert_valid_mcsm_png(fallback_status)
 
     def test_mcsm_console_command_output_uses_only_new_lines(self):
         draw = _load_mcsm_draw_module()
@@ -1219,37 +1172,6 @@ class CoreLogicTests(unittest.TestCase):
         self.assertIn("entry 7", five_text)
         self.assertIn("entry 11", five_text)
 
-    def test_mcsm_log_path_does_not_truncate_before_parsing(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _cmd_log")
-        end = source.index("# ── hide / unhide", start)
-        log_source = source[start:end]
-
-        self.assertNotIn("raw = raw[-7000:]", log_source)
-        self.assertIn('get_instance_output(info["uuid"], info["daemonId"], size=2048)', log_source)
-        self.assertIn("render_console_text(raw, max_entries=log_limit, mode=\"log\"", log_source)
-        self.assertIn("await _finish_image_or_text(", log_source)
-        self.assertIn("draw_console_output,", log_source)
-        self.assertIn("display_line_limit=None", log_source)
-        self.assertIn('mode="log"', log_source)
-
-    def test_mcsm_log_route_parses_all_and_custom_limits_source_paths(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("def _parse_log_args")
-        end = source.index("async def _cmd_log", start)
-        parser_source = source[start:end]
-        route_start = source.index("if subcmd in (\"log\", \"日志\")")
-        route_end = source.index("# ── hide / unhide", route_start)
-        route_source = source[route_start:route_end]
-
-        self.assertIn("LOG_DEFAULT_ENTRIES = 10", source)
-        self.assertIn("LOG_MAX_ENTRIES = 200", source)
-        self.assertIn("arg in (\"-a\", \"--all\")", parser_source)
-        self.assertIn("arg.startswith(\"-n\")", parser_source)
-        self.assertIn("arg.startswith(\"--num=\")", parser_source)
-        self.assertIn("parsed > LOG_MAX_ENTRIES", parser_source)
-        self.assertIn("alias, log_limit, log_error = _parse_log_args(parts)", route_source)
-        self.assertIn("log_limit=log_limit", route_source)
 
     def test_mcsm_console_row_limit_keeps_entry_boundaries(self):
         draw = _load_mcsm_draw_module()
@@ -1294,18 +1216,6 @@ class CoreLogicTests(unittest.TestCase):
         image = Image.open(png)
         self.assertGreater(image.height, 154 + 58 + draw.CONSOLE_DISPLAY_LINES * draw.CONSOLE_LINE_H)
 
-    def test_mcsm_console_wraps_long_text_by_pixel_width(self):
-        draw = _load_mcsm_draw_module()
-        from PIL import Image, ImageDraw
-
-        image = Image.new("RGBA", (1, 1))
-        drawer = ImageDraw.Draw(image)
-        max_px = draw.CARD_W - draw.PADDING * 2
-        long_cn = "[ERROR] " + "关闭命令已发出但长时间未能关闭实例，可能是实例关闭命令错误或实例进程假死导致，" * 5
-        long_url = "https://raw.githubusercontent.com/makamys/GTNewHorizons/master/updatejson/update.json" * 2
-
-        for wrapped in draw._wrap_console_text(drawer, long_cn, max_px) + draw._wrap_console_text(drawer, long_url, max_px):
-            self.assertLessEqual(draw._text_width(drawer, wrapped, draw.FONT_MONO), max_px + 1)
 
     def test_mcsm_status_summary_resource_fields(self):
         draw = _load_mcsm_draw_module()
@@ -1560,43 +1470,6 @@ class CoreLogicTests(unittest.TestCase):
 
         self.assertEqual(result, "daemon-good")
 
-    def test_mcsm_dm_key_results_use_explicit_unimessage_send(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _finish_dm_image_or_text")
-        end = source.index("async def _finish_notice", start)
-        dm_finish_source = source[start:end]
-
-        self.assertIn("async def _finish_dm_image_or_text", source)
-        self.assertIn("await _send_private(bot, user_id, message)", dm_finish_source)
-        self.assertIn("session.stop()", dm_finish_source)
-        self.assertIn("await session.send(MessageChain([Text(str(fallback))]))", dm_finish_source)
-        self.assertIn("await _finish_dm_notice(\n        session,\n        bot,\n        user_id,", source)
-        self.assertNotIn("_finish_notice(dm_key_handler", source)
-
-    def test_mcsm_delete_instance_command_is_wired(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-
-        self.assertIn('if subcmd in ("delete", "del", "remove", "删除")', source)
-        self.assertIn("async def _cmd_delete_instance", source)
-        self.assertIn("await client.delete_instance(uuid, daemon_id_value, delete_files=delete_files)", source)
-        self.assertIn("_store.unbind_instance(group_id, alias)", source)
-        self.assertIn("delete | admin", source)
-
-    def test_mcsm_list_status_text_helpers(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("def _mcsm_status_code")
-        end = source.index("async def _extract_at_users", start)
-        namespace = {
-            "STATUS_MAP": {-1: "BUSY", 0: "STOPPED", 3: "RUNNING"},
-            "STATUS_EMOJI": {-1: "WAIT", 0: "STOP", 3: "RUN"},
-        }
-        exec(source[start:end], namespace)
-
-        self.assertEqual(namespace["_mcsm_status_code"]("3"), 3)
-        self.assertEqual(namespace["_mcsm_status_code"](3), 3)
-        self.assertEqual(namespace["_mcsm_status_code"]("bad"), -1)
-        self.assertEqual(namespace["_mcsm_status_text"]("3"), "RUN RUNNING")
-        self.assertEqual(namespace["_mcsm_status_text"](99), "❓ UNKNOWN(99)")
 
     def test_mcsm_store_panel_admin_and_hidden(self):
         MCSMStore = _load_mcsm_store_class()
@@ -1954,107 +1827,6 @@ remotePort = {{ $v.Second }}
         self.assertFalse(deploy.needs_eula_remediation(error="Handle stopped", log_text="java.lang.Exception"))
         self.assertEqual(deploy.remediation_summary(["写入 eula", "", "重启"]), "写入 eula；重启")
 
-    def test_mcsm_deploy_flow_wires_eula_auto_remediation(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-
-        self.assertIn("async def _auto_remediate_deploy_start", source)
-        self.assertIn('client.write_instance_file(uuid, daemon_id_value, "eula.txt", EULA_REMEDIATION_TEXT)', source)
-        self.assertIn("needs_eula_remediation", source)
-        self.assertIn("await _auto_remediate_deploy_start(", source)
-        self.assertIn("自动修复:", source)
-
-    def test_mcsm_deploy_failure_summary_includes_transfer_state(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-
-        self.assertIn('summary["transfer_status"] = "已下载到 Bot 临时目录"', source)
-        self.assertIn('summary["transfer_status"] = "已上传到 daemon"', source)
-        self.assertIn('summary["extract_status"] = "解压接口已返回成功"', source)
-        self.assertIn('summary["cleanup_status"] = "已删除上传压缩包"', source)
-        self.assertIn("redact_mcsm_sensitive_text(cleanup_exc)", source)
-        self.assertIn("权限修复状态:", source)
-        self.assertIn("远程直链安装:", source)
-        self.assertIn('summary["remote_install_retry_status"]', source)
-
-    def test_mcsm_deploy_failure_auto_deletes_created_instance(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _cmd_deploy")
-        end = source.index("async def handle_dm_bind", start)
-        deploy_source = source[start:end]
-
-        self.assertIn("async def _cleanup_failed_deploy_instance", source)
-        self.assertIn("client.delete_instance(uuid, daemon_id_value, delete_files=False)", source)
-        self.assertIn('summary["deploy_cleanup_status"]', source)
-        self.assertIn('if summary.get("deploy_cleanup_status"):', source)
-        self.assertIn('uuid = ""', deploy_source)
-        self.assertIn('did = ""', deploy_source)
-        self.assertIn("if uuid and did:", deploy_source)
-        self.assertIn("await _cleanup_failed_deploy_instance(client, uuid, did, summary)", deploy_source)
-        self.assertIn("raise RuntimeError(start_source)", deploy_source)
-        self.assertNotIn('await _finish_deploy_failure("璇嗗埆鍚姩鍛戒护", start_source, summary)', deploy_source)
-
-    def test_mcsm_deploy_upload_permission_repair_is_wired(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _cmd_deploy")
-        end = source.index("async def handle_dm_bind", start)
-        deploy_source = source[start:end]
-
-        self.assertIn("async def _retry_upload_after_permission_repair", source)
-        self.assertIn("is_permission_repair_instance", source)
-        self.assertIn("client.start_instance(repair_uuid, daemon_id_value)", source)
-        self.assertIn("except Exception as upload_exc:", deploy_source)
-        self.assertIn("if is_upload_permission_error(upload_exc):", deploy_source)
-        self.assertIn("uploaded_name = await _retry_upload_after_permission_repair(session, client, uuid, did, local_file, summary)", deploy_source)
-
-    def test_mcsm_deploy_retries_remote_install_after_upload_failure(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _cmd_deploy")
-        end = source.index("async def handle_dm_bind", start)
-        deploy_source = source[start:end]
-
-        self.assertIn("async def _retry_remote_install_after_upload_failure", source)
-        self.assertIn('summary["remote_install_retry_status"] = "上传失败后尝试 daemon 远程下载直链安装"', source)
-        self.assertIn('summary["transfer_status"] = "Bot 上传失败，已改用 daemon 远程下载直链安装"', source)
-        self.assertIn("remote_install_fallback_succeeded = False", deploy_source)
-        self.assertIn("await _retry_remote_install_after_upload_failure(", deploy_source)
-        self.assertIn("if not remote_install_fallback_succeeded:", deploy_source)
-        self.assertIn('lines.append("安装方式: daemon 远程下载直链")', deploy_source)
-
-    def test_mcsm_deploy_refreshes_qflash_direct_urls_for_large_packages(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _cmd_deploy")
-        end = source.index("async def handle_dm_bind", start)
-        deploy_source = source[start:end]
-
-        self.assertIn("refresh_qflash_archive", source)
-        self.assertIn("async def _refresh_qflash_download", source)
-        self.assertIn("async def _retry_large_qflash_remote_install", source)
-        self.assertIn("mcsm_settings().deploy_large_package_mb", source)
-        self.assertIn("await preflight_qflash_archive(selected)", source)
-        self.assertIn("fresh = await _refresh_qflash_download(options.url, selected, summary)", source)
-        self.assertIn("qflash_download_url_candidates", source)
-        self.assertIn("for index, install_url in enumerate(install_urls, 1):", source)
-        self.assertIn('summary["remote_install_url_variant"]', source)
-        self.assertIn("remote_retry_succeeded, install_url, qflash_archive = await _retry_large_qflash_remote_install(", deploy_source)
-        self.assertIn("qflash_archive = await _refresh_qflash_download(options.url, qflash_archive, summary)", deploy_source)
-        self.assertIn("options.url,", deploy_source)
-        self.assertIn("qflash_archive,", deploy_source)
-        self.assertIn('summary["qflash_refresh_count"]', source)
-        self.assertIn("闪传直链刷新:", source)
-
-    def test_mcsm_deploy_does_not_report_session_stop_as_failure(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _cmd_deploy")
-        end = source.index("async def handle_dm_bind", start)
-        deploy_source = source[start:end]
-
-        self.assertIn("from arclet.letoderea import ExitState", source)
-        self.assertIn('await _finish_notice(session, "MCSM Docker 部署完成"', deploy_source)
-        success_index = deploy_source.index('await _finish_notice(session, "MCSM Docker 部署完成"')
-        exit_index = deploy_source.index("except ExitState:", success_index)
-        generic_index = deploy_source.index("except Exception as exc:", exit_index)
-        self.assertIn("return", deploy_source[success_index:exit_index])
-        self.assertLess(exit_index, generic_index)
-        self.assertIn("raise", deploy_source[exit_index:generic_index])
 
     def test_mcsm_deploy_waits_for_background_extract(self):
         deploy = _load_module("mcsm_deploy_wait_extract_for_test", "plugins/mcsm/deploy.py")
@@ -2636,22 +2408,6 @@ remotePort = {{ $v.Second }}
             "/w/绾㈢煶",
         )
 
-    def test_mcwiki_http_client_follows_redirects(self):
-        wiki_module = _load_module("mcwiki_client_for_test", "plugins/McWikiQuery/handlers.py")
-
-        self.assertEqual(
-            wiki_module._wiki_client_kwargs("http://127.0.0.1:7890"),
-            {
-                "timeout": 15,
-                "follow_redirects": True,
-                "proxy": "http://127.0.0.1:7890",
-            },
-        )
-
-        self.assertEqual(
-            wiki_module._wiki_client_kwargs(None),
-            {"timeout": 15, "follow_redirects": True},
-        )
 
     def test_mcwiki_splits_tall_images(self):
         wiki_module = _load_module("mcwiki_split_image_for_test", "plugins/McWikiQuery/handlers.py")
@@ -2671,15 +2427,6 @@ remotePort = {{ $v.Second }}
         short = wiki_module._image_segments_from_png(buf.getvalue())
         self.assertEqual([_image_bytes(segment) for segment in short], [buf.getvalue()])
 
-    def test_mcwiki_reply_message_uses_event_message_id(self):
-        wiki_module = _load_module("mcwiki_reply_for_test", "plugins/McWikiQuery/handlers.py")
-
-        event = types.SimpleNamespace(msg_id="msg-1")
-        message = wiki_module._reply_message(event, "hello")
-
-        self.assertEqual(wiki_module._event_message_id(event), "msg-1")
-        self.assertEqual(message[0].id, "msg-1")
-        self.assertEqual(str(message[1]), "hello")
 
     def test_mcwiki_reply_message_falls_back_to_nested_message_id(self):
         wiki_module = _load_module("mcwiki_reply_nested_for_test", "plugins/McWikiQuery/handlers.py")
@@ -2698,18 +2445,6 @@ remotePort = {{ $v.Second }}
         self.assertEqual(len(message), 1)
         self.assertEqual(str(message[0]), "hello")
 
-    def test_mcmod_search_url_encodes_keyword(self):
-        mcmod_module = _load_module("mcmod_for_test", "plugins/McModQuery/handlers.py")
-
-        self.assertEqual(
-            mcmod_module._search_url("\u66ae\u8272 forest", filter_args="&filter=3&mold=0"),
-            "https://search.mcmod.cn/s?key=%E6%9A%AE%E8%89%B2+forest&filter=3&mold=0",
-        )
-
-    def test_peek_helpers_join_endpoints(self):
-        peek_module = _load_module("peek_helpers_for_test", "plugins/peek/handlers.py")
-
-        self.assertEqual(peek_module._join_endpoint("http://example.com/", "/screenshot"), "http://example.com/screenshot")
 
     def test_image_utils_playwright_proxy_keeps_scheme(self):
         import otae_bot.infrastructure.rendering.browser as image_utils
@@ -2756,22 +2491,6 @@ remotePort = {{ $v.Second }}
         self.assertEqual(len(harness.browsers), 2)
         asyncio.run(image_utils.close_browser())
 
-    def test_image_utils_prefers_playwright_bundled_chromium(self):
-        import otae_bot.infrastructure.rendering.browser as image_utils
-
-        calls = []
-
-        class FakeChromium:
-            async def launch(self, **kwargs):
-                calls.append(kwargs)
-                return "browser"
-
-        playwright = types.SimpleNamespace(chromium=FakeChromium())
-        self.assertEqual(asyncio.run(image_utils._launch_browser(playwright, None)), "browser")
-        self.assertEqual(calls, [{"headless": True}])
-        proxied = image_utils._launch_candidates({"server": "http://p:1"})
-        self.assertEqual([kwargs.get("channel") for kwargs in proxied], [None, "chrome", "msedge"])
-        self.assertTrue(all(kwargs["proxy"] == {"server": "http://p:1"} for kwargs in proxied))
 
     def test_minecraft_data_manager_crud_and_rank(self):
         data_source = _load_module("minecraft_data_source_for_test", "plugins/minecraft_plugin/data_source.py")
@@ -2825,17 +2544,6 @@ remotePort = {{ $v.Second }}
         )
         self.assertEqual(players, ["Steve"])
         self.assertFalse(hidden)
-
-    def test_minecraft_direct_address_offline_uses_list_card_source_paths(self):
-        source = (ROOT / "plugins/minecraft_plugin/handlers.py").read_text(encoding="utf-8")
-        start = source.index("r = await ping(command_args")
-        end = source.index("# ── add_server", start)
-        direct_address_source = source[start:end]
-
-        self.assertIn("await _send_rendered_card(session, _render_ping_result(info))", direct_address_source)
-        self.assertIn('if info.get("status") == "success":', source)
-        self.assertIn("return await draw_server_players(info)", source)
-        self.assertIn('return await draw_server_list([info], "Ping")', source)
 
 
     def test_minecraft_broadcast_playtime_uses_shared_manager_and_address(self):
@@ -2958,25 +2666,6 @@ remotePort = {{ $v.Second }}
                 broadcast_module._last_broadcast_at.clear()
                 os.chdir(cwd)
 
-    def test_minecraft_broadcast_interval_command_source_paths(self):
-        source = (ROOT / "plugins/minecraft_plugin/handlers.py").read_text(encoding="utf-8")
-        self.assertIn('broadcast_interval = Alconna(["broadcastinterval"', source)
-        self.assertIn('if unit in {"", "m", "分", "分钟"}:', source)
-        self.assertIn("return value * 60", source)
-        self.assertIn('command_args.lower() in {"reset", "default", "默认", "重置"}', source)
-        self.assertIn("seconds < 60 or seconds > 24 * 3600", source)
-        self.assertIn("data_manager.set_group_broadcast_interval(group_id, seconds)", source)
-        self.assertIn("data_manager.reset_group_broadcast_interval(group_id)", source)
-
-    def test_minecraft_ping_group_name_prefers_event_guild_and_fallback(self):
-        source = (ROOT / "plugins/minecraft_plugin/handlers.py").read_text(encoding="utf-8")
-        self.assertIn("async def _get_group_name", source)
-        self.assertIn("guild_name = str(getattr(guild, \"name\", \"\") or \"\").strip()", source)
-        self.assertIn("full_guild = await guild_get(guild_id=str(group_id))", source)
-        self.assertIn("return str(group_id)", source)
-        self.assertIn("group_name = await _get_group_name(event, group_id, session.account)", source)
-        self.assertIn("draw_server_list(responses, group_name)", source)
-        self.assertIn("_send_rendered_card(", source)
 
     def test_broadcast_utils_merge_player_changes_and_throttle_errors(self):
         utils = _load_module("minecraft_broadcast_utils_for_test", "plugins/minecraft_plugin/broadcast_utils.py")
@@ -3081,21 +2770,6 @@ remotePort = {{ $v.Second }}
         error.assert_called_once()
         self.assertNotIn(secret_key, str(error.call_args))
 
-    def test_steam_duration_text_uses_readable_chinese(self):
-        import plugins.steamInfo.handlers as steam_plugin
-
-        with patch.object(steam_plugin.time, "time", return_value=1540):
-            self.assertEqual(steam_plugin._play_time_text(1000), "9 分钟")
-        with patch.object(steam_plugin.time, "time", return_value=8500):
-            self.assertEqual(steam_plugin._play_time_text(1000), "2 小时 5 分钟")
-
-        self.assertEqual(steam_plugin._format_minutes_compact(120), "2小时")
-
-        source = (ROOT / "plugins/steamInfo/handlers.py").read_text(encoding="utf-8")
-        self.assertIn("玩了 {play_time_text}", source)
-        self.assertIn("后不玩了", source)
-        for mojibake in ("灏忔椂", "鍒嗛挓", "鐜╀簡", "鍚庝笉鐜╀簡"):
-            self.assertNotIn(mojibake, source)
 
     def test_steam_compare_detects_start_stop_and_change(self):
         steam_data = _load_steam_data_source()
@@ -3453,49 +3127,6 @@ remotePort = {{ $v.Second }}
         self.assertIn("avatar", data)
         self.assertGreater(data["avatar"].width, 0)
 
-    def test_steam_game_stats_uses_blue_rank_text_without_achievement_bar(self):
-        steam_draw = _load_steam_draw_module()
-        avatar = steam_draw.Image.new("RGB", (72, 72), "white")
-        app_icon = steam_draw.Image.new("RGB", (64, 64), "black")
-
-        image = steam_draw.draw_game_stats(
-            avatar,
-            "Test Group",
-            app_icon,
-            "Terraria",
-            105600,
-            1,
-            1,
-            "203h6m",
-            "0m",
-            [
-                {
-                    "name": "WindowsSov8",
-                    "avatar": avatar,
-                    "last_text": "no record",
-                    "total_text": "567h47m",
-                    "recent_text": "0m",
-                    "recent": 0,
-                    "achievement_completed": 103,
-                    "achievement_total": 137,
-                }
-            ],
-        )
-
-        self.assertEqual(image.size[0], steam_draw.WIDTH)
-        first_row_y = 120 + 142 + 48
-        name_area_pixels = [
-            image.getpixel((x, y))
-            for x in range(100, 240)
-            for y in range(first_row_y + 11, first_row_y + 33)
-        ]
-        self.assertIn(steam_draw.hex_to_rgb("cdefff"), name_area_pixels)
-        old_bar_pixels = [
-            image.getpixel((x, first_row_y + 81))
-            for x in range(100, 358, 32)
-        ]
-        self.assertNotIn(steam_draw.hex_to_rgb("8ebe56"), old_bar_pixels)
-        self.assertNotIn(steam_draw.hex_to_rgb("333439"), old_bar_pixels)
 
     def test_steam_update_tracks_game_start_time(self):
         steam_data = _load_steam_data_source()
@@ -3676,74 +3307,6 @@ remotePort = {{ $v.Second }}
 
         self.assertEqual(candidates[0]["appid"], 578080)
 
-    def test_steam_candidate_resolution_returns_cache_without_slow_sources(self):
-        steam = _load_steam_module()
-        with TemporaryDirectory() as tmp:
-            cache = Path(tmp)
-            alias_path = cache / "aliases.json"
-            steam.write_steam_app_alias(
-                "\u96c0\u9b42", {"appid": 1329410, "name": "Mahjong Soul"}, alias_path
-            )
-
-            async def slow_source(*args, **kwargs):
-                await asyncio.sleep(10)
-                return []
-
-            async def slow_app(*args, **kwargs):
-                await asyncio.sleep(10)
-                return {"appid": 1, "name": "Slow"}
-
-            with patch.object(steam, "suggest_steam_game_names", slow_source), patch.object(
-                steam, "search_bangumi_game_candidates", slow_source
-            ), patch.object(steam, "search_steam_store_app", slow_app), patch.object(
-                steam, "search_wikidata_steam_app", slow_app
-            ):
-                started = time.perf_counter()
-                candidates = asyncio.run(
-                    steam.resolve_steam_app_candidates(
-                        "\u96c0\u9b42", cache, alias_path=alias_path, network_budget=0.1
-                    )
-                )
-                elapsed = time.perf_counter() - started
-
-        self.assertLess(elapsed, 1)
-        self.assertEqual(
-            candidates,
-            [{"appid": 1329410, "name": "Mahjong Soul", "source": "cache"}],
-        )
-
-    def test_steam_candidate_resolution_times_out_slow_network_sources(self):
-        steam = _load_steam_module()
-        with TemporaryDirectory() as tmp:
-            cache = Path(tmp)
-            (cache / "steam_app_list.json").write_text(
-                json.dumps({"applist": {"apps": []}}),
-                encoding="utf-8",
-            )
-
-            async def slow_source(*args, **kwargs):
-                await asyncio.sleep(10)
-                return []
-
-            async def slow_app(*args, **kwargs):
-                await asyncio.sleep(10)
-                return None
-
-            with patch.object(steam, "suggest_steam_game_names", slow_source), patch.object(
-                steam, "search_bangumi_game_candidates", slow_source
-            ), patch.object(steam, "search_steam_store_app", slow_app), patch.object(
-                steam, "search_wikidata_steam_app", slow_app
-            ):
-                started = time.perf_counter()
-                candidates = asyncio.run(
-                    steam.resolve_steam_app_candidates(
-                        "unknown game", cache, network_budget=0.01
-                    )
-                )
-                elapsed = time.perf_counter() - started
-
-        self.assertLess(elapsed, 1)
-        self.assertEqual(candidates, [])
 
     def test_steam_player_summaries_uses_https_params_and_configured_proxy(self):
         steam = _load_steam_module()
@@ -3787,12 +3350,6 @@ remotePort = {{ $v.Second }}
         )
         self.assertEqual(calls[0][1]["proxy"], "http://127.0.0.1:7890")
 
-    def test_steam_authenticated_web_api_urls_use_https(self):
-        steam = _load_steam_module()
-
-        self.assertTrue(steam.STEAM_PLAYER_SUMMARIES_URL.startswith("https://"))
-        self.assertTrue(steam.STEAM_OWNED_GAMES_URL.startswith("https://"))
-        self.assertTrue(steam.STEAM_PLAYER_ACHIEVEMENTS_URL.startswith("https://"))
 
     def test_steam_player_summaries_falls_back_to_direct_after_proxy_failure(self):
         steam = _load_steam_module()

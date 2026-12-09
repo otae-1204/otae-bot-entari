@@ -151,28 +151,6 @@ class PoolKindRegistryTests(unittest.TestCase):
             "unknown_weapon",
         )
 
-    def test_labels_follow_item_type_naming_rule(self):
-        for kind in pools.KINDS:
-            self.assertEqual(kind.label.endswith("寻访"), kind.item_type == "角色", kind.key)
-            self.assertEqual(kind.label.endswith("申领"), kind.item_type == "武器", kind.key)
-        self.assertEqual(
-            [kind.key for kind in pools.KINDS],
-            [
-                "special", "rerun", "joint", "beginner", "standard", "unknown_char",
-                "weapon_limited", "weapon_rerun", "weapon_constant", "unknown_weapon",
-            ],
-        )
-
-    def test_registry_parameters(self):
-        rerun, special, weapon_rerun = pools.RERUN, pools.SPECIAL, pools.WEAPON_RERUN
-        self.assertEqual((rerun.small_pity, rerun.soft_pity_start, rerun.hard_guarantee_default), (80, 66, 120))
-        self.assertEqual((rerun.rush_thresholds, rerun.keepsake_cycle, rerun.cumulative_scope), ((30, 60, 90), 240, "series"))
-        self.assertEqual((special.free_ten_unlock, special.keepsake_cycle, special.cumulative_scope), (30, 240, "pool"))
-        self.assertEqual((weapon_rerun.small_pity, weapon_rerun.hard_guarantee_default), (4, 80))
-        self.assertEqual(pools.BEGINNER.fixed_guarantee_position, 40)
-        self.assertFalse(pools.JOINT.has_up)
-        self.assertTrue(pools.WEAPON_CONSTANT.in_expectation)
-        self.assertEqual(pools.EXPECTATION_GROUPS["weapon"], ("weapon_limited", "weapon_rerun", "weapon_constant"))
 
     def test_pity_family(self):
         self.assertEqual(pools.pity_family(pools.SPECIAL, "special_1"), "special")

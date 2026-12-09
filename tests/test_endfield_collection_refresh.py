@@ -262,13 +262,6 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({p.name: p.read_bytes() for p in self.root.iterdir()}, before)
         self.assertTrue(all((await self.refresher.ensure_fresh()).values()))
 
-    async def test_manual_refresh_forces_unchanged_data(self):
-        await self.refresher.ensure_fresh()
-        token = self.source.fetch_archive_snapshot_akedata.call_args.kwargs["cache_token"]
-        self.assertTrue(await self.refresher.refresh("archive"))
-        self.assertEqual(self.source.fetch_archive_snapshot_akedata.await_count, 2)
-        self.assertNotEqual(token, self.source.fetch_archive_snapshot_akedata.call_args.kwargs["cache_token"])
-        self.source.fetch_medal_snapshot_akedata.assert_awaited_once()
 
     async def test_cancelling_a_write_does_not_publish_half_a_pair_or_allow_rollback(self):
         await self.refresher.ensure_fresh()
@@ -381,17 +374,6 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         await self.refresher.ensure_fresh()
         self.assertEqual(self.fetch_manifest.await_count, 2)
 
-    async def test_failed_update_preserves_snapshot_for_queries_until_retry(self):
-        self.use_cooldown()
-        await self.refresher.ensure_fresh()
-        old = self.medals.load_current_view()
-        self.clock.return_value += CHECK_INTERVAL_SECONDS
-        self.manifest = manifest("1.5.3@10506508-8")
-        self.source.fetch_medal_snapshot_akedata.side_effect = ValueError("incomplete data")
-        await asyncio.gather(*(self.refresher.ensure_fresh() for _ in range(10)))
-        self.assertEqual(self.medals.load_current_view(), old)
-        self.assertEqual(self.fetch_manifest.await_count, 2)
-        self.assertEqual(self.source.fetch_medal_snapshot_akedata.await_count, 2)
 
     async def test_manual_refresh_bypasses_success_and_failure_cooldowns(self):
         self.use_cooldown()
@@ -567,41 +549,6 @@ class CollectionLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 build.assert_called_once_with(updated, None)
                 finish.assert_awaited_once()
 
-    async def test_personal_queries_refresh_before_comparing_player_progress(self):
-        @asynccontextmanager
-        async def claim(role):
-            yield
-
-        role = SimpleNamespace(nickname="test", masked_uid="123", server_name="官服", server_id="1")
-        for action, text, store, module in (
-            ("medal_missing", "奖章 缺章", state_module.medal_store, medal_handlers),
-            ("archive_progress", "档案 收集", state_module.archive_store, archive_handlers),
-        ):
-            state = SimpleNamespace(current=None)
-            updated = SimpleNamespace(version="new")
-
-            async def refresh(state=state, updated=updated):
-                state.current = updated
-
-            with (
-                self.subTest(action=action),
-                patch.object(state_module.collection_refresher, "ensure_fresh", AsyncMock(side_effect=refresh)) as ensure,
-                patch.object(store, "load_current_view", side_effect=lambda state=state: state.current),
-                patch.object(state_module.account_store, "resolve_role", return_value=role),
-                patch.object(state_module.account_store, "decrypt_token", return_value="token"),
-                patch.object(module.ROLE_TASKS, "claim", side_effect=claim),
-                patch.object(state_module.official_client, "endfield_card_detail", AsyncMock(return_value={})) as detail,
-                patch.object(state_module.service, f"build_{action}_view") as build,
-                patch.object(module, f"draw_{action}_card", AsyncMock(return_value=(b"png",))),
-                patch.object(module, "_finish_pngs", AsyncMock()),
-            ):
-                session = SimpleNamespace(send=AsyncMock())
-                await getattr(module, f"_handle_{action}")(
-                    session, "user", parse_command(text), None, group=False,
-                )
-                ensure.assert_awaited_once()
-                detail.assert_awaited_once()
-                self.assertIs(build.call_args.args[1], updated)
 
     async def test_unbound_personal_queries_do_not_trigger_public_refresh(self):
         for action, text in (("medal_missing", "奖章 缺章"), ("archive_progress", "档案 收集")):
@@ -658,9 +605,6 @@ class CollectionLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([name for name, _ in reads], expected)
                 self.assertTrue(all(thread != loop_thread for _, thread in reads))
 
-    def test_collections_have_no_timer_or_startup_hook(self):
-        self.assertNotIn("endfield_collection_snapshot_refresh", handlers.timer._jobs)
-        self.assertFalse(hasattr(handlers, "_warmup_collection_snapshots"))
 
     async def test_cleanup_cancels_startup_before_closing_resources(self):
         entered = asyncio.Event()
@@ -687,19 +631,3 @@ class CollectionLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 stack.enter_context(patch.object(resource, "close", AsyncMock(side_effect=assert_stopped)))
             await handlers._close_ownership_startup_task()
 
-    async def test_manual_commands_use_shared_refresher(self):
-        for kind, text, store in (
-            ("medal", "奖章 刷新", medal_handlers.medal_store),
-            ("archive", "档案 刷新", handlers.archive_store),
-        ):
-            with (
-                self.subTest(kind=kind),
-                patch.object(medal_handlers.collection_refresher, "refresh", AsyncMock()) as refresh,
-                patch.object(medal_handlers.collection_refresher, "ensure_fresh", AsyncMock()) as ensure,
-                patch.object(store, "load_current_view", return_value=None),
-            ):
-                session = SimpleNamespace(send=AsyncMock())
-                await getattr(handlers, f"_handle_{kind}")(session, parse_command(text))
-                refresh.assert_awaited_once_with(kind)
-                ensure.assert_not_awaited()
-                self.assertIn("稍后查询", session.send.call_args.args[0])

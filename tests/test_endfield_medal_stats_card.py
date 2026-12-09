@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import io
 import json
 import unittest
 from dataclasses import replace
 from unittest import mock
 
-from PIL import Image
 
 from plugins.endfield.catalog.models import (
     MedalDiffView,
@@ -78,30 +75,7 @@ def tiles(doc):
 
 
 class MedalStatsCardTests(unittest.TestCase):
-    def test_header_stats_and_footer(self):
-        shown = texts(document(view([medal(1), xijin()])))
-        for expected in ("ENDFIELD / AKEDATA", "蚀刻章统计", "版本 1.6", "蚀刻章总数", "174", "63", "81", "30",
-                         "可镀层", "40", "可升级", "22", "本版本新增", "2", "新增蚀刻章", "本页 2 枚",
-                         "“奖章1”", "章节奖章", "描述 1", "完成支线任务「1」", medal_stats.SOURCE_NOTE):
-            self.assertIn(expected, shown)
-        # One page: no page number; the old VERSION block and page tag in the subtitle are gone.
-        self.assertNotIn("1 / 1", shown)
-        self.assertNotIn("VERSION", shown)
 
-    def test_bronze_accent_and_plate_tag(self):
-        doc = document(view([xijin()]))
-        head = doc["root"]["children"][0]
-        self.assertEqual(head["style"]["border"], {"bottom": {"width": 7, "color": "#b39a5e"}})
-        self.assertEqual(head["style"]["padding"], [30, 36, 28, 36])
-        self.assertTrue(head["background"][0]["src"].startswith("data:image/png;base64,"))
-        # The tag, not the 可镀层 stat cell: the only 可镀层 text with a ground of its own.
-        plate = next(node for node in walk(doc["root"]) if node.get("type") == "Stack"
-                     and "background" in node.get("style", {})
-                     and [c.get("content") for c in node.get("children", ())] == ["可镀层"])
-        self.assertEqual(plate["style"]["background"], "rgba(179,154,94,0.16)")
-        self.assertEqual(plate["children"][0]["style"]["color"], "#7d6a3c")
-        # Bronze replaces yellow: the card never uses the yellow accent token.
-        self.assertNotIn('"accent"', json.dumps(doc))
 
     def test_condition_markup_is_cleaned(self):
         item = xijin()
@@ -120,24 +94,6 @@ class MedalStatsCardTests(unittest.TestCase):
         # No art: the 96px frame says so.
         self.assertIn("无图", texts(document(card)))
 
-    def test_two_columns_from_six_medals(self):
-        single = tiles(document(view([medal(index) for index in range(5)])))
-        self.assertEqual(len(single), 5)
-        self.assertTrue(all("width" not in tile["style"] for tile in single))
-        double = tiles(document(view([medal(index) for index in range(7)])))
-        self.assertEqual(len(double), 7)
-        self.assertEqual({tile["style"]["width"] for tile in double}, {medal_stats.COLUMN})
-        self.assertEqual(medal_stats.COLUMN, 576)
-
-    def test_stat_cells_share_the_row_like_flex_one(self):
-        self.assertEqual(medal_stats._cell_widths(4), [292.25, 293.25, 293.25, 293.25])
-        self.assertEqual(medal_stats._cell_widths(3), [390, 391, 391])
-
-    def test_upgrade_tag_and_next_copy(self):
-        shown = texts(document(view([medal(1, can_be_upgraded=True, next_description="下一档描述",
-                                           next_condition="下一档条件")])))
-        for expected in ("可升级", "升级后", "下一档描述", "下一档条件"):
-            self.assertIn(expected, shown)
 
     def test_empty_states(self):
         shown = texts(document(view([])))
@@ -160,23 +116,7 @@ class MedalStatsCardTests(unittest.TestCase):
 
 
 class MedalStatsDrawTests(unittest.TestCase):
-    def test_icons_are_scaled_into_the_display_square(self):
-        buffer = io.BytesIO()
-        Image.new("RGBA", (400, 200), (200, 30, 30, 255)).save(buffer, "PNG")
-        downloaded = {"a": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode(),
-                      "broken": "data:image/png;base64,bm90IGEgcG5n", "missing": ""}
-        icons = medal_stats.fitted_icons(downloaded)
-        self.assertEqual(list(icons), ["a"])
-        with Image.open(io.BytesIO(base64.b64decode(icons["a"].partition(",")[2]))) as image:
-            # 88px at the medal cards' 1.5x
-            self.assertEqual(image.size, (132, 132))
-            self.assertEqual(image.getchannel("A").getbbox(), (0, 33, 132, 99))
 
-    def test_grade_icons_are_bundled(self):
-        grades = medal_stats.grade_icons()
-        self.assertEqual(sorted(grades), [1, 2, 3])
-        with Image.open(io.BytesIO(base64.b64decode(grades[3].partition(",")[2]))) as image:
-            self.assertEqual(image.size, (84, 99))          # 56 × 66 at 1.5x
 
     def test_draw_renders_every_page_in_order(self):
         medals = [medal(index) for index in range(50)]

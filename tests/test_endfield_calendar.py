@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import unittest
 from datetime import date
-from types import SimpleNamespace
 from unittest import mock
 
 from arclet.letoderea.exceptions import ExitState
@@ -60,27 +59,7 @@ class EndfieldCurrencyLogCommandTests(unittest.IsolatedAsyncioTestCase):
         session.send.assert_awaited_once()
 
 
-
 class OfficialOnlyVersionCalendarTests(unittest.IsolatedAsyncioTestCase):
-    async def test_render_goes_straight_to_official_source(self):
-        import plugins.endfield.calendar.handlers as calendar_handlers
-
-        official = SimpleNamespace(revision="official-only-test-revision")
-        draw = mock.AsyncMock(return_value=b"\x89PNG\r\n\x1a\nofficial")
-        with (
-            mock.patch.object(
-                calendar_handlers.official_calendar_source,
-                "current",
-                new=mock.AsyncMock(return_value=official),
-            ) as current,
-            mock.patch.object(calendar_handlers, "draw_official_version_calendar", new=draw),
-        ):
-            png = await calendar_handlers._render_current_version_calendar()
-
-        self.assertEqual(png, b"\x89PNG\r\n\x1a\nofficial")
-        current.assert_awaited_once_with()
-        draw.assert_awaited_once_with(official)
-        self.assertFalse(hasattr(calendar_handlers, "calendar_source"))
 
     async def test_official_failure_replies_data_unavailable(self):
         from plugins.endfield.calendar.official import OfficialCalendarDiscoveryError

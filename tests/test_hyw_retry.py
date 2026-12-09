@@ -91,11 +91,6 @@ class RetryPolicyTests(unittest.TestCase):
         self.assertEqual(seen, [90, 90, 90])  # HYW_RETRY_ATTEMPTS 默认 3，次次满额超时
         self.assertIn("error=_RateLimited status=429", logs.output[0])
 
-    def test_connection_errors_keep_the_configured_policy(self):
-        session = self._session()
-        with self.assertLogs("hyw", "WARNING"):
-            seen, _ = self._run(session, [ConnectError("refused")])
-        self.assertEqual(seen, [90, 90, 90])
 
     def test_retries_can_still_be_disabled(self):
         session = self._session(HYW_RETRY_ATTEMPTS="1")

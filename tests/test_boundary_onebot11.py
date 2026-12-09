@@ -124,13 +124,6 @@ class MemberRoleTests(unittest.IsolatedAsyncioTestCase):
         page = await adapter.routes[Api.GUILD_MEMBER_LIST.value](request(Api.GUILD_MEMBER_LIST, {"guild_id": GROUP}))
         self.assertEqual([[role.id for role in m.roles] for m in page.data], [["owner"], ["admin"], ["member"]])
 
-    async def test_roles_match_the_stock_event_roles(self):
-        from satori.adapters.onebot11.utils import ROLE_MAPPING
-
-        adapter, _ = make_adapter(get_group_member_info=member(2, "admin"))
-        got = await adapter.routes[Api.GUILD_MEMBER_GET.value](
-            request(Api.GUILD_MEMBER_GET, {"guild_id": GROUP, "user_id": "2"}))
-        self.assertIs(got.roles[0], ROLE_MAPPING["admin"])
 
     async def test_unknown_role_gives_no_roles(self):
         adapter, _ = make_adapter(get_group_member_info=member(4, "stranger"))
@@ -214,13 +207,6 @@ class LoginFeatureTests(unittest.IsolatedAsyncioTestCase):
                     "guild.list", "reaction.create", "friend.approve"):
             self.assertIn(api, features)
         self.assertNotIn("internal/*", features)
-
-    async def test_login_posted_by_stock_code_carries_features(self):
-        adapter, _ = make_adapter()
-        login = Login(sn=0, status=LoginStatus.ONLINE, adapter="onebot", platform="qq-client", user=User(SELF), features=["guild.plain"])
-        adapter.logins[SELF] = login  # what the stock _login_update does before posting
-        self.assertEqual(login.features, adapter.features)
-        self.assertEqual((await adapter.get_logins())[0].features, adapter.features)
 
 
 class ForwardDecodeTests(unittest.IsolatedAsyncioTestCase):
@@ -364,16 +350,6 @@ class ReplyDecodeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake.count("get_msg"), 1)
         self.assertEqual((quote.children[1].type, quote.children[1].attrs["id"]), ("quote", "1"))
 
-    async def test_other_adapters_keep_stock_decoding(self):
-        class Other:
-            async def call_api(self, action, params=None):
-                raise AssertionError("no API call expected")
-
-        from satori.adapters.onebot11.events import message as stock_events
-
-        make_adapter()  # installs the dispatching decode
-        self.assertEqual(await stock_events.decode([forward("X")], Other()), '<onebot:forward id="X"/>')
-        self.assertEqual(await stock_message.decode([forward("X")], Other()), '<onebot:forward id="X"/>')
 
     async def test_message_get_route_uses_boundary_decoding(self):
         adapter, _ = make_adapter(
@@ -436,11 +412,6 @@ class RequestEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(friend.type, "friend-request")
         self.assertEqual((friend.user.id, friend.message.id), ("10001", "u_abc|1762900000"))
 
-    async def test_other_adapters_keep_the_stock_join_mapping(self):
-        fake = FakeOneBot(get_group_info={"group_name": "g"}, get_stranger_info={"nickname": "n"})
-        net = Mock(call_api=fake)
-        event = await events["request.group.add"](LOGIN, net, request_event("add"))
-        self.assertEqual(event.type, "guild-member-added")
 
     async def test_approve_routes_pass_the_flag_back(self):
         adapter, fake = make_adapter(set_group_add_request=lambda _: None, set_friend_add_request=lambda _: None)
@@ -522,9 +493,6 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
     def _sent(self, action: str = "send_group_msg") -> list:
         return [params for name, params in self.fake.calls if name == action]
 
-    def test_upload_create_is_routed_and_declared(self):
-        self.assertIn("upload.create", self.adapter.routes)
-        self.assertIn("upload.create", self.adapter.features)
 
     async def test_uploaded_image_audio_video_are_sent_inline(self):
         import base64

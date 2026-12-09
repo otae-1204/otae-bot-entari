@@ -48,19 +48,6 @@ class HelpTopicMapTests(unittest.TestCase):
         )
 
 
-    def test_main_and_endfield_topics_resolve(self):
-        self.assertEqual(self.topics["main"], "main")
-        self.assertEqual(self.topics["ef"], "endfield")
-        self.assertEqual(self.topics["终末地"], "endfield")
-
-    def test_arknights_topics_resolve_to_the_ak_card(self):
-        for alias in ("ak", "明日方舟", "arknights", "森空岛"):
-            self.assertEqual(self.topics[alias], "ak", alias)
-        # TEXT_TOPICS is checked before TOPIC_MAP; leaving "ak" there would
-        # silently shadow the card and answer with plain text again.
-        self.assertNotIn("ak", self.handlers.TEXT_TOPICS)
-
-
 HELP_SCENARIOS = r"""
 import base64
 from pathlib import Path

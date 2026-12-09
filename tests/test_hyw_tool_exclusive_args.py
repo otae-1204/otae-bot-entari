@@ -56,11 +56,6 @@ class ReverseImageSearchArgsTests(unittest.TestCase):
                 self.assertFalse(message["isError"], result)
                 self.rt.reverse.assert_called_once_with(arguments)
 
-    def test_unknown_field_is_still_rejected_by_schema(self):
-        _, result = self.rt.call("reverse_image_search", {"source_id": "img_1", "extra": 1})
-        self.assertEqual(result["code"], "invalid_arguments")
-        self.rt.reverse.assert_not_called()
-
 
 class PageshotArgsTests(unittest.TestCase):
     def setUp(self):

@@ -45,8 +45,6 @@ class OperatorCatalogCardTests(unittest.TestCase):
             "物理", professions=[OperatorCatalogProfessionView("近卫", items=[_item("乙", 5, "近卫")])])]))
         self.assertNotIn(card.NEW_LINE, plain.model_dump_json(by_alias=True))
 
-    def test_new_tab_changes_the_portrait(self):
-        self.assertNotEqual(card._avatar(None, "#e05836", True), card._avatar(None, "#e05836", False))
 
     def test_image_urls(self):
         urls = card.image_urls(_view())

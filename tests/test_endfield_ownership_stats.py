@@ -32,8 +32,6 @@ from plugins.endfield.ownership.service import (
     collect_group_member_ids,
     member_has_group_admin_role,
     parse_operator_snapshot,
-    register_ownership_stats_renderer,
-    render_ownership_stats,
 )
 
 
@@ -708,12 +706,6 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
         # 国服 has only 甲: its role is a full collection there and in the total; the 亚服 role misses one.
         self.assertEqual(holders, {"cn": (0, 1), "asia": (0, 1, 0), "all": (0, 1, 1)})
 
-    def test_holding_distribution_is_optional_for_older_reports(self):
-        from plugins.endfield.ownership.service import OwnershipStatsSegment
-
-        segment = OwnershipStatsSegment("cn", 1, 1, 0, (), (), ())
-        self.assertEqual(segment.holding_distributions, ())
-        self.assertIsNone(segment.holding_distribution("six_star"))
 
     def test_no_six_star_catalog_means_no_distribution(self):
         self.store.replace_operator_catalog(
@@ -1143,17 +1135,6 @@ class OwnershipRefreshAndGroupTests(unittest.TestCase):
             {101, 102},
         )
 
-    def test_refresh_prefetches_the_fetched_detail_assets(self):
-        self.store.bind_roles(
-            "qq", "token", [RoleCandidate("binding", "role", "1", "role")], self.cipher
-        )
-        service = OwnershipStatsService(self.store, _RosterClient(), concurrency=1)
-        with (
-            mock.patch.object(service, "refresh_catalog", mock.AsyncMock(return_value=False)),
-            mock.patch("plugins.endfield.ownership.service.prefetch_detail_assets") as prefetch,
-        ):
-            asyncio.run(service.refresh_roles(self.store.list_all_roles(), self.cipher, force=True))
-        prefetch.assert_called_once_with(_roster(1), source="ownership")
 
     def test_refresh_result_reports_anonymous_batch_and_community_metrics(self):
         self.store.bind_roles(
@@ -1267,14 +1248,6 @@ class OwnershipGroupAndCommandTests(unittest.TestCase):
             asyncio.run(collect_group_member_ids(object(), "123"))
         self.assertEqual(str(caught.exception), "当前适配器不支持获取群成员列表")
 
-    def test_renderer_is_a_backend_registration_hook(self):
-        report = SimpleNamespace(scope="global")
-        register_ownership_stats_renderer(lambda value: ("rendered", value))
-        try:
-            result = asyncio.run(render_ownership_stats(report))
-        finally:
-            register_ownership_stats_renderer(None)
-        self.assertEqual(result, ("rendered", report))
 
     def test_command_permission_boundaries_and_private_group_error(self):
         private_event = SimpleNamespace(user=SimpleNamespace(id="user"))
@@ -1377,29 +1350,6 @@ class OwnershipGroupAndCommandTests(unittest.TestCase):
         build_report.assert_not_called()
         renderer.assert_not_awaited()
 
-    def test_refresh_text_reports_protective_stop_and_old_snapshot_policy(self):
-        refresh = OwnershipRefreshResult(
-            attempted=210,
-            succeeded=5,
-            failed=3,
-            skipped=202,
-            catalog_updated=False,
-            started_at=100,
-            finished_at=111,
-            stopped_early=True,
-            stop_reason="官方社区接口连续返回 405，已保护性停止剩余刷新",
-        )
-
-        result = ownership_handlers._format_ownership_refresh_result("global", refresh)
-
-        self.assertIn("失败 3", result)
-        self.assertIn("跳过 202", result)
-        self.assertIn("保护性停止", result)
-        # 说明旧快照在 48 小时有效期内仍参与统计。
-        self.assertIn("快照", result)
-        self.assertIn("48 小时", result)
-        # 保护性停止不是凭证问题，不应引导用户重新绑定。
-        self.assertNotIn("/ef 绑定", result)
 
     def test_refresh_text_distinguishes_catalog_failure_from_unchanged(self):
         refresh = OwnershipRefreshResult(

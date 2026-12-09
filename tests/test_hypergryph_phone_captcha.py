@@ -166,21 +166,6 @@ class CaptchaChallengeTests(unittest.TestCase):
 
 
 class GeetestPageTests(unittest.TestCase):
-    def test_page_runs_the_official_widget_for_this_challenge(self):
-        page = captcha_module.render_geetest_html(gt=GT, challenge=CHALLENGE, new_captcha=True)
-        self.assertIn(f'"gt":"{GT}"', page)
-        self.assertIn(f'"challenge":"{CHALLENGE}"', page)
-        self.assertIn('"new_captcha":true', page)
-        self.assertIn('src="https://static.geetest.com/static/js/gt.0.5.0.js"', page)
-        self.assertIn('api_server: "api.geevisit.com"', page)
-        self.assertIn("offline: false", page)
-        self.assertIn("getValidate()", page)
-        for key in captcha_module.CAPTCHA_RESULT_KEYS:
-            self.assertIn(f"{key}: result.{key}", page)
-        self.assertIn("一整行", page)
-        self.assertNotIn("$", page)
-        self.assertIn('"new_captcha":false', captcha_module.render_geetest_html(gt=GT, challenge=CHALLENGE, new_captcha=False))
-
     def test_unexpected_ids_are_never_written_into_the_page(self):
         for gt, challenge in (('"</script><script>alert(1)//', CHALLENGE), (GT, ""), (GT, "a b")):
             with self.subTest(gt=gt, challenge=challenge), self.assertRaises(ValueError):

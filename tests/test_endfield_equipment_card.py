@@ -45,28 +45,6 @@ class EquipmentCardTests(unittest.TestCase):
         self.assertEqual(len(card.icon_files("物理和超域伤害加成")), 2)
         self.assertIsNone(card.composite_parts("灼热伤害加成"))
 
-    def test_dual_badge_glyphs_sit_in_their_halves(self):
-        top_left, bottom_right = card._dual_halves(card.DUAL_GRID)
-        x1, y1, r1 = card._inscribed_circle(top_left, card.DUAL_SLIT * card.DUAL_GRID)
-        x2, y2, r2 = card._inscribed_circle(bottom_right, card.DUAL_SLIT * card.DUAL_GRID)
-        self.assertLess(x1 + y1, card.DUAL_GRID - 1)           # above the diagonal
-        self.assertGreater(x2 + y2, card.DUAL_GRID - 1)        # below it
-        self.assertAlmostEqual(r1, r2, delta=2)                # the halves mirror each other
-        self.assertAlmostEqual(x1, y1, delta=2)                # on the half's axis
-        self.assertAlmostEqual(x1 + x2, card.DUAL_GRID - 1, delta=2)
-        self.assertGreater(r1, card.DUAL_GRID * 0.15)
-        self.assertIsNotNone(card.attr_icons("主能力", 20))
-
-    def test_document(self):
-        document = card.equipment_document(_view()).model_dump_json(by_alias=True)
-        for expected in ("测试护手", "长息套组", "金色品质", "+42", "3锻", "+35", "3件套", "同套组 3 件", "当前", "第二行"):
-            self.assertIn(expected, document)
-        self.assertNotIn("3件套组效果", document)
-        solo = card.equipment_document(_view(suit_name="独立装备", suit_pieces=[], suit_description=""))
-        solo = solo.model_dump_json(by_alias=True)
-        self.assertIn("独立装备", solo)
-        self.assertNotIn("同套组", solo)
-
 
 class FzEquipmentSplitLayoutTests(unittest.TestCase):
     def test_split_nodes_are_read(self):

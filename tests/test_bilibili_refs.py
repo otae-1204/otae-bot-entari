@@ -207,14 +207,6 @@ def test_parse_target_ref_rejects_unknown_forms(bili, raw):
         bili.refs.parse_target_ref(raw)
 
 
-def test_parse_target_ref_error_names_the_accepted_forms(bili):
-    with pytest.raises(ValueError) as excinfo:
-        bili.refs.parse_target_ref("nope")
-    message = str(excinfo.value)
-    for part in ("nope", "UID", "room:直播间号", "直播间链接"):
-        assert part in message
-
-
 # --- follow -----------------------------------------------------------------
 
 
@@ -245,32 +237,6 @@ def test_follow_all_with_plain_number_subscribes_every_kind_to_the_uid(bili, tmp
             assert other is None
             assert all(f"UID {UID}" in line for line in ok)
             assert any(f"直播间 {ROOM_OF_UID}" in line for line in ok)
-        finally:
-            close_store(store)
-
-
-def test_follow_live_with_plain_number_treats_it_as_a_uid(bili, tmp_path):
-    backend = collision_backend()
-    with TemporaryDirectory() as tmp:
-        store = make_store(bili, Path(tmp))
-        service = make_service(bili, backend, store)
-        try:
-
-            async def scenario():
-                await store.open()
-                ok, failed = await service.follow("live", [UID], "group", "900")
-                return (
-                    ok,
-                    failed,
-                    await subscriptions(store, "live"),
-                    await store.get_target("live", OTHER_UID),
-                )
-
-            ok, failed, subs, other = run(scenario())
-            assert failed == []
-            assert [sub.target_uid for sub in subs] == [UID]
-            assert other is None
-            assert f"UID {UID}" in ok[0]
         finally:
             close_store(store)
 

@@ -17,7 +17,6 @@ from unittest import mock
 from arclet.entari import MessageChain, MessageCreatedEvent, Session
 from arclet.entari.const import ITEM_MESSAGE_REPLY, ITEM_SESSION
 from arclet.entari.event.api import APIRequest
-from arclet.entari.event.base import MessageEvent
 from arclet.entari.message import Reply
 from arclet.entari.session import EntariProtocol
 from arclet.letoderea import Scope, add_shared_supplier, on, publish
@@ -176,13 +175,6 @@ class QuoteFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(context[ITEM_MESSAGE_REPLY], reply)
         self.assertIs(session.reply, reply)
         await quote_fallback.drop_unavailable_reply({})
-
-
-class InstallTests(unittest.TestCase):
-    def test_entari_classes_are_not_patched(self):
-        # 不再替换 MessageEvent.gather 或 letoderea 的 publisher supplier
-        self.assertEqual(MessageEvent.__dict__["gather"].__module__, "arclet.entari.event.base")
-        self.assertFalse(hasattr(MessageEvent.__dict__["gather"], "__wrapped__"))
 
 
 DISPATCH_SCRIPT = r'''

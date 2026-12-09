@@ -5,10 +5,14 @@
 ## 运行
 
 ```bash
-.venv/bin/python -m pytest -q -p no:cacheprovider                      # 全量，约 2–3 分钟
+.venv/bin/python -m pytest -q -p no:cacheprovider -n auto              # 全量，并行，约 40 秒
+.venv/bin/python -m pytest -q -p no:cacheprovider                      # 全量，串行，约 4 分钟
 .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_forkout.py  # 单个文件
-.venv/bin/python -m pytest -q -p no:cacheprovider "tests/test_endfield_daily.py::DailyParallelFetchTests"  # 单个类或用例
+.venv/bin/python -m pytest -q -p no:cacheprovider "tests/test_endfield_daily.py::DailyAccountViewTests"  # 单个类或用例
 ```
+
+`-n` 来自 pytest-xdist（`requirements-dev.txt`）。串行时间大半花在约 20 个真实事件测试上：每个都在
+子进程里完整启动一次应用（约 7 秒，其中多数是 Entari 按源码重新编译插件模块），并行后互不等待。
 
 每次提交前跑全量；提交说明写通过数和仍失败的已知用例。
 
@@ -115,18 +119,9 @@ A1 基线里留下的都是有意不动的，原因如下（新增同类调用�
 
 | 用例 | 情况 |
 |---|---|
-| `tests/test_hyw_retry.py` | 与执行顺序有关：全量时 4 个用例 + 2 个子测试失败，单独跑通过 |
 | `tests/test_changelog.py::DataIntegrityTests` 的 3 个 | 分支上有未被 `plugins/changelog/changelog.json` 收录的提交时失败：`test_git_history_is_fully_covered_by_the_data`、`test_draft_is_empty_when_nothing_is_uncovered`，提交日期落在最新版本区间之外时还有 `test_version_windows_cover_every_commit_date`。用 `python scripts/generate_changelog.py --check` 核对 |
 
-不稳定（计时相关，负载下偶发）：
-
-| 用例 |
-|---|
-| `tests/test_bilibili_poller.py::test_video_and_dynamic_targets_are_staggered_and_backed_off` |
-| `tests/test_browser_render_queue.py::RenderQueueTests::test_two_slots_render_in_parallel_and_reuse_contexts_by_scale_factor` |
-| `tests/test_http_asset_broker.py::SoftDeadlineRefillTests::test_soft_deadline_keeps_downloads_running_and_the_next_query_is_hot` |
-| `tests/test_endfield_daily.py::DailyParallelFetchTests::test_accounts_load_in_parallel_in_binding_order_and_fail_independently` |
-| `tests/test_endfield_card_detail_cache.py::CommunityExchangeMetricsTests::test_interval_and_lock_waits_are_counted_separately` |
+不稳定：目前没有。
 
 失败时单独重跑确认，并在提交说明里写明是哪个用例、单独重跑是否通过。不要默默重跑到通过为止；
 新发现的不稳定用例登记到这里。

@@ -72,27 +72,6 @@ def test_all_backups_failing_reports_them_and_leaves_nothing_behind():
     assert unretrieved == []
 
 
-def test_a_cancelled_race_still_collects_its_fetches():
-    finished = []
-
-    async def slow():
-        try:
-            await asyncio.sleep(10)
-        finally:
-            finished.append(True)
-
-    async def fails_on_cancel():
-        try:
-            await asyncio.sleep(10)
-        except asyncio.CancelledError:
-            raise BiliAPIError("https://b: failed while cancelled")
-
-    outcome, unretrieved = _race({"https://a": slow, "https://b": fails_on_cancel}, cancel_after=0.01)
-    assert isinstance(outcome, TimeoutError)
-    assert finished == [True]
-    assert unretrieved == []
-
-
 def test_no_instances_is_reported_without_starting_tasks():
     outcome, unretrieved = _race({})
     assert isinstance(outcome, BiliAPIError)

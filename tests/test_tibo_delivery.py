@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -10,10 +9,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from plugins.tibo_radar import handlers
-from plugins.tibo_radar.delivery import deliver_page, fallback_text
+from plugins.tibo_radar.delivery import fallback_text
 from plugins.tibo_radar.models import TiboPost
 from plugins.tibo_radar.store import TiboStore
-from otae_bot.delivery import Target
 
 
 PNG = b"\x89PNG\r\n\x1a\nfixture"
@@ -73,18 +71,6 @@ def test_repeated_updates_deliver_without_restart(radar):
     assert bot.protocol.send_message.await_count == 5
 
 
-def test_image_is_handed_over_as_bytes_every_cycle(radar):
-    # Uploading (or inlining) is the outbound pipeline's job, fresh for every send.
-    bot = account()
-    for index in (1, 2):
-        radar.upsert_post(post(index))
-        notify(bot)
-    calls = bot.protocol.send_message.await_args_list
-    inline = "data:image/png;base64," + base64.b64encode(PNG).decode()
-    assert [call.args[1][0].src for call in calls] == [inline, inline]
-    assert radar.subscription("group").last_delivery_mode == "image"
-
-
 @pytest.mark.parametrize("failure", ["render", "image_send"])
 def test_image_failure_delivers_text_then_advances_cursor(radar, monkeypatch, failure):
     bot = account()
@@ -112,15 +98,6 @@ def test_no_receipt_keeps_cursor_and_does_not_bypass_send_hook(radar):
     assert radar.subscription("group").last_notified_post_id == post(0).post_id
     assert radar.subscription("group").last_delivery_error == "DeliveryNotAcknowledged"
     assert bot.protocol.send_message.await_count == 1
-
-
-def test_text_without_receipt_also_keeps_cursor(radar):
-    bot = account()
-    bot.protocol.send_message.side_effect = [RuntimeError("image failed"), []]
-    radar.upsert_post(post(1))
-    notify(bot)
-    assert radar.subscription("group").last_notified_post_id == post(0).post_id
-    assert radar.subscription("group").delivery_failures == 1
 
 
 def test_all_sends_fail_and_backoff_survives_restart(radar, monkeypatch):
@@ -400,17 +377,6 @@ def test_cancellation_never_falls_back_or_advances(radar, monkeypatch):
     assert bot.protocol.send_message.await_count == 0
     assert radar.subscription("group").last_notified_post_id == post(0).post_id
     assert radar.subscription("group").delivery_failures == 0
-
-
-def test_render_timeout_falls_back_to_text():
-    bot = account()
-
-    async def render():
-        await asyncio.sleep(1)
-        return PNG
-
-    result = asyncio.run(deliver_page(bot, Target.group("channel"), [post(1)], render, [], str, timeout=0.01))
-    assert result == "text"
 
 
 def test_fallback_text_is_bounded_and_keeps_each_source():

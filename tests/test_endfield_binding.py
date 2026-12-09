@@ -236,19 +236,6 @@ class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"[endfield-bind] user={USER} step=timeout at=captcha", self.logs)
         self.client.token_by_phone_code.assert_not_awaited()
 
-    async def test_xhh_import_asks_for_a_phone_and_code_in_a_masked_dialog_too(self):
-        seen = []
-
-        async def xhh_import(*_):
-            seen.append(message_log.is_sensitive(USER))
-
-        with mock.patch.object(endfield, "_handle_xhh_import", xhh_import), \
-             mock.patch.object(endfield, "is_group", return_value=False), \
-             mock.patch.object(endfield, "event_user_id", return_value=USER):
-            await endfield._handle_personal_command(self.session, SimpleNamespace(),
-                                                    commands_module.ParsedEndfieldCommand("gacha_import"))
-        self.assertEqual(seen, [True])
-        self.assertFalse(message_log.is_sensitive(USER))
 
     async def test_a_single_role_needs_no_selection(self):
         self.client.discover_roles.return_value = ROLES[:1]

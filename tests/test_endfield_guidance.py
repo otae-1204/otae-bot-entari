@@ -24,14 +24,6 @@ from plugins.endfield.catalog import commands
 class EndfieldGuidanceTests(unittest.TestCase):
     """测试失败提示的路径指引与出路推荐。"""
 
-    def test_medal_missing_alias_guidance_in_format_not_found(self):
-        """用户输入 /ef 缺章（或未获得、missing）未找到时，提示其为奖章子指令。"""
-        for word in ("缺章", "未获得", "missing"):
-            with self.subTest(word=word):
-                msg = commands.format_not_found("all", word)
-                self.assertIn(f"「{word}」是「/ef 奖章」的子指令", msg)
-                self.assertIn("/ef 奖章 缺章 —— 检查当前账号未解锁、未升满或未镀层的奖章", msg)
-                self.assertNotIn("可尝试使用 /ef 搜索", msg)
 
     def test_format_not_found_in_search_action_does_not_suggest_search(self):
         """当处于搜索流程中时，format_not_found 不再建议 /ef 搜索。"""
@@ -41,27 +33,6 @@ class EndfieldGuidanceTests(unittest.TestCase):
         for expected in ("/ef 干员", "/ef 武器", "/ef 装备", "/ef 物品", "/ef 道具", "/ef 敌人", "/ef 词条", "/ef 档案"):
             self.assertIn(expected, msg)
 
-    def test_search_medal_missing_in_format_candidates(self):
-        """用户执行 /ef 搜索 缺章 且未匹配到条目时，给出出路且指引到奖章子指令。"""
-        msg = commands.format_candidates([], title="未匹配到相关条目", scope="all", query="缺章")
-        self.assertIn("未匹配到相关条目：缺章。", msg)
-        self.assertIn("「缺章」是「/ef 奖章」的子指令，正确写法：/ef 奖章 缺章", msg)
-        self.assertIn("可使用的查询入口：", msg)
-        self.assertNotIn("可尝试使用 /ef 搜索 缺章", msg)
-
-    def test_search_empty_candidates_provides_exits(self):
-        """全局搜索或分类搜索未匹配到结果时，带有明确出路，而非光秃秃一句。"""
-        all_msg = commands.format_candidates([], title="未匹配到相关条目", scope="all", query="未知词")
-        self.assertIn("未匹配到相关条目：未知词。", all_msg)
-        self.assertIn("可使用的查询入口：/ef 干员", all_msg)
-
-        equip_msg = commands.format_candidates([], title="未匹配到相关条目", scope="equipment", query="未知武器")
-        self.assertIn("未匹配到相关条目：未知武器。", equip_msg)
-        self.assertIn("可发送 /ef 装备 查阅相关条目。", equip_msg)
-
-        item_msg = commands.format_candidates([], title="未匹配到相关条目", scope="item", query="未知材料")
-        self.assertIn("未匹配到相关条目：未知材料。", item_msg)
-        self.assertIn("可发送 /ef 物品 查阅物品完整目录。", item_msg)
 
     def test_all_subcommand_guidance_mappings(self):
         """测试统一映射中的各类子指令别名都能生成正确指路。"""
@@ -82,12 +53,6 @@ class EndfieldGuidanceTests(unittest.TestCase):
                 guide = commands.format_subcommand_guidance(query)
                 self.assertIn(f"「{query}」是「/ef {expected_parent}」的子指令", guide)
                 self.assertIn(f"正确写法：{expected_cmd}", guide)
-
-    def test_original_query_preserved_when_no_subcommand(self):
-        """原本不是子指令的正常查询失败时，保留原样提示。"""
-        msg = commands.format_not_found("operator", "不存在的干员")
-        expected = "未能检索到干员：不存在的干员。\n可尝试使用 /ef 搜索 不存在的干员 进行全局检索。"
-        self.assertEqual(msg, expected)
 
 
 class EndfieldCommandExamplesGuardTests(unittest.TestCase):

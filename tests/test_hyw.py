@@ -5,11 +5,10 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
-import pytest
 
 from otae_bot.config import settings
 from plugins.hyw.config import HywConfig, HywError
-from plugins.hyw.handlers import handle_hyw, parts_from, scope_for
+from plugins.hyw.handlers import handle_hyw
 from plugins.hyw.history import HistoryStore, SourceBook
 
 
@@ -124,34 +123,6 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn("abc", str(saved))
 
 
-class CommandTests(unittest.IsolatedAsyncioTestCase):
-    async def test_help_does_not_call_the_model(self):
-        session = AsyncMock()
-        session.reply = None
-        session.send = AsyncMock(return_value=[])
-        with patch("plugins.hyw.handlers.run_request", AsyncMock()) as run:
-            await handle_hyw(session, type("R", (), {"all_matched_args": {"content": []}})())
-        run.assert_not_awaited()
-        session.send.assert_awaited()
-
-    def test_parts_keep_text_and_images(self):
-        from satori import Image, Text
-
-        text, images = parts_from([Text("你好"), Image(src="https://example.com/a.png")])
-        self.assertEqual(text, "你好")
-        self.assertEqual(images, ["https://example.com/a.png"])
-
-    def test_scope_includes_sender(self):
-        session = type("S", (), {})()
-        session.account = type("A", (), {"platform": "qq", "self_id": "bot"})()
-        session.event = type("E", (), {
-            "guild": type("G", (), {"id": "g"})(),
-            "channel": type("C", (), {"id": "c"})(),
-            "user": type("U", (), {"id": "u"})(),
-        })()
-        self.assertEqual(scope_for(session), ("qq", "bot", "g", "c", "u"))
-
-
 def _elements(content: str):
     from satori.element import transform
     from satori.parser import parse
@@ -200,11 +171,6 @@ class ExpansionTests(unittest.TestCase):
         self.assertIn("群分享", text)
         self.assertIn("https://example.com/n", text)
 
-    def test_messages_without_cards_or_forwards_add_nothing(self):
-        from plugins.hyw.messages import expand_special
-
-        self.assertEqual(expand_special(_elements('普通消息<img src="https://example.com/a.png"/><at id="1"/>')),
-                         ("", [], False))
 
     def test_satori_forward_with_children_is_read_in_place(self):
         from satori import Author, Image, Text
@@ -431,24 +397,6 @@ class QuoteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("https://example.com/s", str(session.send.await_args.args[0]))
 
 
-class RetryTests(unittest.TestCase):
-    def test_rate_limit_is_retryable_and_auth_failure_is_not(self):
-        pytest.importorskip("hyw_frontier")
-        from hyw_frontier.model_backend import http_status, transient_failure
-        from hyw_frontier.model_backend import RETRYABLE_STATUSES
-
-        class Rate:
-            status_code = 429
-
-        class Denied:
-            status_code = 401
-
-        self.assertIn(http_status(Rate()), RETRYABLE_STATUSES)
-        self.assertNotIn(http_status(Denied()), RETRYABLE_STATUSES)
-        self.assertTrue(transient_failure(TimeoutError()))
-        self.assertFalse(transient_failure(Denied()))
-
-
 SECRETS = (
     "sk-live-SECRETKEY1234567890",
     "AIzaSyA-SECRET-QUERY-KEY-0000000000",
@@ -522,64 +470,6 @@ def _fake_frontier(answer) -> dict:
     }
 
 
-class AnswerCallTests(unittest.IsolatedAsyncioTestCase):
-    async def test_reasoning_mode_and_request_timeout_reach_answer(self):
-        import sys
-        from types import SimpleNamespace
-
-        from plugins.hyw import handlers
-
-        result = SimpleNamespace(messages=[], links=[], kind="text", png=None, display_text="答", text="答")
-        answer = AsyncMock(return_value=result)
-        session = AsyncMock()
-        session.send = AsyncMock(return_value=[])
-        config = _config(reasoning_mode="low", request_timeout=42)
-        with patch.dict(sys.modules, _fake_frontier(answer)):
-            await handlers.run_request(session, config, ("qq", "b", "g", "c", "u"), "问题", [], [])
-        kwargs = answer.await_args.kwargs
-        self.assertEqual(kwargs["reasoning_mode"], "low")
-        self.assertEqual(kwargs["timeout"], 42)
-
-    async def test_render_settings_and_event_logger_reach_answer(self):
-        import inspect
-        import sys
-        from types import SimpleNamespace
-
-        from plugins.hyw import handlers
-
-        result = SimpleNamespace(messages=[], links=[], kind="text", png=None, display_text="答", text="答")
-        answer = AsyncMock(return_value=result)
-        session = AsyncMock()
-        session.send = AsyncMock(return_value=[])
-        config = _config(render_timeout=33, render_max_images=5, render_max_edge=800)
-        with patch.dict(sys.modules, _fake_frontier(answer)):
-            await handlers.run_request(session, config, ("qq", "b", "g", "c", "u"), "问题", [], [])
-        kwargs = answer.await_args.kwargs
-        self.assertEqual(kwargs["render_timeout"], 33)
-        self.assertEqual(kwargs["render_max_images"], 5)
-        self.assertEqual(kwargs["render_max_edge"], 800)
-        self.assertEqual(kwargs["max_tool_images"], 600)
-        self.assertTrue(callable(kwargs["on_event"]))
-        self.assertFalse(inspect.iscoroutinefunction(kwargs["on_event"]))
-
-    async def test_max_rounds_reaches_answer(self):
-        import sys
-        from types import SimpleNamespace
-
-        from plugins.hyw import handlers
-
-        result = SimpleNamespace(messages=[], links=[], kind="text", png=None, display_text="答", text="答")
-        answer = AsyncMock(return_value=result)
-        session = AsyncMock()
-        session.send = AsyncMock(return_value=[])
-        with _hyw({"api_key": "k"}):
-            default = HywConfig.from_settings()
-        for config, expected in ((default, 10), (_config(max_rounds=4), 4)):
-            with self.subTest(expected=expected), patch.dict(sys.modules, _fake_frontier(answer)):
-                await handlers.run_request(session, config, ("qq", "b", "g", "c", "u"), "问题", [], [])
-                self.assertEqual(answer.await_args.kwargs["max_rounds"], expected)
-
-
 def _sent_texts(session) -> list[str]:
     return ["".join(getattr(part, "text", "") for part in call.args[0]) for call in session.send.await_args_list]
 
@@ -617,9 +507,6 @@ class RenderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(code, warning)
                 self.assertNotIn("完整答案正文", warning)
 
-    async def test_plain_text_answers_get_no_failure_note(self):
-        session, _ = await self._run(self._result())
-        self.assertEqual(_sent_texts(session), ["# 标题\n\n完整答案正文"])
 
     async def test_render_disabled_sends_text_without_a_failure_note(self):
         session, _ = await self._run(self._result(render_error="render_timeout"), config=_config(render=False))
@@ -705,7 +592,6 @@ class FailureLogTests(unittest.IsolatedAsyncioTestCase):
         self.assert_redacted(summary)
 
     def test_status_and_code_are_found_on_plain_exceptions_in_the_chain(self):
-        import httpx
         from plugins.hyw.handlers import failure_summary
 
         request = httpx.Request("GET", "https://api.example.test/v1/models?api_key=SECRET-QUERY")

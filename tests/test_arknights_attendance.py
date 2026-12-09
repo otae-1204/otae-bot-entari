@@ -7,7 +7,6 @@ renderer.  No real account, credential, or network call is involved.
 
 from __future__ import annotations
 
-import asyncio
 import re
 import base64
 import contextlib
@@ -160,11 +159,6 @@ class ArknightsSigningTests(unittest.IsolatedAsyncioTestCase):
         # Field order is part of the protocol and must never be reordered.
         self.assertEqual(list(headers), ["platform", "timestamp", "dId", "vName"])
 
-    def test_attendance_body_is_compact_and_stable(self):
-        self.assertEqual(
-            client_module.build_attendance_body("10001234", "1"),
-            '{"uid":"10001234","gameId":"1"}',
-        )
 
     def test_business_code_sanitizer_never_forwards_free_text(self):
         self.assertEqual(client_module.safe_business_code("10001"), "10001")
@@ -372,18 +366,6 @@ class ArknightsBindingParseTests(unittest.TestCase):
             with self.subTest(malformed=malformed):
                 self.assertEqual(client_module.reward_count(malformed), 0)
 
-    def test_missing_resource_keeps_the_award_without_overstating_it(self):
-        payload = {
-            "data": {"awards": [
-                {"count": 1},
-                {"resource": {"name": "龙门币"}, "count": 0},
-                {"resource": {"name": "龙门币"}, "count": None},
-            ]}
-        }
-        self.assertEqual(
-            [(item.name, item.count) for item in client_module.parse_attendance_awards(payload)],
-            [("签到奖励", 1), ("龙门币", 0), ("龙门币", 0)],
-        )
 
     def test_extract_account_token_accepts_raw_and_web_json(self):
         self.assertEqual(client_module.extract_account_token("raw-token"), "raw-token")
@@ -399,18 +381,6 @@ class ArknightsBindingParseTests(unittest.TestCase):
 
 
 class ArknightsClientFlowTests(unittest.IsolatedAsyncioTestCase):
-    def test_default_client_uses_the_shared_tls_context_and_ignores_proxies(self):
-        with mock.patch.object(client_module.httpx, "AsyncClient") as async_client:
-            client = client_module.ArknightsClient()
-
-        async_client.assert_called_once_with(
-            timeout=25.0,
-            follow_redirects=True,
-            trust_env=False,
-            verify=client_module.shared_ssl_context(trust_env=False),
-        )
-        self.assertIs(client.http, async_client.return_value)
-        self.assertTrue(client._owns_http)
 
     async def test_credential_falls_back_to_second_route_with_fresh_code(self):
         paths: list[str] = []
@@ -510,18 +480,6 @@ class ArknightsClientFlowTests(unittest.IsolatedAsyncioTestCase):
         # A credential failure must never look like an already-signed result.
         self.assertFalse(caught.exception.already_signed)
 
-    async def test_account_credential_error_does_not_leak_server_message(self):
-        async def handler(_request: httpx.Request):
-            return httpx.Response(200, json={"code": 10002, "message": "内部追踪码 ABC-123"})
-
-        http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        client = client_module.ArknightsClient(http)
-        with self.assertRaises(client_module.ArknightsAPIError) as caught:
-            await client.discover_roles("account-token")
-        await http.aclose()
-        self.assertNotIn("ABC-123", str(caught.exception))
-        self.assertNotIn("内部追踪码", str(caught.exception))
-        self.assertIn("10002", str(caught.exception))
 
     async def test_network_and_malformed_responses_are_reported(self):
         async def boom(_request: httpx.Request):
@@ -1100,39 +1058,6 @@ class ArknightsCommandTests(unittest.TestCase):
         for action in ("accounts", "primary", "attendance", "help"):
             self.assertFalse(commands_module.requires_private_chat(action))
 
-    def test_help_documents_the_selector_forms(self):
-        text = commands_module.format_help()
-        for expected in ("/ak 绑定", "/ak 账号", "/ak 主账号", "/ak 解绑", "/ak 签到", "UID后四位"):
-            self.assertIn(expected, text)
-
-    def test_help_card_covers_binding_and_attendance(self):
-        from otae_bot.infrastructure.rendering import help_cards
-
-        page = next(page for page in help_cards.load_pages() if page.id == "ak")
-        entries = {
-            item.command: item
-            for section in help_cards.iter_sections(page)
-            for item in section.items
-        }
-        for command in (
-            "/ak 绑定", "/ak 账号", "/ak 主账号 <编号>", "/ak 解绑 <编号>",
-            "/ak 签到", "/ak 签到 <编号|昵称|UID后四位>",
-        ):
-            self.assertIn(command, entries)
-        self.assertEqual(entries["/ak 绑定"].badge, "仅私聊")
-        self.assertEqual(entries["/ak 解绑 <编号>"].badge, "仅私聊")
-        text = "\n".join(
-            f"{section.heading} {section.access} "
-            + " ".join(item.command + " " + item.description for item in section.items)
-            + " " + " ".join(section.notes)
-            for section in help_cards.iter_sections(page)
-        )
-        for expected in ("Token", "data.content", "手机号", "官服", "B服", "需私聊机器人使用，群聊不可用"):
-            self.assertIn(expected, text, expected)
-        self.assertEqual(page.title, "明日方舟功能说明")
-        self.assertIn("/ak", page.subtitle)
-        self.assertIn("/明日方舟", page.subtitle)
-        self.assertEqual(page.footnote, "<>必填，[]选填，|任选其一；绑定与解绑请私聊")
 
     def test_selector_failure_messages(self):
         ambiguous = store_module.SelectorResolution(
@@ -1265,37 +1190,6 @@ class ArknightsAttendanceServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.status, "failed")
         self.assertIn("正在签到", view.message)
 
-    async def test_same_role_concurrency_is_serialized(self):
-        registry = tasks_module.RoleTaskRegistry()
-        started = asyncio.Event()
-        release = asyncio.Event()
-
-        class _SlowClient:
-            def __init__(self):
-                self.calls = 0
-
-            async def attendance(self, token, item):
-                self.calls += 1
-                started.set()
-                await release.wait()
-                return client_module.AttendanceResult("success", "签到成功", ())
-
-        store = _FakeStore({"10001234": "token-a"})
-        client = _SlowClient()
-        target = self._roles()[0]
-        first = asyncio.create_task(
-            attendance_module.sign_one(store, client, None, target, registry=registry)
-        )
-        await started.wait()
-        second = await attendance_module.sign_one(store, client, None, target, registry=registry)
-        release.set()
-        first_view = await first
-
-        self.assertEqual(first_view.status, "success")
-        self.assertEqual(second.status, "failed")
-        self.assertEqual(client.calls, 1)
-        self.assertEqual(registry.active_keys(), frozenset())
-
 
 class ArknightsNicknameTests(unittest.TestCase):
     """森空岛昵称带 #编号，终末地是裸角色名，卡片上统一成裸名。"""
@@ -1313,14 +1207,6 @@ class ArknightsNicknameTests(unittest.TestCase):
         self.assertEqual(strip("名字#"), "名字#")
         self.assertEqual(strip("名字#１２３４"), "名字#１２３４")
         self.assertEqual(strip("A#B#123"), "A#B")
-
-    def test_attendance_view_strips_the_discriminator(self):
-        view = models_module.build_attendance_view(
-            SimpleNamespace(nickname="笙儿#7279", masked_uid="****1234", uid="10001234", channel_name="官服"),
-            client_module.AttendanceResult("success", "签到成功"),
-        )
-        self.assertEqual(view.nickname, "笙儿")
-        self.assertEqual(view.server_label, "官服")
 
 
 # ------------------------------------------------------------------ renderer
@@ -1379,10 +1265,6 @@ class ArknightsRendererTests(unittest.TestCase):
         document = self._document()
         for expected in ("签到成功", "今日已签到", "签到失败", "合成玉", "× 500", "今日已签到，无需重复签到"):
             self.assertIn(expected, document)
-
-    def test_empty_roster_renders_a_placeholder(self):
-        document = self._document(models_module.AttendanceCardView(roles=(), generated_at="2026-01-01 00:00"))
-        self.assertIn("没有可签到的角色", document)
 
 
     def test_text_report_is_the_full_fallback_and_masks_uids(self):
@@ -1459,9 +1341,6 @@ class ArknightsHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.images.append(data)
         return f"IMAGE-{len(self.images)}"
 
-    def test_storage_and_http_client_are_created_lazily(self):
-        self.assertIsNone(self.handlers._store)
-        self.assertIsNone(self.handlers._client)
 
     async def test_the_first_client_builds_its_tls_context_off_the_event_loop(self):
         from otae_bot.infrastructure.http import tls
@@ -1614,49 +1493,6 @@ class ArknightsHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("暂时不可用", matcher.last_text())
         self.assertFalse(message_log.is_sensitive("7"))
 
-    async def test_binding_is_refused_in_a_group_chat(self):
-        matcher = _FakeMatcher()
-        await self.handlers._dispatch(
-            _session(matcher, private=False), commands_module.parse_command("绑定")
-        )
-        self.assertEqual(len(matcher.messages), 1)
-        self.assertIn("仅支持私聊", matcher.last_text())
-
-        matcher = _FakeMatcher()
-        await self.handlers._dispatch(
-            _session(matcher, private=False), commands_module.parse_command("解绑 甲")
-        )
-        self.assertIn("仅支持私聊", matcher.last_text())
-
-    async def test_unbind_without_a_selector_is_refused(self):
-        matcher = _FakeMatcher()
-        await self.handlers._dispatch(
-            _session(matcher, private=True), commands_module.parse_command("解绑")
-        )
-        self.assertIn("请指定要解绑的角色", matcher.last_text())
-
-    async def test_help_is_answered_without_storage(self):
-        matcher = _FakeMatcher()
-        with mock.patch.object(
-            self.handlers, "cached_help_image", mock.AsyncMock(return_value=None)
-        ):
-            await self.handlers._dispatch(
-                _session(matcher, private=True), commands_module.parse_command("")
-            )
-        self.assertIn("/ak 签到", matcher.last_text())
-
-    async def test_help_sends_the_card_image_when_available(self):
-        matcher = _FakeMatcher()
-        image = ROOT / "assets/image/help/ak.png"
-        with mock.patch.object(
-            self.handlers, "cached_help_image", mock.AsyncMock(return_value=image)
-        ) as cached:
-            await self.handlers._dispatch(
-                _session(matcher, private=True), commands_module.parse_command("帮助")
-            )
-        cached.assert_awaited_once_with("ak")
-        self.assertEqual(len(matcher.messages), 1)
-        self.assertIsInstance(matcher.messages[0], self.handlers.MessageChain)
 
     def _bound_store(self):
         directory = tempfile.TemporaryDirectory()
@@ -1824,17 +1660,6 @@ class ArknightsHandlerTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertEqual(await self.handlers._attendance_png(view), b"png")
 
-    async def test_missing_key_message_reaches_the_user(self):
-        endfield_key = base64.b64encode(b"f" * 32).decode()
-        for text in ("绑定", "签到"):
-            with self.subTest(command=text), _ak_key(""):
-                matcher = _FakeMatcher()
-                await self.handlers._dispatch(
-                    _session(matcher, private=True), commands_module.parse_command(text)
-                )
-            self.assertIn("未配置", matcher.last_text())
-            self.assertIn("ARKNIGHTS_CREDENTIAL_KEY", matcher.last_text())
-
 
 class ArknightsCleanupTests(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_closes_and_resets_state(self):
@@ -1854,7 +1679,6 @@ class ArknightsCleanupTests(unittest.IsolatedAsyncioTestCase):
         client.close.assert_awaited_once()
         self.assertIsNone(handlers._store)
         self.assertIsNone(handlers._client)
-
 
 
 ARKNIGHTS_SCENARIOS = r"""

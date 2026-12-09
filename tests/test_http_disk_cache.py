@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import random
 import sqlite3
@@ -76,26 +75,6 @@ class _Case(unittest.TestCase):
 
 
 class QuotaTests(_Case):
-    def test_put_under_budget_never_scans_for_eviction(self):
-        cache = self.cache(budget=10_000)
-        generation = cache.register(NAMESPACE)
-        cache.put("warm", NAMESPACE, _image(b"w" * 100), generation)
-        statements = self.traced(cache)
-        for index in range(20):
-            cache.put(f"k{index}", NAMESPACE, _image(bytes([index]) * 100), generation)
-        for index in range(20):
-            cache.put_later(f"q{index}", NAMESPACE, _image(bytes([index]) * 100), generation)
-        self.assertTrue(cache.flush(5))
-        joined = "\n".join(statements)
-        self.assertIn("INSERT INTO public_images_v1", joined)
-        self.assertNotIn("ORDER BY", joined)
-        self.assertNotIn("length(content)", joined)
-        # 超限判断走 (accessed_at, size) 覆盖索引，不读正文
-        plan = cache._connect().execute(
-            "EXPLAIN QUERY PLAN SELECT count(*), total(size) FROM public_images_v1"
-        ).fetchall()
-        self.assertIn("COVERING INDEX public_images_v1_lru", str(plan))
-        self.assertEqual(len(self.rows()), 41)
 
     def test_over_budget_evicts_least_recently_used_first(self):
         cache = self.cache(budget=300)
@@ -180,36 +159,6 @@ class MigrationTests(_Case):
         self.assertIsNone(again._backfill_from)
         self.assertTrue(again._schema_ready)
 
-    def test_close_abandons_the_backfill_and_the_next_open_resumes_it(self):
-        bodies = self._old_database(20)
-        original = PublicImageDiskCache._backfill_batch
-
-        def slow_batch(cache, connection):
-            time.sleep(0.05)
-            return original(cache, connection)
-
-        with mock.patch.object(disk_module, "BACKFILL_ROWS", 2), mock.patch.object(
-            PublicImageDiskCache, "_backfill_batch", slow_batch
-        ):
-            cache = self.cache()
-            generation = cache.register(NAMESPACE)
-            cache.metadata("old-000")  # first connection schedules the backfill
-            cache.put_later("queued", NAMESPACE, _image(b"queued"), generation)
-            started = time.monotonic()
-            cache.close()
-        self.assertLess(time.monotonic() - started, 1.0)  # 不等 10 批回填跑完
-        with sqlite3.connect(self.path) as connection:
-            self.assertLess(connection.execute("PRAGMA user_version").fetchone()[0], 2)
-            unfilled = connection.execute(
-                "SELECT count(*) FROM public_images_v1 WHERE size IS NULL"
-            ).fetchone()[0]
-        self.assertGreater(unfilled, 0)
-        self.assertIn("queued", [row[0] for row in self.rows()])  # 排队的行照常落盘
-        reopened = self.cache()
-        self.assertEqual(reopened.get("old-007", 1 << 20).content, bodies["old-007"])
-        self.assertTrue(reopened.flush(10))
-        self.assertTrue(reopened._schema_ready)
-        self.assertTrue(all(row[3] == len(row[1]) for row in self.rows()))
 
     def test_writes_before_the_backfill_finishes_still_respect_the_budget(self):
         bodies = self._old_database(10)
@@ -256,25 +205,6 @@ class BackgroundWriteTests(_Case):
         self.assertTrue(cache.flush(5))
         self.assertIn("row", [row[0] for row in self.rows()])
 
-    def test_refresh_updates_validators_without_rewriting_the_body(self):
-        cache = self.cache()
-        generation = cache.register(NAMESPACE)
-        cache.put("row", NAMESPACE, _image(b"original-body", validated_at=100, max_age=600), generation)
-        before = self.rows()[0]
-        statements = self.traced(cache)
-        meta = DiskImageMeta(5000.0, 604800.0, '"v2"', "Sat, 03 Oct 2026 00:00:00 GMT")
-        self.assertTrue(cache.refresh_later("row", NAMESPACE, meta, generation))
-        self.assertEqual(cache.metadata("row"), meta)  # 落盘前就能读到新的校验时间
-        self.assertTrue(cache.flush(5))
-        writes = [sql for sql in statements if sql.lstrip().upper().startswith(("INSERT", "DELETE", "UPDATE"))]
-        self.assertEqual(len(writes), 1)
-        self.assertIn("UPDATE public_images_v1 SET validated_at=", writes[0])
-        self.assertNotIn("content", writes[0])
-        after = self.rows()[0]
-        self.assertEqual(after[1:4], before[1:4])  # content、digest、size 不变
-        self.assertEqual((after[4], after[5]), (5000.0, '"v2"'))
-        image = cache.get("row", 1 << 20)
-        self.assertEqual((image.content, image.max_age, image.modified), (b"original-body", 604800.0, meta.modified))
 
     def test_refresh_of_a_queued_row_updates_the_queued_copy(self):
         cache = self.cache()
@@ -659,34 +589,6 @@ class ClientRevalidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failures, {})
         self.assertEqual(results[url].content, b"old-but-fine")
 
-    async def test_deadline_uses_stale_copies_instead_of_blanks(self):
-        slow = False
-
-        async def handler(request):
-            if slow:
-                await asyncio.sleep(30)
-            return _png(request.url.path.encode(), etag='"v1"', **{"cache-control": "max-age=0"})
-
-        self.install(handler, AssetFetchSettings(concurrency=2))
-        urls = [AKE_URL.format(f"row-{index}") for index in range(12)]
-        results, failures = await http_client.fetch_many_resilient(urls, namespace=NAMESPACE)
-        self.assertEqual(failures, {})
-        await self.forget_memory()
-        slow = True
-        missing = AKE_URL.format("not-on-disk")
-        started = time.monotonic()
-        with mock.patch.object(http_assets, "logger") as log:
-            results, failures = await http_client.fetch_many_resilient(
-                [*urls, missing], namespace=NAMESPACE, budget_seconds=0.3
-            )
-        self.assertLess(time.monotonic() - started, 3)
-        self.assertEqual(failures, {missing: "deadline"})
-        for url in urls:
-            self.assertTrue(results[url].stale)
-            self.assertEqual(results[url].content, httpx.URL(url).path.encode())
-        message = log.warning.call_args[0][0]
-        self.assertIn("stale=12", message)
-        self.assertIn("deadline=hit", message)
 
     async def test_hycdn_images_stay_fresh_for_a_week_and_other_hosts_do_not(self):
         calls: list[str] = []

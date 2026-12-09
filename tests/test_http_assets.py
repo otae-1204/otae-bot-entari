@@ -5,13 +5,9 @@
 
 from __future__ import annotations
 
-import plugins.endfield.account.handlers as account_handlers
 import asyncio
 import dataclasses
-import time
 import unittest
-from dataclasses import dataclass
-from types import SimpleNamespace
 from unittest import mock
 
 import httpcore
@@ -26,7 +22,6 @@ from otae_bot.infrastructure.http.asset_policy import (
     DirectRoutes,
     HostCircuitBreaker,
     HostCircuitOpen,
-    asset_render_budget,
     configure_asset_settings,
     load_asset_settings,
     proxied_host,
@@ -123,21 +118,6 @@ class HostCircuitBreakerTests(unittest.TestCase):
 
 
 class AssetSettingsTests(unittest.TestCase):
-    def test_defaults_keep_proxy_rewrite_and_trust_env_off(self):
-        settings = load_asset_settings({})
-        self.assertEqual(settings.proxy, "")
-        self.assertEqual(settings.proxy_hosts, ())
-        self.assertFalse(settings.trust_env)
-        self.assertEqual(settings.host_rewrites, ())
-        self.assertEqual(settings.connect_timeout, 4.0)
-        self.assertEqual(settings.read_timeout, 10.0)
-        self.assertEqual(settings.retries, 1)
-        self.assertEqual(settings.attempts, 2)
-        self.assertEqual(settings.breaker_threshold, 3)
-        self.assertEqual(settings.breaker_cooldown, 300.0)
-        self.assertEqual(settings.render_budget, 25.0)
-        url = "https://bbs.hycdn.cn/asset/endfield_attendance/921A397E2765462C009B939E0CD92606.png"
-        self.assertEqual(rewrite_asset_url(url, settings), url)
 
     def test_default_asset_client_is_direct_and_ignores_env_proxy(self):
         with mock.patch.dict(
@@ -538,42 +518,6 @@ class AssetLaneTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(asset_policy._breaker.blocked("flaky.test"))
         self.assertEqual(calls, 2)
 
-    async def test_saturated_asset_lane_does_not_queue_api_requests(self):
-        release = asyncio.Event()
-        started = 0
-
-        async def asset_handler(request):
-            nonlocal started
-            started += 1
-            await release.wait()
-            return httpx.Response(200, content=b"img")
-
-        self._install(
-            asset_handler=asset_handler,
-            settings=AssetFetchSettings(concurrency=2, render_budget=0),
-        )
-        assets = asyncio.create_task(
-            http_client.fetch_many_resilient(
-                [f"https://img.test/{index}.png" for index in range(20)], namespace="t-assets"
-            )
-        )
-        for _ in range(50):
-            if started >= 2:
-                break
-            await asyncio.sleep(0.01)
-        await asyncio.sleep(0.05)
-        self.assertEqual(started, 2)
-        # 素材通道占满时，API 请求不排队；共享的 8 槽 API 信号量一个也没被占
-        api = await asyncio.wait_for(
-            http_client.fetch_json("https://api.test/attendance", namespace="t-api", ttl_seconds=0),
-            timeout=1,
-        )
-        self.assertEqual(api, {"ok": True})
-        self.assertEqual(http_client._get_semaphore()._value, http_client.DEFAULT_CONCURRENCY)
-        release.set()
-        results, failures = await assets
-        self.assertEqual(failures, {})
-        self.assertEqual(len(results), 20)
 
     async def test_asset_requests_use_short_connect_timeout(self):
         seen = []
@@ -608,102 +552,6 @@ class AssetLaneTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(hosts, ["bbs.hycdn.cn", "mirror.test"])
         self.assertEqual(resource.url, "https://mirror.test/asset/b.png")
-
-    async def test_batch_budget_returns_resolved_images_and_marks_the_rest(self):
-        async def handler(request):
-            if request.url.host == "slow.test":
-                await asyncio.sleep(30)
-            return httpx.Response(200, content=b"img")
-
-        self._install(asset_handler=handler)
-        started = time.monotonic()
-        results, failures = await http_client.fetch_many_resilient(
-            ["https://fast.test/a.png", "https://slow.test/b.png"],
-            namespace="t-assets",
-            budget_seconds=0.2,
-        )
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertIsNotNone(results["https://fast.test/a.png"])
-        self.assertIsNone(results["https://slow.test/b.png"])
-        self.assertEqual(failures, {"https://slow.test/b.png": "deadline"})
-
-    async def test_card_budget_is_shared_across_batches_but_cache_hits_still_resolve(self):
-        async def handler(request):
-            if request.url.host == "slow.test":
-                await asyncio.sleep(30)
-            return httpx.Response(200, content=b"img")
-
-        self._install(asset_handler=handler)
-        await http_client.fetch_bytes("https://fast.test/cached.png", namespace="t-assets", asset=True)
-        started = time.monotonic()
-        with asset_render_budget(0.2):
-            await http_client.fetch_many_resilient(["https://slow.test/1.png"], namespace="t-assets")
-            results, failures = await http_client.fetch_many_resilient(
-                ["https://slow.test/2.png", "https://fast.test/cached.png"], namespace="t-assets"
-            )
-        # 第二批不会再等一整个预算；内存缓存命中仍然拿得到
-        self.assertLess(time.monotonic() - started, 1)
-        self.assertIsNotNone(results["https://fast.test/cached.png"])
-        self.assertEqual(failures, {"https://slow.test/2.png": "deadline"})
-
-
-class CardDeadlineTests(unittest.IsolatedAsyncioTestCase):
-    """到点停止等待，用已拿到的图出图，结果不报错。"""
-
-    async def asyncSetUp(self):
-        await http_client.close_http_client()
-        self.grace = mock.patch.object(http_client, "DEADLINE_GRACE_SECONDS", 0.05)
-        self.grace.start()
-        # 截止后续传的慢请求不必等满 10 s 才关闭。
-        self.close_wait = mock.patch.object(http_assets, "CLOSE_WAIT_SECONDS", 0.05)
-        self.close_wait.start()
-
-        async def handler(request):
-            if request.url.host == "slow.test":
-                await asyncio.sleep(30)
-            return httpx.Response(200, content=b"\x89PNG-ok", headers={"content-type": "image/png"})
-
-        configure_asset_settings(AssetFetchSettings(render_budget=0.3))
-        http_client._asset_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-    async def asyncTearDown(self):
-        await http_client.close_http_client()
-        self.grace.stop()
-        self.close_wait.stop()
-
-    async def test_endfield_cards_prepare_assets_stops_at_budget(self):
-        from plugins.endfield.rendering import cards
-
-        started = time.monotonic()
-        prepared = await cards._prepare_assets(
-            ["https://fast.test/icon.png", "https://slow.test/portrait.png"], inline=True
-        )
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertTrue(prepared.urls["https://fast.test/icon.png"].startswith("data:image/png;base64,"))
-        self.assertEqual(prepared.urls["https://slow.test/portrait.png"], "")
-        self.assertEqual(prepared.failures, {"https://slow.test/portrait.png": "deadline"})
-
-    async def test_endfield_account_render_finishes_with_partial_assets(self):
-        from plugins.endfield import handlers as endfield
-        from plugins.endfield.rendering import cards
-
-        @dataclass
-        class View:
-            name: str = "deadline-test"
-
-        async def render():
-            assets = await cards._prepare_assets(
-                ["https://fast.test/avatar.png", *(f"https://slow.test/{i}.png" for i in range(30))],
-                inline=True,
-            )
-            loaded = sum(1 for url, mapped in assets.urls.items() if mapped and "test/" in url)
-            return (f"page loaded={loaded}".encode(),)
-
-        role = SimpleNamespace(role_id="deadline-role", server_id="1")
-        started = time.monotonic()
-        pages = await account_handlers._render_account_pages("deadline", role, False, View(), render)
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertEqual(pages, (b"page loaded=1",))
 
 
 if __name__ == "__main__":

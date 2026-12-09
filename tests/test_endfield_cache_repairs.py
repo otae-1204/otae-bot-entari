@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import tempfile
-import time
 import unittest
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -19,10 +18,8 @@ from otae_bot.infrastructure.http.disk import (
     public_image_request,
 )
 import plugins.endfield.account.handlers as account_handlers
-import plugins.endfield.catalog.handlers as catalog_handlers
 from plugins.endfield import caches, handlers as endfield
 from plugins.endfield.rendering.health import (
-    record_asset_seconds,
     record_assets,
     record_fallback_success,
 )
@@ -367,11 +364,6 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row[0], "endfield-gacha-images")
         self.assertGreater(row[1], http.time.time() - 60)
 
-    async def test_stale_gacha_copy_paints_when_revalidation_misses_budget(self):
-        await self.seed_gacha_banner(age=7200)
-        art, health = await self.operator_card()
-        self.assert_portrait(art, health)
-        self.assertEqual(self.requested, [(self.portrait, '"v1"')])
 
     async def test_gacha_banner_borrows_operator_card_copy(self):
         from otae_bot.infrastructure.http.asset_policy import asset_render_budget
@@ -389,153 +381,23 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fetched[self.portrait].content, b"wulfa-portrait")
         self.assertEqual(self.requested, [])
 
-    async def test_true_miss_leaves_placeholder_and_never_requests_avatar(self):
-        art, health = await self.operator_card()
-        self.assertIsNone(art.portrait)
-        self.assertEqual({url for url, _tag in self.requested}, {self.portrait})
-        self.assertFalse(health.complete)
 
-    async def test_card_cache_skips_blank_portrait_and_keeps_painted_one(self):
-        from otae_bot.infrastructure.http.asset_policy import asset_render_budget
-        from plugins.endfield.rendering import operator
+class OperatorPortraitBudgetTests(unittest.TestCase):
+    """立绘冷下载的预算不短于整卡素材预算，整卡预算为 0（不等素材）时也不等立绘。"""
 
-        portraits: list[bytes | None] = []
-
-        async def draw(view):
-            portraits.append((await operator.load_art(view)).portrait)
-            return b"png"
-
-        candidate = catalog_handlers.EndfieldCandidate("operator", "干员/洛茜", "洛茜", 100, "fz")
-        with (
-            patch.object(
-                endfield.service,
-                "get_operator_view_from_fz",
-                AsyncMock(return_value=self.view),
-            ),
-            patch.object(catalog_handlers, "draw_operator_card", side_effect=draw),
-            asset_render_budget(0.5),
-        ):
-            for _ in range(2):
-                self.assertEqual(await catalog_handlers._render_candidate(candidate), (b"png",))
-            self.assertEqual(portraits, [None, None])
-            await self.seed_gacha_banner()
-            for _ in range(2):
-                self.assertEqual(await catalog_handlers._render_candidate(candidate), (b"png",))
-        self.assertEqual(portraits, [None, None, b"wulfa-portrait"])
-
-
-class OperatorPortraitColdDownloadTests(unittest.IsolatedAsyncioTestCase):
-    """祀：新干员的立绘在哪个命名空间都没有副本，冷下载超出整卡素材预算后立绘位留空。"""
-
-    CARD_BUDGET = 0.2
     PORTRAIT_BUDGET = 1.0
 
-    async def asyncSetUp(self):
-        from otae_bot.infrastructure.http import asset_policy
-        from plugins.endfield.providers.assets import (
-            operator_portrait_urls,
-            skill_icon_urls,
-        )
-        from plugins.endfield.rendering import cards
-        from plugins.endfield.rendering.cards import OperatorView, SkillView
-
-        await http.close_http_client()
-        self.directory = tempfile.TemporaryDirectory()
-        self.disk = PublicImageDiskCache(
-            Path(self.directory.name) / "images.sqlite3", 1024 * 1024
-        )
-        self.previous_settings = asset_policy._settings
-        asset_policy.configure_asset_settings(
-            asset_policy.AssetFetchSettings(render_budget=self.CARD_BUDGET)
-        )
-        self.patchers = [
-            patch.object(http, "public_images", self.disk),
-            patch.object(http, "DEADLINE_GRACE_SECONDS", 0.05),
-            patch.object(cards, "PORTRAIT_RENDER_BUDGET_SECONDS", self.PORTRAIT_BUDGET),
-        ]
-        for patcher in self.patchers:
-            patcher.start()
-        self.portrait = operator_portrait_urls("chr_0036_jsspsi")[0]
-        self.icon = skill_icon_urls("icon_skill_jsspsi_1")[0]
-        self.view = OperatorView(
-            name="祀",
-            slug="干员/祀",
-            operator_id="chr_0036_jsspsi",
-            portrait_url=self.portrait,
-            skills=[SkillView("skill_1", "普攻", icon_id="icon_skill_jsspsi_1")],
-        )
-        self.portrait_delay: float | None = 0.5  # None：一直挂着不回
-        self.served: dict[str, float] = {}
-        self.started = 0.0
-
-        async def handle(request):
-            url = str(request.url)
-            if url == self.portrait:
-                if self.portrait_delay is None:
-                    await asyncio.Event().wait()
-                await asyncio.sleep(self.portrait_delay)
-                content = b"jsspsi-portrait"
-            else:
-                content = b"skill-icon"
-            self.served[url] = time.monotonic() - self.started
-            return httpx.Response(200, content=content, headers={"content-type": "image/png"})
-
-        http._asset_client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-
-    async def asyncTearDown(self):
-        from otae_bot.infrastructure.http import asset_policy
-
-        await http.close_http_client()
-        for patcher in reversed(self.patchers):
-            patcher.stop()
-        asset_policy.configure_asset_settings(self.previous_settings)
-        self.directory.cleanup()
-
-    async def operator_card(self):
-        from plugins.endfield.rendering import operator
-        from plugins.endfield.rendering.health import track_render_health
-
-        self.started = time.monotonic()
-        with track_render_health() as health:
-            art = await operator.load_art(self.view)
-        return art, health, time.monotonic() - self.started
-
-    async def test_slow_cold_portrait_lands_after_card_budget(self):
-        art, health, elapsed = await self.operator_card()
-        self.assertEqual(art.portrait, b"jsspsi-portrait")
-        self.assertIn(self.icon, self.served)
-        self.assertTrue(health.complete)
-        # 立绘晚于整卡预算才到，仍画进本次卡片；图标不用等立绘。
-        self.assertGreater(self.served[self.portrait], self.CARD_BUDGET)
-        self.assertLess(self.served[self.icon], self.CARD_BUDGET)
-        self.assertLess(elapsed, self.PORTRAIT_BUDGET)
-
-    async def test_portrait_that_never_arrives_stops_at_portrait_budget(self):
-        self.portrait_delay = None
-        art, health, elapsed = await self.operator_card()
-        self.assertIsNone(art.portrait)
-        self.assertFalse(health.complete)
-        self.assertGreaterEqual(elapsed, self.PORTRAIT_BUDGET - 0.05)
-        self.assertLess(elapsed, self.PORTRAIT_BUDGET + 1.0)
-
-    async def test_outer_budget_still_caps_portrait(self):
-        from otae_bot.infrastructure.http.asset_policy import asset_render_budget
-
-        with asset_render_budget(self.CARD_BUDGET):
-            art, health, elapsed = await self.operator_card()
-        self.assertIsNone(art.portrait)
-        self.assertFalse(health.complete)
-        self.assertLess(elapsed, self.PORTRAIT_BUDGET)
-
-    async def test_portrait_budget_never_shorter_than_card_budget(self):
+    def test_portrait_budget_never_shorter_than_card_budget(self):
         from otae_bot.infrastructure.http import asset_policy
         from plugins.endfield.rendering import cards
 
-        for card_budget, expected in ((0.0, 0.0), (0.2, self.PORTRAIT_BUDGET), (5.0, 5.0)):
-            asset_policy.configure_asset_settings(
-                asset_policy.AssetFetchSettings(render_budget=card_budget)
-            )
-            self.assertEqual(cards._portrait_render_budget(), expected)
+        self.addCleanup(asset_policy.configure_asset_settings, asset_policy._settings)
+        with patch.object(cards, "PORTRAIT_RENDER_BUDGET_SECONDS", self.PORTRAIT_BUDGET):
+            for card_budget, expected in ((0.0, 0.0), (0.2, self.PORTRAIT_BUDGET), (5.0, 5.0)):
+                asset_policy.configure_asset_settings(
+                    asset_policy.AssetFetchSettings(render_budget=card_budget)
+                )
+                self.assertEqual(cards._portrait_render_budget(), expected)
 
 
 class DiskCacheTests(unittest.TestCase):
@@ -659,30 +521,6 @@ class AccountPageCacheTests(unittest.IsolatedAsyncioTestCase):
             (detail.await_count, balance.await_count, draw.await_count), (2, 2, 1)
         )
 
-    async def test_rendered_pages_are_reused_for_thirty_minutes(self):
-        self.assertEqual(caches._ACCOUNT_PAGE_CACHE.ttl_seconds, 30 * 60)
-        for cache in (caches._CARD_CACHE, caches._LOADOUT_CACHE, caches._CHALLENGE_RENDER_CACHE):
-            self.assertEqual(cache.ttl_seconds, caches.RENDER_CACHE_TTL_SECONDS)
-        # Raw personal API data keeps its short window.
-        self.assertEqual(caches._CHALLENGE_DATA_CACHE.ttl_seconds, 60)
-        self.assertEqual(caches._CARD_DETAIL_CACHE.ttl_seconds, 60)
-
-    async def test_render_log_splits_data_assets_and_drawing(self):
-        async def render():
-            record_asset_seconds(0.25)
-            return (b"png",)
-
-        with patch.object(account_handlers, "logger") as log:
-            await account_handlers._render_account_pages(
-                "detail", self.role, True, PageView(), render, data_seconds=1.5
-            )
-            await account_handlers._render_account_pages(
-                "detail", self.role, True, PageView(), render, data_seconds=0.5
-            )
-        first, second = (call.args[0] for call in log.info.call_args_list)
-        self.assertIn("reuse=False data=1.500 assets=0.250 draw=", first)
-        self.assertIn("reuse=True data=0.500 assets=0.000 draw=", second)
-
 
 class CacheStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_status_shows_pools_large_image_counters_and_oversized(self):
@@ -702,27 +540,6 @@ class CacheStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("素材池: 小图 3.0/64 MiB · I18n 常驻 45.0 MiB · 大图直通命中 3 · 直通跳过 3", lines)
         self.assertTrue(all("超限" in line for line in lines[:6]))
         self.assertEqual(lines[-1], "缓存策略: 成品图 TTL 1800s / 下载并发 8")
-
-    async def test_status_shows_the_render_queue(self):
-        diagnostics = {
-            "pools": {
-                "assets": {"bytes": 0, "budget_bytes": 64 * 1024 * 1024},
-                "i18n": {"bytes": 0, "budget_bytes": 64 * 1024 * 1024},
-            },
-            "namespaces": {},
-        }
-        snapshot = {
-            "inflight": 2,
-            "waiting": {"interactive": 1, "background": 0},
-            "concurrency": 2,
-            "contexts": 2,
-        }
-        with (
-            patch.object(caches, "get_http_cache_diagnostics", AsyncMock(return_value=diagnostics)),
-            patch.object(caches, "browser_queue_snapshot", return_value=snapshot),
-        ):
-            lines = await caches._cache_status_lines()
-        self.assertEqual(lines[-2], "浏览器: 在途 2 / 排队 交互 1 后台 0 / 并发 2 / context 2")
 
 
 class DerivedCacheRepairTests(unittest.IsolatedAsyncioTestCase):

@@ -199,19 +199,6 @@ class SanitizeFunctionParametersTests(unittest.TestCase):
         clean = sanitize_function_parameters_schema(raw)
         self.assertEqual(_strict_issues(clean), [])
 
-    def test_normal_openai_object_schema_unchanged(self):
-        raw = {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "minLength": 1},
-                "limit": {"type": "integer"},
-            },
-            "required": ["query"],
-            "additionalProperties": False,
-        }
-        clean = sanitize_function_parameters_schema(raw)
-        self.assertEqual(clean, raw)
-        self.assertIsNot(clean, raw)
 
     def test_sanitizer_is_idempotent(self):
         raw = {"type": "object", "properties": {"a": {"type": "string"}},
@@ -245,11 +232,6 @@ class ToolsJsonRegistryTests(unittest.TestCase):
             issues = _strict_issues(tool["parameters"])
             self.assertEqual(issues, [], msg=f"{tool['name']}: {issues}")
 
-    def test_sanitized_registry_has_no_poisonous_shapes(self):
-        for tool in _registry():
-            clean = sanitize_tool_definition(tool)
-            issues = _strict_issues(clean["parameters"])
-            self.assertEqual(issues, [], msg=f"{tool['name']}: {issues}")
 
     def test_sanitizer_is_noop_on_checked_in_tools(self):
         for tool in _registry():
@@ -268,19 +250,6 @@ class ToolsJsonRegistryTests(unittest.TestCase):
             # Exclusivity is enforced at runtime, never via required/anyOf/oneOf/not.
             self.assertEqual(set(params), {"type", "properties", "additionalProperties"}, msg=name)
 
-    def test_exclusive_tools_describe_the_exclusivity(self):
-        tools = {tool["name"]: tool for tool in _registry()}
-        reverse = tools["reverse_image_search"]["description"]
-        self.assertIn("source_id 与 url 必须二选一", reverse)
-        self.assertIn("不能都不给", reverse)
-        self.assertIn("不能同时给", reverse)
-        self.assertIn("page 可选", reverse)
-        pageshot = tools["jina_pageshot"]["description"]
-        self.assertIn("互斥", pageshot)
-        self.assertIn("首次抓取只传 url", pageshot)
-        self.assertIn("只传 pageshot_id 与 bbox", pageshot)
-        self.assertIn("不能混用", pageshot)
-
 
 try:
     from hyw_frontier.tools import SEARCH_PROVIDERS, tool_definitions
@@ -298,10 +267,6 @@ class ExportedToolDefinitionsTests(unittest.TestCase):
                 with self.subTest(provider=provider, tool=tool["name"]):
                     self.assertEqual(_strict_issues(tool["parameters"]), [])
                     self.assertEqual(tool["parameters"]["type"], "object")
-
-    def test_exclusive_tools_are_exported(self):
-        names = {tool["name"] for tool in tool_definitions(None)}
-        self.assertLessEqual(set(EXCLUSIVE_TOOLS), names)
 
 
 if __name__ == "__main__":

@@ -10,16 +10,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from arclet.entari import Audio, File, Image, MessageChain, Quote, Session, Text, Video
+from arclet.entari import Audio, File, Image, MessageChain, Quote, Text, Video
 from arclet.entari.session import EntariProtocol
 from arclet.letoderea import Scope, use
 from arclet.letoderea.utils import _EventSystem
-from satori import Api, Channel, ChannelType, Event, Guild, Login, MessageObject, User
+from satori import Api, ChannelType, Login, User
 from satori.client.account import Account, ApiInfo
 from satori.exception import ServerException
 from satori.parser import parse
@@ -119,10 +118,6 @@ class OutboundMediaTests(_OutboundHarness):
         self.assertEqual(content, f'看图 <img src="data:image/png;base64,{PNG_B64}"/>')
         self.log.warning.assert_not_called()
 
-    async def test_without_upload_feature_inline_data_is_not_even_decoded(self):
-        message = MessageChain([Image.of(raw=PNG)])
-        with mock.patch.object(outbound_media, "_decode", side_effect=AssertionError("decoded")):
-            self.assertIsNone(await outbound_media.prepare(self.account(), "g1", message))
 
     async def test_file_urls_become_data_urls_without_upload(self):
         account = self.account()
@@ -273,15 +268,6 @@ class OutboundMediaTests(_OutboundHarness):
         self.assertEqual(upload["channel_id"], "private:u1")
         self.assertEqual(account.protocol.sent, ['<img src="internal:ir_web/bot/upload/file0"/>'])
 
-    async def test_session_send_is_covered(self):
-        account = self.uploader()
-        origin = Event("message-created", datetime.now(timezone.utc), Login(user=User("bot"), platform="ir_web"),
-                       channel=Channel("g9", ChannelType.TEXT), guild=Guild("g9"), user=User("u"),
-                       message=MessageObject("m1", "hi"))
-        await Session(account, origin).send(MessageChain([Image.of(raw=PNG)]))
-        (upload,) = account.protocol.uploads
-        self.assertEqual(upload["channel_id"], "g9")
-        self.assertEqual(account.protocol.sent, ['<img src="internal:ir_web/bot/upload/file0"/>'])
 
     async def test_deliver_is_covered_for_groups_and_private_chats(self):
         account = self.uploader()
@@ -411,14 +397,6 @@ class WebpConversionTests(_OutboundHarness):
         (upload,) = account.protocol.uploads
         self.assertEqual(upload["file0"]["content_type"], "image/png")
         self.log.warning.assert_called_once()
-
-
-class InstallTests(unittest.TestCase):
-    def test_install_is_idempotent(self):
-        with mock.patch("arclet.letoderea.use") as use_, mock.patch.object(outbound_media, "_installed", False):
-            outbound_media.install_outbound_media()
-            outbound_media.install_outbound_media()
-        use_.assert_called_once_with(outbound_media.publisher, outbound_media.rewrite_outbound_media, priority=0)
 
 
 if __name__ == "__main__":

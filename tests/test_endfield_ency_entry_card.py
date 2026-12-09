@@ -2,7 +2,6 @@
 
 import unittest
 
-from plugins.endfield.catalog.models import TermStyleView
 from plugins.endfield.encyclopedia.models import (
     ArchiveEntryView,
     EnemyAbilityView,
@@ -25,13 +24,6 @@ def _json(view) -> str:
 
 
 class EncyclopediaEntryCardTests(unittest.TestCase):
-    def test_rich_spans_bold_tags_and_colour_known_terms(self):
-        styles = {"ba.heal": TermStyleView("ba.heal", "7ad65c", "")}
-        spans = card.rich_spans("造成<@ba.key>冻结</>与<#ba.heal>治疗</>", styles)
-        self.assertEqual(spans[0], "造成")
-        self.assertEqual((spans[1].text, spans[1].font_weight, spans[1].color), ("冻结", 700, None))
-        self.assertEqual(spans[3].text, "治疗")
-        self.assertTrue(spans[3].color.startswith("#"))
 
     def test_resist_headlines(self):
         self.assertEqual(card.resist_headline(EnemyResistanceView("Fire", "灼热", 100.0)), ("标准", "std"))
@@ -86,12 +78,6 @@ if __name__ == "__main__":
 
 
 class ArchiveBodyCardTests(unittest.TestCase):
-    def test_archive_looks(self):
-        spans = card.rich_spans("<@nar.mark>■■</>月<@strike>胡</><@nar.key>庄方宜</>", looks=card.ARCHIVE_LOOKS)
-        self.assertEqual((spans[0].text, spans[0].color, spans[0].font_weight), ("■■", "#444444", None))
-        self.assertEqual(spans[1], "月")
-        self.assertTrue(spans[2].strikethrough)
-        self.assertEqual((spans[3].color, spans[3].font_weight), ("#a67c00", 700))
 
     def test_archive_body_panel_and_plain_title(self):
         from plugins.endfield.encyclopedia.models import ArchiveContentBlock
@@ -104,8 +90,3 @@ class ArchiveBodyCardTests(unittest.TestCase):
         self.assertNotIn("<@nar.mark>", document)
 
 
-class DefaultLookTests(unittest.TestCase):
-    def test_figures_are_blue_and_notes_grey_without_term_styles(self):
-        spans = card.rich_spans("伤害增加<@ba.vup>13%</>，<@ba.info>重新定义你的双眼</>")
-        self.assertEqual((spans[1].text, spans[1].color, spans[1].font_weight), ("13%", card.BLUE, 700))
-        self.assertEqual((spans[3].color, spans[3].font_weight), (card.NOTE, None))

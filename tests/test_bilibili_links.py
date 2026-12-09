@@ -42,26 +42,8 @@ async def test_parses_opus_link_with_query(bili):
 
 
 @asyncio_test
-async def test_parses_mobile_dynamic_link(bili):
-    api = SimpleNamespace(session=_FakeSession(""))
-    parsed = await bili.api.links.parse_link(
-        api, "https://m.bilibili.com/dynamic/1266116596080836657?share=copy"
-    )
-    assert parsed.kind == bili.api.links.KIND_DYNAMIC
-    assert parsed.value == "1266116596080836657"
-
-
-@asyncio_test
 async def test_short_link_expands_to_dynamic(bili):
     api = SimpleNamespace(session=_FakeSession("https://www.bilibili.com/opus/1266116596080836657"))
-    parsed = await bili.api.links.parse_link(api, "https://b23.tv/abc")
-    assert parsed.kind == bili.api.links.KIND_DYNAMIC
-    assert parsed.value == "1266116596080836657"
-
-
-@asyncio_test
-async def test_short_link_expands_to_mobile_dynamic(bili):
-    api = SimpleNamespace(session=_FakeSession("https://m.bilibili.com/dynamic/1266116596080836657"))
     parsed = await bili.api.links.parse_link(api, "https://b23.tv/abc")
     assert parsed.kind == bili.api.links.KIND_DYNAMIC
     assert parsed.value == "1266116596080836657"

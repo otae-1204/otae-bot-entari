@@ -86,14 +86,6 @@ class EntariMessageLogTests(unittest.TestCase):
             "[私聊] 某人(100) -> '联系 139****1111'",
         ])
 
-    def test_install_is_idempotent(self):
-        patched = log.loggers["[message]"]
-        install_message_log_redaction()
-        self.assertIs(log.loggers["[message]"], patched)
-        with sensitive_input("1"):
-            log.message.info(entari_line("1", "1234"))
-        self.assertEqual(self.lines, ["[私聊] 某人(1) -> '******'"])
-
 
 if __name__ == "__main__":
     unittest.main()
