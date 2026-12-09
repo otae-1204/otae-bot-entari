@@ -2050,6 +2050,66 @@ class EndfieldAkeDataSharedSceneTests(unittest.TestCase):
 
 
 class EndfieldAkeDataSharedSceneSourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_high_difficulty_uses_bound_scene_enemy_and_its_spawn_buffs_without_waves(self):
+        version, fixture_tables = _akedata_fixture()
+        tables = list(fixture_tables)
+        scene = "fixture_battle"
+        normal_id, hard_id = "indie_hard022", "indie_hard022_s"
+        tables[1] = {key: {**row, "sceneId": scene} for key, row in tables[1].items()}
+        base_id = tables[1][hard_id]["enemyIds"][0]
+        variant_id = f"{base_id}_battle"
+        tables[5][variant_id] = {**tables[5][base_id], "enemyId": variant_id}
+        names = (
+            "DungeonSeriesTable", "DungeonTable", "I18nTextTable_CN", "RewardTable", "ItemTable",
+            "EnemyTable", "EnemyTemplateDisplayInfoTable", "EnemyAttributeTemplateTable",
+        )
+        table_map = dict(zip(names, tables))
+        battle_path = f"LevelData/{scene}/{scene}_lv_data_sub_battle.json"
+        main_path = f"LevelData/{scene}/{scene}_lv_data.json"
+        placement = {"levelLogicId": 1, "entityDataIdKey": variant_id, "level": 60}
+        scene_buff = {"buffId": "buff_spawn_hp", "blackboard": [{"key": "ratio", "valueFloat": 1}]}
+        foreign_buff = {"buffId": "buff_foreign"}
+        resources = {
+            "public/Json/GameplayConfig/SubGameInstanceDataTable.json": {
+                "dataTable": {hard_id: {"bindScriptId": 101}, normal_id: {"bindScriptId": 102}}
+            },
+            f"public/Json/{battle_path}": {
+                "levelScriptBriefDataDict": {
+                    "101": {"refWorldEntityIdList": ["2"]},
+                    "102": {"refWorldEntityIdList": [3]},
+                },
+                "enemies": [
+                    {**placement, "buffs": [foreign_buff]},
+                    {**placement, "levelLogicId": 2, "buffs": [scene_buff]},
+                ],
+            },
+            f"public/Json/{main_path}": {
+                "enemies": [{**placement, "levelLogicId": 3, "buffs": [foreign_buff]}]
+            },
+            "public/Json/BuffData/buff_spawn_hp.json": {
+                "attributeModifier": {"attributeModifiers": [{
+                    "attributeType": "MaxHp", "formulaItem": "Multiplier",
+                    "param": {"useBlackboardKey": True, "blackboardKey": "ratio", "value": 0.5},
+                }]}
+            },
+        }
+        client = AsyncMock()
+        client.akedata_manifest.return_value = {
+            "latest": version.id, "versions": [{"id": version.id, "tableCfgPath": version.table_cfg_path}],
+        }
+        client.akedata_table.side_effect = lambda path, name: table_map.get(name, {})
+        client.akedata_asset_index.return_value = {
+            "schemaVersion": 2, "datasets": {"json": {"files": {battle_path: {}, main_path: {}}}},
+        }
+        client.akedata_public_json.side_effect = resources.__getitem__
+
+        stage, _ = await AkeDataStageSource(client).stage(hard_id)
+        enemies = {variant.id: variant.enemies for variant in stage.variants}
+        [hard] = enemies[hard_id]
+        [normal] = enemies[normal_id]
+        self.assertEqual((hard.enemy_id, hard.level, hard.hp), (variant_id, 60, 717760))
+        self.assertEqual((normal.enemy_id, normal.level, normal.hp), (base_id, 60, 358880))
+
     async def test_source_binds_shared_scene_stages_through_subgame_and_level_data(self):
         version, fixture_tables = _akedata_fixture()
         tables = list(fixture_tables)

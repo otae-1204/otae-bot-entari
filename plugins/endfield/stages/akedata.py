@@ -143,7 +143,7 @@ class AkeDataVersion:
 
 @dataclass(frozen=True, slots=True)
 class SpawnerBinding:
-    """The spawner configs (``SpawnerConfig.configId``) one dungeon's own level script runs.
+    """The spawner configs and scene enemies belonging to one dungeon's level script.
 
     ``SubGameInstanceDataTable[dungeonId].bindScriptId`` names the stage's script; the scene's
     ``LevelData`` places every spawner with its ``belongLevelScriptId`` (``own``) and lists the
@@ -153,15 +153,17 @@ class SpawnerBinding:
 
     own: frozenset[str]
     referenced: frozenset[str] = frozenset()
+    scene_enemies: tuple[dict[str, Any], ...] = ()
+    script_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class SceneScriptLinks:
-    """What a scene's ``LevelData`` says about its scripts: spawner configs each one owns, and the
-    scripts each one references."""
+    """Spawner ownership, script references, and direct enemy placements from ``LevelData``."""
 
     configs_by_script: dict[str, tuple[str, ...]]
     references_by_script: dict[str, tuple[str, ...]]
+    enemies_by_script: dict[str, tuple[dict[str, Any], ...]]
 
 
 SUBGAME_TABLE_PATH = "public/Json/GameplayConfig/SubGameInstanceDataTable.json"
@@ -246,48 +248,56 @@ class AkeDataStageSource:
         dungeon_table: dict[str, Any],
         spawners_by_scene: dict[str, tuple[dict[str, Any], ...]],
     ) -> dict[str, SpawnerBinding]:
-        """Bindings for the records whose scene other dungeons share (战争回响 塔层, 资源副本, 模拟训练).
-
-        A scene of its own already holds only this stage's configs, so its (sometimes several MB of)
-        ``LevelData`` is not loaded, nor is a scene without spawner configs or one whose records bind
-        no script.  Every piece is optional: a missing table or ``LevelData`` leaves the record
-        unbound, which keeps the scene-wide behaviour.
-        """
+        """Bind shared spawners and high-difficulty enemies placed directly in the battle scene."""
         scene_rows: dict[str, int] = {}
         for row in dungeon_table.values():
             if isinstance(row, dict) and (scene_id := str(row.get("sceneId") or "")):
                 scene_rows[scene_id] = scene_rows.get(scene_id, 0) + 1
-        shared = tuple(
-            dict.fromkeys(
-                scene_id
-                for row in records
-                if scene_rows.get(scene_id := str(row.get("sceneId") or ""), 0) > 1
-                and spawners_by_scene.get(scene_id)
-            )
-        )
-        if not shared:
-            return {}
+        shared = {
+            scene_id
+            for row in records
+            if scene_rows.get(scene_id := str(row.get("sceneId") or ""), 0) > 1
+            and spawners_by_scene.get(scene_id)
+        }
+        battle_scenes = {
+            scene_id
+            for row in records
+            if row.get("dungeonCategory") == HIGH_DIFFICULTY_CATEGORY
+            and (scene_id := str(row.get("sceneId") or ""))
+        }
+        scenes = tuple(sorted(shared | battle_scenes))
         generation = self._generation
         try:
+            candidates = sorted(battle_scenes - shared)
+            level_paths = await asyncio.gather(
+                *(self._asset_json_paths(f"LevelData/{scene_id}") for scene_id in candidates)
+            )
+            indexed = {scene for scene, paths in zip(candidates, level_paths) if paths}
+            scenes = tuple(sorted(shared | indexed))
+            if not scenes:
+                return {}
             bind_scripts = await self._load_bind_scripts()
-            shared = tuple(
-                scene_id
-                for scene_id in shared
-                if any(
-                    str(row.get("sceneId") or "") == scene_id
-                    and str(row.get("dungeonId") or "") in bind_scripts
-                    for row in records
-                )
-            )
-            links = dict(
-                zip(shared, await asyncio.gather(*(self._load_scene_links(s) for s in shared)))
-            )
         except (WarfarinAPIError, StageDataIncomplete) as exc:
             logger.warning(
-                f"[endfield] AkeData spawner binding unavailable scenes={','.join(shared)} "
+                f"[endfield] AkeData level script binding unavailable scenes={','.join(scenes)} "
                 f"error={type(exc).__name__}: {exc}"
             )
             return {}
+        bound_scenes = {
+            str(row.get("sceneId") or "")
+            for row in records
+            if str(row.get("dungeonId") or "") in bind_scripts
+        }
+        scenes = tuple(scene_id for scene_id in scenes if scene_id in bound_scenes)
+        results = await asyncio.gather(*(self._load_scene_links(s) for s in scenes), return_exceptions=True)
+        links = {}
+        for scene_id, result in zip(scenes, results):
+            if isinstance(result, (WarfarinAPIError, StageDataIncomplete)):
+                logger.warning(f"[endfield] AkeData level script binding unavailable scene={scene_id}: {result}")
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                links[scene_id] = result
         if generation != self._generation:
             return {}
         return stage_spawner_bindings(records, bind_scripts, links)
@@ -495,10 +505,10 @@ def parse_bind_scripts(resource: Any) -> dict[str, str]:
 
 
 def parse_scene_script_links(resources: Any) -> SceneScriptLinks:
-    """Collect spawner ownership (``spawners[].belongLevelScriptId``) and ``LevelScriptPtr``
-    references (``levelScriptBriefDataDict[].properties``) over a scene's ``LevelData`` files."""
+    """Collect a script's links and resolve its world entity IDs within the same level file."""
     configs: dict[str, list[str]] = {}
     references: dict[str, list[str]] = {}
+    enemies: dict[str, list[dict[str, Any]]] = {}
     for resource in resources or ():
         if not isinstance(resource, dict):
             continue
@@ -509,10 +519,18 @@ def parse_scene_script_links(resources: Any) -> SceneScriptLinks:
             config_id = str(spawner.get("configId") or "")
             if owner not in (None, "", 0) and config_id:
                 configs.setdefault(str(owner), []).append(config_id)
+        entities = {
+            str(entity["levelLogicId"]): entity
+            for entity in resource.get("enemies") or ()
+            if isinstance(entity, dict) and entity.get("levelLogicId") not in (None, "", 0)
+        }
         briefs = resource.get("levelScriptBriefDataDict")
         for script_id, brief in (briefs.items() if isinstance(briefs, dict) else ()):
             if not isinstance(brief, dict):
                 continue
+            for entity_id in brief.get("refWorldEntityIdList") or ():
+                if (entity := entities.get(str(entity_id))) is not None:
+                    enemies.setdefault(str(script_id), []).append(entity)
             for prop in brief.get("properties") or ():
                 value = prop.get("value") if isinstance(prop, dict) else None
                 if not isinstance(value, dict) or value.get("type") != "LevelScriptPtr":
@@ -524,6 +542,7 @@ def parse_scene_script_links(resources: Any) -> SceneScriptLinks:
     return SceneScriptLinks(
         {key: tuple(dict.fromkeys(value)) for key, value in configs.items()},
         {key: tuple(dict.fromkeys(value)) for key, value in references.items()},
+        {key: tuple(value) for key, value in enemies.items()},
     )
 
 
@@ -532,9 +551,7 @@ def stage_spawner_bindings(
     bind_scripts: dict[str, str],
     links_by_scene: dict[str, SceneScriptLinks],
 ) -> dict[str, SpawnerBinding]:
-    """Each record's ``SpawnerBinding``; records whose script owns no spawner are left out
-    (模拟训练's bound scripts only hold its tasks: the spawners belong to other scripts that
-    nothing in the data links to the dungeon)."""
+    """Resolve each dungeon's bound script to its spawners and high-difficulty scene enemies."""
     bindings: dict[str, SpawnerBinding] = {}
     for row in records:
         dungeon_id = str(row.get("dungeonId") or "")
@@ -553,8 +570,12 @@ def stage_spawner_bindings(
             seen.add(target)
             referenced.update(links.configs_by_script.get(target, ()))
             pending.extend(links.references_by_script.get(target, ()))
-        if own or referenced:
-            bindings[dungeon_id] = SpawnerBinding(own, frozenset(referenced - own))
+        scene_enemies = (
+            links.enemies_by_script.get(script_id, ())
+            if row.get("dungeonCategory") == HIGH_DIFFICULTY_CATEGORY else ()
+        )
+        if own or referenced or scene_enemies:
+            bindings[dungeon_id] = SpawnerBinding(own, frozenset(referenced - own), scene_enemies, script_id)
     return bindings
 
 
@@ -1146,7 +1167,7 @@ def _enemies(
 
 @dataclass(frozen=True, slots=True)
 class _SpawnedEnemy:
-    """One concrete enemy a stage places: its ``EnemyTable`` row plus the library buffs."""
+    """One concrete enemy a stage places: its ``EnemyTable`` row and placement buffs."""
 
     enemy_id: str
     row: dict[str, Any]
@@ -1170,12 +1191,22 @@ def _spawned_enemies(
     ``attrModifiers``/``bornBuffs``: the 出生加成 on top of the base template.  Each base
     id becomes every placed enemy of its ``templateId``, in placement order, and several
     variants stay separate entries, each with the library buffs of its own entries.
-    Only when nothing is placed does the base row stand in, as before.
+    Direct scene placements use their own levels and Buffs when the bound script has no waves.
+    Without placement data the base row stands in.
 
     With a ``binding`` (the stage's own configs, see ``SpawnerBinding``) only those configs count, so a
     scene shared by several stages (战争回响 塔层) no longer lends this stage the other floors' variants.
     """
     configs, own = _stage_spawner_configs(spawner_configs, dungeon, binding)
+    if binding and binding.scene_enemies and (
+        not own or not any(_wave_library_entries(config) for config in configs)
+    ):
+        scripts = tuple(
+            script for script in level_script_enemies if script.get("configId") == binding.script_id
+        )
+        placed = _scene_spawned_enemies(dungeon, enemy_table, binding.scene_enemies, scripts)
+        if placed:
+            return placed
     tally = _spawn_counts(configs, combined=own)
     levels = dungeon.get("enemyLevels") or ()
     spawned: list[_SpawnedEnemy] = []
@@ -1210,6 +1241,31 @@ def _spawned_enemies(
                 )
             )
     return tuple(spawned)
+
+
+def _scene_spawned_enemies(
+    dungeon: dict[str, Any],
+    enemy_table: dict[str, Any],
+    placements: tuple[dict[str, Any], ...],
+    scripts: tuple[dict[str, Any], ...],
+) -> tuple[_SpawnedEnemy, ...]:
+    """Use the variant, level and Buffs of each entity the battle script actually places."""
+    templates = {_enemy_template_id(enemy_id, enemy_table) for enemy_id in dungeon.get("enemyIds") or ()}
+    spawned: dict[tuple[str, int], _SpawnedEnemy] = {}
+    for placement in placements:
+        enemy_id = str(placement.get("entityDataIdKey") or "")
+        enemy = enemy_table.get(enemy_id)
+        level = _optional_int(placement.get("level"))
+        if not isinstance(enemy, dict) or level is None or level <= 0:
+            continue
+        if templates and _enemy_template_id(enemy_id, enemy_table) not in templates:
+            continue
+        if (enemy_id, level) in spawned:
+            continue
+        buffs = tuple(buff for buff in placement.get("buffs") or () if isinstance(buff, dict))
+        buffs += _matching_script_buffs(scripts, enemy_id, level)
+        spawned[enemy_id, level] = _SpawnedEnemy(enemy_id, enemy, level, buffs)
+    return tuple(spawned.values())
 
 
 def _known_enemy_ids(
