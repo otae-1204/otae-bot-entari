@@ -122,7 +122,7 @@ from .account.handlers import (
     _handle_daily,
     _handle_exploration,
 )
-from .gacha.handlers import _handle_gacha, _handle_gacha_history, _handle_xhh_import
+from .gacha.handlers import _handle_gacha, _handle_gacha_export, _handle_gacha_history, _handle_xhh_import
 from .account.challenge.handlers import _handle_challenge
 from .ownership.handlers import _handle_ownership_stats
 from .medals.handlers import _handle_medal, _handle_medal_missing
@@ -221,7 +221,7 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
         return await _handle_archive(session, command)
     if command.action in {"ownership_stats", "ownership_refresh"}:
         return await _handle_ownership_stats(session, event, command, bot=bot)
-    if command.action in {"bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "medal_missing", "archive_progress", "challenge"}:
+    if command.action in {"bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
         return await _handle_personal_command(session, event, command, bot=bot)
     if command.action == "loadout":
         return await _handle_loadout(session, command)
@@ -372,6 +372,9 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
     if command.action in private_only and is_group(event):
         await session.send("该功能涉及个人隐私凭证或手机号，请在私聊中发起。")
         return
+    if command.action == "gacha_export" and is_group(event):
+        await session.send("导出的文件含你的完整抽卡记录，只在私聊发送。请私聊发送 /ef 抽卡导出。")
+        return
     qq_user_id = str(event_user_id(event))
 
     try:
@@ -432,6 +435,9 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
         if command.action == "gacha_import":
             with sensitive_input(qq_user_id):
                 return await _handle_xhh_import(session, qq_user_id, command)
+        if command.action == "gacha_export":
+            cipher = CredentialCipher.from_settings()
+            return await _handle_gacha_export(session, qq_user_id, command, cipher)
         if command.action == "gacha_history":
             return await _handle_gacha_history(session, qq_user_id, command, group=is_group(event))
     except TaskAlreadyRunning:

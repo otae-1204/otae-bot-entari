@@ -18,6 +18,7 @@ pypinyin
 apscheduler>=3.10.0
 PyYAML>=6.0
 pycryptodome>=3.20.0
+cryptography>=42  # 终末地抽卡导出 AKEGF 的 RSA-PSS 签名
 psutil>=5.9
 
 # ── Afterglow Frame 出图 SDK ──

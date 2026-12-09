@@ -1,16 +1,19 @@
-"""终末地 /ef 抽卡、抽卡记录与小黑盒导入的实现，及抽卡分析图的合并转发投递。"""
+"""终末地 /ef 抽卡、抽卡记录、小黑盒导入与 AKEGF 导出的实现，及抽卡分析图的合并转发投递。"""
 
 from __future__ import annotations
 
 import asyncio
 import re
+import time
+from datetime import datetime
 from time import perf_counter
 
 from arclet.entari import MessageChain, Session, Text
 from arclet.letoderea import ExitState
 from loguru import logger
 
-from otae_bot.messaging.media import png
+from otae_bot.infrastructure.changelog import ChangelogDataError, load_changelog
+from otae_bot.messaging.media import file, png
 from otae_bot.messaging.prompts import prompt
 
 from ..account.crypto import CredentialCipher
@@ -21,8 +24,9 @@ from ..config import endfield_settings, EndfieldSettings
 from ..rendering.cards import draw_gacha_analysis_cards, draw_gacha_history_card
 from ..replies import _finish_png, _finish_pngs, _send_forward_pngs
 from ..state import account_store, gacha_asset_cache, official_client
+from . import akegf
 from .assets import apply_gacha_metadata
-from .service import EndfieldGachaService, filter_xhh_import_six_stars, format_timestamp, ROLE_TASKS
+from .service import EndfieldGachaService, filter_xhh_import_six_stars, format_timestamp, ROLE_TASKS, TaskAlreadyRunning
 from .xhh import XhhLoginSession
 
 
@@ -216,6 +220,59 @@ async def _handle_xhh_import(session, qq_user_id: str, command: ParsedEndfieldCo
         f"累计 {imported.total_count} 抽，共包含 {len(imported.six_stars)} 条六星记录。\n"
         "发送 /ef 抽卡 即可查阅合并统计后的分析卡片；逐抽明细页仍以官方接口记录为准。"
     )
+
+
+async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfieldCommand, cipher: CredentialCipher) -> None:
+    roles = await asyncio.to_thread(account_store.resolve_roles, qq_user_id, command.account_selector)
+    if not roles:
+        await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")
+        return
+    gacha_service = EndfieldGachaService(account_store, official_client, cipher)
+    exports: list[akegf.RoleExport] = []
+    stale: list[str] = []
+    for role in roles:
+        # 先增量同步，失败（凭据失效等）时照样导出库里已有的记录。
+        try:
+            states = await asyncio.to_thread(account_store.list_sync_states, role)
+            await gacha_service.sync(role, full=not states)
+        except (ExitState, TaskAlreadyRunning):
+            raise
+        except Exception as exc:
+            logger.warning(f"[endfield-gacha] export sync failed role={role.id}: {type(exc).__name__}: {exc}")
+            stale.append(role.nickname)
+        records = await asyncio.to_thread(account_store.list_gacha_records, role, limit=1_000_000)
+        exports.append(akegf.RoleExport(role, records, await gacha_service.account_region(role)))
+    total = sum(len(item.records) for item in exports)
+    if not total:
+        await session.send("还没有可导出的抽卡记录。发送 /ef 抽卡同步 拉取近 90 天记录后再导出。")
+        return
+    try:
+        doc = akegf.export_document(
+            exports,
+            signing_key=endfield_settings().akegf_signing_key,
+            app_version=await asyncio.to_thread(_app_version),
+            timestamp_ms=int(time.time() * 1000),
+        )
+    except akegf.SigningKeyError as exc:
+        logger.error(f"[endfield-gacha] AKEGF signing key unusable: {exc}")
+        await session.send("导出签名密钥配置有误，暂时无法导出。请联系机器人管理员检查 akegf_signing_key。")
+        return
+    version = doc["info"]["version"]
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    owner = roles[0].role_id if len(roles) == 1 else "all"
+    await session.send(MessageChain([file(akegf.dumps(doc), f"AKEGF-{version}-{owner}-{stamp}.json", "application/json")]))
+    lines = [f"已导出 {len(exports)} 个角色共 {total} 条抽卡记录（AKEGF {version}）。"]
+    if stale:
+        lines.append(f"{'、'.join(stale)} 同步失败，导出的是此前已保存的记录。")
+    lines.append(f"AKEGF 格式说明与支持导入的工具：{akegf.HOMEPAGE}")
+    await session.send("\n".join(lines))
+
+
+def _app_version() -> str:
+    try:
+        return load_changelog().latest.version
+    except ChangelogDataError:
+        return ""
 
 
 async def _prompt_text(session: Session, message: str, *, timeout: int) -> str | None:

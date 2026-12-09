@@ -762,7 +762,9 @@ class EndfieldCommandParserTests(unittest.TestCase):
         ):
             self.assertIn(command, entries)
         # handlers.py private_only = {"bind", "primary", "unbind", "gacha_import"}
-        for command in ("/ef 绑定", "/ef 添加账号", "/ef 主账号 <编号>", "/ef 解绑 <编号>", "/ef 抽卡导入 [账号]"):
+        for command in (
+            "/ef 绑定", "/ef 添加账号", "/ef 主账号 <编号>", "/ef 解绑 <编号>", "/ef 抽卡导入 [账号]", "/ef 抽卡导出 [账号]",
+        ):
             self.assertEqual(entries[command].badge, "仅私聊", command)
         self.assertIn("2腐蚀 200", entries["/ef 速算 <等级><效果> <技艺强度>"].description)
         self.assertIn("/zmd", page.subtitle)
