@@ -1,7 +1,7 @@
 """Bounded, disposable public caches. Never accept account API requests.
 
 Only hashed request keys and whitelisted public bytes/validators are stored.
-Images and version-addressed AKE tables have separate SQLite files and budgets.
+Images and public AKE JSON have separate SQLite files and budgets.
 The image-named storage types remain shared for backwards compatibility. SQLite
 transactions provide atomic replacement; content hashes detect damaged bodies.
 
@@ -58,6 +58,7 @@ EVICT_PAGE_ROWS = 64
 VERIFY_INTERVAL_SECONDS = 24 * 3600.0
 # get_many 每条 SELECT 最多带多少个 key（低于 SQLite 的变量个数上限）。
 READ_BATCH_KEYS = 400
+AKEDATA_ASSET_INDEX_PATH = "/asset-sync-index.json"
 
 
 # 可以存磁盘的公共图片：命名空间前缀 -> {主机: 路径前缀}。
@@ -93,7 +94,7 @@ def public_image_request(url, namespace, headers, params, kind):
 
 
 def public_table_request(url, namespace, headers, params, kind):
-    """Only version-addressed public AKE tables, never manifests or account APIs."""
+    """Only public AKE tables and the asset index."""
     parts = urlsplit(url)
     if (
         kind != "json"
@@ -107,7 +108,7 @@ def public_table_request(url, namespace, headers, params, kind):
         or parts.port not in (None, 443)
     ):
         return False
-    if not re.fullmatch(
+    if parts.path != AKEDATA_ASSET_INDEX_PATH and not re.fullmatch(
         r"/public/[0-9.]+/[0-9-]+/TableCfg/[A-Za-z0-9_]+\.json", parts.path
     ):
         return False

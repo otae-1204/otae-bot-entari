@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from loguru import logger
 
+from otae_bot.infrastructure.http.client import DEFAULT_USER_AGENT
 from otae_bot.infrastructure.http.tls import ashared_ssl_context
 
 from . import signing
@@ -58,7 +59,10 @@ async def _directory_entry(provider: str, kid: str, client: httpx.AsyncClient | 
         try:
             if client is None:
                 verify = await ashared_ssl_context(trust_env=False)
-                async with httpx.AsyncClient(timeout=10, trust_env=False, verify=verify) as owned:
+                async with httpx.AsyncClient(
+                    timeout=10, trust_env=False, verify=verify,
+                    headers={"User-Agent": DEFAULT_USER_AGENT},
+                ) as owned:
                     response = await owned.get(url)
             else:
                 response = await client.get(url)

@@ -13,12 +13,12 @@ AKEData 是明日方舟：终末地的同人数据站，数据**直接来自游�
 - **站点**：`www.akedata.wiki` / `cf.akedata.top`（前端页面，走 service worker，**不要从这抓数据**）
 - **数据 CDN**：`data.akedata.wiki`（裸 JSON，**直接打这里**）
 
-- 参考项目：[NagiYume/AKEData](https://github.com/NagiYume/AKEData/)。
+- 数据接口以[上游 `DATA_API.md`](https://github.com/NagiYume/AKEDatabase/blob/main/DATA_API.md)为准。格式变更见[上游公告 #22](https://github.com/NagiYume/AKEDatabase/issues/22)。
 - 站点「设置 → Game data」可切换数据源域名与数据版本，便于在浏览器里对照（摘自已删除的旧笔记，未核对）。
 
-请求建议带这两个头（部分资源校验 Referer）：
+JSON、图片和 AKEGF 公钥目录请求都应带可识别的 `User-Agent`。机器人使用下面的项目标识，部分数据资源还使用 `Referer`。
 ```
-User-Agent: <你的应用名>
+User-Agent: otae-bot/1.0 (+https://github.com/otae-1204/otae-bot-entari)
 Referer: https://cf.akedata.top/
 ```
 
@@ -30,7 +30,7 @@ Referer: https://cf.akedata.top/
 
 1. **manifest → 定位版本目录**：`manifest.json` 给出每个版本的 `tableCfgPath`。
 2. **取表 JSON**：`<dataBase>/<tableCfgPath>/<表名>.json`。
-3. **解析名字/描述 + 取图标**：名字是 text-id，要查 `I18nTextTable_CN`；图标按固定路径拼。
+3. **解析名字/描述 + 取图标**：名字是 text-id，要查 `I18nTextTable_CN`；查找新图标时用资产索引给出的根目录和相对路径。
 
 下面逐步展开。
 
@@ -45,9 +45,10 @@ GET https://data.akedata.wiki/manifest.json
 结构：
 ```jsonc
 {
+  "schemaVersion": 1,
   "latest": "1.4.4@8764515-7",            // 当前版本 id
   "sharedRevision": "2026-07-23T...",      // 资源公共修订
-  "versions": [                            // 历史版本列表（最新在前）
+  "versions": [                            // 已发布版本列表（顺序无保证）
     { "id": "1.4.4@8764515-7", "tableCfgPath": "public/1.4.4/8764515-7/TableCfg", ... },
     { "id": "1.4.4@8692565-6", "tableCfgPath": "public/1.4.4/8692565-6/TableCfg", ... },
     { "id": "1.3.3@8190425-29", "tableCfgPath": "public/1.3.3/8190425-29/TableCfg", ... },
@@ -58,13 +59,14 @@ GET https://data.akedata.wiki/manifest.json
 
 - **版本 id 语义**：`游戏版本@资源修订-子修订`，如 `1.4.4@8764515-7`。`@` 前两段（`1.4`）跟着**游戏大版本**走；同一大版本会有多个资源修订（`1.4.4` 下有 -5/-6/-7），它们的数据通常一致。
 - **`versions[]` 保留了多个历史版本**，每个版本的 `tableCfgPath` 都能独立访问——这是 AKEData 的一大优势：**可以拉任意历史版本的数据做对比**（不用自己存档）。
-- 拿到 `latest` 对应条目的 `tableCfgPath`，就是当前版本的表目录。
+- 按 `latest` 精确查找对应条目，用它的 `tableCfgPath` 获取当前版本的表。
+- `schemaVersion` 当前是 `1`。遇到新版本时，机器人会在冷启动时报错。运行中的刷新会限频告警并继续使用上一份有效清单，避免按未知结构清表。
 
 ```python
 import urllib.request, json
 
 DATA = "https://data.akedata.wiki"
-HDRS = {"User-Agent": "my-app/1.0", "Referer": "https://cf.akedata.top/"}
+HDRS = {"User-Agent": "my-app/1.0 (contact: dev@example.com)", "Referer": "https://cf.akedata.top/"}
 
 def get_json(path):
     req = urllib.request.Request(f"{DATA}{path}", headers=HDRS)
@@ -72,6 +74,8 @@ def get_json(path):
         return json.load(r)
 
 manifest = get_json("/manifest.json")
+if manifest.get("schemaVersion", 1) != 1:
+    raise RuntimeError(f"未知 manifest schemaVersion={manifest['schemaVersion']!r}，见 AKEDatabase#22")
 latest = manifest["latest"]
 table_cfg = next(v["tableCfgPath"].lstrip("/") for v in manifest["versions"] if v["id"] == latest)
 # → "public/1.4.4/8764515-7/TableCfg"
@@ -81,9 +85,24 @@ table_cfg = next(v["tableCfgPath"].lstrip("/") for v in manifest["versions"] if 
 
 ## 3. 第二步：取表
 
-表 URL 固定格式：
+用选中版本的 `tableCfgPath` 和表文件名拼接 URL。
 ```
 https://data.akedata.wiki/<tableCfgPath>/<表名>.json
+```
+
+### 按需读取资产索引
+
+生产环境用 `manifest.json` 监测版本变化。列举表文件、定位共享 Json 或图片时，再读取 [`asset-sync-index.json`](https://data.akedata.wiki/asset-sync-index.json)。索引的 `schemaVersion` 当前是 `2`，遇到不同版本应查阅[上游公告 #22](https://github.com/NagiYume/AKEDatabase/issues/22)。
+
+- 配置表清单从 `tableCfgData.versions[版本 ID].files` 读取。先确认同一条目的 `root` 与 manifest 的 `tableCfgPath` 完全相同。两个入口独立更新，如果索引暂未收录该版本，已知表名仍可按 manifest 路径读取。
+- 共享 Json 和图片分别使用 `datasets.json` 和 `datasets.images`。从对应的 `files` 选择相对路径，并与该数据集的 `root` 拼接。历史 TableCfg 版本与共享资源的更新周期各自独立。
+- 路径区分大小写。对根目录和相对路径以 `/` 拆分，再对每段用 `urllib.parse.quote(segment, safe="")` 编码，最后用 `/` 连接。这样能保留目录结构，并正确处理空格、中文、`#`、`?` 等字符。
+- 机器人按需读取索引，缓存窗口最长一小时。索引和表共用磁盘配额与条件请求机制。磁盘副本过期时用 `ETag` 或 `Last-Modified` 验证，收到 `304` 时复用已有正文。
+
+从仓库根目录运行下面的命令，可以查看当前表清单和上一游戏版本的表增删差异。
+
+```bash
+.venv/bin/python -m scripts.endfield.inspect_endfield_akedata --list-tables
 ```
 
 ### 表的通用结构
@@ -145,7 +164,7 @@ def text(i18n, text_field):
 
 ## 5. 第四步：取图标
 
-图标都在同一个 sprites 根目录下，按模块分子目录，**用 id 直接拼 URL**：
+以下是已有 sprites 图标常用的路径模板。查找实际文件时，用资产索引的 `datasets.images.root` 和 `files`。
 
 ```
 BASE = https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites
@@ -236,7 +255,7 @@ BASE = https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gamep
 | `Spaceship*Table` | — | — | 飞船：技能/制造配方 |
 | `ContingencyContract*Table` | — | — | 危机合约 |
 
-> 想发现**全部**表名：抓站点 `https://www.akedata.wiki/plugin/js/v3-table-data.js`，里面的 `XxxTable` 字符串就是完整清单。
+> 完整表清单以资产索引中对应版本的 `tableCfgData.versions[版本 ID].files` 为准。
 
 ---
 
@@ -246,7 +265,7 @@ BASE = https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gamep
 import urllib.request, json
 
 DATA = "https://data.akedata.wiki"
-HDRS = {"User-Agent": "my-app/1.0", "Referer": "https://cf.akedata.top/"}
+HDRS = {"User-Agent": "my-app/1.0 (contact: dev@example.com)", "Referer": "https://cf.akedata.top/"}
 SPRITES = f"{DATA}/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites"
 
 
@@ -258,6 +277,8 @@ def get_json(path):
 
 # 1) 定位版本
 manifest = get_json("/manifest.json")
+if manifest.get("schemaVersion", 1) != 1:
+    raise RuntimeError(f"未知 manifest schemaVersion={manifest['schemaVersion']!r}，见 AKEDatabase#22")
 tc = next(v["tableCfgPath"].lstrip("/")
           for v in manifest["versions"] if v["id"] == manifest["latest"])
 
@@ -293,12 +314,14 @@ for cid, c in chars.items():
 `manifest["versions"]` 里每个版本都能独立访问。比如取上一游戏版本的奖章，跟当前版本比新增：
 
 ```python
-def game_major(version_id):           # "1.4.4@8764515-7" → "1.4"
-    return ".".join(version_id.split("@")[0].split(".")[:2])
+def game_minor(version_id):           # "1.4.4@8764515-7" → (1, 4)
+    return tuple(map(int, version_id.split("@", 1)[0].split(".")[:2]))
 
-versions = manifest["versions"]
-latest_label = game_major(manifest["latest"])
-prev = next(v for v in versions if game_major(v["id"]) != latest_label)  # 上一游戏版本
+current_minor = game_minor(manifest["latest"])
+earlier = [v for v in manifest["versions"] if game_minor(v["id"]) < current_minor]
+prev = max(earlier, key=lambda v: (game_minor(v["id"]), v.get("publishedAt") or ""), default=None)
+if prev is None:
+    raise RuntimeError("manifest 中没有上一游戏版本")
 
 cur_achv = get_json(f"/{tc}/AchievementTable.json")
 prev_achv = get_json(f"/{prev['tableCfgPath'].lstrip('/')}/AchievementTable.json")
@@ -306,7 +329,7 @@ prev_achv = get_json(f"/{prev['tableCfgPath'].lstrip('/')}/AchievementTable.json
 added = set(cur_achv) - set(prev_achv)   # 新增奖章 id
 ```
 
-> 同一游戏大版本的多个资源修订（如 `1.4.4@…-5/-6/-7`）数据通常一致，**对比时按前两段（major.minor）跳过它们**，找第一个不同的游戏版本。
+> 同一游戏大版本的多个资源修订（如 `1.4.4@…-5/-6/-7`）数据通常一致，**对比时按前两段（major.minor）跳过它们**，取最接近当前版本的较早 major.minor，再按 `publishedAt` 选构建。
 
 ---
 
@@ -324,6 +347,6 @@ added = set(cur_achv) - set(prev_achv)   # 新增奖章 id
 
 ## 附：发现新表/新规则的方法
 
-1. **完整表清单**：抓 `https://www.akedata.wiki/plugin/js/v3-table-data.js`，grep `XxxTable`。
-2. **图标/路径规则**：同文件里 grep `icon`、`sprite`、`.png`，看前端怎么拼 URL。
+1. **完整表清单**：从 `tableCfgData.versions` 选版本并核对根目录。
+2. **图标和路径**：在 `datasets.images.files` 里搜索文件，保留相对路径的大小写。
 3. **字段含义**：抓对应表 JSON，看第一个 entry 的 key；text-id 字段查 I18n，枚举字段找配套枚举表。

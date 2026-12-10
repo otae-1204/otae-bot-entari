@@ -345,6 +345,7 @@ class AssetFetchResilienceTests(unittest.IsolatedAsyncioTestCase):
 
 AKE_IMAGE = "https://data.akedata.wiki/public/images/assets/test/{}.png"
 I18N_URL = "https://data.akedata.wiki/public/1.5.3/1-1/TableCfg/I18nTextTable_CN.json"
+ASSET_INDEX_URL = "https://data.akedata.wiki/asset-sync-index.json"
 
 
 class CacheKeyCompatibilityTests(unittest.IsolatedAsyncioTestCase):
@@ -377,7 +378,7 @@ class CacheKeyCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 "json",
                 None,
                 {
-                    "User-Agent": "otae-bot-entari/1.0",
+                    "User-Agent": "otae-bot/1.0",
                     "Accept": "application/json, text/plain, */*",
                     "Accept-Language": "zh-CN,zh;q=0.9",
                     "Referer": "https://cf.akedata.top/",
@@ -402,6 +403,33 @@ class CacheKeyCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(key, expected_key)
                 self.assertEqual(disk_key, expected_disk_key)
 
+    async def test_default_user_agent_on_api_direct_and_proxied_clients(self):
+        url = AKE_IMAGE.format("a")
+        configure_asset_settings(
+            AssetFetchSettings(proxy="http://127.0.0.1:9999", proxy_mode="fallback")
+        )
+        self.addCleanup(configure_asset_settings, AssetFetchSettings())
+        clients = (
+            await http_client._get_owned_client(),
+            await http_client._get_owned_client(asset=True),
+            await http_client._get_owned_client(asset=True, proxy=True),
+        )
+        for client in clients:
+            request = client.build_request("GET", url)
+            self.assertEqual(request.headers["user-agent"], http_client.DEFAULT_USER_AGENT)
+            self.assertEqual(
+                client.build_request("GET", url, headers={"user-agent": "custom"}).headers["user-agent"],
+                "custom",
+            )
+            for headers in (None, {"user-agent": "custom"}):
+                key, eligible, _, _ = await http_client._cache_coordinates(
+                    url, namespace="endfield-assets", response_kind="bytes",
+                    params=None, headers=headers, ttl_seconds=600,
+                )
+                self.assertTrue(eligible)
+                actual = client.build_request("GET", url, headers=headers).headers
+                self.assertEqual(key[3], http_client._header_fingerprint(actual))
+
     async def test_client_cookies_still_use_the_builder_and_stay_off_disk(self):
         client = await http_client._get_owned_client()
         client.cookies.set("session", "secret")
@@ -422,6 +450,7 @@ class CacheKeyCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             http_client._response_cache,
         )
         self.assertIs(http_client._pool_for(AKE_IMAGE.format("a"), "bytes"), http_client._asset_cache)
+        self.assertIs(http_client._pool_for(ASSET_INDEX_URL, "json"), http_client._asset_index_cache)
         self.assertEqual(http_client._i18n_cache.max_entries, 1)
 
 
@@ -544,6 +573,43 @@ class BatchPartitionTests(_DiskBackedCase):
 
 
 class RevalidateTests(_DiskBackedCase):
+    async def test_asset_index_uses_disk_and_revalidates_after_expiry_and_restart(self):
+        body = b'{"schemaVersion":2}' + b" " * (19 << 20)
+        now = [1000.0]
+        modified = "Wed, 09 Dec 2026 00:00:00 GMT"
+
+        def respond(request):
+            if request.headers.get("if-modified-since") == modified:
+                return httpx.Response(304, headers={"cache-control": "max-age=3600"})
+            return httpx.Response(
+                200,
+                content=body,
+                headers={"last-modified": modified, "content-type": "application/json"},
+            )
+
+        async def load():
+            return await http_client.fetch_json(
+                ASSET_INDEX_URL, namespace="akedata", ttl_seconds=3600, max_bytes=64 << 20,
+            )
+
+        self.install(respond)
+        with mock.patch.object(http_client.time, "time", side_effect=lambda: now[0]):
+            self.assertEqual(await load(), {"schemaVersion": 2})
+            self.assertEqual((await http_client._asset_index_cache.stats()).entries, 1)
+            self.assertEqual((await http_client._table_cache.stats()).entries, 0)
+            await http_client.close_http_client()
+            self.install(respond)
+            now[0] += 3600
+            self.assertEqual(await load(), {"schemaVersion": 2})
+        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(self.requests[1].headers.get("if-modified-since"), modified)
+        self.assertTrue(self.tables.flush(5))
+        with sqlite3.connect(self.tables.path) as connection:
+            (size, validated_at) = connection.execute(
+                "SELECT size, validated_at FROM public_images_v1"
+            ).fetchone()
+        self.assertEqual((size, validated_at), (len(body), now[0]))
+
     async def test_revalidate_sends_a_conditional_request_despite_fresh_copies(self):
         def respond(request):
             if request.headers.get("if-none-match") == '"v1"':

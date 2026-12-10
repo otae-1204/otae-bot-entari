@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from plugins.endfield.providers import akedata
+from plugins.endfield.providers.warfarin import WarfarinAPIError, WarfarinClient
 
 
 def manifest(latest: str, shared: str = "r1") -> dict:
@@ -60,6 +61,36 @@ class ManifestStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
         path, ttl = self.paths[0]
         self.assertTrue(path.startswith("/manifest.json?t="))  # still busts CDN caches
         self.assertEqual(ttl, 0)  # memory caching is the state above, not the API pool
+
+    async def test_unknown_manifest_schema_fails_on_cold_start(self):
+        self.current = {"schemaVersion": 9}
+        with self.assertRaisesRegex(RuntimeError, r"schemaVersion=9.*NagiYume/AKEDatabase#22"):
+            await akedata.fetch_akedata_manifest()
+
+    async def test_unknown_manifest_schema_preserves_warm_tables(self):
+        self.current["schemaVersion"] = 1
+        old = await akedata.fetch_akedata_manifest()
+        akedata.remember_i18n_loaded("/public/test/I18nTextTable_CN.json")
+        self.current = {**old, "schemaVersion": 9}
+        self.age(120)
+        with patch.object(akedata, "logger") as log:
+            self.assertIs(await akedata.fetch_akedata_manifest(), old)
+            await self.settle_background()
+            akedata._manifest.retry_at = 0
+            self.assertIs(await akedata.fetch_akedata_manifest(), old)
+            await self.settle_background()
+        log.warning.assert_called_once()
+        self.assertIn("schemaVersion=9", log.warning.call_args.args[0])
+        self.assertIn("NagiYume/AKEDatabase#22", log.warning.call_args.args[0])
+        self.assertTrue(akedata.i18n_process_warm())
+        self.clear_mock.assert_not_awaited()
+
+    async def test_manifest_revision_includes_schema_version(self):
+        old = await akedata.fetch_akedata_manifest()
+        self.current = {**old, "schemaVersion": 1}
+        self.age(601)
+        self.assertEqual((await akedata.fetch_akedata_manifest())["schemaVersion"], 1)
+        self.clear_mock.assert_awaited_once_with("akedata", include_disk=False)
 
     async def test_concurrent_cold_callers_share_one_request(self):
         self.gate = asyncio.Event()
@@ -142,6 +173,74 @@ class ManifestStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
         akedata.clear_i18n_process_warm()  # /ef dev clear goes through this one
         await akedata.fetch_akedata_manifest()
         self.assertEqual(len(self.paths), 3)
+
+
+class AssetIndexTests(unittest.IsolatedAsyncioTestCase):
+    async def test_asset_index_fetch_parameters_and_schema(self):
+        response = {"schemaVersion": 2, "datasets": {"json": {"files": {}}}}
+        with patch.object(akedata, "fetch_json", AsyncMock(return_value=response)) as fetch:
+            self.assertIs(await akedata.fetch_akedata_asset_index(), response)
+            fetch.assert_awaited_once_with(
+                akedata.AKEDATA_ASSET_INDEX_URL,
+                namespace="akedata",
+                headers=akedata.AKEDATA_HEADERS,
+                timeout_seconds=30.0,
+                max_bytes=64 << 20,
+                ttl_seconds=3600,
+                read_only=True,
+            )
+            for invalid in ({}, {"schemaVersion": "2"}, {"schemaVersion": 3}):
+                fetch.return_value = invalid
+                actual = invalid.get("schemaVersion")
+                with self.assertRaisesRegex(RuntimeError, rf"schemaVersion={actual!r}.*NagiYume/AKEDatabase#22"):
+                    await akedata.fetch_akedata_asset_index()
+            with self.assertRaisesRegex(WarfarinAPIError, r"schemaVersion=3.*NagiYume/AKEDatabase#22"):
+                await WarfarinClient().akedata_asset_index()
+
+    def test_url_preserves_case_and_encodes_each_segment(self):
+        url = akedata.akedata_asset_url("public/Json V2", "LevelData/关卡 #1?%+.json")
+        self.assertEqual(
+            url,
+            "https://data.akedata.wiki/public/Json%20V2/LevelData/%E5%85%B3%E5%8D%A1%20%231%3F%25%2B.json",
+        )
+        with self.assertRaises(ValueError):
+            akedata.akedata_asset_url("public/Json", "../manifest.json")
+
+    async def test_warfarin_uses_encoded_paths_under_public(self):
+        with patch.object(WarfarinClient, "_get_json_value", AsyncMock(return_value={})) as get:
+            client = WarfarinClient()
+            await client.akedata_public_json("public/New Json/Levels/room #1.json")
+            self.assertEqual(
+                get.call_args.args[0],
+                "https://data.akedata.wiki/public/New%20Json/Levels/room%20%231.json",
+            )
+            for path in ("private/Level.json", "public/../Level.json", "public/Json/../Level.json"):
+                with self.assertRaises(WarfarinAPIError):
+                    await client.akedata_public_json(path)
+            self.assertEqual(get.await_count, 1)
+
+    def test_table_cfg_index_matches_exact_manifest_root(self):
+        root = "public/1.7.2/12286495-6/TableCfg"
+        key = "1.7.2@12286495-6"
+        files = {"ItemTable.json": {"md5": "a"}}
+        index = {"tableCfgData": {"versions": {key: {"root": root, "files": files}}}}
+        self.assertIs(akedata.akedata_version_table_files(index, key, root), files)
+        self.assertIsNone(akedata.akedata_version_table_files(index, key, root.lower()))
+        self.assertIsNone(akedata.akedata_version_table_files(index, "unknown", root))
+        self.assertIsNone(akedata.akedata_version_table_files({}, key, root))
+
+    def test_previous_game_version_uses_numeric_minor_and_publication_date(self):
+        versions = [
+            {"id": "1.8.5@9-1", "publishedAt": "2026-12-01"},
+            {"id": "1.9.5@1-1", "publishedAt": "2026-11-28"},
+            {"id": "1.11.0@3-1", "publishedAt": "2026-12-09"},
+            {"id": "1.10.8@2-2", "publishedAt": "2026-12-08"},
+            {"id": "1.9.4@5-2", "publishedAt": "2026-12-03"},
+            {"id": "1.10.8@2-1", "publishedAt": "2026-12-07"},
+        ]
+        for entries in (versions, list(reversed(versions))):
+            previous = akedata.pick_previous_game_version({"latest": "1.10.8@2-2", "versions": entries})
+            self.assertEqual(previous["id"], "1.9.4@5-2")
 
 
 if __name__ == "__main__":

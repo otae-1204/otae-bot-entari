@@ -360,6 +360,25 @@ class VerifyTests(unittest.IsolatedAsyncioTestCase):
     async def test_signed_document_verifies(self):
         self.assertEqual(await self._verify(_export(signing_key=_PEM)), "otae-bot")
 
+    async def test_owned_directory_client_sends_project_user_agent(self):
+        actual_client = httpx.AsyncClient
+        requests = []
+
+        def handle(request):
+            requests.append(request)
+            return httpx.Response(200, json={})
+
+        def make_client(**options):
+            return actual_client(transport=httpx.MockTransport(handle), **options)
+
+        with patch.object(akegf_verify.httpx, "AsyncClient", side_effect=make_client):
+            await akegf_verify._directory_entry("otae-bot", "test", None)
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(
+            requests[0].headers["user-agent"],
+            "otae-bot/1.0 (+https://github.com/otae-1204/otae-bot-entari)",
+        )
+
     async def test_failures_are_reported_separately(self):
         signed = _export(signing_key=_PEM)
         tampered = json.loads(json.dumps(signed))

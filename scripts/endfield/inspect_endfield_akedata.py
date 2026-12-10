@@ -1,9 +1,10 @@
 """Record public AKE schemas for migration checks; never accepts credentials.
 
-两个模式：
+选择以下模式之一。
 
 - 默认模式下载 `--tables` 里的表到 `--output`，按版本目录落盘。
 - `--report encyclopedia` 只读已落盘的 JSON，打印图鉴需要的分类事实（零请求）。
+- `--list-tables` 从资产索引列出当前版本的表，并比较上一游戏版本。
 
 报告模式刻意不构造 `httpx.AsyncClient`：图鉴第 0 期的结论必须能从别人已经
 下载过的目录里复现，而不是每次再打一遍 AKE。
@@ -15,6 +16,7 @@ import argparse
 import asyncio
 import json
 import re
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
@@ -63,11 +65,13 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
         "--output", type=Path, default=Path("output/endfield-ake-migration/public")
     )
     parser.add_argument("--tables", default=DEFAULT_TABLES)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--report",
         choices=["encyclopedia"],
         help="只读已落盘的 JSON 打印图鉴分类事实，不发任何请求",
     )
+    modes.add_argument("--list-tables", action="store_true", help="列出当前版本的表和上一版本的增删差异")
     return parser.parse_args(argv)
 
 
@@ -78,7 +82,7 @@ async def download(args: argparse.Namespace) -> int:
         follow_redirects=True,
         timeout=40,
         headers={
-            "User-Agent": "otae-bot-entari/1.0",
+            "User-Agent": "otae-bot/1.0 (+https://github.com/otae-1204/otae-bot-entari)",
             "Referer": "https://cf.akedata.top/",
         },
     ) as client:
@@ -130,6 +134,40 @@ async def download(args: argparse.Namespace) -> int:
         print(json.dumps({"version": version}), flush=True)
         await asyncio.gather(*(fetch(name) for name in args.tables.split(",")))
     return 0
+
+
+async def list_tables() -> int:
+    from otae_bot.infrastructure.http.client import close_http_client
+    from plugins.endfield.providers.akedata import (
+        akedata_version_table_files,
+        fetch_akedata_asset_index,
+        fetch_akedata_manifest,
+        latest_version_entry,
+        pick_previous_game_version,
+    )
+
+    try:
+        manifest = await fetch_akedata_manifest()
+        index = await fetch_akedata_asset_index()
+        current = latest_version_entry(manifest)
+        files = akedata_version_table_files(index, current["id"], current["tableCfgPath"])
+        if files is None:
+            raise RuntimeError(f"资产索引缺少与 manifest 一致的 {current['id']} 表清单")
+        previous = pick_previous_game_version(manifest)
+        result = {"version": current["id"], "tables": sorted(files)}
+        if previous is not None:
+            old_files = akedata_version_table_files(
+                index, previous["id"], previous.get("tableCfgPath", "")
+            )
+            result["previous_version"] = previous["id"]
+            result["diff"] = None if old_files is None else {
+                "added": sorted(files.keys() - old_files.keys()),
+                "removed": sorted(old_files.keys() - files.keys()),
+            }
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    finally:
+        await close_http_client()
 
 
 # ---------------------------------------------------------------- report
@@ -365,6 +403,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = parse_args(argv)
     if args.report:
         return report_encyclopedia(args.output)
+    if args.list_tables:
+        if not __package__:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        return asyncio.run(list_tables())
     return asyncio.run(download(args))
 
 

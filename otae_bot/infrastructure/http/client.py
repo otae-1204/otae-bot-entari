@@ -37,6 +37,7 @@ from . import assets
 from .json_values import freeze_json, freeze_json_object, json_memory_size, mutable_json
 from .tls import shared_ssl_context
 from .disk import (
+    AKEDATA_ASSET_INDEX_PATH,
     DiskImage,
     DiskImageMeta,
     public_image_request,
@@ -46,6 +47,7 @@ from .disk import (
 )
 
 
+DEFAULT_USER_AGENT = "otae-bot/1.0 (+https://github.com/otae-1204/otae-bot-entari)"
 DEFAULT_CACHE_TTL_SECONDS = 600.0
 DEFAULT_CONCURRENCY = 8
 DEFAULT_MAX_RESOURCE_BYTES = 10 * 1024 * 1024
@@ -62,6 +64,8 @@ API_CACHE_MAX_BYTES = _mib(_cache_settings.api_mib)
 TABLE_CACHE_MAX_BYTES = _mib(_cache_settings.table_mib)
 # 当前版本的 I18nTextTable_CN（解析后计量约 45 MiB）单独一个常驻槽，不和其它表在 LRU 里互挤。
 I18N_CACHE_MAX_BYTES = _mib(_cache_settings.i18n_mib)
+# The asset index holds both the download and a much larger decoded tree.
+ASSET_INDEX_CACHE_MAX_BYTES = _mib(128)
 # 小图池：要装得下一张账号卡的两百多张图标。
 ASSET_CACHE_MAX_BYTES = _mib(_cache_settings.asset_mib)
 # 超过这个体积的图（立绘、横幅）只要磁盘上有副本就不进内存池，命中时直接读磁盘。
@@ -70,6 +74,7 @@ HTTP_CACHE_MAX_BYTES = (
     API_CACHE_MAX_BYTES
     + TABLE_CACHE_MAX_BYTES
     + I18N_CACHE_MAX_BYTES
+    + ASSET_INDEX_CACHE_MAX_BYTES
     + ASSET_CACHE_MAX_BYTES
 )
 _I18N_RESIDENT_SUFFIX = "/I18nTextTable_CN.json"
@@ -181,9 +186,10 @@ _response_cache = _new_pool(API_CACHE_MAX_BYTES)
 _table_cache = _new_pool(TABLE_CACHE_MAX_BYTES)
 # One entry: a new build's table (a new path) replaces the previous one.
 _i18n_cache = _new_pool(I18N_CACHE_MAX_BYTES, max_entries=1, ttl_for_value=_resident_ttl)
+_asset_index_cache = _new_pool(ASSET_INDEX_CACHE_MAX_BYTES, max_entries=1)
 _asset_cache = _new_pool(ASSET_CACHE_MAX_BYTES, max_entry_bytes=ASSET_LARGE_ENTRY_BYTES)
-_cache_pools = (_response_cache, _table_cache, _i18n_cache, _asset_cache)
-_POOL_NAMES = ("api", "tables", "i18n", "assets")
+_cache_pools = (_response_cache, _table_cache, _i18n_cache, _asset_index_cache, _asset_cache)
+_POOL_NAMES = ("api", "tables", "i18n", "asset_index", "assets")
 
 
 def _pool_for(url: str, response_kind: str) -> AsyncTTLCache[RequestKey, HttpResource]:
@@ -191,6 +197,8 @@ def _pool_for(url: str, response_kind: str) -> AsyncTTLCache[RequestKey, HttpRes
         return _asset_cache
     parts = urlsplit(url)
     if parts.hostname == "data.akedata.wiki":
+        if parts.path == AKEDATA_ASSET_INDEX_PATH:
+            return _asset_index_cache
         if parts.path.endswith(_I18N_RESIDENT_SUFFIX):
             return _i18n_cache
         if not parts.path.endswith("/manifest.json"):
@@ -203,6 +211,7 @@ def _get_client() -> httpx.AsyncClient:
     with _client_lock:
         if _client is None or _client.is_closed:
             _client = httpx.AsyncClient(
+                headers={"User-Agent": DEFAULT_USER_AGENT},
                 follow_redirects=True,
                 trust_env=False,
                 verify=shared_ssl_context(trust_env=False),
@@ -231,6 +240,7 @@ def _build_asset_client(settings: AssetFetchSettings) -> httpx.AsyncClient:
     )
     verify = shared_ssl_context(trust_env=settings.trust_env)
     options = dict(
+        headers={"User-Agent": DEFAULT_USER_AGENT},
         follow_redirects=True,
         trust_env=settings.trust_env,
         verify=verify,
@@ -459,9 +469,12 @@ async def _sha256_hex(content: bytes) -> str:
 
 def _disk_lifetime(url: str, ttl_seconds: float) -> tuple[float, bool]:
     """Disk freshness window, and whether a content-addressed host pins it."""
-    if ttl_seconds <= 0:
+    parts = urlsplit(url)
+    if ttl_seconds <= 0 or (
+        parts.hostname == "data.akedata.wiki" and parts.path == AKEDATA_ASSET_INDEX_PATH
+    ):
         return ttl_seconds, False
-    pinned = host_max_age(urlsplit(url).hostname or "")
+    pinned = host_max_age(parts.hostname or "")
     return (ttl_seconds, False) if pinned is None else (pinned, True)
 
 

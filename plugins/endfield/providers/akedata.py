@@ -19,15 +19,25 @@ achv_id 与森空岛 ``achievementData.id`` 经 md5 一一对应（见 ``docs/re
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 from loguru import logger
 
-from otae_bot.infrastructure.http.client import clear_http_cache, fetch_json
+from otae_bot.infrastructure.http.client import (
+    DEFAULT_USER_AGENT,
+    clear_http_cache,
+    fetch_json,
+)
+from otae_bot.infrastructure.http.disk import AKEDATA_ASSET_INDEX_PATH
 
 AKEDATA_DATA_BASE = "https://data.akedata.wiki"
+AKEDATA_ASSET_INDEX_URL = f"{AKEDATA_DATA_BASE}{AKEDATA_ASSET_INDEX_PATH}"
+EXPECTED_MANIFEST_SCHEMA_VERSION = 1
+EXPECTED_ASSET_INDEX_SCHEMA_VERSION = 2
 AKEDATA_ICON_BASE = (
     f"{AKEDATA_DATA_BASE}/public/images/assets/beyond/dynamicassets/"
     "gameplay/ui/sprites/medaliconbig"
@@ -39,7 +49,7 @@ AKEDATA_PRTS_ICON_BASE = (
     "gameplay/ui/sprites/prts/icon"
 )
 AKEDATA_HEADERS = {
-    "User-Agent": "otae-bot-entari/1.0 (+https://github.com/otae-1204/otae-bot-entari)",
+    "User-Agent": DEFAULT_USER_AGENT,
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
     "Referer": "https://cf.akedata.top/",
@@ -140,6 +150,44 @@ async def _get(
     return payload
 
 
+def _check_schema(document: str, actual: Any, expected: int) -> None:
+    if type(actual) is not int or actual != expected:
+        raise RuntimeError(
+            f"AKEData {document} schemaVersion={actual!r}（预期 {expected}），"
+            "请查看 NagiYume/AKEDatabase#22"
+        )
+
+
+async def fetch_akedata_asset_index() -> dict[str, Any]:
+    """Read the shared, conditionally cached asset index on demand."""
+    index = await _get(AKEDATA_ASSET_INDEX_PATH, max_bytes=64 * 1024 * 1024, ttl_seconds=3600)
+    if not isinstance(index, dict):
+        raise TypeError("AKEData asset-sync-index.json 结构异常")
+    _check_schema("asset-sync-index.json", index.get("schemaVersion"), EXPECTED_ASSET_INDEX_SCHEMA_VERSION)
+    return index
+
+
+def akedata_asset_url(root: str, relative_path: str) -> str:
+    """Build a URL from the raw, case-sensitive index path segments."""
+    parts = (*root.split("/"), *relative_path.split("/"))
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("AKEData 资产路径无效")
+    return AKEDATA_DATA_BASE + "/" + "/".join(quote(part, safe="") for part in parts)
+
+
+def akedata_version_table_files(
+    index: dict[str, Any], version_id: str, table_cfg_path: str
+) -> dict[str, Any] | None:
+    """Return the file mapping only when both inventories agree on the root."""
+    table_data = index.get("tableCfgData")
+    versions = table_data.get("versions") if isinstance(table_data, dict) else None
+    version = versions.get(version_id) if isinstance(versions, dict) else None
+    if not isinstance(version, dict) or not table_cfg_path or version.get("root") != table_cfg_path:
+        return None
+    files = version.get("files")
+    return files if isinstance(files, dict) else None
+
+
 @dataclass
 class _ManifestState:
     value: dict[str, Any] | None = None
@@ -195,6 +243,8 @@ async def _load_manifest(state: _ManifestState) -> dict[str, Any]:
     try:
         # ``?t=`` busts CDN caches per minute; the state above is the memory cache.
         manifest = await _get(f"/manifest.json?t={int(time.time() // 60)}", ttl_seconds=0)
+        if isinstance(manifest, dict) and "schemaVersion" in manifest:
+            _check_schema("manifest.json", manifest["schemaVersion"], EXPECTED_MANIFEST_SCHEMA_VERSION)
         if not isinstance(manifest, dict) or not manifest.get("latest"):
             raise RuntimeError("AKEData manifest 结构异常")
     except Exception as exc:
@@ -228,8 +278,8 @@ async def _load_manifest(state: _ManifestState) -> dict[str, Any]:
     return manifest
 
 
-def _manifest_revision(manifest: dict[str, Any]) -> tuple[Any, Any]:
-    return manifest.get("latest"), manifest.get("sharedRevision")
+def _manifest_revision(manifest: dict[str, Any]) -> tuple[Any, Any, Any]:
+    return manifest.get("latest"), manifest.get("sharedRevision"), manifest.get("schemaVersion")
 
 
 def latest_version_entry(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -282,26 +332,31 @@ def game_version_label(version_id: str) -> str:
     return ".".join(parts[:2]) if len(parts) >= 2 else head
 
 
-def pick_previous_game_version(manifest: dict[str, Any]) -> dict[str, Any] | None:
-    """从 manifest 挑「上一游戏版本」条目：与 latest 的 major.minor 不同的第一个。
+def _game_version_number(version_id: str) -> tuple[int, ...]:
+    game_version = version_id.split("@", 1)[0]
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", game_version):
+        return ()
+    return tuple(int(part) for part in game_version.split("."))
 
-    ``versions[]`` 最新在前，但同一游戏版本可能连着多个 revision（仅资源修订不同），
-    故按 major.minor 跳过 latest 自身及同版本 revision，取第一个不同的条目。
-    manifest 无更早游戏版本时返回 None。
-    """
-    latest_id = manifest.get("latest")
-    versions = manifest.get("versions") or []
-    latest_label = game_version_label(latest_id) if latest_id else ""
-    if not latest_label:
-        return None
-    for entry in versions:
-        if not isinstance(entry, dict) or not entry.get("id"):
+
+def pick_previous_game_version(
+    manifest: dict[str, Any], *, version_id: str | None = None
+) -> dict[str, Any] | None:
+    """按 major.minor 找上一个游戏版本，再选该版本最新发布的构建。"""
+    current_minor = _game_version_number(version_id or str(manifest.get("latest") or ""))[:2]
+    candidates = []
+    for entry in manifest.get("versions") or []:
+        if not isinstance(entry, dict):
             continue
-        if entry.get("id") == latest_id:
-            continue
-        if game_version_label(str(entry["id"])) != latest_label:
-            return entry
-    return None
+        build_id = str(entry.get("id") or "")
+        number = _game_version_number(build_id)
+        if number and number[:2] < current_minor:
+            _, _, hotfix = build_id.partition("@")
+            hotfix_number = tuple(int(part) for part in re.findall(r"[0-9]+", hotfix))
+            key = (number[:2], str(entry.get("publishedAt") or ""), number, hotfix_number, build_id)
+            candidates.append((key, entry))
+    previous = max(candidates, key=lambda candidate: candidate[0], default=None)
+    return previous[1] if previous else None
 
 
 # 历史版本 AchievementTable 内容不变，长 TTL 享缓存（按秒计 = 7 天）。

@@ -754,20 +754,25 @@ class ExplorationThumbnailAsyncTests(unittest.IsolatedAsyncioTestCase):
         )
         tree, index = ExplorationThumbnailTests().metadata()
         tree["data"]["maps"][0]["levels"] = [{"id": "map02_lv099", "name": "未来谷"}]
+        index["datasets"]["images"]["root"] = "public/Images V2"
         index["datasets"]["images"]["files"] = {
             path.replace("map02lv006", "map02lv099").replace(
                 "map02_lv006", "map02_lv099"
             ): {}
             for path in index["datasets"]["images"]["files"]
         }
-        with patch.object(
-            thumbnails, "fetch_json", AsyncMock(side_effect=(tree, index))
-        ) as fetch:
+        with (
+            patch.object(thumbnails, "fetch_json", AsyncMock(return_value=tree)) as fetch,
+            patch.object(thumbnails, "fetch_akedata_asset_index", AsyncMock(return_value=index)) as load_index,
+        ):
             result = await thumbnails.fetch_exploration_thumbnails(view)
         self.assertEqual(len(result), 14)
         self.assertEqual(sum(thumb.official for thumb in result.values()), 13)
-        self.assertFalse(result[parent.region_id, future.level_id].official)
-        self.assertEqual(fetch.await_count, 2)
+        future_thumbnail = result[parent.region_id, future.level_id]
+        self.assertFalse(future_thumbnail.official)
+        self.assertTrue(all("/public/Images%20V2/" in tile.url for tile in future_thumbnail.tiles))
+        fetch.assert_awaited_once()
+        load_index.assert_awaited_once_with()
 
     async def test_metadata_outage_returns_placeholders_without_cacheable_success(self):
         from plugins.endfield.account.exploration import thumbnails
@@ -776,6 +781,7 @@ class ExplorationThumbnailAsyncTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(thumbnails, "match_official_thumbnails", return_value={}),
             patch.object(thumbnails, "fetch_json", AsyncMock(side_effect=TimeoutError)),
+            patch.object(thumbnails, "fetch_akedata_asset_index", AsyncMock(return_value={})),
             track_render_health() as health,
         ):
             self.assertEqual(await thumbnails.fetch_exploration_thumbnails(build()), {})
@@ -794,6 +800,7 @@ class ExplorationThumbnailAsyncTests(unittest.IsolatedAsyncioTestCase):
                 self.subTest(payload=payload),
                 patch.object(thumbnails, "match_official_thumbnails", return_value={}),
                 patch.object(thumbnails, "fetch_json", AsyncMock(return_value=payload)),
+                patch.object(thumbnails, "fetch_akedata_asset_index", AsyncMock(return_value={})),
                 track_render_health() as health,
             ):
                 self.assertEqual(

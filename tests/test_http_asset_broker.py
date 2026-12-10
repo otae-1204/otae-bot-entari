@@ -74,7 +74,14 @@ class _BrokerCase(unittest.IsolatedAsyncioTestCase):
 
         configure_asset_settings(AssetFetchSettings(**settings))
         for name in ("_asset_client", "_client"):
-            setattr(http_client, name, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+            setattr(
+                http_client,
+                name,
+                httpx.AsyncClient(
+                    transport=httpx.MockTransport(handler),
+                    headers={"User-Agent": http_client.DEFAULT_USER_AGENT},
+                ),
+            )
 
     async def until(self, condition, timeout: float = 3.0):
         deadline = time.monotonic() + timeout

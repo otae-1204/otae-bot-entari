@@ -46,7 +46,7 @@ async def main() -> None:
         follow_redirects=True,
         timeout=120,
         headers={
-            "User-Agent": "otae-bot-entari/1.0",
+            "User-Agent": "otae-bot/1.0 (+https://github.com/otae-1204/otae-bot-entari)",
             "Referer": "https://cf.akedata.top/",
         },
     ) as client:

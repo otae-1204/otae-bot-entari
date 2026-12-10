@@ -14,7 +14,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
-from .akedata import _get, fetch_akedata_manifest
+from .akedata import _get, fetch_akedata_manifest, pick_previous_game_version
 
 
 class AkeDataIncomplete(ValueError):
@@ -102,12 +102,6 @@ async def snapshot(revision: str = "") -> AkeSnapshot:
     return AkeSnapshot(version, path, shared)
 
 
-def _minor(version: str) -> tuple[int, ...]:
-    """「1.7.2@12190603-5」 → (1, 7)."""
-    numbers = re.findall(r"\d+", version.split("@", 1)[0])
-    return tuple(int(number) for number in numbers[:2])
-
-
 async def previous_minor_snapshot(current: AkeSnapshot) -> AkeSnapshot | None:
     """The latest published tables of the minor version before ``current``'s (1.7.x → the last 1.6.x), the
     baseline for marking what the current version added; ``None`` without one."""
@@ -117,15 +111,9 @@ async def previous_minor_snapshot(current: AkeSnapshot) -> AkeSnapshot | None:
         raise AkeDataIncomplete(
             f"AKE manifest request failed ({type(exc).__name__})"
         ) from exc
-    minor = _minor(current.version)
-    earlier = [
-        v for v in manifest.get("versions", [])
-        if len(_minor(str(v.get("id") or ""))) == 2 and _minor(str(v.get("id"))) < minor
-    ]
-    if not earlier:
+    entry = pick_previous_game_version(manifest, version_id=current.version)
+    if entry is None:
         return None
-    # The manifest lists newest first; pick by version and hotfix rather than trust that.
-    entry = max(earlier, key=lambda v: (_minor(str(v["id"])), str(v.get("publishedAt") or "")))
     path = str(entry.get("tableCfgPath") or "").strip("/")
     if not re.fullmatch(r"public/[0-9.]+/[0-9-]+/TableCfg", path):
         return None

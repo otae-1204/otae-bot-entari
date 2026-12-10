@@ -4,15 +4,20 @@ from typing import Any
 
 import httpx
 
-from otae_bot.infrastructure.http.client import fetch_json
-from .akedata import AKEDATA_HEADERS, _get, fetch_akedata_manifest
+from otae_bot.infrastructure.http.client import DEFAULT_USER_AGENT, fetch_json
+from .akedata import (
+    AKEDATA_DATA_BASE,
+    AKEDATA_HEADERS,
+    _get,
+    akedata_asset_url,
+    fetch_akedata_asset_index,
+    fetch_akedata_manifest,
+)
 
 
 API_CACHE_NAMESPACE = "endfield-api"
 AKEDATA_MAX_TABLE_BYTES = 24 * 1024 * 1024
 AKEDATA_MAX_RESOURCE_BYTES = 6 * 1024 * 1024
-# asset-sync-index.json was 21.5 MB on 2026-11-14 and keeps growing.
-AKEDATA_MAX_ASSET_INDEX_BYTES = 64 * 1024 * 1024
 
 
 class WarfarinAPIError(Exception):
@@ -22,12 +27,12 @@ class WarfarinAPIError(Exception):
 class WarfarinClient:
     BASE_URL = "https://api.warfarin.wiki/v1"
     FZ_BASE_URL = "https://api.fz.wiki/api/v1"
-    AKEDATA_BASE_URL = "https://data.akedata.wiki"
+    AKEDATA_BASE_URL = AKEDATA_DATA_BASE
 
     def __init__(self, *, timeout: float = 12.0):
         self.timeout = timeout
         self.headers = {
-            "User-Agent": "otae-bot-entari/1.0 (+https://github.com/otae-1204/otae-bot-entari)",
+            "User-Agent": DEFAULT_USER_AGENT,
             "Accept": "application/json, text/plain, */*",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
             "Referer": "https://warfarin.wiki/cn",
@@ -67,16 +72,16 @@ class WarfarinClient:
         try:
             return await fetch_akedata_manifest()
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-            raise WarfarinAPIError(f"AkeData manifest unavailable ({type(exc).__name__})") from exc
+            raise WarfarinAPIError(f"AkeData manifest unavailable ({exc})") from exc
 
     async def akedata_asset_index(self) -> dict[str, Any]:
-        data = await self._get_json(
-            f"{self.AKEDATA_BASE_URL}/asset-sync-index.json",
-            max_bytes=AKEDATA_MAX_ASSET_INDEX_BYTES,
-        )
+        try:
+            data = await fetch_akedata_asset_index()
+        except (httpx.HTTPError, RuntimeError, TypeError, ValueError) as exc:
+            raise WarfarinAPIError(f"AkeData 资产索引不可用（{exc}）") from exc
         datasets = data.get("datasets")
-        json_files = datasets.get("json", {}).get("files") if isinstance(datasets, dict) else None
-        if data.get("schemaVersion") != 2 or not isinstance(json_files, dict):
+        json_dataset = datasets.get("json") if isinstance(datasets, dict) else None
+        if not isinstance(json_dataset, dict) or not isinstance(json_dataset.get("files"), dict):
             raise WarfarinAPIError("AkeData 资产索引结构异常")
         return data
 
@@ -95,15 +100,15 @@ class WarfarinClient:
 
     async def akedata_public_json(self, resource_path: str) -> dict[str, Any] | list[Any]:
         path = str(resource_path or "").strip().lstrip("/")
-        parts = path.split("/")
-        if (
-            not path.startswith("public/Json/")
-            or not path.endswith(".json")
-            or any(not part or part in {".", ".."} for part in parts)
-        ):
+        root, _, relative_path = path.partition("/")
+        if root != "public" or "/" not in relative_path or not path.endswith(".json") or "\\" in path:
             raise WarfarinAPIError("AkeData 公共资源路径无效")
+        try:
+            url = akedata_asset_url(root, relative_path)
+        except ValueError as exc:
+            raise WarfarinAPIError("AkeData 公共资源路径无效") from exc
         data = await self._get_json_value(
-            f"{self.AKEDATA_BASE_URL}/{path}",
+            url,
             max_bytes=AKEDATA_MAX_RESOURCE_BYTES,
         )
         if not isinstance(data, (dict, list)):

@@ -1759,7 +1759,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
         # that a wave action references. Real SpawnerConfigs never list the same enemy
         # at two levels, and only wave-referenced entries contribute their bornBuffList.
         resource_map = {
-            "public/Json/SpawnerConfig/indie_hdg011/fixture.json": {
+            "public/Stage Json/SpawnerConfig/indie_hdg011/fixture.json": {
                 "configId": "sc_indie_hdg011_fixture",
                 "enemyLibrary": [
                     {
@@ -1791,7 +1791,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
                     }
                 },
             },
-            "public/Json/BuffData/buff_dung_maxhp_01.json": {
+            "public/Stage Json/BuffData/buff_dung_maxhp_01.json": {
                 "attributeModifier": {
                     "attributeModifiers": [
                         {
@@ -1807,7 +1807,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
                 }
             },
             # Both variants share the scene, so the source looks up their bound scripts (none here).
-            "public/Json/GameplayConfig/SubGameInstanceDataTable.json": {"dataTable": {}},
+            "public/Stage Json/GameplayConfig/SubGameInstanceDataTable.json": {"dataTable": {}},
         }
         client = AsyncMock()
         client.akedata_manifest.return_value = {
@@ -1820,6 +1820,7 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
             "schemaVersion": 2,
             "datasets": {
                 "json": {
+                    "root": "public/Stage Json",
                     "files": {
                         "SpawnerConfig/indie_hdg011/fixture.json": {
                             "size": 1,
@@ -1837,6 +1838,17 @@ class EndfieldAkeDataStageSourceAsyncTests(unittest.IsolatedAsyncioTestCase):
         await source.stage("indie_hard022")
         self.assertEqual(client.akedata_public_json.await_count, 3)
         self.assertEqual(client.akedata_asset_index.await_count, 1)
+
+    async def test_spawner_index_rejects_unsafe_json_roots(self):
+        for root in ("https://example.test/Json", "public/../Json", "public//Json"):
+            with self.subTest(root=root):
+                client = AsyncMock()
+                client.akedata_asset_index.return_value = {
+                    "datasets": {"json": {"root": root, "files": {"SpawnerConfig/scene/one.json": {}}}},
+                }
+                with self.assertRaisesRegex(WarfarinAPIError, "Json 根目录无效"):
+                    await AkeDataStageSource(client)._load_scene_spawners("scene")
+                client.akedata_public_json.assert_not_awaited()
 
     async def test_missing_optional_spawner_files_keep_stage_query_available(self):
         version, fixture_tables = _akedata_fixture()

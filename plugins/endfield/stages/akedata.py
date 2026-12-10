@@ -166,7 +166,8 @@ class SceneScriptLinks:
     enemies_by_script: dict[str, tuple[dict[str, Any], ...]]
 
 
-SUBGAME_TABLE_PATH = "public/Json/GameplayConfig/SubGameInstanceDataTable.json"
+DEFAULT_JSON_ROOT = "public/Json"
+SUBGAME_TABLE_PATH = "GameplayConfig/SubGameInstanceDataTable.json"
 
 
 class AkeDataStageSource:
@@ -175,7 +176,7 @@ class AkeDataStageSource:
         self._version: AkeDataVersion | None = None
         self._tables: dict[str, dict[str, Any]] = {}
         self._resources: dict[str, dict[str, Any] | list[Any]] = {}
-        self._asset_index: dict[str, Any] | None = None
+        self._json_dataset: dict[str, Any] | None = None
         self._bind_scripts: dict[str, str] | None = None
         self._scene_links: dict[str, SceneScriptLinks] = {}
         self._generation = 0
@@ -185,7 +186,7 @@ class AkeDataStageSource:
         removed = (
             len(self._tables)
             + len(self._resources)
-            + int(self._asset_index is not None)
+            + int(self._json_dataset is not None)
             + int(self._bind_scripts is not None)
             + len(self._scene_links)
         )
@@ -194,7 +195,7 @@ class AkeDataStageSource:
         # generation without repopulating the new one.
         self._tables = {}
         self._resources = {}
-        self._asset_index = None
+        self._json_dataset = None
         self._bind_scripts = None
         self._scene_links = {}
         return removed
@@ -269,10 +270,10 @@ class AkeDataStageSource:
         generation = self._generation
         try:
             candidates = sorted(battle_scenes - shared)
-            level_paths = await asyncio.gather(
-                *(self._asset_json_paths(f"LevelData/{scene_id}") for scene_id in candidates)
-            )
-            indexed = {scene for scene, paths in zip(candidates, level_paths) if paths}
+            dataset = await self._asset_json_dataset() if candidates else {}
+            indexed = {
+                scene for scene in candidates if self._asset_json_paths(dataset, f"LevelData/{scene}")
+            }
             scenes = tuple(sorted(shared | indexed))
             if not scenes:
                 return {}
@@ -307,7 +308,8 @@ class AkeDataStageSource:
         cached = self._bind_scripts
         if cached is not None:
             return cached
-        resource = await self.client.akedata_public_json(SUBGAME_TABLE_PATH)
+        root = self._json_root(await self._asset_json_dataset())
+        resource = await self.client.akedata_public_json(f"{root}/{SUBGAME_TABLE_PATH}")
         bind_scripts = parse_bind_scripts(resource)
         if generation == self._generation:
             self._bind_scripts = bind_scripts
@@ -318,10 +320,12 @@ class AkeDataStageSource:
         cached = self._scene_links.get(scene_id)
         if cached is not None:
             return cached
-        paths = await self._asset_json_paths(f"LevelData/{scene_id}")
+        dataset = await self._asset_json_dataset()
+        root = self._json_root(dataset)
+        paths = self._asset_json_paths(dataset, f"LevelData/{scene_id}")
         # Fetched directly, not through _load_resource: only the extract is kept in memory.
         resources = await asyncio.gather(
-            *(self.client.akedata_public_json(f"public/Json/{path}") for path in paths)
+            *(self.client.akedata_public_json(f"{root}/{path}") for path in paths)
         )
         links = parse_scene_script_links(resources)
         if generation == self._generation:
@@ -355,7 +359,7 @@ class AkeDataStageSource:
         if self._version is None or self._version.id != version.id:
             self._tables = {}
             self._resources = {}
-            self._asset_index = None
+            self._json_dataset = None
             self._bind_scripts = None
             self._scene_links = {}
         self._version = version
@@ -429,15 +433,14 @@ class AkeDataStageSource:
         (``AKECombatData.staticEnemyBuffs``).  Merging them into one library — as this
         loader used to — both dropped the scripted buffs and invented spawner entries.
         """
-        spawner_paths = await self._asset_json_paths(f"SpawnerConfig/{scene_id}")
-        script_paths = await self._asset_json_paths(f"LevelScriptData/{scene_id}")
+        dataset = await self._asset_json_dataset()
+        root = self._json_root(dataset)
+        spawner_paths = self._asset_json_paths(dataset, f"SpawnerConfig/{scene_id}")
+        script_paths = self._asset_json_paths(dataset, f"LevelScriptData/{scene_id}")
         if not spawner_paths and not script_paths:
             raise StageDataIncomplete(f"AkeData 场景 {scene_id} 未配置敌人刷新列表。")
         resources = await asyncio.gather(
-            *(
-                self._load_resource(f"public/Json/{path}")
-                for path in (*spawner_paths, *script_paths)
-            )
+            *(self._load_resource(f"{root}/{path}") for path in (*spawner_paths, *script_paths))
         )
         spawner_count = len(spawner_paths)
         configs = tuple(
@@ -453,16 +456,33 @@ class AkeDataStageSource:
         )
         return configs, scripts
 
-    async def _asset_json_paths(self, prefix: str) -> tuple[str, ...]:
+    async def _asset_json_dataset(self) -> dict[str, Any]:
+        if self._json_dataset is not None:
+            return self._json_dataset
         generation = self._generation
-        index = self._asset_index
-        if index is None:
-            index = await self.client.akedata_asset_index()
-            if generation == self._generation:
-                self._asset_index = index
+        index = await self.client.akedata_asset_index()
         datasets = index.get("datasets") or {}
-        json_dataset = datasets.get("json") if isinstance(datasets, dict) else {}
-        files = json_dataset.get("files") if isinstance(json_dataset, dict) else {}
+        entry = datasets.get("json") if isinstance(datasets, dict) else None
+        dataset = entry if isinstance(entry, dict) else {}
+        if generation == self._generation:
+            self._json_dataset = dataset
+        return dataset
+
+    @staticmethod
+    def _json_root(dataset: dict[str, Any]) -> str:
+        root = dataset.get("root", DEFAULT_JSON_ROOT)
+        if (
+            not isinstance(root, str)
+            or not root.startswith("public/")
+            or "\\" in root
+            or any(part in {"", ".", ".."} for part in root.split("/"))
+        ):
+            raise WarfarinAPIError("AkeData 资产索引 Json 根目录无效")
+        return root
+
+    @staticmethod
+    def _asset_json_paths(dataset: dict[str, Any], prefix: str) -> tuple[str, ...]:
+        files = dataset.get("files")
         normalized = str(prefix or "").strip("/")
         prefix_parts = normalized.split("/") if normalized else []
         paths: list[str] = []
@@ -478,12 +498,17 @@ class AkeDataStageSource:
         return tuple(sorted(paths))
 
     async def _load_buffs(self, buff_ids: set[str]) -> dict[str, dict[str, Any]]:
+        if not buff_ids:
+            return {}
         ordered_ids = sorted(buff_ids)
+        try:
+            dataset = await self._asset_json_dataset()
+        except WarfarinAPIError:
+            # Buff paths are already known even if the asset index is unavailable.
+            dataset = {}
+        root = self._json_root(dataset)
         resources = await asyncio.gather(
-            *(
-                self._load_resource(f"public/Json/BuffData/{buff_id}.json")
-                for buff_id in ordered_ids
-            )
+            *(self._load_resource(f"{root}/BuffData/{buff_id}.json") for buff_id in ordered_ids)
         )
         return {
             buff_id: resource
