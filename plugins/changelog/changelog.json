@@ -1,15 +1,37 @@
 {
   "schema": 2,
-  "head": "00b32f5",
+  "head": "f7cd9cd",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
-    "last_date": "2026-12-09",
-    "commit_count": 793,
+    "last_date": "2026-12-10",
+    "commit_count": 794,
     "merge_commit_count": 49,
-    "version_count": 76
+    "version_count": 77
   },
   "releases": [
+    {
+      "version": "v2.1.4",
+      "date": "2026-12-10",
+      "from": "2026-12-10",
+      "to": "2026-12-10",
+      "title": "适配 AKEData 新数据接口规范",
+      "summary": "终末地数据站接口接入版本结构校验与条件缓存复用，全站出网请求统一标识来源。",
+      "tags": [
+        "终末地",
+        "AKEData"
+      ],
+      "highlights": [
+        {
+          "kind": "feat",
+          "date": "2026-12-10",
+          "text": "终末地资料与素材接入 AKEData 新接口规范：统一请求标识、校验数据清单结构版本，并对资产索引启用条件缓存复用。",
+          "commits": [
+            "f7cd9cd"
+          ]
+        }
+      ]
+    },
     {
       "version": "v2.1.3",
       "date": "2026-12-09",
