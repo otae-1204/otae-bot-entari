@@ -17,6 +17,7 @@ from otae_bot.config.settings import Config
 from otae_bot.delivery import FAILED as DELIVERY_FAILED
 from otae_bot.delivery import NO_ACCOUNT as DELIVERY_NO_ACCOUNT
 from otae_bot.delivery import SENT as DELIVERY_SENT
+from otae_bot.delivery import SUPPRESSED as DELIVERY_SUPPRESSED
 from otae_bot.delivery import Target, deliver
 from otae_bot.scheduling.jobs import timer
 from .config import minecraft_settings
@@ -281,7 +282,7 @@ def _is_kicked_error(exc: BaseException) -> bool:
     return "500" in err_msg and ("移出" in err_msg or "移除" in err_msg or "解散" in err_msg)
 
 
-SENT, KICKED, NO_ACCOUNT, FAILED = "sent", "kicked", "no_account", "failed"
+SENT, KICKED, SKIPPED, NO_ACCOUNT, FAILED = "sent", "kicked", "skipped", "no_account", "failed"
 
 
 async def _send_group(group_id: str, text: str) -> tuple[str, BaseException | None]:
@@ -313,6 +314,10 @@ async def _send_group(group_id: str, text: str) -> tuple[str, BaseException | No
                 continue
             logger.warning(f"[MC_Server] 群 {gid} 播报发送失败：账号 {sender_id}，{type(exc).__name__}")
             return FAILED, exc
+        if result.status == DELIVERY_SUPPRESSED and result.no_proactive:
+            # 该账号不发主动消息（如 QQ 官方机器人）：这次变化照常写回，不重试。
+            logger.info(f"[MC_Server] 群 {gid} 的账号 {sender_id} 不接收主动推送，本次播报跳过")
+            return SKIPPED, None
         if result.status == DELIVERY_SENT:
             logger.info(f"[MC_Server] 群 {gid} 播报已发送（{text.count(chr(10)) + 1} 行，账号 {sender_id}）")
         return SENT, None
@@ -567,8 +572,9 @@ async def _deliver_group(gid: str, group_id, changed: list[_ServerCheck], now: i
     except Exception as exc:
         logger.warning(f"[MC_Server] 群 {gid} 播报发送失败：{type(exc).__name__}")
         outcome, failure = FAILED, exc
-    if outcome in (SENT, KICKED):
+    if outcome in (SENT, KICKED, SKIPPED):
         # 被移出群：与原来一样丢弃这次变化，该群暂停到重新入群。
+        # 账号不接收主动推送：丢弃这次变化，该群不暂停。
         await _commit_checks(group_id, changed)
         _group_delivered(gid)
         if outcome == SENT:

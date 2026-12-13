@@ -71,3 +71,23 @@ def test_other_send_errors_reach_the_superuser_with_the_traceback(mc):
     [(channel, message)] = private
     assert channel == "private:" + broadcast.superuser
     assert "群 100 发送消息失败" in message and "RuntimeError: timeout" in message
+
+
+def test_an_account_without_proactive_messages_skips_the_group_without_retrying(mc):
+    """otae.delivery.excluded_accounts: the change is dropped once, not deferred and retried."""
+    from otae_bot.config import settings
+
+    async def scenario():
+        with pin_event_loop():
+            bot = make_account("9", platform="qq", guilds=["100"])
+            runtime.set_account(bot)
+            await runtime.refresh_guilds()
+            with settings.override({"otae": {"delivery": {"excluded_accounts": ["qq:9"]}}}):
+                for _ in range(2):
+                    await broadcast.broadcast()
+            return bot.protocol.sent, broadcast._kicked_groups, broadcast._send_failures
+
+    sent, kicked, failures = asyncio.run(scenario())
+    assert sent == []
+    assert not kicked
+    assert failures == {}

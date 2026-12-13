@@ -17,6 +17,8 @@ from typing import Any
 from arclet.entari import Account
 from loguru import logger
 
+from otae_bot.config.settings import core_settings
+
 GUILD_REFRESH_SECONDS = 15 * 60
 GUILD_LIST_TIMEOUT_SECONDS = 15
 # A forced guild.list after a failed send, at most this often per account.
@@ -39,6 +41,26 @@ def account_id(account: Any) -> str:
 def account_key(account: Any) -> AccountKey:
     """What identifies an account here: its platform and its user id."""
     return str(getattr(account, "platform", "") or ""), account_id(account)
+
+
+def accepts_proactive(account: Any) -> bool:
+    """Whether proactive messages may be sent through ``account``.
+
+    ``otae.delivery.excluded_accounts`` names accounts that take no proactive
+    messages (an official QQ bot: its active messages are capped per month),
+    each as ``platform:self_id`` or ``self_id`` alone. Replies inside a command
+    are not affected; only ``otae_bot.delivery`` checks this.
+    """
+    platform, self_id = account_key(account)
+    if not self_id:
+        return True
+    return f"{platform}:{self_id}" not in _excluded() and self_id not in _excluded()
+
+
+def _excluded() -> frozenset[str]:
+    return frozenset(
+        entry.strip() for entry in core_settings().delivery.excluded_accounts if entry and entry.strip()
+    )
 
 
 def set_account(account: Account) -> None:
@@ -73,8 +95,16 @@ def known_guilds(account: Any) -> frozenset[str] | None:
 
 
 def get_bots_for_guild(guild_id: str) -> list[Account]:
-    """Online accounts known to be in the group, the default one first."""
-    return [bot for bot in get_bots() if str(guild_id) in (known_guilds(bot) or ())]
+    """Online accounts known to be in the group that take proactive messages, default one first."""
+    return [
+        bot for bot in get_bots()
+        if str(guild_id) in (known_guilds(bot) or ()) and accepts_proactive(bot)
+    ]
+
+
+def proactive_bots() -> list[Account]:
+    """Every online account that takes proactive messages, the default one first."""
+    return [bot for bot in get_bots() if accepts_proactive(bot)]
 
 
 def get_bot_for_guild(guild_id: str) -> Account | None:

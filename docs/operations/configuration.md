@@ -16,7 +16,7 @@
 | 段 | 归属 | 读取 |
 |---|---|---|
 | `basic:` | Entari：`network`（连接）、`prefix`、`superusers`、`log`、`ignore_self_message` | Entari；`superusers` 下所有平台的 ID 合并成一份管理员名单（`otae_bot.config.settings.Config.SUPERUSERS`） |
-| `otae:` | 核心设置：`llm`、`http_asset`、`http_cache`、`browser`、`media`、`help_cache_path` | `core_settings()`，模型 `otae_bot/config/core.py` |
+| `otae:` | 核心设置：`llm`、`http_asset`、`http_cache`、`browser`、`media`、`delivery`、`help_cache_path` | `core_settings()`，模型 `otae_bot/config/core.py` |
 | `plugins: plugins.<目录名>:` | 各插件设置 | `plugin_settings("<目录名>", 模型)` |
 | `plugins: server:` | 进程内 OneBot 11 接入 | `otae_bot/boundary`，见 [连接](connections.md) |
 

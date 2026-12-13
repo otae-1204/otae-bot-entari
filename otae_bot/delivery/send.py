@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -29,6 +30,11 @@ FAILED = "failed"
 # with "getGroupImageUploadInfo ... msgInfo undefined".
 _NOT_IN_GROUP = re.compile(r"msginfo|不在(该|此|这个)?群|not (a )?member|not in (the |this )?group", re.I)
 
+# An account that takes no proactive messages (otae.delivery.excluded_accounts) is
+# reported once per interval, like a switched-off group, instead of per message.
+_PROACTIVE_LOG_INTERVAL_SECONDS = 300
+_proactive_logged: dict[tuple[str, str], float] = {}
+
 
 @dataclass
 class DeliveryResult:
@@ -36,6 +42,9 @@ class DeliveryResult:
     account: Any = None
     messages: list[Any] = field(default_factory=list)
     exception: BaseException | None = None
+    # Why a SUPPRESSED result was suppressed: the group's feature switch, or an
+    # account that takes no proactive messages.
+    feature_off: bool = False
 
     @property
     def sent(self) -> bool:
@@ -45,6 +54,11 @@ class DeliveryResult:
     def not_in_group(self) -> bool:
         """The send failed because the account is not in the target group."""
         return self.exception is not None and is_not_in_group(self.exception)
+
+    @property
+    def no_proactive(self) -> bool:
+        """Nothing was sent: the account takes no proactive messages (``otae.delivery.excluded_accounts``)."""
+        return self.status == SUPPRESSED and not self.feature_off
 
     def raise_for_failure(self) -> "DeliveryResult":
         """Re-raise the send's exception, for callers built around one."""
@@ -61,15 +75,36 @@ def _platform(bot: Any) -> str:
     return str(getattr(bot, "platform", "") or "")
 
 
+def _log_no_proactive(bot: Any, target: Target) -> None:
+    key = runtime.account_key(bot)
+    now = time.monotonic()
+    if now - _proactive_logged.get(key, float("-inf")) < _PROACTIVE_LOG_INTERVAL_SECONDS:
+        return
+    _proactive_logged[key] = now
+    where = f"user {target.user_id}" if target.is_private else f"group {target.guild_id}"
+    logger.warning(
+        f"[delivery] dropped a proactive message to {where}: account {key[0]}:{key[1]} "
+        "takes no proactive messages (otae.delivery.excluded_accounts)"
+    )
+
+
 def _same_platform(bot: Any, target: Target) -> bool:
     return not target.platform or _platform(bot) == target.platform
 
 
 def _online(target: Target) -> Account | None:
-    for bot in runtime.get_bots():
+    for bot in runtime.proactive_bots():
         if runtime.account_id(bot) == target.self_id and _same_platform(bot, target):
             return bot
     return None
+
+
+def _skipped(target: Target) -> Account | None:
+    """An online account that could have sent to ``target`` but takes no proactive messages."""
+    return next(
+        (bot for bot in runtime.get_bots() if not runtime.accepts_proactive(bot) and _same_platform(bot, target)),
+        None,
+    )
 
 
 def _group_account(target: Target) -> Account | None:
@@ -88,10 +123,12 @@ def private_candidates(target: Target) -> list[Account]:
     target's platform, never one on another platform. With the platform unknown
     every online account qualifies, the most recent login first, and ``deliver``
     tries the next one when a send fails (the user may exist on one platform only).
+    Accounts that take no proactive messages are left out, except a named one:
+    ``deliver`` reports it as SUPPRESSED instead of quietly using another account.
     """
     if target.self_id and (named := _online(target)) is not None:
         return [named]
-    bots = runtime.get_bots()
+    bots = [bot for bot in runtime.get_bots() if runtime.accepts_proactive(bot)]
     if target.platform:
         return [bot for bot in bots if _platform(bot) == target.platform][:1]
     return bots
@@ -121,7 +158,9 @@ async def deliver(
 
     An explicit ``account`` is used as given (callers that pin a sender rely on
     that). ``plugin`` defaults to the plugin of the running subscriber, whose
-    per-group switch decides whether a group delivery is suppressed.
+    per-group switch decides whether a group delivery is suppressed. An account
+    listed in ``otae.delivery.excluded_accounts`` is never used: the result is
+    SUPPRESSED (``no_proactive``), also for a private target.
     """
     if account is not None:
         candidates = [account]
@@ -130,9 +169,16 @@ async def deliver(
     else:
         candidates = [bot] if (bot := await resolve_account(target)) is not None else []
     if not candidates:
+        skipped = None if account is not None else _skipped(target)
+        if skipped is not None:
+            _log_no_proactive(skipped, target)
+            return DeliveryResult(SUPPRESSED, skipped)
         where = f"user {target.user_id}" if target.is_private else f"group {target.guild_id}"
         logger.warning(f"[delivery] no online account can send to {where}")
         return DeliveryResult(NO_ACCOUNT)
+    if not runtime.accepts_proactive(candidates[0]):
+        _log_no_proactive(candidates[0], target)
+        return DeliveryResult(SUPPRESSED, candidates[0])
     chain = message if isinstance(message, MessageChain) else MessageChain(message)
     result = DeliveryResult(NO_ACCOUNT)
     for bot in candidates:
@@ -148,8 +194,11 @@ async def deliver(
 
 
 async def _send(bot: Account, target: Target, chain: MessageChain, plugin: str | None) -> DeliveryResult:
-    if not target.is_private and not allow_group_delivery(bot, target.guild_id, plugin):
+    if not runtime.accepts_proactive(bot):
+        _log_no_proactive(bot, target)
         return DeliveryResult(SUPPRESSED, bot)
+    if not target.is_private and not allow_group_delivery(bot, target.guild_id, plugin):
+        return DeliveryResult(SUPPRESSED, bot, feature_off=True)
     try:
         if target.is_private:
             messages = await bot.protocol.send_private_message(target.user_id, chain)

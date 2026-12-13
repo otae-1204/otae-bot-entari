@@ -52,8 +52,12 @@ async def _render(card: BiliCard) -> bytes:
 
 
 def _group_senders(group_id: str, default: Bot) -> list[Bot]:
-    """Accounts known to be in the group, then those whose groups are unknown; default first."""
-    bots = [default, *(bot for bot in runtime.get_bots() if bot is not default)]
+    """Accounts known to be in the group, then those whose groups are unknown; default first.
+
+    Accounts that take no proactive messages (``otae.delivery.excluded_accounts``) are left out."""
+    bots = [bot for bot in runtime.proactive_bots() if bot is not default]
+    if runtime.accepts_proactive(default):
+        bots.insert(0, default)
     members = [bot for bot in bots if group_id in (runtime.known_guilds(bot) or ())]
     return members + [bot for bot in bots if runtime.known_guilds(bot) is None]
 
@@ -79,7 +83,8 @@ async def _send(row, png: bytes | None) -> None:
         raise SenderUnavailable(str(exc)) from exc
     if bot is None:
         raise SenderUnavailable("bot is not connected")
-    senders = [bot]
+    # Private rows: the most recent account that takes proactive messages.
+    senders = runtime.proactive_bots()[:1] or [bot]
     if row.subscriber_type == "group":
         group = row.subscriber_id
         await runtime.refresh_guilds(max_age=runtime.GUILD_REFRESH_SECONDS)

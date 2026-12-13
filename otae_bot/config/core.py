@@ -86,6 +86,15 @@ class MediaSettings(Settings):
     )
 
 
+class DeliverySettings(Settings):
+    """主动推送（定时、后台任务发出的消息，`otae_bot.delivery`）"""
+
+    excluded_accounts: list[str] = field(
+        default_factory=list,
+        description="不接收主动推送的账号，逗号分隔；每项写「平台:账号ID」或只写账号ID。指令内的回复不受影响。QQ 官方机器人的主动消息有月度限额，填在这里",
+    )
+
+
 class CoreSettings(Settings):
     """otae_bot 核心配置（entari.yml 根部的 otae: 段）"""
 
@@ -95,4 +104,5 @@ class CoreSettings(Settings):
     browser: BrowserSettings = field(default_factory=BrowserSettings, description="出图浏览器")
     render: RenderSettings = field(default_factory=RenderSettings, description="出图服务")
     media: MediaSettings = field(default_factory=MediaSettings, description="媒体发送")
+    delivery: DeliverySettings = field(default_factory=DeliverySettings, description="主动推送")
     help_cache_path: str = field(default="data/cache/help-cards", description="运行时帮助卡片缓存目录（相对仓库根）")

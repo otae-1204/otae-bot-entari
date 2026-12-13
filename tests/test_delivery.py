@@ -12,6 +12,8 @@ from arclet.letoderea import ExitState, Subscriber
 from satori import ChannelType
 
 from otae_bot.accounts import runtime
+from otae_bot.config import settings
+from otae_bot.delivery import send as delivery_send
 from otae_bot.pipeline import feature_gate
 from otae_bot.delivery import FAILED, NO_ACCOUNT, SENT, SUPPRESSED, Target, deliver, is_not_in_group
 from otae_bot.groups.features import GroupFeatureStore, GroupScope
@@ -68,6 +70,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.store = GroupFeatureStore(Path(directory.name) / "switches.json")
         self.enterContext(patch.object(feature_gate, "feature_store", self.store))
         feature_gate._suppressed_logged.clear()
+        delivery_send._proactive_logged.clear()
 
     async def online(self, *bots):
         for bot in bots:
@@ -156,6 +159,51 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
 
         notify.__module__ = "plugins.hyw.handlers"
         self.assertEqual(await Subscriber(notify).handle({}), SUPPRESSED)
+
+    # Accounts that take no proactive messages (otae.delivery.excluded_accounts)
+
+    async def test_excluded_account_never_sends_and_reports_once_per_interval(self):
+        bot = account("1", ["100"])
+        await self.online(bot)
+        with settings.override({"otae": {"delivery": {"excluded_accounts": ["qq:1"]}}}):
+            with patch.object(delivery_send.logger, "warning") as warning:
+                for _ in range(2):
+                    result = await deliver(Target.group("100"), "x", account=bot)
+                    self.assertEqual((result.status, result.account, result.no_proactive), (SUPPRESSED, bot, True))
+            warning.assert_called_once()
+        bot.protocol.send_message.assert_not_awaited()
+        self.assertIsNone(result.exception)
+        self.assertIs(result.raise_for_failure(), result)
+
+    async def test_excluded_account_is_left_out_of_the_group_and_private_candidates(self):
+        official, normal = account("1", ["100"]), account("2", ["100"])
+        await self.online(official, normal)
+        with settings.override({"otae": {"delivery": {"excluded_accounts": ["1"]}}}):  # self_id alone
+            self.assertIs((await deliver(Target.group("100"), "x")).account, normal)
+            self.assertIs((await deliver(Target.group("100", self_id="1"), "x")).account, normal)
+            self.assertIs((await deliver(Target.private("200"), "x")).account, normal)
+            self.assertEqual(runtime.proactive_bots(), [normal])
+            self.assertEqual(runtime.get_bots_for_guild("100"), [normal])
+            self.assertEqual(runtime.get_bots(), [normal, official])
+        official.protocol.send_message.assert_not_awaited()
+        official.protocol.send_private_message.assert_not_awaited()
+
+    async def test_group_or_user_served_only_by_an_excluded_account_is_suppressed(self):
+        official = account("1", ["100"])
+        await self.online(official)
+        with settings.override({"otae": {"delivery": {"excluded_accounts": ["qq:1"]}}}):
+            with patch.object(delivery_send.logger, "warning") as warning:
+                for target in (Target.group("100"), Target.private("200", self_id="1"), Target.private("200")):
+                    result = await deliver(target, "x")
+                    self.assertEqual((result.status, result.account, result.no_proactive), (SUPPRESSED, official, True))
+            warning.assert_called_once()  # Per account and interval, whatever the target.
+        official.protocol.send_message.assert_not_awaited()
+
+    async def test_switched_off_group_is_not_reported_as_no_proactive(self):
+        bot = account("9")
+        self.store.set_enabled(GroupScope("qq", "9", "100"), "hyw", False)
+        result = await deliver(Target.group("100"), "x", account=bot, plugin="hyw")
+        self.assertEqual((result.status, result.no_proactive), (SUPPRESSED, False))
 
     # Failures
 
