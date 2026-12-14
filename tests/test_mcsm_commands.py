@@ -190,7 +190,12 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from otae_bot.config import settings
+from otae_bot.pipeline.message_log import is_sensitive
+
 mc = plugin('plugins.mcsm.handlers')
+other_bot = make_account(self_id='other-bot')
+other_platform = make_account(platform='other')
 G = '100'
 PANEL = 'http://panel.test:23333'
 INSTANCES = [
@@ -275,6 +280,34 @@ async def main():
     assert starts(await say('/mcsm bind ' + PANEL, user='1'), '权限不足：')
     assert await say('/mcsm unbindpanel', user='8') == ['本群尚未关联 MCSM 面板']
 
+    # A passive account waits for the user to enter the private chat.
+    with settings.override({'otae': {'accounts': [{'id': 'qq:test-bot', 'proactive': False}]}}):
+        with patch.object(mc, 'deliver', AsyncMock(side_effect=AssertionError('unexpected proactive send'))) as send:
+            sent = await say('/mcsm bind ' + PANEL, group='passive', user='8')
+            assert len(sent) == 1 and '请主动私聊机器人' in sent[0], sent
+            assert is_sensitive('8')
+            for other in (other_bot, other_platform):
+                assert await say('取消', user='8', private=True, account=other) == []
+            assert is_sensitive('8')
+            with patch.object(mc, 'MCSMClient', FakeClient), patch.object(
+                mc, 'run_image_render', AsyncMock(return_value=SimpleNamespace(getvalue=lambda: b'png'))
+            ):
+                sent = await say('key-1234567890', user='8', private=True)
+            assert len(sent) == 2 and '<img' in sent[-1], sent
+            assert mc._store.has_panel('passive') and not is_sensitive('8')
+            sent = await say('/mcsm bind daemon-1', group='passive', user='8')
+            assert len(sent) == 1 and '当前机器人无法主动发私信' in sent[0], sent
+            assert 'Survival' not in sent[0] and 'Lobby' not in sent[0]
+            assert await say('1', private=True, user='8') == []
+            send.assert_not_awaited()
+
+        with patch.object(mc, '_BIND_TIMEOUT', 0.01):
+            await say('/mcsm bind ' + PANEL, group='expired', user='8')
+            await asyncio.sleep(0.05)
+            assert not is_sensitive('8')
+            assert await say('取消', private=True, user='8') == []
+            assert not mc._store.has_panel('expired') and not mc._store.is_admin('expired', '8')
+
     # 面板绑定：群里记录地址并私信索要 API Key
     sent = await say('/mcsm bind ' + PANEL, user='8')
     assert sent[-1] == '面板地址已记录\n面板：' + PANEL + '\n请前往机器人私聊窗口发送对应的 API Key。', sent
@@ -289,7 +322,7 @@ async def main():
         sent = await say('key-1234567890', private=True, user='8')
     assert sent == ['正在核对 API Key...', '面板下暂无在线节点\n请确认面板网络与节点状态无误。\n未保存当前密钥，请重新发送有效 Key，或回复“取消”。'], sent
     assert await say('取消', private=True, user='8') == ['MCSM 面板绑定已取消']
-    assert not mc._store.has_panel(G) and mc._store.get_pending_key('8') is None
+    assert not mc._store.has_panel(G) and not is_sensitive('8')
     assert await say('取消', private=True, user='8') == []
     await say('/mcsm bind ' + PANEL, user='8')
     with patch.object(mc, 'MCSMClient', FakeClient):
@@ -304,6 +337,7 @@ async def main():
         sent = await say('/mcsm bind daemon-1', user='8')
         assert sent[1:] == ['绑定向导已私信送达\n候选实例清单及关联结果已发送至私聊窗口。'], sent
         assert sent[0] == sent_to('private:8')[-1] and sent[0].startswith('MCSM 实例批量绑定向导\n目标群：100'), sent
+        assert await say('1', private=True, user='8', account=other_bot) == []
         assert await say('9', private=True, user='8') == ['未能匹配到有效实例\n未找到 9']
         await say('/mcsm bind daemon-1', user='8')
         assert await say('cancel', private=True, user='8') == ['实例批量关联已取消']
@@ -345,7 +379,7 @@ async def main():
             assert sent == ['正在对实例 survival 执行「' + op + '」操作...',
                             '操作成功执行\n实例 survival 的「' + op + '」已完成。'], (text, sent)
         assert client.actions[-1] == ('kill', 'uuid-aaaa-1111'), client.actions
-        with patch.object(mc, '_asyncio', SimpleNamespace(sleep=AsyncMock())):
+        with patch.object(mc, '_asyncio', SimpleNamespace(sleep=AsyncMock(), CancelledError=asyncio.CancelledError)):
             sent = await say('/mcsm cmd survival say hi', user='8')
         assert len(sent) == 2 and sent[1].startswith('survival 控制台输出'), sent
         assert client.actions[-1] == ('command', 'say hi'), client.actions

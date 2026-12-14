@@ -53,3 +53,53 @@ run(scenario())
 print('ALL-OK')
 """, timeout=30)
     assert result.returncode == 0 and "ALL-OK" in result.stdout, result.stdout + result.stderr
+
+
+def test_plain_and_quoted_prompts_only_accept_the_original_conversation():
+    result = run_scenarios(r"""
+from arclet.entari import MessageCreatedEvent, Session, listen
+from satori import Quote, Text
+from otae_bot.messaging.prompts import prompt, prompt_silently
+
+other = make_account(self_id='another-bot')
+answers = asyncio.Queue()
+menu_ids = asyncio.Queue()
+
+@listen(MessageCreatedEvent)
+async def menu(session: Session):
+    name = session.event.content.extract_plain_text()
+    if name in ('/plain', '/quoted'):
+        ask = prompt if name == '/plain' else prompt_silently
+        reply = await ask(session, 'choose', timeout=3)
+        answers.put_nowait(reply.extract_plain_text())
+
+async def scenario():
+    for name in ('/plain', '/quoted'):
+        task = asyncio.create_task(say(name))
+        menu_id = await asyncio.wait_for(menu_ids.get(), 3)
+        await asyncio.sleep(0)
+
+        def reply(text):
+            return [Quote(menu_id, content=[Text('choose')]), Text(text)] if name == '/quoted' else text
+
+        await say(reply('wrong account'), account=other)
+        await say(reply('wrong channel'), private=True)
+        await say(reply('wrong sender'), user='other')
+        await say(reply('correct'))
+        assert await asyncio.wait_for(answers.get(), 4) == 'correct'
+        await task
+
+from unittest.mock import patch
+original_send = Session.send
+
+async def send(self, message, *args, **kwargs):
+    result = await original_send(self, message, *args, **kwargs)
+    if message == 'choose':
+        menu_ids.put_nowait(result[0].id)
+    return result
+
+with patch.object(Session, 'send', send):
+    run(asyncio.wait_for(scenario(), 10))
+print('ALL-OK')
+""", timeout=30)
+    assert result.returncode == 0 and "ALL-OK" in result.stdout, result.stdout + result.stderr

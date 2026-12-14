@@ -201,8 +201,7 @@ async def main():
     assert await say('/启用steam') == ['已开启本群 Steam 游戏动态播报。']
 
     # 个人名片：@ 未绑定成员、输入有误、本人未绑定、成功出图
-    # 带 @ 时处理函数读 At.target（Satori 的 At 只有 id）抛 AttributeError，不回复（迁移前后相同）
-    assert await say([Text('/steaminfo '), st.At('9')], user='1') == []
+    assert await say([Text('/steaminfo '), st.At('9')], user='1') == ['目标成员尚未绑定 Steam ID。']
     assert await say('/steam信息 abc', user='1') == ['输入有误：请输入有效的 Steam ID 或好友代码。']
     assert starts(await say('/steaminfo', user='3'), '你尚未绑定 Steam ID，请先使用：/steambind ')
     player = {'background': None, 'avatar': None, 'player_name': 'A', 'description': '',
@@ -213,6 +212,7 @@ async def main():
         assert sent == ['<img src="https://example.com/card.png"/>'], sent
         get_user_data.assert_awaited_once()
         assert get_user_data.await_args.args[0] == int(SID)
+        assert await say([Text('/steaminfo '), st.At(default_account.self_id), st.At('1')], user='3') == sent
         sent = await say('/steaminfo 39734273', user='3')
         assert sent == ['<img src="https://example.com/card.png"/>'], sent
 
@@ -310,7 +310,10 @@ async def main():
             assert await say('/steamgame 没有', user='1') == ['未检索到游戏：没有']
     print('ALL-OK')
 
-run(main())
+from otae_bot.config import settings
+
+with settings.override({'otae': {'accounts': [{'id': 'qq:test-bot', 'proactive': False}]}}):
+    run(main())
 """
 
 

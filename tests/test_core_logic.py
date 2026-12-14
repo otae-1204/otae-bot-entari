@@ -149,27 +149,40 @@ class CoreLogicTests(unittest.TestCase):
         self.assertIsNone(entari_native.runtime.get_account())
 
     def test_entari_prompt_retries_early_connection_disconnect_once(self):
+        from unittest import mock
+
         prompts = _load_module("messaging_prompts_retry_for_test", "otae_bot/messaging/prompts.py")
 
         class FakeSession:
             def __init__(self):
                 self.calls = 0
 
-            async def prompt(self, message, timeout):
+            account = types.SimpleNamespace(platform="test", self_id="bot")
+            event = types.SimpleNamespace(
+                user=types.SimpleNamespace(id="user"),
+                channel=types.SimpleNamespace(type=prompts.ChannelType.DIRECT, id="private"),
+            )
+
+            async def send(self, message):
                 self.calls += 1
                 if self.calls == 1:
                     raise prompts.aiohttp.ServerDisconnectedError()
-                return f"{message}:{timeout}"
+                self.message = message
 
         async def exercise():
             session = FakeSession()
-            with patch.object(prompts.asyncio, "sleep", return_value=None) as sleep:
+            step = mock.Mock(wait=mock.AsyncMock(return_value="reply"))
+            with patch.object(prompts.asyncio, "sleep", return_value=None) as sleep, patch.object(
+                prompts, "step_out", return_value=step
+            ):
                 result = await prompts.prompt(session, "验证码已发送", timeout=120)
+            step.wait.assert_awaited_once_with(timeout=120)
             return session, sleep, result
 
         session, sleep, result = asyncio.run(exercise())
 
-        self.assertEqual(result, "验证码已发送:120")
+        self.assertEqual(result, "reply")
+        self.assertEqual(session.message, "验证码已发送")
         self.assertEqual(session.calls, 2)
         sleep.assert_awaited_once_with(0.25)
 
@@ -209,7 +222,7 @@ class CoreLogicTests(unittest.TestCase):
                     channel=types.SimpleNamespace(id="private", type=prompts.ChannelType.DIRECT),
                     quote=Quote("other-message"),
                 ))
-                correct_reply = types.SimpleNamespace(event=types.SimpleNamespace(
+                correct_reply = types.SimpleNamespace(account=FakeSession().account, event=types.SimpleNamespace(
                     user=types.SimpleNamespace(id="user"),
                     channel=types.SimpleNamespace(id="private", type=prompts.ChannelType.DIRECT),
                     quote=Quote("candidate-message"),
@@ -230,9 +243,7 @@ class CoreLogicTests(unittest.TestCase):
                 captured["step"] = FakeStep(handler, block)
                 return captured["step"]
 
-            with patch.object(prompts, "step_out", side_effect=fake_step_out), patch.object(
-                prompts, "defer", side_effect=lambda callback: callback
-            ):
+            with patch.object(prompts, "step_out", side_effect=fake_step_out):
                 result = await prompts.prompt_silently(session, "候选列表", timeout=60)
             return session, captured["step"], result
 
@@ -1561,19 +1572,6 @@ class CoreLogicTests(unittest.TestCase):
 
         self.assertEqual(result, "daemon-good")
 
-    def test_mcsm_dm_key_results_use_explicit_unimessage_send(self):
-        source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
-        start = source.index("async def _finish_dm_image_or_text")
-        end = source.index("async def _finish_notice", start)
-        dm_finish_source = source[start:end]
-
-        self.assertIn("async def _finish_dm_image_or_text", source)
-        self.assertIn("await _send_private(bot, user_id, message)", dm_finish_source)
-        self.assertIn("session.stop()", dm_finish_source)
-        self.assertIn("await session.send(MessageChain([Text(str(fallback))]))", dm_finish_source)
-        self.assertIn("await _finish_dm_notice(\n        session,\n        bot,\n        user_id,", source)
-        self.assertNotIn("_finish_notice(dm_key_handler", source)
-
     def test_mcsm_delete_instance_command_is_wired(self):
         source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
 
@@ -1605,10 +1603,8 @@ class CoreLogicTests(unittest.TestCase):
             store = MCSMStore(str(Path(tmp) / "bindings.json"))
 
             async def scenario():
-                await store.set_panel_url("10001", "http://panel.example/")
-                await store.set_api_key("10001", "secret-key")
+                await store.bind_panel("10001", "http://panel.example/", "secret-key", "246")
                 self.assertEqual(store.get_group_instances("10001"), {})
-                await store.set_owner("10001", "246")
                 await store.bind_instance("10001", "survival", "uuid-1", "daemon-1")
 
                 self.assertTrue(store.has_panel("10001"))

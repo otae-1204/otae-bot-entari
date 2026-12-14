@@ -957,11 +957,11 @@ async def info_handle(session: Session, rest: Match[tuple[str, ...]]):
         return
 
     uni_arg = MessageChain(event_chain(event))
-    at = uni_arg[At]
+    target_id = next((at.id for at in uni_arg[At] if at.id and at.id != bot.self_id), None)
     plain_arg = get_rest(rest)
 
-    if at:
-        user_data = bind_data.get(parent_id, at[0].target)
+    if target_id:
+        user_data = bind_data.get(parent_id, target_id)
         if user_data is None:
             await session.send("目标成员尚未绑定 Steam ID。")
             return
@@ -1008,7 +1008,7 @@ async def info_handle(session: Session, rest: Match[tuple[str, ...]]):
         draw_data,
     )
 
-    (await deliver(target, MessageChain([image]), account=bot)).raise_for_failure()
+    await session.send(MessageChain([image]))
 
 
 @command.on(check)
@@ -1046,7 +1046,7 @@ async def check_handle(session: Session, rest: Match[tuple[str, ...]]):
         steam_status_data,
     )
 
-    (await deliver(target, MessageChain([image]), account=bot)).raise_for_failure()
+    await session.send(MessageChain([image]))
 
 
 @command.on(game)
@@ -1192,7 +1192,7 @@ async def game_handle(session: Session, rest: Match[tuple[str, ...]]):
         image_rows,
     )
 
-    (await deliver(target, MessageChain([image]), account=bot)).raise_for_failure()
+    await session.send(MessageChain([image]))
 
 
 @command.on(update_parent_info)

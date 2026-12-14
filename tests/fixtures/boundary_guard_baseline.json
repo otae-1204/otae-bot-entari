@@ -21,8 +21,6 @@
 {"rule": "sync-io-in-async", "file": "plugins/hyw/handlers.py", "snippet": "history_store.clear(scope)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/hyw/handlers.py", "snippet": "prior = history_store.get(scope, str(origin.id))", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/hyw/handlers.py", "snippet": "prior = history_store.get(scope, str(quote.id))", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "_store.clear_pending_key(user_id)", "count": 3},
-{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "_store.set_pending_key(user_id, group_id, url)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "admins = _store.get_admins(group_id)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "bindings = _store.get_group_instances(group_id)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "existing = _store.find_instance_by_uuid(group_id, uuid)", "count": 1},
@@ -31,10 +29,8 @@
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _is_superuser(user_id) or _store.is_admin(group_id, user_id):", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _store.alias_exists(group_id, alias):", "count": 2},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _store.alias_exists(group_id, options.alias):", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _store.get_pending_key(uid):", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _store.has_panel(group_id):", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if not _store.alias_exists(group_id, alias):", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if not _store.get_pending_key(uid):", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if not _store.has_panel(group_id):", "count": 3},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "info = _store.get_instance(group_id, alias)", "count": 7},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "inst = _store.get_instance(group_id, alias)", "count": 1},
@@ -42,7 +38,6 @@
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "matches = _store.find_instance_by_name(group_id, alias)", "count": 5},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "matches = _store.find_instance_by_name(group_id, text)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "panel = _store.get_panel(group_id)", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "pending = _store.get_pending_key(user_id)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "status_bind_info = {**info, \"admins\": _store.get_admins(group_id)}", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/tibo_radar/handlers.py", "snippet": "store.close()", "count": 1}
 ]

@@ -35,8 +35,6 @@ class MCSMStore:
 
     def __init__(self, file_path: str = "data/mcsm/bindings.json") -> None:
         self._store = JsonStore(file_path)
-        # In-memory DM wait state: {user_id: (group_id, panel_url)}
-        self._pending_keys: Dict[str, tuple[str, str]] = {}
         # Upgrade legacy rows once at load, so reads never have to write.
         changed = False
         for group in self._store.values():
@@ -94,20 +92,16 @@ class MCSMStore:
             return None
         return (group["panel_url"], group["api_key"])
 
-    async def set_panel_url(self, group_id: str | int, url: str) -> None:
-        self._group(group_id)["panel_url"] = url.rstrip("/")
-        await self._store.save_async()
-
-    async def set_api_key(self, group_id: str | int, api_key: str) -> None:
-        self._group(group_id)["api_key"] = api_key
-        await self._store.save_async()
-
-    async def set_owner(self, group_id: str | int, user_id: str) -> None:
+    async def bind_panel(self, group_id: str, url: str, api_key: str, user_id: str) -> bool:
+        """Persist a verified panel and its owner unless another binding won the race."""
+        if self.has_panel(group_id):
+            return False
         group = self._group(group_id)
-        group["owner"] = str(user_id)
-        if str(user_id) not in group.setdefault("admins", []):
-            group["admins"].append(str(user_id))
+        group.update(panel_url=url.rstrip("/"), api_key=api_key, owner=user_id)
+        if user_id not in group["admins"]:
+            group["admins"].append(user_id)
         await self._store.save_async()
+        return True
 
     async def clear_panel(self, group_id: str | int) -> None:
         """Clear panel credentials and all instance bindings, keeping group admins."""
@@ -119,15 +113,6 @@ class MCSMStore:
         group["instances"] = {}
         self._normalize_group(group)
         await self._store.save_async()
-
-    def set_pending_key(self, user_id: str, group_id: str, panel_url: str) -> None:
-        self._pending_keys[str(user_id)] = (str(group_id), panel_url)
-
-    def get_pending_key(self, user_id: str) -> tuple[str, str] | None:
-        return self._pending_keys.get(str(user_id))
-
-    def clear_pending_key(self, user_id: str) -> None:
-        self._pending_keys.pop(str(user_id), None)
 
     def get_group_instances(self, group_id: str | int) -> Dict[str, dict]:
         group = self._existing_group(group_id)

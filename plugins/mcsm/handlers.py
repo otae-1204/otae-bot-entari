@@ -7,6 +7,8 @@ import re
 import shlex
 import tempfile
 import time
+from contextlib import ExitStack
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -17,7 +19,10 @@ from arclet.entari import (
 from arclet.entari.command import Match
 from loguru import logger
 from arclet.letoderea import ExitState
+from satori import ChannelType
+from otae_bot.accounts.runtime import accepts_proactive, account_key
 from otae_bot.delivery import Target, deliver
+from otae_bot.pipeline.message_log import sensitive_input
 from otae_bot.messaging.inbound import event_chain, event_plain_text, event_user_id, get_rest
 from otae_bot.messaging.media import png
 from otae_bot.messaging.prompts import prompt
@@ -97,7 +102,6 @@ _store = MCSMStore()
 
 # 客户端缓存（per-group）
 _clients: Dict[str, MCSMClient] = {}
-_pending_bind_sessions: Dict[str, dict[str, Any]] = {}
 LOG_DEFAULT_ENTRIES = 10
 LOG_MAX_ENTRIES = 200
 LOG_USAGE = "命令格式：/mcsm log <别名> [-a | -n 数量]"
@@ -241,9 +245,11 @@ async def _finish_image_or_text(
     try:
         output = await run_image_render(renderer, *args, **kwargs)
         message = MessageChain([png(output.getvalue())])
+    except (ExitState, _asyncio.CancelledError):
+        raise
     except Exception as exc:
         logger.warning(f"[MCSM] render image failed, fallback to text: {exc}")
-        await session.send(fallback)
+        await session.send(MessageChain([Text(fallback)]))
         session.stop()
         return
     await session.send(message)
@@ -252,34 +258,10 @@ async def _finish_image_or_text(
 
 async def _send_private(bot: Bot, user_id: str, message: MessageChain) -> None:
     """Private message through the command's account; a failed send raises."""
-    (await deliver(Target.private(user_id), message, account=bot)).raise_for_failure()
-
-
-async def _finish_dm_image_or_text(
-    session: Session,
-    bot: Bot,
-    user_id: str,
-    renderer: Callable[..., BytesIO],
-    fallback: str,
-    *args: Any,
-    **kwargs: Any,
-) -> None:
-    try:
-        output = await run_image_render(renderer, *args, **kwargs)
-        message = MessageChain([png(output.getvalue())])
-    except Exception as exc:
-        logger.warning(f"[MCSM] render DM image failed, fallback to text: {exc}")
-        await session.send(MessageChain([Text(str(fallback))]))
-        session.stop()
-        return
-    try:
-        await _send_private(bot, user_id, message)
-    except Exception as exc:
-        logger.warning(f"[MCSM] send DM image failed, fallback to text: {exc}")
-        await session.send(MessageChain([Text(str(fallback))]))
-        session.stop()
-        return
-    session.stop()
+    result = await deliver(Target.private(user_id), message, account=bot)
+    result.raise_for_failure()
+    if not result.sent:
+        raise RuntimeError("MCSM private message was not sent")
 
 
 async def _finish_notice(session: Session, title: str, lines: List[str] | tuple[str, ...], level: str = "info") -> None:
@@ -295,60 +277,63 @@ async def _finish_error(session: Session, message: str) -> None:
 
 async def _finish_dm_notice(
     session: Session,
-    bot: Bot,
-    user_id: str,
     title: str,
     lines: List[str] | tuple[str, ...],
     level: str = "info",
 ) -> None:
-    fallback = title
-    if lines:
-        fallback += "\n" + "\n".join(lines)
-    await _finish_dm_image_or_text(
-        session,
-        bot,
-        user_id,
-        draw_notice,
-        fallback,
-        title,
-        lines,
-        level=level,
-    )
+    try:
+        output = await run_image_render(draw_notice, title, lines, level=level)
+        await session.send(MessageChain([png(output.getvalue())]))
+    except (ExitState, _asyncio.CancelledError):
+        raise
+    except Exception as exc:
+        logger.warning("[MCSM] DM card unavailable: {}", type(exc).__name__)
+        await session.send(MessageChain([Text("\n".join((title, *lines)))]))
+    session.stop()
 
 
-# DM API Key 接收处理器
-
-async def _is_dm_for_pending_key(event: Event) -> bool:
-    """检查是否为 DM 消息，且发件人有待确认的 API Key 请求。"""
-    uid = str(event_user_id(event))
-    if not _store.get_pending_key(uid):
-        return False
-    guild = getattr(event, "guild", None)
-    if guild and guild.id:
-        return False
-    return True
+_BindScope = tuple[str, str, str]
+_BIND_TIMEOUT = 300
 
 
-@listen(MessageCreatedEvent)
-async def handle_dm_key(session: Session):
-    """接收用户私聊发来的 API Key。"""
+@dataclass
+class _PendingBinding:
+    group_id: str
+    panel_url: str = ""
+    daemon_id: str = ""
+    instances: list[dict] = field(default_factory=list)
+    cleanup: ExitStack = field(default_factory=ExitStack)
+
+
+_pending_bindings: dict[_BindScope, _PendingBinding] = {}
+
+
+def _end_binding(scope: _BindScope, pending: _PendingBinding) -> None:
+    if _pending_bindings.get(scope) is pending:
+        del _pending_bindings[scope]
+        pending.cleanup.close()
+
+
+def _start_binding(scope: _BindScope, pending: _PendingBinding) -> None:
+    previous = _pending_bindings.get(scope)
+    if previous is not None:
+        _end_binding(scope, previous)
+    if pending.panel_url:
+        pending.cleanup.enter_context(sensitive_input(scope[2]))
+    timer = _asyncio.get_running_loop().call_later(_BIND_TIMEOUT, _end_binding, scope, pending)
+    pending.cleanup.callback(timer.cancel)
+    _pending_bindings[scope] = pending
+
+
+async def _handle_dm_key(session: Session, scope: _BindScope, pending: _PendingBinding):
+    group_id, panel_url = pending.group_id, pending.panel_url
     event = session.event
-    bot = session.account
-    if not await _is_dm_for_pending_key(event):
-        return
-    user_id = str(event_user_id(event))
-    pending = _store.get_pending_key(user_id)
-    if not pending:
-        return
-
-    group_id, panel_url = pending
     api_key = event_plain_text(event).strip()
 
     # 取消绑定
     if api_key in ("取消", "cancel", "Cancel", "q", "Q"):
-        _store.clear_pending_key(user_id)
-        await _store.clear_panel(group_id)
-        await _finish_dm_notice(session, bot, user_id, "MCSM 面板绑定已取消", (), "warning")
+        _end_binding(scope, pending)
+        await _finish_dm_notice(session, "MCSM 面板绑定已取消", (), "warning")
         return
 
     # 去除可能的前缀
@@ -359,8 +344,6 @@ async def handle_dm_key(session: Session):
     if not api_key or len(api_key) < 8:
         await _finish_dm_notice(
             session,
-            bot,
-            user_id,
             "API Key 格式无效",
             ("密钥长度过短，请重新输入完整的 API Key。", "若要放弃本次操作，请回复“取消”。"),
             "warning",
@@ -372,11 +355,11 @@ async def handle_dm_key(session: Session):
     test_client = MCSMClient(panel_url=panel_url, api_key=api_key)
     try:
         daemons = await test_client.get_daemon_list()
+    except (ExitState, _asyncio.CancelledError):
+        raise
     except Exception as e:
         await _finish_dm_notice(
             session,
-            bot,
-            user_id,
             "API Key 校验未通过",
             (str(e), "请核对密钥后重新输入。"),
             "error",
@@ -386,43 +369,28 @@ async def handle_dm_key(session: Session):
     if not daemons:
         await _finish_dm_notice(
             session,
-            bot,
-            user_id,
             "面板下暂无在线节点",
             ("请确认面板网络与节点状态无误。", "未保存当前密钥，请重新发送有效 Key，或回复“取消”。"),
             "warning",
         )
         return
 
-    # 保存 API Key
-    await _store.set_api_key(group_id, api_key)
-    _store.clear_pending_key(user_id)
+    # A newer request or cancellation can supersede this one during verification.
+    if _pending_bindings.get(scope) is not pending:
+        return
+    _end_binding(scope, pending)
+    if not await _store.bind_panel(group_id, panel_url, api_key, scope[2]):
+        await _finish_dm_notice(session, "本群已关联面板", (), "warning")
+        return
     _clear_client(group_id)
 
     node_count = len(daemons)
     await _finish_dm_notice(
         session,
-        bot,
-        user_id,
         "MCSM 面板绑定已完成",
         (f"面板：{panel_url}", f"可用节点：{node_count}", "后续可在群内通过 /mcsm bind <节点 ID> 绑定具体实例。"),
         "success",
     )
-
-
-# 主命令入口
-
-async def _is_dm_for_pending_bind(event: Event) -> bool:
-    uid = str(event_user_id(event))
-    if _store.get_pending_key(uid):
-        return False
-    _clear_expired_bind_sessions()
-    if uid not in _pending_bind_sessions:
-        return False
-    guild = getattr(event, "guild", None)
-    if guild and guild.id:
-        return False
-    return True
 
 
 def _instance_match_values(inst: dict) -> set[str]:
@@ -1351,37 +1319,42 @@ async def _cmd_deploy(session: Session, group_id: str, user_id: str, args_text: 
 
 
 @listen(MessageCreatedEvent)
-async def handle_dm_bind(session: Session):
+async def handle_dm_binding(session: Session):
     event = session.event
-    bot = session.account
-    if not await _is_dm_for_pending_bind(event):
+    if event.channel.type != ChannelType.DIRECT:
         return
-    user_id = str(event_user_id(event))
-    bind_session = _pending_bind_sessions.get(_bind_session_key(user_id))
-    if not bind_session:
+    scope = (*account_key(session.account), event_user_id(event))
+    pending = _pending_bindings.get(scope)
+    if pending is None:
         return
+    if pending.panel_url:
+        await _handle_dm_key(session, scope, pending)
+    else:
+        await _handle_dm_bind(session, scope, pending)
 
+
+async def _handle_dm_bind(session: Session, scope: _BindScope, pending: _PendingBinding):
+    event = session.event
     text = event_plain_text(event).strip()
     if text in ("取消", "cancel", "Cancel", "q", "Q"):
-        _pending_bind_sessions.pop(_bind_session_key(user_id), None)
-        await _finish_dm_notice(session, bot, user_id, "实例批量关联已取消", (), "warning")
+        _end_binding(scope, pending)
+        await _finish_dm_notice(session, "实例批量关联已取消", (), "warning")
         return
 
-    instances = list(bind_session.get("instances") or [])
+    instances = pending.instances
     selected, errors = _parse_bind_selection(text, instances)
     if not selected:
         await _finish_dm_notice(
             session,
-            bot,
-            user_id,
             "未能匹配到有效实例",
             tuple(errors[:8]) or ("请发送需要绑定的实例编号或名称，输入“取消”可中止操作。",),
             "error",
         )
         return
 
-    group_id = str(bind_session["group_id"])
-    daemon_id = str(bind_session["daemon_id"])
+    _end_binding(scope, pending)
+    group_id = pending.group_id
+    daemon_id = pending.daemon_id
     seen_uuid: set[str] = set()
     added: list[str] = []
     skipped: list[str] = []
@@ -1407,7 +1380,6 @@ async def handle_dm_bind(session: Session):
         await _store.bind_instance(group_id, alias, uuid, daemon_id)
         added.append(f"{alias} ({uuid[:8]})")
 
-    _pending_bind_sessions.pop(_bind_session_key(user_id), None)
     lines: list[str] = []
     if added:
         lines.append("成功绑定:")
@@ -1417,8 +1389,6 @@ async def handle_dm_bind(session: Session):
         lines.extend((skipped + errors)[:20])
     await _finish_dm_notice(
         session,
-        bot,
-        user_id,
         f"批量绑定完成：共 {len(added)} 个实例添加成功",
         tuple(lines) if lines else ("未产生任何变更。",),
         "success" if added else "warning",
@@ -1597,21 +1567,32 @@ async def _cmd_bind_panel(
     if not url.startswith("http"):
         url = f"http://{url}"
 
-    await _store.set_panel_url(group_id, url)
-    await _store.set_owner(group_id, user_id)
-    _store.set_pending_key(user_id, group_id, url)
-
+    scope = (*account_key(bot), user_id)
+    pending = _PendingBinding(group_id, panel_url=url)
+    _start_binding(scope, pending)
     try:
+        if not accepts_proactive(bot):
+            await _finish_notice(
+                session,
+                "面板地址已记录",
+                (f"面板：{url}", "当前机器人无法主动发私信，请主动私聊机器人发送对应的 API Key（5 分钟内有效，发送「取消」放弃）。"),
+                "success",
+            )
+            return
         await _send_private(bot, user_id, MessageChain([Text(str(
             f"请直接回复本条私聊消息以提供 MCSM API Key：\n"
             f"面板地址：{url}\n\n"
             f"可在 MCSM 控制面板的“API 密钥”管理页获取。\n"
             f"若需放弃本次关联，请回复“取消”。"
         ))]))
+    except ExitState:
+        raise
+    except _asyncio.CancelledError:
+        _end_binding(scope, pending)
+        raise
     except Exception as e:
-        logger.warning(f"[MCSM] 发送私聊 API Key 提示失败: {e}")
-        _store.clear_pending_key(user_id)
-        await _store.clear_panel(group_id)
+        logger.warning("[MCSM] 发送 API Key 提示失败: {}", type(e).__name__)
+        _end_binding(scope, pending)
         await _finish_notice(session, "私聊消息发送失败", ("请先添加机器人为好友，再重试接收私信。",), "error")
         return
 
@@ -1656,17 +1637,6 @@ def _default_alias(inst: dict) -> str:
     return alias[:64] or _instance_uuid(inst)[:8] or "instance"
 
 
-def _bind_session_key(user_id: str) -> str:
-    return str(user_id)
-
-
-def _clear_expired_bind_sessions() -> None:
-    now = time.time()
-    for key, session in list(_pending_bind_sessions.items()):
-        if float(session.get("expires_at", 0)) < now:
-            _pending_bind_sessions.pop(key, None)
-
-
 def _match_daemon(daemons: List[dict], value: str) -> dict | None:
     value_lower = value.lower()
     for daemon in daemons:
@@ -1696,6 +1666,14 @@ async def _cmd_bind_node_private(session: Session, group_id: str, user_id: str, 
     client = get_client(group_id)
     if not client:
         await _finish_error(session, "本群尚未关联 MCSM 面板。")
+        return
+    if not accepts_proactive(bot):
+        await _finish_notice(
+            session,
+            "当前机器人无法主动发私信",
+            ("请改用 /mcsm bind <实例UUID> <别名> [节点ID] 直接绑定，或通过支持私信的机器人执行批量绑定。",),
+            "warning",
+        )
         return
 
     try:
@@ -1733,13 +1711,8 @@ async def _cmd_bind_node_private(session: Session, group_id: str, user_id: str, 
         await _finish_notice(session, "该节点下暂无可用实例", (), "warning")
         return
 
-    session_key = _bind_session_key(user_id)
-    _pending_bind_sessions[session_key] = {
-        "group_id": str(group_id),
-        "daemon_id": daemon_id,
-        "instances": instances,
-        "expires_at": time.time() + 15 * 60,
-    }
+    scope = (*account_key(bot), user_id)
+    pending = _PendingBinding(group_id, daemon_id=daemon_id, instances=instances)
 
     daemon_name = str(daemon.get("remarks") or daemon.get("name") or daemon_id[:12])
     lines = [
@@ -1759,11 +1732,15 @@ async def _cmd_bind_node_private(session: Session, group_id: str, user_id: str, 
     if len(instances) > 80:
         lines.append(f"... 另有 {len(instances) - 80} 个实例未折叠显示，可直接输入名称精准匹配。")
 
+    _start_binding(scope, pending)
     try:
         await _send_private_text(bot, user_id, "\n".join(lines))
+    except (ExitState, _asyncio.CancelledError):
+        _end_binding(scope, pending)
+        raise
     except Exception as exc:
-        logger.warning(f"[MCSM] 发送私聊绑定向导失败: {exc}")
-        _pending_bind_sessions.pop(session_key, None)
+        logger.warning("[MCSM] 发送私聊绑定向导失败: {}", type(exc).__name__)
+        _end_binding(scope, pending)
         await _finish_notice(session, "私聊向导推送失败", ("请先添加机器人为好友，再重试接收私信。",), "error")
         return
 
