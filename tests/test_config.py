@@ -141,6 +141,45 @@ class ValidateTests(unittest.TestCase):
         demo = validate(DemoSettings, {"hosts": "a, b,,c", "count": 2.0, "limit": "9"}, "plugins.x")
         self.assertEqual((demo.hosts, demo.count, demo.limit), (["a", "b", "c"], 2, 9))
 
+    def test_nested_settings_list_validates_items_and_skips_bad_entries(self):
+        from otae_bot.config.core import AccountProfile, CoreSettings
+
+        with patch("otae_bot.config.model.logger") as log:
+            core = validate(
+                CoreSettings,
+                {
+                    "accounts": [
+                        {
+                            "id": "qq:1906699841",
+                            "name": "官方机器人",
+                            "proactive": "false",
+                            "links": "rewrite",
+                            "link_allowlist": "example.com, qq.com",
+                            "forward": "image",
+                            "files": "0",
+                            "quote_reply": "next",
+                        },
+                        "not-a-mapping",
+                    ]
+                },
+                "otae",
+            )
+        self.assertEqual(len(core.accounts), 1)
+        self.assertEqual(
+            core.accounts[0],
+            AccountProfile(
+                id="qq:1906699841",
+                name="官方机器人",
+                proactive=False,
+                links="rewrite",
+                link_allowlist=["example.com", "qq.com"],
+                forward="image",
+                files=False,
+                quote_reply="next",
+            ),
+        )
+        log.warning.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

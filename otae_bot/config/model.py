@@ -86,22 +86,32 @@ def _scalar(value: Any, tp: Any) -> Any:
     return value
 
 
-def _coerce(value: Any, tp: Any) -> Any:
+def _coerce(value: Any, tp: Any, *, where: str = "") -> Any:
     origin = typing.get_origin(tp)
     if origin in (typing.Union, types.UnionType):
         args = [arg for arg in typing.get_args(tp) if arg is not type(None)]
         if value is None:
             return None
         if len(args) == 1:
-            return _coerce(value, args[0])
+            return _coerce(value, args[0], where=where)
         return value
     if origin in (list, tuple, set, frozenset):
         (item,) = typing.get_args(tp)[:1] or (Any,)
+        if isinstance(item, type) and issubclass(item, Settings):
+            if not isinstance(value, (list, tuple)):
+                raise _Invalid
+            result = []
+            for index, entry in enumerate(value):
+                if not isinstance(entry, Mapping):
+                    _warn(where, f"[{index}]", "is not a mapping and is ignored")
+                    continue
+                result.append(validate(item, entry, f"{where}[{index}]"))
+            return result
         if isinstance(value, str):
             value = [part.strip() for part in value.split(",") if part.strip()]
         if not isinstance(value, (list, tuple, set)):
             raise _Invalid
-        return [_coerce(entry, item) for entry in value]
+        return [_coerce(entry, item, where=where) for entry in value]
     if origin is dict:
         if not isinstance(value, Mapping):
             raise _Invalid
@@ -138,7 +148,7 @@ def validate(model: type[T], data: Mapping[str, Any] | None, where: str) -> T:
             prepared[key] = validate(nested, value if isinstance(value, Mapping) else {}, f"{where}.{key}")
             continue
         try:
-            prepared[key] = _coerce(value, tp)
+            prepared[key] = _coerce(value, tp, where=f"{where}.{key}")
         except _Invalid:
             _warn(where, key, "has an invalid value")
     return config_model_validate(model, prepared)

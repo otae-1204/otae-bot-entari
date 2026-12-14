@@ -16,7 +16,7 @@
 | `[config] <段>.<键> … using the default` | 值转换不了，或占位符引用的变量未设置（不带 `:-`），已用默认值。日志不打印值 |
 | 出图失败：`No browser found. Install Chrome/Edge or run: playwright install chromium` | 运行 `python -m playwright install chromium`（Linux 首次再加 `install-deps chromium`）。先找 Playwright 自带的 Chromium，再找系统 Chrome、Edge |
 | 换接入方式后群开关、指令统计、订阅「丢了」 | 平台名变了（`llonebot` ↔ `qq-client`），按旧平台名存的数据不再命中。停 bot，运行 `scripts/migrate_platform.py`，见 [切换到 v2](cutover.md#第-8-步迁移平台名仅切换接入方式时) |
-| 推送没到某个群 | 主动消息由 `deliver` 选发送账号：只选 `guild.list` 里有该群的在线账号。群里没有任何在线的本 bot 账号时记一条 `[delivery] no online account can send to group …`。账号刚进群时最多等一次列表刷新（发送前会按需重取）。该群关闭了对应插件时推送被静默跳过（`/功能 列表` 查看）。列在 `otae.delivery.excluded_accounts` 里的账号（如 QQ 官方机器人，主动消息有月度限额）不发任何主动消息，群或私聊只有它在时记一条 `[delivery] dropped a proactive message … takes no proactive messages`（每个账号 5 分钟一条），指令内的回复不受影响 |
+| 推送没到某个群 | 主动消息由 `deliver` 选发送账号：只选 `guild.list` 里有该群的在线账号。群里没有任何在线的本 bot 账号时记一条 `[delivery] no online account can send to group …`。账号刚进群时最多等一次列表刷新（发送前会按需重取）。该群关闭了对应插件时推送被静默跳过（`/功能 列表` 查看）。在 `otae.accounts` 里配置了 `proactive: false` 的账号（如 QQ 官方机器人）不发任何主动消息，群或私聊只有它在时记一条 `[delivery] dropped a proactive message … takes no proactive messages`（每个账号 5 分钟一条），指令内的回复不受影响 |
 | 私聊推送没到 | 优先记录订阅的账号；它不在线时用同平台最近上线的账号；平台未知时依次尝试所有在线账号。新接法下的私聊：未实测 |
 
 ## `Received event for unknown account`

@@ -160,12 +160,12 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         notify.__module__ = "plugins.hyw.handlers"
         self.assertEqual(await Subscriber(notify).handle({}), SUPPRESSED)
 
-    # Accounts that take no proactive messages (otae.delivery.excluded_accounts)
+    # Accounts that take no proactive messages (otae.accounts[].proactive: false)
 
     async def test_excluded_account_never_sends_and_reports_once_per_interval(self):
         bot = account("1", ["100"])
         await self.online(bot)
-        with settings.override({"otae": {"delivery": {"excluded_accounts": ["qq:1"]}}}):
+        with settings.override({"otae": {"accounts": [{"id": "qq:1", "proactive": False}]}}):
             with patch.object(delivery_send.logger, "warning") as warning:
                 for _ in range(2):
                     result = await deliver(Target.group("100"), "x", account=bot)
@@ -178,7 +178,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_excluded_account_is_left_out_of_the_group_and_private_candidates(self):
         official, normal = account("1", ["100"]), account("2", ["100"])
         await self.online(official, normal)
-        with settings.override({"otae": {"delivery": {"excluded_accounts": ["1"]}}}):  # self_id alone
+        with settings.override({"otae": {"accounts": [{"id": "1", "proactive": False}]}}):  # self_id alone
             self.assertIs((await deliver(Target.group("100"), "x")).account, normal)
             self.assertIs((await deliver(Target.group("100", self_id="1"), "x")).account, normal)
             self.assertIs((await deliver(Target.private("200"), "x")).account, normal)
@@ -191,13 +191,51 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_group_or_user_served_only_by_an_excluded_account_is_suppressed(self):
         official = account("1", ["100"])
         await self.online(official)
-        with settings.override({"otae": {"delivery": {"excluded_accounts": ["qq:1"]}}}):
+        with settings.override({"otae": {"accounts": [{"id": "qq:1", "proactive": False}]}}):
             with patch.object(delivery_send.logger, "warning") as warning:
                 for target in (Target.group("100"), Target.private("200", self_id="1"), Target.private("200")):
                     result = await deliver(target, "x")
                     self.assertEqual((result.status, result.account, result.no_proactive), (SUPPRESSED, official, True))
             warning.assert_called_once()  # Per account and interval, whatever the target.
         official.protocol.send_message.assert_not_awaited()
+
+    async def test_account_profile_prefers_platform_qualified_id_over_bare_id(self):
+        official = account("1", platform="qq")
+        llbot = account("1", platform="qq-client")
+        with settings.override(
+            {
+                "otae": {
+                    "accounts": [
+                        {"id": "1", "links": "rewrite", "forward": "image"},
+                        {"id": "qq:1", "proactive": False, "files": False},
+                    ]
+                }
+            }
+        ):
+            self.assertFalse(runtime.account_profile(official).proactive)
+            self.assertFalse(runtime.account_profile(official).files)
+            self.assertEqual(runtime.account_profile(official).links, "allow")
+            self.assertTrue(runtime.account_profile(llbot).proactive)
+            self.assertEqual(runtime.account_profile(llbot).links, "rewrite")
+            self.assertEqual(runtime.account_profile(llbot).forward, "image")
+
+    async def test_refresh_guilds_caches_unsupported_guild_list(self):
+        from satori.exception import NotFoundException
+
+        calls = 0
+
+        async def unsupported():
+            nonlocal calls
+            calls += 1
+            raise NotFoundException("guild.list unsupported")
+            yield  # pragma: no cover
+
+        bot = account("1")
+        bot.protocol.guild_list = unsupported
+        await self.online(bot)
+        await runtime.refresh_guilds(bot)  # Second call should skip cleanly without retrying.
+        self.assertEqual(calls, 1)
+        self.assertEqual(runtime.known_guilds(bot), frozenset())
 
     async def test_switched_off_group_is_not_reported_as_no_proactive(self):
         bot = account("9")

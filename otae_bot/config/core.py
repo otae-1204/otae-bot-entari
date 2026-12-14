@@ -86,12 +86,40 @@ class MediaSettings(Settings):
     )
 
 
-class DeliverySettings(Settings):
-    """主动推送（定时、后台任务发出的消息，`otae_bot.delivery`）"""
+class AccountProfile(Settings):
+    """单个账号的能力配置（未列出的账号默认全部支持；代码按能力查表，不按平台名分支）"""
 
-    excluded_accounts: list[str] = field(
+    id: str = field(
+        default="",
+        description="账号标识：写「平台:账号ID」（如 qq:123456）或只写账号ID；前者优先匹配",
+    )
+    name: str = field(
+        default="",
+        description="备注名，仅用于日志（可选）",
+    )
+    proactive: bool = field(
+        default=True,
+        description="是否允许主动推送（定时、后台任务）；false = 不发主动消息，指令内回复不受影响",
+    )
+    links: str = field(
+        default="allow",
+        description="文本里的网址处理：allow = 原样发送；rewrite = 改写非白名单域名（. 换 ·）避免被拦截",
+    )
+    link_allowlist: list[str] = field(
         default_factory=list,
-        description="不接收主动推送的账号，逗号分隔；每项写「平台:账号ID」或只写账号ID。指令内的回复不受影响。QQ 官方机器人的主动消息有月度限额，填在这里",
+        description="links 为 rewrite 时原样放行的域名后缀（如 example.com 同时放行子域名）",
+    )
+    forward: str = field(
+        default="native",
+        description="合并转发处理：native = 正常发合并转发；image = 多页图拼成一张长图发送，避免逐条占回复额度",
+    )
+    files: bool = field(
+        default=True,
+        description="是否允许发送文件附件；false = 不发文件，改为文字说明",
+    )
+    quote_reply: str = field(
+        default="quote",
+        description="引用回复选择模式：quote = 等用户引用机器人消息回复；next = 改为等同一用户的下一条消息",
     )
 
 
@@ -104,5 +132,8 @@ class CoreSettings(Settings):
     browser: BrowserSettings = field(default_factory=BrowserSettings, description="出图浏览器")
     render: RenderSettings = field(default_factory=RenderSettings, description="出图服务")
     media: MediaSettings = field(default_factory=MediaSettings, description="媒体发送")
-    delivery: DeliverySettings = field(default_factory=DeliverySettings, description="主动推送")
+    accounts: list[AccountProfile] = field(
+        default_factory=list,
+        description="按账号声明的能力配置清单（未列出的账号默认具备全部能力）",
+    )
     help_cache_path: str = field(default="data/cache/help-cards", description="运行时帮助卡片缓存目录（相对仓库根）")

@@ -16,7 +16,9 @@ from typing import Any
 
 from arclet.entari import Account
 from loguru import logger
+from satori.exception import NotFoundException
 
+from otae_bot.config.core import AccountProfile
 from otae_bot.config.settings import core_settings
 
 GUILD_REFRESH_SECONDS = 15 * 60
@@ -25,11 +27,13 @@ GUILD_LIST_TIMEOUT_SECONDS = 15
 GUILD_RETRY_REFRESH_SECONDS = 60
 
 AccountKey = tuple[str, str]
+_DEFAULT_PROFILE = AccountProfile()
 
 _accounts: dict[AccountKey, Account] = {}
 _guilds: dict[AccountKey, frozenset[str]] = {}
 _guilds_at: dict[AccountKey, float] = {}
 _guild_locks: dict[AccountKey, asyncio.Lock] = {}
+_guild_list_unsupported: set[AccountKey] = set()
 _background: set[asyncio.Task] = set()
 
 
@@ -43,24 +47,35 @@ def account_key(account: Any) -> AccountKey:
     return str(getattr(account, "platform", "") or ""), account_id(account)
 
 
-def accepts_proactive(account: Any) -> bool:
-    """Whether proactive messages may be sent through ``account``.
+def account_profile(account: Any) -> AccountProfile:
+    """Capability profile configured for ``account`` under ``otae.accounts``.
 
-    ``otae.delivery.excluded_accounts`` names accounts that take no proactive
-    messages (an official QQ bot: its active messages are capped per month),
-    each as ``platform:self_id`` or ``self_id`` alone. Replies inside a command
-    are not affected; only ``otae_bot.delivery`` checks this.
+    Matches ``platform:self_id`` first, then bare ``self_id``. Unlisted accounts
+    get the default profile (every capability enabled).
     """
     platform, self_id = account_key(account)
     if not self_id:
-        return True
-    return f"{platform}:{self_id}" not in _excluded() and self_id not in _excluded()
+        return _DEFAULT_PROFILE
+    qualified = f"{platform}:{self_id}"
+    bare_match: AccountProfile | None = None
+    for entry in core_settings().accounts:
+        configured = entry.id.strip()
+        if not configured:
+            continue
+        if configured == qualified:
+            return entry
+        if bare_match is None and configured == self_id:
+            bare_match = entry
+    return bare_match or _DEFAULT_PROFILE
 
 
-def _excluded() -> frozenset[str]:
-    return frozenset(
-        entry.strip() for entry in core_settings().delivery.excluded_accounts if entry and entry.strip()
-    )
+def accepts_proactive(account: Any) -> bool:
+    """Whether proactive messages may be sent through ``account``.
+
+    Controlled by ``otae.accounts[].proactive``. Replies inside a command are
+    not affected; only ``otae_bot.delivery`` checks this.
+    """
+    return account_profile(account).proactive
 
 
 def set_account(account: Account) -> None:
@@ -78,6 +93,10 @@ def clear_account(account: Any = None) -> None:
             table.clear()
         else:
             table.pop(key, None)
+    if key is None:
+        _guild_list_unsupported.clear()
+    else:
+        _guild_list_unsupported.discard(key)
 
 
 def get_account() -> Account | None:
@@ -142,8 +161,17 @@ async def _refresh_guilds(account: Any, max_age: float) -> None:
         listed_at = _guilds_at.get(key)
         if listed_at is not None and (listed_at >= requested or requested - listed_at < max_age):
             return
+        if key in _guild_list_unsupported:
+            return
         try:
             guilds = await asyncio.wait_for(_list_guilds(account), GUILD_LIST_TIMEOUT_SECONDS)
+        except (NotFoundException, NotImplementedError):
+            if key in _accounts:
+                _guild_list_unsupported.add(key)
+                _guilds_at[key] = monotonic()
+                _guilds.setdefault(key, frozenset())
+                logger.info(f"[runtime] account {name} does not support guild.list; skipping further listings")
+            return
         except Exception as exc:  # noqa: BLE001 - Keep the previous listing; retry after max_age.
             logger.warning(f"[runtime] guild.list failed for account {name}: {type(exc).__name__}: {exc}")
             guilds = None

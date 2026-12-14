@@ -30,7 +30,7 @@ FAILED = "failed"
 # with "getGroupImageUploadInfo ... msgInfo undefined".
 _NOT_IN_GROUP = re.compile(r"msginfo|不在(该|此|这个)?群|not (a )?member|not in (the |this )?group", re.I)
 
-# An account that takes no proactive messages (otae.delivery.excluded_accounts) is
+# An account that takes no proactive messages (otae.accounts[].proactive: false) is
 # reported once per interval, like a switched-off group, instead of per message.
 _PROACTIVE_LOG_INTERVAL_SECONDS = 300
 _proactive_logged: dict[tuple[str, str], float] = {}
@@ -57,7 +57,7 @@ class DeliveryResult:
 
     @property
     def no_proactive(self) -> bool:
-        """Nothing was sent: the account takes no proactive messages (``otae.delivery.excluded_accounts``)."""
+        """Nothing was sent: the account takes no proactive messages (``otae.accounts[].proactive``)."""
         return self.status == SUPPRESSED and not self.feature_off
 
     def raise_for_failure(self) -> "DeliveryResult":
@@ -84,7 +84,7 @@ def _log_no_proactive(bot: Any, target: Target) -> None:
     where = f"user {target.user_id}" if target.is_private else f"group {target.guild_id}"
     logger.warning(
         f"[delivery] dropped a proactive message to {where}: account {key[0]}:{key[1]} "
-        "takes no proactive messages (otae.delivery.excluded_accounts)"
+        "takes no proactive messages (otae.accounts)"
     )
 
 
@@ -159,8 +159,8 @@ async def deliver(
     An explicit ``account`` is used as given (callers that pin a sender rely on
     that). ``plugin`` defaults to the plugin of the running subscriber, whose
     per-group switch decides whether a group delivery is suppressed. An account
-    listed in ``otae.delivery.excluded_accounts`` is never used: the result is
-    SUPPRESSED (``no_proactive``), also for a private target.
+    configured with ``proactive: false`` under ``otae.accounts`` is never used:
+    the result is SUPPRESSED (``no_proactive``), also for a private target.
     """
     if account is not None:
         candidates = [account]

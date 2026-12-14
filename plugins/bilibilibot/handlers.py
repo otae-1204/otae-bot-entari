@@ -54,7 +54,7 @@ async def _render(card: BiliCard) -> bytes:
 def _group_senders(group_id: str, default: Bot) -> list[Bot]:
     """Accounts known to be in the group, then those whose groups are unknown; default first.
 
-    Accounts that take no proactive messages (``otae.delivery.excluded_accounts``) are left out."""
+    Accounts that take no proactive messages (``otae.accounts[].proactive: false``) are left out."""
     bots = [bot for bot in runtime.proactive_bots() if bot is not default]
     if runtime.accepts_proactive(default):
         bots.insert(0, default)
