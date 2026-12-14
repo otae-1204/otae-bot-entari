@@ -66,9 +66,8 @@ async def main():
              patch.object(wiki, 'screenshot_web_element', AsyncMock(return_value=png(10))) as shot:
             for text in ('/wiki 石头', '/查wiki 石头'):
                 sent = await say(text)
-                assert len(sent) == 2, sent
-                assert quoted(sent[0], '正在生成 Wiki 页面截图，请稍候……'), sent
-                assert re.fullmatch('<quote id="incoming-[0-9]+"/><img src="data:image/png;base64,[^"]+"/>', sent[1]), sent
+                assert len(sent) == 1, sent
+                assert re.fullmatch('<quote id="incoming-[0-9]+"/><img src="data:image/png;base64,[^"]+"/>', sent[0]), sent
             assert shot.await_args.args == ('https://zh.minecraft.wiki/w/Stone?variant=zh', '#content, .mw-body')
             assert '%E7%9F%B3%E5%A4%B4' in seen[-1], seen
             # 参数是单个 str：缺参数或多出一个词都匹配不上，不回复
@@ -78,11 +77,11 @@ async def main():
         with patch.object(wiki.httpx, 'AsyncClient', client(Response(SEARCH), seen)), \
              patch.object(wiki, 'screenshot_web_element', AsyncMock(return_value=png(wiki.WIKI_IMAGE_CHUNK_HEIGHT + 1))):
             sent = await say('/wiki 石头')
-            assert len(sent) == 2 and sent[1].count('<img ') == 2, sent
+            assert len(sent) == 1 and sent[0].count('<img ') == 2, sent
         with patch.object(wiki.httpx, 'AsyncClient', client(Response(SEARCH), seen)), \
              patch.object(wiki, 'screenshot_web_element', AsyncMock(side_effect=RuntimeError('no browser'))):
             sent = await say('/wiki 石头')
-            assert len(sent) == 2 and quoted(sent[1], '页面截取失败，请稍后重试。'), sent
+            assert len(sent) == 1 and quoted(sent[0], '页面截取失败，请稍后重试。'), sent
         cases = [
             (Response('<html></html>'), '未找到与「石头」相关的内容。'),
             (Response('', 503), 'Wiki 搜索请求异常：HTTP 503'),

@@ -13,11 +13,13 @@ from __future__ import annotations
 import asyncio
 import mimetypes
 from collections import OrderedDict
+from collections.abc import Iterable
 from pathlib import Path
 from threading import Lock
 from typing import Any
 
-from arclet.entari import File, Image
+from arclet.entari import File, Image, MessageChain, Session
+from arclet.letoderea import ExitState
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import FileResponse
 
@@ -29,6 +31,29 @@ _assets_lock = Lock()
 def png(data: bytes) -> Image:
     """An image element for PNG bytes."""
     return Image.of(raw=data, mime="image/png")
+
+
+class PartialPageDelivery(Exception):
+    """Some pages were sent before the next page failed."""
+
+    def __init__(self, sent: int):
+        super().__init__(f"{sent} pages sent")
+        self.sent = sent
+
+
+async def send_image_pages(session: Session, images: Iterable[Image]) -> None:
+    """Track completed sends so a fallback can resume without repeating earlier pages."""
+    sent = 0
+    try:
+        for image in images:
+            await session.send(MessageChain([image]))
+            sent += 1
+    except (ExitState, asyncio.CancelledError):
+        raise
+    except Exception as exc:
+        if sent:
+            raise PartialPageDelivery(sent) from exc
+        raise
 
 
 def image(data: bytes, mime: str | None = None) -> Image:

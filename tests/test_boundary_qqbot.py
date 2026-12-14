@@ -294,6 +294,17 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("官网 (https://example.com)", body["content"])
         self.assertIn("> 引用行", body["content"])
 
+    async def test_unsupported_forward_fails_before_posting_any_node(self):
+        from otae_bot.messaging.forward import make_forward
+
+        record_token(self.adapter, "source")
+        forward = make_forward([Image(src=f"data:image/png;base64,{TINY_PNG}"), "second"])
+        with self.assertRaisesRegex(ActionFailed, "merged forwards"):
+            await self.adapter._message_create(send_request(str(forward)))
+        self.assertEqual(self.calls, [])
+        await self.adapter._message_create(send_request('<message forward="false">fallback</message>'))
+        self.assertEqual(self.calls[0][2]["msg_seq"], 1)
+
     async def test_passive_reply_token_increments_seq_and_rotates_to_fresher_message(self):
         # Two inbound user messages arrive (e.g., command + prompt step).
         for mid in ("m_old", "m_new"):

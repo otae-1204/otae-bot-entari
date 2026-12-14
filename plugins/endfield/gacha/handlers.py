@@ -14,7 +14,7 @@ from loguru import logger
 
 from otae_bot.accounts.runtime import account_profile
 from otae_bot.infrastructure.changelog import ChangelogDataError, load_changelog
-from otae_bot.messaging.media import download, file, png
+from otae_bot.messaging.media import PartialPageDelivery, download, file, png
 from otae_bot.messaging.prompts import prompt
 
 from ..account.crypto import CredentialCipher
@@ -64,8 +64,11 @@ async def _finish_gacha_pngs(session, event, bot, pngs: tuple[bytes, ...]) -> No
                 session, bot, chunk, sender_name=_GACHA_FORWARD_SENDER_NAME, log_tag="endfield-gacha",
             ))
             sent += len(chunk)
-    except ExitState:
+    except (ExitState, asyncio.CancelledError):
         raise
+    except PartialPageDelivery as exc:
+        sent += exc.sent
+        logger.warning("[endfield-gacha] partial delivery, resuming at page {} of {}", sent + 1, len(pngs))
     except Exception as exc:
         logger.warning(
             f"[endfield-gacha] merged forward unavailable, fallback=batches sent={sent}/{len(pngs)}: "

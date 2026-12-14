@@ -604,6 +604,21 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn(self.changelog.latest.version, joined)
         self.assertIn(self.changelog.latest.title, joined)
 
+    def test_second_page_failure_does_not_repeat_the_report_as_text(self):
+        from unittest.mock import AsyncMock
+
+        pages = self._reply().pages * 2
+        reply = views.ChangelogReply(["完整文本"], pages)
+        session = _Session()
+        def reject_second_page(message):
+            if len(session.sent) == 1 and isinstance(message, MessageChain):
+                raise RuntimeError("second page failed")
+        session.on_send = reject_second_page
+        with patch.object(changelog_handlers, "render_page", AsyncMock(return_value=_png())):
+            asyncio.run(changelog_handlers._reply(session, reply))
+        self.assertEqual(len(session.sent), 1)
+        self.assertIsInstance(session.sent[0][0], Image)
+
     def test_cancellation_never_sends_fallback(self):
         async def cancelled_render(page):
             raise asyncio.CancelledError

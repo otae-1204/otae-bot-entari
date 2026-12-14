@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from arclet.entari import MessageChain
 from arclet.letoderea import ExitState
 from loguru import logger
 
 from otae_bot.config.settings import Config
 from otae_bot.messaging.forward import send_forward
-from otae_bot.messaging.media import png
+from otae_bot.messaging.media import png, send_image_pages
 
 
 _FORWARD_SENDER_NAME = "Endfield"
@@ -36,22 +38,16 @@ async def _send_forward_pngs(
     message in the same order; an error from that propagates to the caller.
     """
     uin = str(getattr(bot, "self_id", "") or getattr(bot, "id", "") or "") or None
-    images: list = []
+    images = [png(page) for page in pngs]
     try:
-        images = [png(page) for page in pngs]
         await send_forward(session, images, name=sender_name, uin=uin)
         return "satori"
-    except ExitState:
+    except (ExitState, asyncio.CancelledError):
         raise
     except Exception as exc:
-        logger.warning(
-            f"[{log_tag}] satori forward element failed, "
-            f"sending {len(pngs)} pages as images: {type(exc).__name__}: {exc}"
-        )
-    if len(images) != len(pngs):
-        images = [png(page) for page in pngs]
-    for image in images:
-        await session.send(MessageChain([image]))
+        logger.warning("[{}] forward unavailable, sending {} pages individually: {}", log_tag, len(images), type(exc).__name__)
+
+    await send_image_pages(session, images)
     return "images"
 
 

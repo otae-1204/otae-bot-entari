@@ -27,9 +27,17 @@ async def main():
         assert sent == [MOD.replace('模组', '资料')], sent
         assert fetch.await_args.args == ('铁锭',)
         assert fetch.await_args.kwargs == {'filter_args': '&filter=3&mold=0'}
-        # 参数是单个 str：缺参数或多出一个词都匹配不上，不回复也不查询
+        fetch.return_value = ''.join(
+            f'<div class="head"><a href="https://www.mcmod.cn/class/{n}.html">mod{n}</a></div>'
+            for n in range(12)
+        )
+        for suffix, expected in (('', 3), (' -5', 1), (' 0', 1), (' 2', 2), (' 10', 10), (' 99', 10)):
+            sent = await say('/模组 暮色' + suffix)
+            assert len(sent) == 1 and sent[0].count('https://www.mcmod.cn/class/') == expected, (suffix, sent)
+            assert fetch.await_args.args == ('暮色',)
+        # 缺少必填参数时不查询
         count = fetch.await_count
-        for text in ('/mod', '/模组 暮色 1', '/资料'):
+        for text in ('/mod', '/资料'):
             assert await say(text) == [], text
         assert fetch.await_count == count
     with patch.object(mcmod, '_fetch_search_html', AsyncMock(return_value='<html></html>')):

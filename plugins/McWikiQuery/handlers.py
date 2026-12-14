@@ -118,8 +118,6 @@ async def handle_wiki(session: Session, content: Match[str]):
             await _send_reply(session, f"未找到与「{keyword}」相关的内容。")
             return
 
-        await session.send(_reply_message(session.event, "正在生成 Wiki 页面截图，请稍候……"))
-
         web_url = _wiki_article_url(path)
         try:
             image = await screenshot_web_element(

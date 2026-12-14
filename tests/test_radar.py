@@ -1358,6 +1358,12 @@ def dispatch_with(result):
 
 async def main():
     pages = help_pages()
+    partial = RadarReply(['完整文本'], pages * 2)
+    session = AsyncMock()
+    session.send.side_effect = [None, RuntimeError('second page failed')]
+    with patch.object(radar, 'render_page', AsyncMock(return_value=PNG)):
+        await radar._reply(session, partial)
+    assert session.send.await_count == 2
     reply = RadarReply(['完整文本', '保留口径'], pages)
     with patch.object(radar, '_dispatch', dispatch_with(reply)), \
          patch.object(radar, 'render_page', AsyncMock(return_value=PNG)):

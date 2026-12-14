@@ -807,7 +807,7 @@ async def update_steam_info():
 
 @command.on(help)
 async def help_handle(session: Session):
-    await session.send(__plugin_meta__.usage)
+    await session.send(MessageChain([Text(STEAM_HELP_USAGE)]))
 
 
 @command.on(steam_cache)

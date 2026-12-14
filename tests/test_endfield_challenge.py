@@ -941,6 +941,18 @@ class EndfieldGachaDeliveryTests(unittest.TestCase):
                          ["https://pages.invalid/p1.png", "https://pages.invalid/p2.png", "https://pages.invalid/p3.png"])
         self.assertEqual([item.src for item in second], ["https://pages.invalid/p4.png"])
 
+    def test_partial_page_fallback_never_repeats_an_acknowledged_page(self):
+        forward = AsyncMock(side_effect=[None, RuntimeError("no forward")])
+        send = AsyncMock(side_effect=[None, RuntimeError("upload failed"), None])
+        self._run(self._pages(6), satori=forward, send=send, max_nodes=3)
+        self.assertEqual(forward.await_count, 2)
+        self.assertEqual(send.await_count, 3)
+        first, failure, remainder = (call.args[0] for call in send.await_args_list)
+        self.assertEqual(first[0].src, "https://pages.invalid/p4.png")
+        self.assertEqual(failure[0].src, "https://pages.invalid/p5.png")
+        self.assertEqual([item.src for item in remainder if isinstance(item, Image)],
+                         ["https://pages.invalid/p5.png", "https://pages.invalid/p6.png"])
+
     def test_exit_exception_from_forward_is_not_swallowed(self):
         from arclet.letoderea import STOP
 

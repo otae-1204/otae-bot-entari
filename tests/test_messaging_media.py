@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
 import unittest
@@ -41,6 +42,17 @@ class MediaHelperTests(unittest.TestCase):
             os.utime(path, ns=(1, 2))
             self.assertEqual(media.read_asset(path), PNG + b"v2")
 
+
+
+class ImagePageDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_first_failure_and_cancellation_propagate_without_a_partial_count(self):
+        pages = [media.png(b"one"), media.png(b"two")]
+        session = SimpleNamespace(send=AsyncMock(side_effect=RuntimeError("first page failed")))
+        with self.assertRaisesRegex(RuntimeError, "first page failed"):
+            await media.send_image_pages(session, pages)
+        session.send = AsyncMock(side_effect=[None, asyncio.CancelledError()])
+        with self.assertRaises(asyncio.CancelledError):
+            await media.send_image_pages(session, pages)
 
 
 class DownloadTests(unittest.IsolatedAsyncioTestCase):

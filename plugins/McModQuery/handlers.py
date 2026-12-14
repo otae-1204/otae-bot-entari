@@ -11,7 +11,7 @@ from arclet.entari.command import Match
 from otae_bot.infrastructure.http.tls import ashared_ssl_context
 from otae_bot.infrastructure.http.user_agent import get_user_agent
 
-mod = Alconna(["mod", "模组"], Args["rest", str])
+mod = Alconna(["mod", "模组"], Args["rest", str]["count?", int])
 item = Alconna(["资料"], Args["rest", str])
 
 
@@ -51,17 +51,12 @@ def _search_url(keyword: str, *, filter_args: str = "") -> str:
 
 
 @command.on(mod)
-async def handle_mod(session: Session, rest: Match[str]):
-    text = rest.result.strip() if rest.available else ""
-    if not text:
+async def handle_mod(session: Session, rest: Match[str], count: Match[int]):
+    name = rest.result.strip() if rest.available else ""
+    if not name:
         await session.send("格式：/mod <模组名> [数量]")
         return
-    content = text.split(" ")
-    name = "".join(content[:-1]) if content[-1].isdigit() else "".join(content)
-    try:
-        count = int(content[-1])
-    except (ValueError, IndexError):
-        count = 3
+    limit = max(1, min(10, count.result)) if count.available else 3
 
     try:
         html_text = await _fetch_search_html(name)
@@ -72,7 +67,7 @@ async def handle_mod(session: Session, rest: Match[str]):
         await session.send("MC 百科搜索请求失败，请稍后重试。")
         return
 
-    hrefs, titles = _parse_search_results(html_text, count)
+    hrefs, titles = _parse_search_results(html_text, limit)
     msg = _build_result_msg(name, hrefs, titles, f"MC 百科相关模组结果如下（仅展示前 {len(hrefs)} 项）：\n")
     await session.send(MessageChain([Text(msg)]))
 

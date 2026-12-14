@@ -278,6 +278,10 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
         })
 
     async def visit(self, element: RawElement):
+        # The upstream encoder flattens a forward into many independent sends.
+        # Fail before the first node so the caller can track each page it sends.
+        if element.type == "message" and str(element.attrs.get("forward")).lower() == "true":
+            raise ActionFailed("QQ group and private chats do not support merged forwards")
         if self._allow_markdown:
             return await super().visit(element)
         type_, attrs, children = element.type, element.attrs, element.children

@@ -28,8 +28,9 @@ from __future__ import annotations
 import asyncio
 
 from arclet.alconna import Alconna, Args, MultiVar
-from arclet.entari import MessageChain, Session, command
+from arclet.entari import Session, command
 from arclet.entari.command import Match
+from arclet.letoderea import ExitState
 from loguru import logger
 from nepattern import AnyString
 
@@ -125,18 +126,19 @@ def _chunks(text: str, size: int = CHUNK_SIZE) -> list[str]:
 
 
 async def _reply(session: Session, lines: list[str]) -> None:
-    """Send prepared cards; retain full text if rendering or delivery fails."""
+    """Fall back to the full text only before the first image has gone out."""
     if isinstance(lines, views.RadarReply) and lines.pages:
         try:
-            # Prepare all pages before sending, so rendering failures never leave
-            # a partial image reply. This only renders local assets and data.
             images = [await render_page(page) for page in lines.pages]
-            for png in images:
-                await session.send(MessageChain([media.png(png)]))
+            await media.send_image_pages(session, (media.png(image) for image in images))
             return
-        except asyncio.CancelledError:
+        except (ExitState, asyncio.CancelledError):
             raise
-        except Exception as error:  # noqa: BLE001 - image boundary keeps text available
+        except media.PartialPageDelivery as error:
+            logger.warning("[radar] stopped after {} of {} pages: {}",
+                           error.sent, len(lines.pages), type(error.__cause__).__name__)
+            return
+        except Exception as error:
             logger.warning("[radar] card delivery fell back to text: {}", type(error).__name__)
     for chunk in _chunks("\n".join(lines)):
         await session.send(chunk)

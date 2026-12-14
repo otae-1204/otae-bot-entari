@@ -188,9 +188,8 @@ async def main():
     job = st.timer._jobs['update_steam_info']
     assert job.max_instances == 1 and job.interval_seconds == st.config.steam_request_interval, job
 
-    # 帮助：__plugin_meta__ 不存在，兼容层下抛 NameError，什么也不发
     for text in ('/steamhelp', '/steam帮助'):
-        assert await say(text) == [], text
+        assert await say(text) == [str(Text(st.STEAM_HELP_USAGE))], text
 
     # 私聊里一律提示到群里用
     for text in ('/steambind 1', '/steamunbind', '/steaminfo', '/steamgame x', '/steamupdate',
