@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS calls (
     command TEXT NOT NULL,
     sub TEXT NOT NULL,
     elapsed_ms INTEGER NOT NULL,
-    ok INTEGER NOT NULL
+    ok INTEGER NOT NULL,
+    scope_id TEXT
 );
 CREATE INDEX IF NOT EXISTS calls_ts ON calls (ts);
 CREATE INDEX IF NOT EXISTS calls_group_ts ON calls (platform, group_id, ts);
@@ -69,6 +70,7 @@ class CallRecord:
     name: str = ""
     #: QQ 昵称，全局排行用。
     nickname: str = ""
+    scope_id: str | None = None
 
     def row(self) -> tuple:
         moment = datetime.fromtimestamp(self.ts)
@@ -85,6 +87,7 @@ class CallRecord:
             self.sub,
             self.elapsed_ms,
             1 if self.ok else 0,
+            self.scope_id,
         )
 
 
@@ -166,6 +169,8 @@ class UsageStore:
             conn = sqlite3.connect(self.path, check_same_thread=False)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
+            if not any(row[1] == "scope_id" for row in conn.execute("PRAGMA table_info(calls)")):
+                conn.execute("ALTER TABLE calls ADD COLUMN scope_id TEXT")
             self._conn = conn
         return self._conn
 
@@ -185,7 +190,7 @@ class UsageStore:
             with conn:
                 conn.executemany(
                     "INSERT INTO calls (ts, day, hour, weekday, platform, group_id, user_id, plugin, "
-                    "command, sub, elapsed_ms, ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "command, sub, elapsed_ms, ok, scope_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [record.row() for record in records],
                 )
                 conn.executemany(
@@ -227,6 +232,14 @@ class UsageStore:
     def _rows(self, sql: str, params: Iterable) -> list[tuple]:
         with self._lock:
             return self._connect().execute(sql, list(params)).fetchall()
+
+    def group_member_ids(self, platform: str, scope_id: str, group_id: str, *, include_legacy: bool) -> set[str]:
+        rows = self._rows(
+            "SELECT DISTINCT user_id FROM calls WHERE platform=? AND group_id=? "
+            "AND (scope_id=? OR (scope_id IS NULL AND ?)) AND user_id<>''",
+            (platform, group_id, scope_id, include_legacy),
+        )
+        return {row[0] for row in rows}
 
     def report(self, scope: Scope, days: int, now: datetime | None = None, *, top: int = 10, users: int = 6) -> UsageReport:
         now = now or datetime.now()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from arclet.entari import MessageChain
+from arclet.entari import MessageChain, Text
 from arclet.letoderea import ExitState
 from loguru import logger
 
@@ -60,9 +60,26 @@ class _IncompletePages(Exception):
         self.pages = pages
 
 
+INTERACTION_REFRESH_NOTE = "注：当前机器人无法获取完整群成员列表，本次仅刷新本群内曾互动过的成员。"
+
+
+def interaction_note(command: str) -> str:
+    return f"注：当前机器人无法获取完整群成员列表，本图仅统计本群内曾互动过的成员；发送「/ef {command} 全局」查看全局统计。"
+
+
+def no_interaction_roles(command: str, *, refresh_label: str = "") -> str:
+    message = "当前机器人无法获取群成员列表，本群暂未找到曾互动且已绑定终末地账号的成员"
+    if refresh_label:
+        return f"{message}，无法刷新本群{refresh_label}快照。"
+    return f"{message}。发送「/ef {command} 全局」查看全局统计。"
+
+
 async def _finish_png(session, png: bytes) -> None:
     return await _finish_pngs(session, (png,))
 
 
-async def _finish_pngs(session, pngs: tuple[bytes, ...]) -> None:
-    await session.send(MessageChain([png(page) for page in pngs]))
+async def _finish_pngs(session, pngs: tuple[bytes, ...], *, note: str = "") -> None:
+    message = MessageChain([png(page) for page in pngs])
+    if note and message:
+        message.append(Text(note))
+    await session.send(message)

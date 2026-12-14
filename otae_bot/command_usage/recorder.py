@@ -28,6 +28,7 @@ from arclet.entari.const import ITEM_ACCOUNT, ITEM_SESSION
 from arclet.letoderea import EVENT, STACK, Contexts, Propagator, Subscriber
 from loguru import logger
 
+from otae_bot.identity import identity_key
 from otae_bot.messaging.inbound import get_group_id
 from otae_bot.pipeline.feature_gate import subscriber_plugin
 from otae_bot.pipeline.framework_hooks import attach_to_every_subscriber
@@ -183,6 +184,7 @@ class CommandUsageRecorder(Propagator):
                 user = getattr(event, "user", None)
                 user_id = str(getattr(user, "id", "") or "")
                 group_id = get_group_id(event)
+                scope_id = identity_key(account, user_id).scope_id
                 name, nickname = _group_card(event), _nickname(event)
                 plugin = self.plugin
                 started, wall = time.perf_counter(), time.time()
@@ -206,6 +208,7 @@ class CommandUsageRecorder(Propagator):
                         ok=exc_type is None,
                         name=name,
                         nickname=nickname,
+                        scope_id=scope_id,
                     )
                 )
                 return False

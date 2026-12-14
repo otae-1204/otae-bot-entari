@@ -651,9 +651,11 @@ def test_usage_for_mentioned_member_skips_group_listing_and_limits_role_lookup()
         roles.assert_called_once_with(["member-A"])
         session.send.assert_awaited_once_with("该群友暂未绑定终末地账号，无法查询使用率。")
         event.content = []
-        asyncio.run(usage_handlers._handle_usage_stats(session, event, command, bot=bot))
+        with patch.object(usage_handlers, "group_stat_members", AsyncMock(return_value=({"other"}, True))):
+            asyncio.run(usage_handlers._handle_usage_stats(session, event, command, bot=bot))
+        assert "本群暂未找到曾互动且已绑定终末地账号的成员" in session.send.await_args.args[0]
         assert "/ef 回响 使用率 全局" in session.send.await_args.args[0]
-        roles.assert_called_once()
+        roles.assert_called_with({"other"})
 
 
 def test_parse_usage_commands():

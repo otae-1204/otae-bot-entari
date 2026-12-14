@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from arclet.entari import Cleanup, Startup, listen, load_plugin
+from arclet.entari import Cleanup, MessageCreatedEvent, Startup, listen, load_plugin
 from arclet.entari.event.plugin import PluginUnloaded
 from loguru import logger
 
 from otae_bot.accounts.event_login import EventLoginEntari
 from otae_bot.command_usage import close_command_usage, install_command_usage_recorders
 from otae_bot.config.settings import core_settings, loaded_config, server_declaration
+from otae_bot.groups.seen_members import close_seen_members, record_group_member
 from otae_bot.hypergryph.attendance_registry import on_plugin_unloaded
 from otae_bot.identity import close_identity
 from otae_bot.identity.commands import install_identity_commands
@@ -63,12 +64,14 @@ def create_app() -> EventLoginEntari:
     install_group_feature_gates()
     install_command_usage_recorders()
     install_identity_commands()
+    listen(MessageCreatedEvent, priority=0)(record_group_member)
     listen(Startup)(start_loop_watchdog)
     # The render-server is a separate long-lived process: a missing one only costs a warning.
     listen(Startup)(probe_render_server)
     listen(Cleanup)(close_loop_watchdog)
     listen(Cleanup)(close_shared_resources)
     listen(Cleanup)(close_command_usage)
+    listen(Cleanup)(close_seen_members)
     listen(Cleanup)(close_identity)
     # A game plugin that is unloaded for good must stop advertising its
     # attendance capability to the other game's /ak 签到 or /ef 签到.

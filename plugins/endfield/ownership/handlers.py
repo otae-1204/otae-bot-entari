@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import asyncio
-from arclet.entari import Event, MessageChain
+from arclet.entari import Event, Image, MessageChain, Text
 from loguru import logger
 
-from otae_bot.identity import resolve_user_ids
 from otae_bot.messaging.inbound import event_user_id, get_group_id, is_group
 
 from ..account.crypto import CredentialCipher, CredentialKeyError
 from ..catalog.commands import ParsedEndfieldCommand
 from ..cold_start import cold_start_command
-from ..replies import _finish_png, _finish_pngs, _is_endfield_superuser
+from ..replies import (
+    INTERACTION_REFRESH_NOTE,
+    _finish_pngs,
+    _is_endfield_superuser,
+    interaction_note,
+    no_interaction_roles,
+)
 from ..state import account_store, ownership_stats_service
 from .service import (
-    collect_group_member_ids,
+    group_stat_members,
     GroupMemberListError,
-    GroupMemberListUnavailable,
     is_group_manager,
     OwnershipRefreshResult,
     OwnershipStatsRendererUnavailable,
@@ -59,15 +63,10 @@ async def _handle_ownership_stats(
                 await session.send("权限不足：仅群主、群管理员或机器人管理员可刷新本群持有率快照。")
                 return
 
+    observed_only = False
     if scope == "group":
         try:
-            member_ids = await collect_group_member_ids(active_bot, get_group_id(event))
-        except GroupMemberListUnavailable:
-            if command.action == "ownership_refresh":
-                await session.send("当前机器人无法获取群成员列表，无法刷新本群持有率快照。")
-            else:
-                await session.send("当前机器人无法获取群成员列表，暂不支持本群持有率统计。发送「/ef 持有率 全局」查看全局统计。")
-            return
+            canonical_ids, observed_only = await group_stat_members(active_bot, get_group_id(event))
         except GroupMemberListError as exc:
             logger.warning(
                 "[endfield-ownership] group member listing failed "
@@ -75,10 +74,14 @@ async def _handle_ownership_stats(
             )
             await session.send("获取本群成员列表失败，已终止统计任务。")
             return
-        canonical_ids = await resolve_user_ids(active_bot, member_ids)
         roles = await asyncio.to_thread(account_store.list_all_roles, canonical_ids)
     else:
         roles = await asyncio.to_thread(account_store.list_all_roles)
+
+    if observed_only and not roles:
+        label = "持有率" if command.action == "ownership_refresh" else ""
+        await session.send(no_interaction_roles("持有率", refresh_label=label))
+        return
 
     refresh = None
     if command.action == "ownership_refresh":
@@ -94,7 +97,10 @@ async def _handle_ownership_stats(
         except CredentialKeyError as exc:
             await session.send(str(exc))
             return
-        await session.send(_format_ownership_refresh_result(scope, refresh))
+        result = _format_ownership_refresh_result(scope, refresh)
+        if observed_only:
+            result += "\n" + INTERACTION_REFRESH_NOTE
+        await session.send(result)
         return
 
     # Reads the snapshot tables and aggregates every sample: off the event loop.
@@ -105,12 +111,15 @@ async def _handle_ownership_stats(
     except OwnershipStatsRendererUnavailable:
         await session.send("持有率数据已统计完成，但渲染展示模块暂未就绪。")
         return
+    note = interaction_note("持有率") if observed_only else ""
     if isinstance(rendered, bytes):
-        return await _finish_png(session, rendered)
+        rendered = (rendered,)
     if isinstance(rendered, (list, tuple)) and all(isinstance(item, bytes) for item in rendered):
-        return await _finish_pngs(session, tuple(rendered))
+        return await _finish_pngs(session, tuple(rendered), note=note)
     if isinstance(rendered, (list, tuple)):
         rendered = MessageChain(rendered)
+    if note and isinstance(rendered, MessageChain) and rendered.has(Image):
+        rendered = MessageChain([*rendered, Text(note)])
     await session.send(rendered if isinstance(rendered, MessageChain) else str(rendered))
 
 

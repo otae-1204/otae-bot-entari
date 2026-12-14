@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import inspect
 import re
+import sqlite3
 import time
 from collections import Counter, defaultdict, deque
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -16,6 +17,8 @@ from satori.exception import ApiNotAvailable, MethodNotAllowedException, NotFoun
 
 from otae_bot.groups.features import scope_from_event
 from otae_bot.groups.permissions import can_manage
+from otae_bot.groups.seen_members import seen_group_member_ids
+from otae_bot.identity import resolve_user_ids
 from otae_bot.messaging.inbound import event_user_id
 
 
@@ -1307,6 +1310,18 @@ def _collection_summaries(
         )
     )
     return tuple(summaries)
+
+
+async def group_stat_members(bot: Any, guild_id: str) -> tuple[set[str], bool]:
+    """Return canonical members and whether the sample is limited to observed senders."""
+    try:
+        try:
+            members = await collect_group_member_ids(bot, guild_id)
+        except GroupMemberListUnavailable:
+            return await seen_group_member_ids(bot, guild_id), True
+        return await resolve_user_ids(bot, members), False
+    except (OSError, sqlite3.Error) as exc:
+        raise GroupMemberListError("读取本群成员记录失败", standard_error=exc) from exc
 
 
 async def collect_group_member_ids(bot: Any, guild_id: str) -> set[str]:

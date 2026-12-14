@@ -8,7 +8,7 @@ from arclet.entari import At, Event
 from arclet.letoderea import ExitState
 from loguru import logger
 
-from otae_bot.identity import resolve_user_id, resolve_user_ids
+from otae_bot.identity import resolve_user_id
 from otae_bot.messaging.inbound import event_chain, event_user_id, get_group_id, is_group
 
 from ..account.challenge.i18n import get_challenge_locale
@@ -17,11 +17,16 @@ from ..catalog.commands import ParsedEndfieldCommand
 from ..cold_start import cold_start_command
 from ..ownership.service import (
     GroupMemberListError,
-    GroupMemberListUnavailable,
-    collect_group_member_ids,
+    group_stat_members,
     is_group_manager,
 )
-from ..replies import _finish_pngs, _is_endfield_superuser
+from ..replies import (
+    INTERACTION_REFRESH_NOTE,
+    _finish_pngs,
+    _is_endfield_superuser,
+    interaction_note,
+    no_interaction_roles,
+)
 from ..state import account_store, usage_stats_service
 from ..rendering.usage import draw_usage_history, draw_usage_overview, draw_usage_stage
 from .models import FAMILY_LABELS as USAGE_FAMILY_LABELS, UsageStageReport
@@ -83,6 +88,9 @@ async def _handle_usage_stats(
                 )
                 return
 
+    observed_only = False
+    family_cmd = "影拓" if family == USAGE_FAMILY_MONUMENT else "回响"
+    usage_cmd = f"{family_cmd} 使用率"
     if mentions:
         target_id = await resolve_user_id(active_bot, mentions[0])
         roles = await asyncio.to_thread(account_store.list_all_roles, [target_id])
@@ -91,17 +99,7 @@ async def _handle_usage_stats(
             return
     elif scope == "group":
         try:
-            member_ids = await collect_group_member_ids(active_bot, get_group_id(event))
-        except GroupMemberListUnavailable:
-            if command.challenge_view == "usage_refresh":
-                await session.send(f"当前机器人无法获取群成员列表，无法刷新本群{family_label}使用率快照。")
-            else:
-                usage_cmd = "回响 使用率" if family == USAGE_FAMILY_WAR_ECHO else "影拓 使用率"
-                await session.send(
-                    f"当前机器人无法获取群成员列表，暂不支持本群{family_label}使用率统计。"
-                    f"发送「/ef {usage_cmd} 全局」查看全局统计。"
-                )
-            return
+            canonical_ids, observed_only = await group_stat_members(active_bot, get_group_id(event))
         except GroupMemberListError as exc:
             logger.warning(
                 "[endfield-usage] group member listing failed "
@@ -109,10 +107,13 @@ async def _handle_usage_stats(
             )
             await session.send("获取本群成员列表失败，已终止统计任务。")
             return
-        canonical_ids = await resolve_user_ids(active_bot, member_ids)
         roles = await asyncio.to_thread(account_store.list_all_roles, canonical_ids)
     else:
         roles = await asyncio.to_thread(account_store.list_all_roles)
+    if observed_only and not roles:
+        label = f"{family_label}使用率" if command.challenge_view == "usage_refresh" else ""
+        await session.send(no_interaction_roles(usage_cmd, refresh_label=label))
+        return
     if not roles:
         await session.send("统计范围内还没有绑定终末地账号的成员。")
         return
@@ -130,7 +131,10 @@ async def _handle_usage_stats(
         except CredentialKeyError as exc:
             await session.send(str(exc))
             return
-        await session.send(_format_usage_refresh_result(scope, refresh, family_label))
+        result = _format_usage_refresh_result(scope, refresh, family_label)
+        if observed_only:
+            result += "\n" + INTERACTION_REFRESH_NOTE
+        await session.send(result)
         return
 
     try:
@@ -167,7 +171,6 @@ async def _handle_usage_stats(
         await session.send(str(exc))
         return
     except UsageUnavailableError:
-        family_cmd = "影拓" if family == USAGE_FAMILY_MONUMENT else "回响"
         started = usage_stats_service.request_background_refresh(
             roles, trigger=f"auto-{scope}"
         )
@@ -190,7 +193,8 @@ async def _handle_usage_stats(
         logger.exception(f"[endfield-usage] report failed: {exc}")
         await session.send("使用率统计失败，请稍后再试。")
         return
-    return await _finish_pngs(session, pngs)
+    note = interaction_note(usage_cmd) if observed_only else ""
+    return await _finish_pngs(session, pngs, note=note)
 
 
 def _format_usage_refresh_result(
