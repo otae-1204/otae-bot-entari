@@ -70,8 +70,9 @@ async def menu(session: Session):
     name = session.event.content.extract_plain_text()
     if name in ('/plain', '/quoted'):
         ask = prompt if name == '/plain' else prompt_silently
-        reply = await ask(session, 'choose', timeout=3)
-        answers.put_nowait(reply.extract_plain_text())
+        for _ in range(2):
+            reply = await ask(session, 'choose', timeout=3)
+            answers.put_nowait(reply.extract_plain_text())
 
 async def scenario():
     for name in ('/plain', '/quoted'):
@@ -87,6 +88,12 @@ async def scenario():
         await say(reply('wrong sender'), user='other')
         await say(reply('correct'))
         assert await asyncio.wait_for(answers.get(), 4) == 'correct'
+        next_id = await asyncio.wait_for(menu_ids.get(), 3)
+        if name == '/quoted':
+            await say(reply('stale'))
+        menu_id = next_id
+        assert await say(reply('帮助')) == []
+        assert await asyncio.wait_for(answers.get(), 4) == '帮助'
         await task
 
 from unittest.mock import patch

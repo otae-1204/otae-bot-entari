@@ -499,10 +499,10 @@ class QuoteUnificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(elements[0].children[0].type, "author")
         self.assertEqual(elements[0].children[0].attrs["id"], BOT_ID)
         self.assertEqual(elements[0].children[1].attrs["text"], "候选列表：请回复 1 或 2")
-        # Leading spaces after @bot are trimmed cleanly.
-        self.assertEqual(elements[1].type, "at")
-        self.assertEqual(elements[2].type, "text")
-        self.assertEqual(elements[2].attrs["text"], "1")
+        # A quote-only event must not carry the synthetic bot mention.
+        self.assertEqual(len(elements), 2)
+        self.assertEqual(elements[1].type, "text")
+        self.assertEqual(elements[1].attrs["text"], "1")
 
     async def test_outbound_quote_resolves_unified_id_to_ref_idx(self):
         sent = await self.adapter._message_create(

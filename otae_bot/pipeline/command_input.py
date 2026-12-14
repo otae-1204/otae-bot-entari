@@ -134,6 +134,19 @@ def normalize_command_spaces(message: MessageChain):
     ])}
 
 
+def normalize_group_mention(message: MessageChain, session: Session, is_notice_me: bool = False):
+    """Let an addressed group command pass the normal prefix check on its own copy."""
+    if not is_notice_me or session.channel.type == ChannelType.DIRECT:
+        return None
+    if not message or not isinstance(message[0], Text) or looks_like_command(message, allow_skip=False):
+        return None
+    text = message[0].text.lstrip()
+    if not text:
+        return None
+    prefix = EntariConfig.instance.basic.prefix[0]
+    return {ITEM_MESSAGE_CONTENT: MessageChain([Text(prefix + text), *message[1:]])}
+
+
 def is_command_dispatcher(subscriber: Subscriber) -> bool:
     """The ``.commands`` listener that checks prefixes and dispatches every command."""
     target = subscriber.callable_target
@@ -151,6 +164,7 @@ class CommandSpaces(Propagator):
     def compose(self):
         # After quote mentions are stripped, so the cleaned chain is rewritten too.
         yield normalize_command_spaces, True, 55
+        yield normalize_group_mention, True, 56
 
 
 # Stateless, so one instance serves every dispatcher; keeping it referenced also keeps

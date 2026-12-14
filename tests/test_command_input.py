@@ -119,6 +119,7 @@ class CommandSpaceTests(unittest.TestCase):
             steps = [(sub.callable_target, sub.priority) for sub in dispatcher._propagates]
             self.assertEqual(sorted(steps, key=lambda step: step[1]), [
                 (command_input.normalize_quoted_command, 50), (command_input.normalize_command_spaces, 55),
+                (command_input.normalize_group_mention, 56),
             ])
         for kind in kinds:
             with self.assertRaises(ValueError):
@@ -247,3 +248,78 @@ class InlineQuoteAuthorTests(unittest.IsolatedAsyncioTestCase):
         self.lookup.side_effect = asyncio.CancelledError
         with self.assertRaises(asyncio.CancelledError):
             await command_input.normalize_quoted_command(self.message, self.session)
+
+
+def test_group_mentions_and_qq_quotes_through_entari_dispatch():
+    from tests.support.dispatch import run_scenarios
+
+    result = run_scenarios(r"""
+from unittest.mock import AsyncMock, patch
+from arclet.entari import MessageCreatedEvent, Session, listen
+from satori import At, Author, Quote, Text
+from satori.adapters.qq.events import event_handlers
+from satori.adapters.qq.utils import Opcode, Payload
+from tests.test_boundary_qqbot import BOT_ID, GROUP_ID, USER_ID, make_adapter
+
+help_plugin = plugin('plugins.help_plugin.handlers')
+endfield = plugin('plugins.endfield.handlers')
+account = make_account(self_id=BOT_ID)
+adapter, _ = make_adapter()
+notices = []
+
+@listen(MessageCreatedEvent)
+async def observe(session: Session, is_notice_me: bool):
+    notices.append((session.event.content.extract_plain_text(), is_notice_me))
+
+async def qq_group(text, *, quoted=False, explicit=False):
+    ext = ['msg_idx=REFIDX_incoming']
+    if quoted:
+        ext.append('ref_msg_idx=REFIDX_menu')
+    payload = Payload(op=Opcode.DISPATCH, t='GROUP_AT_MESSAGE_CREATE', d={
+        'id': 'ROBOT1.0_incoming_' + str(next(_ids)),
+        'group_openid': GROUP_ID, 'content': ' ' + text, 'message_type': 0,
+        'timestamp': '2026-12-13T23:57:49+08:00',
+        'author': {'id': USER_ID, 'member_openid': USER_ID, 'member_role': 'owner'},
+        'message_scene': {'source': 'default', 'ext': ext},
+        'mentions': [{'id': BOT_ID, 'is_you': True}] if explicit else [],
+    })
+    event = await event_handlers[payload.type](adapter._qq_login, adapter._guild_login, adapter, payload)
+    adapter.normalize_inbound_message(event, payload)
+    adapter.record_inbound_event(event, payload)
+    before = len(account.protocol.sent)
+    await app.handle_event(account, event)
+    return [item for _, item in account.protocol.sent[before:]]
+
+async def main():
+    await adapter.refresh_login({'id': BOT_ID, 'username': 'otae'})
+    adapter.record_sent_message(sent_id='menu', ref_idx='REFIDX_menu', channel_id=GROUP_ID,
+                                content='choose', login=adapter._qq_login, referrer={})
+    with patch.object(help_plugin, 'cached_help_image', AsyncMock(return_value=None)),          patch.object(endfield, '_handle_personal_command', AsyncMock()) as personal:
+        expected = await say('/帮助')
+        assert len(expected) == 1
+        assert await say('帮助') == []
+        assert await say([At('other'), Text(' 帮助')]) == []
+        assert await say([At(default_account.self_id), Text(' 帮助')]) == expected
+        assert await say([At(default_account.self_id), Text(' /帮助')]) == expected
+        assert await say('帮助', private=True) == expected
+        quote = Quote('previous', content=[Author(default_account.self_id), Text('choose')])
+        assert await say([quote, Text('帮助')]) == []
+        assert await qq_group('帮助') == expected
+        assert notices[-1] == ('帮助', True), notices
+        assert await qq_group('帮助', quoted=True) == []
+        assert notices[-1] == ('帮助', False), notices
+        assert await qq_group('/帮助', quoted=True) == expected
+        assert await qq_group('帮助', quoted=True, explicit=True) == expected
+        await qq_group('ef　签到')
+        personal.assert_awaited_once()
+        assert personal.await_args.args[2].action == 'attendance'
+        EntariConfig.instance.basic.prefix = ['!', '/']
+        EntariConfig.instance.basic.nickname = '小助手'
+        for text in ('帮助', '!帮助', '/帮助', '小助手，帮助'):
+            assert await say([At(default_account.self_id), Text(text)]) == expected, text
+        assert await say('帮助') == []
+
+run(main())
+print('ALL-OK')
+""", timeout=45)
+    assert result.returncode == 0 and "ALL-OK" in result.stdout, (result.stdout + result.stderr)[-4000:]

@@ -706,6 +706,20 @@ class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
                 if cached.user:
                     children = [el for el in children if not isinstance(el, Author)]
                     children.insert(0, Author(cached.user.id, cached.user.name, cached.user.avatar))
+            # QQ can emit GROUP_AT_MESSAGE_CREATE for a quote alone. The upstream
+            # handler prepends At(bot) even in that case. Keep any real mention
+            # decoded from the body or identified by the gateway.
+            if payload.type == "GROUP_AT_MESSAGE_CREATE" and elements and isinstance(elements[0], At):
+                author_id = next((el.id for el in children if isinstance(el, Author)), None)
+                mentions_bot = any(
+                    mention.get("is_you") or mention.get("id") == event.login.id
+                    for mention in raw.get("mentions") or () if isinstance(mention, dict)
+                )
+                if elements[0].id == event.login.id and author_id in (None, event.login.id) and not mentions_bot:
+                    elements.pop(0)
+                    if quote_pos is not None:
+                        quote_pos -= 1
+                    changed = True
             quote = Quote(ref_idx, forward=existing.forward if existing else None, content=children)
             if quote_pos is None:
                 elements.insert(0, quote)
