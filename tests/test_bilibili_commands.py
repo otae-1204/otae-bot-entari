@@ -7,6 +7,7 @@ import unittest
 BILI_SCENARIOS = r"""
 from unittest.mock import AsyncMock, patch
 from arclet.entari import Text
+from otae_bot.config import settings
 from satori import Member, Role, User
 
 bili = plugin('plugins.bilibilibot.handlers')
@@ -53,9 +54,18 @@ async def main():
         sent = await say('/bili refresh dynamic room:3')
         assert sent == ['B站信息刷新结果：\n失败:\n- room:3：超时'], sent
         refresh.assert_awaited_once_with('dynamic', ['room:3'])
-        # 私聊：订阅者沿用原有判定（有频道号即按频道号）
+        # 私聊按发送者保存，查询和取消不受主动推送开关限制。
         await say('/bili follow video 5', private=True, user='7')
-        assert follow.await_args.args[2:] == ('group', 'private:7'), follow.await_args
+        assert follow.await_args.args[2:] == ('user', '7'), follow.await_args
+        with settings.override({'otae': {'accounts': [{'id': 'qq:test-bot', 'proactive': False}]}}):
+            follow.reset_mock()
+            assert '本群无法开启自动推送' in (await say('/bili follow live 1', user='admin', member=ADMIN))[0]
+            assert '无法开启私聊自动推送' in (await say('/bili follow live 1', private=True, user='7'))[0]
+            follow.assert_not_awaited()
+            await say('/bili list', private=True, user='7')
+            assert listing.await_args.args == ('user', '7', None)
+            await say('/bili unfollow video 5', private=True, user='7')
+            assert unfollow.await_args.args[2:] == ('user', '7')
         # list：默认、带类型、类型错误
         assert await say('/bili list') == ['订阅列表\n- UP 1']
         assert listing.await_args.args == ('group', '100', None), listing.await_args

@@ -62,6 +62,21 @@ def notify(bot):
     asyncio.run(handlers._notify_subscriptions(bot))
 
 
+def test_suppression_preserves_cursor_without_retry_or_text_fallback(radar, monkeypatch):
+    from otae_bot.delivery import DeliveryResult, SUPPRESSED
+    from plugins.tibo_radar import delivery
+
+    bot = account()
+    send = AsyncMock(return_value=DeliveryResult(SUPPRESSED, bot, feature_off=True))
+    monkeypatch.setattr(delivery, "deliver", send)
+    radar.upsert_post(post(1))
+    notify(bot)
+    send.assert_awaited_once()
+    saved = radar.subscription("group")
+    assert saved.last_notified_post_id == post(0).post_id
+    assert saved.delivery_failures == 0 and saved.retry_after is None
+
+
 def test_repeated_updates_deliver_without_restart(radar):
     bot = account()
     for index in range(1, 6):

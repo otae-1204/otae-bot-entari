@@ -36,6 +36,10 @@ _PROACTIVE_LOG_INTERVAL_SECONDS = 300
 _proactive_logged: dict[tuple[str, str], float] = {}
 
 
+class DeliverySuppressed(Exception):
+    """An intentional skip that a queued sender must not retry as a transport error."""
+
+
 @dataclass
 class DeliveryResult:
     status: str
@@ -59,6 +63,10 @@ class DeliveryResult:
     def no_proactive(self) -> bool:
         """Nothing was sent: the account takes no proactive messages (``otae.accounts[].proactive``)."""
         return self.status == SUPPRESSED and not self.feature_off
+
+    def raise_if_suppressed(self) -> None:
+        if self.status == SUPPRESSED:
+            raise DeliverySuppressed
 
     def raise_for_failure(self) -> "DeliveryResult":
         """Re-raise the send's exception, for callers built around one."""
@@ -99,12 +107,19 @@ def _online(target: Target) -> Account | None:
     return None
 
 
-def _skipped(target: Target) -> Account | None:
-    """An online account that could have sent to ``target`` but takes no proactive messages."""
-    return next(
-        (bot for bot in runtime.get_bots() if not runtime.accepts_proactive(bot) and _same_platform(bot, target)),
-        None,
-    )
+def suppressed_account(target: Target) -> Account | None:
+    """Explain an unresolved destination without treating an unrelated bot as its sender."""
+    restricted = [
+        bot for bot in runtime.get_bots()
+        if not runtime.accepts_proactive(bot) and _same_platform(bot, target)
+    ]
+    for bot in restricted:
+        if target.is_private or target.guild_id in (runtime.known_guilds(bot) or ()):
+            return bot
+    # With only passive accounts online even a group absent from guild.list cannot be reached.
+    if restricted and not runtime.proactive_bots():
+        return restricted[0]
+    return None
 
 
 def _group_account(target: Target) -> Account | None:
@@ -147,6 +162,17 @@ async def resolve_account(target: Target) -> Account | None:
     return bot
 
 
+async def subscription_block_reason(account: Account, target: Target, *, shared_group: bool = False) -> str | None:
+    """Check an activation request from a live session. Only shared groups may switch accounts."""
+    if runtime.accepts_proactive(account):
+        return None
+    if target.is_private:
+        return "当前机器人不支持主动推送，无法开启私聊自动推送。"
+    if shared_group and await resolve_account(target) is not None:
+        return None
+    return "当前机器人不支持主动推送，本群无法开启自动推送。如需自动推送，请在群内使用支持推送的机器人开启。"
+
+
 async def deliver(
     target: Target,
     message: Any,
@@ -169,7 +195,7 @@ async def deliver(
     else:
         candidates = [bot] if (bot := await resolve_account(target)) is not None else []
     if not candidates:
-        skipped = None if account is not None else _skipped(target)
+        skipped = suppressed_account(target)
         if skipped is not None:
             _log_no_proactive(skipped, target)
             return DeliveryResult(SUPPRESSED, skipped)

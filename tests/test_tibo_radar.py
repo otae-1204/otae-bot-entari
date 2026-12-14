@@ -343,6 +343,10 @@ async def main():
     for text in ('/tibo subscribe', '/tibo unsub'):
         assert await say(text, user='member-1', member=REGULAR) == ['权限不足：仅限群主、群管理员或 SUPERUSER 操作 Tibo 新帖订阅。'], text
     assert await say('/tibo 订阅状态', group='300') == ['当前群尚未启用 Tibo 新帖订阅；可使用 /tibo 订阅 进行开启。']
+    from otae_bot.config import settings
+    with settings.override({'otae': {'accounts': [{'id': 'qq:test-bot', 'proactive': False}]}}):
+        assert '本群无法开启自动推送' in (await say('/tibo 订阅', group='300', user='admin-1', member=ADMIN))[0]
+        assert tibo.store.subscription('300') is None
     assert await say('/tibo 订阅', group='300', user='admin-1', member=ADMIN) == ['已成功开启本群 Tibo 新帖订阅，后续新帖将携图文卡片及源帖链接实时推送。']
     assert tibo.store.subscription('300').channel_id == '300'
     assert await say('/tibo sub', group='300', user='admin-1', member=ADMIN) == ['本群此前已启用 Tibo 新帖订阅，新动态将依采集周期自动推送。']

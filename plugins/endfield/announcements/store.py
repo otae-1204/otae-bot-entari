@@ -475,6 +475,13 @@ class AnnouncementStore:
                 ((job.key,) for job in jobs),
             )
 
+    def skip_many(self, jobs: list[Delivery]):
+        with self.connect() as conn:
+            conn.executemany(
+                "UPDATE outbox SET state='skipped' WHERE key=? AND state='pending'",
+                ((job.key,) for job in jobs),
+            )
+
     def failed_many(self, jobs: list[Delivery], now: int):
         with self.connect() as conn:
             conn.executemany(

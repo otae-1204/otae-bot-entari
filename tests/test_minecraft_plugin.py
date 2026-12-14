@@ -213,6 +213,10 @@ async def main():
         assert await say('/pl') == ['本群已保存的服务器列表：\n  srvA - c.example.net']
 
         # 播报服务器
+        from otae_bot.config import settings
+        with settings.override({'otae': {'accounts': [{'id': 'qq:test-bot', 'proactive': False}]}}):
+            assert '本群无法开启自动推送' in (await say('/ab srvA'))[0]
+            assert '本群无法开启自动推送' in (await say('/ab hidden c.example.net'))[0]
         assert await say('/ab srvA') == ['已成功将 srvA 加入播报名单。']
         assert await say('/ab newsrv d.example.net') == ['已成功将 newsrv（d.example.net）添加到播报名单。']
         sent = await say('/ab unknown')

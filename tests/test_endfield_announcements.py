@@ -656,6 +656,36 @@ def test_runtime_permissions_private_scope_and_invalid_input(store, monkeypatch)
     asyncio.run(run())
 
 
+def test_restricted_announcement_account_keeps_management_and_skips_due_jobs(store):
+    from otae_bot.config import settings
+
+    async def run():
+        bot = fake_bot()
+        source = SimpleNamespace(fetch=AsyncMock(return_value=[article(start=NOW + 1800)]))
+        renderer = AsyncMock(return_value=PNG)
+        runtime = runtime_module.AnnouncementRuntime(store, source, clock=lambda: NOW, renderer=renderer)
+        event = fake_event(admin=True)
+        assert "已订阅" in await runtime.command(event, ("订阅",), bot)
+        with settings.override({"otae": {"accounts": [{"id": "qq:bot-a", "proactive": False}]}}):
+            assert "无法开启私聊自动推送" in await runtime.command(fake_event(private=True), ("订阅",), bot)
+            assert "本群无法开启自动推送" in await runtime.command(event, ("订阅",), bot)
+            assert "本群无法开启自动推送" in await runtime.command(event, ("提前", "结束", "15"), bot)
+            assert "已关闭" in await runtime.command(event, ("开始推送", "关闭"), bot)
+            assert "本群无法开启自动推送" in await runtime.command(event, ("开始推送", "开启"), bot)
+            await runtime.service.tick()
+            assert not store.due(NOW + 120)
+            with store.connect() as conn:
+                assert conn.execute("SELECT COUNT(*) FROM outbox WHERE state='skipped'").fetchone()[0] > 0
+                assert conn.execute("SELECT COUNT(*) FROM outbox WHERE state='sent'").fetchone()[0] == 0
+            renderer.assert_not_awaited()
+            bot.protocol.send_message.assert_not_awaited()
+            assert "订阅状态" in await runtime.command(event, ("状态",), bot)
+            assert "已取消" in await runtime.command(event, ("取消订阅",), bot)
+        await runtime.close()
+
+    asyncio.run(run())
+
+
 def test_delivery_uses_bound_account_and_honors_feature_switch(store, monkeypatch):
     async def run():
         subscribe(store)

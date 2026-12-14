@@ -4,6 +4,7 @@ import asyncio
 from typing import Dict
 
 from arclet.entari import Account as Bot, Event, MessageChain, MessageCreatedEvent, Session, Text, listen
+from arclet.letoderea import ExitState
 from arclet.entari.event.base import FriendRequestEvent, GuildMemberRequestEvent, GuildRequestEvent
 from loguru import logger
 
@@ -127,6 +128,8 @@ async def handle_ark_group_invite(session: Session, bot: Bot):
 # 通用：通知超级用户
 
 async def _notify_superuser(bot: Bot, guild_name: str, user_name: str, key: str, guild_id: str = ""):
+    pending = _pending.get(key)
+    sent = False
     try:
         lines = [
             "收到入群邀请：",
@@ -139,26 +142,38 @@ async def _notify_superuser(bot: Bot, guild_name: str, user_name: str, key: str,
             "",
             "请回复「同意」加入群聊，或回复「拒绝」忽略此邀请。",
         ])
-        (await deliver(Target.private(superuser), MessageChain([Text("\n".join(lines))]), account=bot)).raise_for_failure()
-        logger.info(f"群邀请已转发给超级用户: {guild_name}")
+        result = await deliver(Target.private(superuser), MessageChain([Text("\n".join(lines))]), account=bot)
+        result.raise_for_failure()
+        sent = result.sent and bool(result.messages)
+        if sent:
+            logger.info(f"群邀请已转发给超级用户: {guild_name}")
+    except (ExitState, asyncio.CancelledError):
+        raise
     except Exception as e:
         logger.error(f"通知超级用户失败: {e}")
-        async with _lock:
-            _pending.pop(key, None)
+    finally:
+        if not sent:
+            async with _lock:
+                if _pending.get(key) is pending:
+                    _pending.pop(key, None)
 
 
 async def _notify_ark_invite(bot: Bot, guild_name: str, user_name: str, info: dict):
     """Ark 群卡片不是可审批请求，只通知超级用户手动处理。"""
     try:
-        (await deliver(Target.private(superuser), MessageChain([Text(
+        result = await deliver(Target.private(superuser), MessageChain([Text(
             f"收到群邀请卡片消息：\n"
             f"群名：{guild_name}\n"
             f"群号：{text_or_empty(info.get('group_code')) or '未知'}\n"
             f"邀请人：{user_name}\n\n"
             f"该卡片不是 QQ 系统的入群请求，无法自动通过；"
             f"请在 QQ 里使用“邀请 bot 加入群聊”的系统入口邀请。"
-        )]), account=bot)).raise_for_failure()
-        logger.info(f"群邀请卡片已转发给超级用户（不可自动审批）: {guild_name}")
+        )]), account=bot)
+        result.raise_for_failure()
+        if result.sent and result.messages:
+            logger.info(f"群邀请卡片已转发给超级用户（不可自动审批）: {guild_name}")
+    except (ExitState, asyncio.CancelledError):
+        raise
     except Exception as e:
         logger.error(f"通知超级用户失败: {e}")
 

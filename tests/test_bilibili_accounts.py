@@ -217,6 +217,27 @@ def test_a_private_row_is_not_pinned_to_the_ir_panel_logged_in_last(accounts):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("subscriber_type", ["group", "user"])
+def test_restricted_account_skips_notification_without_success_or_retry(accounts, transport, subscriber_type):
+    from unittest.mock import AsyncMock
+    from otae_bot.config import settings
+
+    async def scenario():
+        await online(account("bot", [GROUP]))
+        if subscriber_type == "group":
+            await online(account("other", ["different-group"]))
+        store = SimpleNamespace(outbox_drop=AsyncMock(), outbox_done=AsyncMock(), outbox_retry=AsyncMock())
+        notifier = Notifier(store, render=AsyncMock(return_value=PNG), send=handlers._send)
+        with settings.override({"otae": {"accounts": [{"id": "qq:bot", "proactive": False}]}}):
+            await notifier._handle_row(row(subscriber_type=subscriber_type))
+        assert not transport.messages
+        store.outbox_drop.assert_awaited_once_with(1)
+        store.outbox_done.assert_not_awaited()
+        store.outbox_retry.assert_not_awaited()
+
+    asyncio.run(scenario())
+
+
 def test_not_in_group_errors_are_recognised():
     for text in (MSGINFO, "机器人不在群内", "Bot is not in group 100", "账号不在该群"):
         assert is_not_in_group(RuntimeError(text)), text

@@ -7,12 +7,14 @@ from nepattern import AnyString
 from otae_bot.accounts import runtime
 from otae_bot.accounts.ready import get_bot, on_ready
 from otae_bot.messaging import media
-from otae_bot.messaging.inbound import event_plain_text
+from otae_bot.messaging.inbound import event_plain_text, event_user_id, get_group_id, is_group
 from otae_bot.scheduling.jobs import close_scheduled_jobs, timer
 from arclet.entari import Account as Bot, Event
 from arclet.letoderea import ExitState
 from loguru import logger
-from otae_bot.delivery import FAILED, NO_ACCOUNT, Target, deliver
+from otae_bot.delivery import (
+    FAILED, NO_ACCOUNT, DeliverySuppressed, Target, deliver, subscription_block_reason, suppressed_account,
+)
 from otae_bot.groups.features import scope_from_event
 from otae_bot.groups.permissions import can_manage
 from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
@@ -79,12 +81,14 @@ async def _send(row, png: bytes | None) -> None:
     """
     try:
         bot = get_bot()
+    except ExitState:
+        raise
     except Exception as exc:
         raise SenderUnavailable(str(exc)) from exc
     if bot is None:
         raise SenderUnavailable("bot is not connected")
-    # Private rows: the most recent account that takes proactive messages.
-    senders = runtime.proactive_bots()[:1] or [bot]
+    target = _target(row.subscriber_type, row.subscriber_id)
+    senders = []
     if row.subscriber_type == "group":
         group = row.subscriber_id
         await runtime.refresh_guilds(max_age=runtime.GUILD_REFRESH_SECONDS)
@@ -94,13 +98,14 @@ async def _send(row, png: bytes | None) -> None:
             await runtime.refresh_guilds(max_age=runtime.GUILD_RETRY_REFRESH_SECONDS)
             senders = _group_senders(group, bot)
         if not senders:
+            if suppressed_account(target) is not None:
+                raise DeliverySuppressed
             logger.error(
                 f"[bilibilibot] no online account is in group {group}; "
                 f"online accounts: {_account_ids(runtime.get_bots() or [bot])}"
             )
             raise LookupError(f"no online account is in group {group}")
     card = row.card()
-    target = _target(row.subscriber_type, row.subscriber_id)
     message = MessageChain([media.png(png)] if png is not None else [Text(card_text(card))])
     # The text fallback ends with the link already; only an image needs the extra link message.
     follow_link = png is not None and card.card_type == "live_on" and card.url.strip()
@@ -108,16 +113,20 @@ async def _send(row, png: bytes | None) -> None:
         # The row does not record the user's platform: deliver tries the online
         # accounts in turn instead of pinning the latest login (maybe the Ir panel).
         result = await deliver(target, message)
+        result.raise_if_suppressed()
         if result.status == NO_ACCOUNT:
             raise SenderUnavailable("no online account")
         result.raise_for_failure()
         if follow_link:
-            (await deliver(target, MessageChain([Text(card.url.strip())]), account=result.account)).raise_for_failure()
+            link = await deliver(target, MessageChain([Text(card.url.strip())]), account=result.account)
+            link.raise_if_suppressed()
+            link.raise_for_failure()
         return
     rejected, last_error = [], None
     for sender in senders:
         # Bytes go straight to the adapter: no temporary file to clean up.
         result = await deliver(target, message, account=sender)
+        result.raise_if_suppressed()
         if result.status == FAILED:
             if target.is_private or not result.not_in_group:
                 result.raise_for_failure()
@@ -130,7 +139,9 @@ async def _send(row, png: bytes | None) -> None:
             continue
         if follow_link:
             # Keep the image and the clickable link together, from the same account.
-            (await deliver(target, MessageChain([Text(card.url.strip())]), account=sender)).raise_for_failure()
+            link = await deliver(target, MessageChain([Text(card.url.strip())]), account=sender)
+            link.raise_if_suppressed()
+            link.raise_for_failure()
         break
     if last_error is not None and len(rejected) == len(senders):
         logger.error(
@@ -160,13 +171,9 @@ async def _close_bilibili():
 
 
 def _subscriber(event: Event) -> tuple[str, str]:
-    guild = getattr(event, "guild", None)
-    channel = getattr(event, "channel", None)
-    if guild and getattr(guild, "id", None):
-        return "group", str(guild.id)
-    if channel and getattr(channel, "id", None):
-        return "group", str(channel.id)
-    return "user", str(getattr(getattr(event, "user", None), "id", ""))
+    if is_group(event):
+        return "group", get_group_id(event)
+    return "user", event_user_id(event)
 
 
 def _rest(match: Match) -> str:
@@ -235,6 +242,12 @@ async def handle_bili(session: Session, rest: Match[tuple[str, ...]]):
                 await session.send("权限不足：仅群主、群管理员或 SUPERUSER 可以添加或取消本群的B站订阅。")
                 return
         if action == "follow":
+            reason = await subscription_block_reason(
+                session.account, _target(subscriber_type, subscriber_id), shared_group=True,
+            )
+            if reason:
+                await session.send(reason)
+                return
             ok, failed = await service.follow(kind_arg, values, subscriber_type, subscriber_id)
             await _handle_result(session, "B站关注处理结果：", ok, failed)
             return

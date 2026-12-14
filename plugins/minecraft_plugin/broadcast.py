@@ -314,9 +314,8 @@ async def _send_group(group_id: str, text: str) -> tuple[str, BaseException | No
                 continue
             logger.warning(f"[MC_Server] 群 {gid} 播报发送失败：账号 {sender_id}，{type(exc).__name__}")
             return FAILED, exc
-        if result.status == DELIVERY_SUPPRESSED and result.no_proactive:
-            # 该账号不发主动消息（如 QQ 官方机器人）：这次变化照常写回，不重试。
-            logger.info(f"[MC_Server] 群 {gid} 的账号 {sender_id} 不接收主动推送，本次播报跳过")
+        if result.status == DELIVERY_SUPPRESSED:
+            logger.debug("[MC_Server] 群 {} 的本次播报已跳过，账号 {}", gid, sender_id)
             return SKIPPED, None
         if result.status == DELIVERY_SENT:
             logger.info(f"[MC_Server] 群 {gid} 播报已发送（{text.count(chr(10)) + 1} 行，账号 {sender_id}）")

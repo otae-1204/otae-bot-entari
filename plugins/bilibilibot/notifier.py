@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 from arclet.letoderea import ExitState
 from loguru import logger
 
+from otae_bot.delivery import DeliverySuppressed
+
 from .lottery_filter import suppress_dynamic
 from .models import BiliCard
 
@@ -357,8 +359,11 @@ class Notifier:
                 return
             png = await self._render_or_text(row)
             await self.send(row, png)
-        except asyncio.CancelledError:
+        except (ExitState, asyncio.CancelledError):
             raise
+        except DeliverySuppressed:
+            await self.store.outbox_drop(row.id)
+            logger.debug("[bilibilibot] notification skipped for {}", recipient)
         except SenderUnavailable as exc:
             now = int(self.clock())
             await self.store.outbox_retry(

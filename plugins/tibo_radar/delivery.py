@@ -16,7 +16,9 @@ from collections.abc import Awaitable, Callable
 from arclet.entari import MessageChain, Text
 from loguru import logger
 
-from otae_bot.delivery import Target, deliver
+from arclet.letoderea import ExitState
+
+from otae_bot.delivery import DeliverySuppressed, Target, deliver
 from otae_bot.messaging.media import png as png_image
 
 from .models import TiboPost
@@ -28,6 +30,7 @@ class DeliveryNotAcknowledged(RuntimeError):
 
 async def _send(message: MessageChain, target: Target, bot, timeout: float) -> None:
     result = await asyncio.wait_for(deliver(target, message, account=bot), timeout)
+    result.raise_if_suppressed()
     result.raise_for_failure()
     if not any(getattr(receipt, "id", None) for receipt in result.messages):
         raise DeliveryNotAcknowledged("no message receipt; delivery cursor retained")
@@ -74,7 +77,7 @@ async def deliver_page(
             segments.append(Text("源帖链接：\n" + "\n".join(links)))
         await _send(MessageChain(segments), target, bot, timeout)
         return "image"
-    except (asyncio.CancelledError, DeliveryNotAcknowledged):
+    except (ExitState, asyncio.CancelledError, DeliverySuppressed, DeliveryNotAcknowledged):
         # Do not bypass an intentional send cancellation with a second message.
         raise
     except Exception as exc:

@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import time
 
+from arclet.letoderea import ExitState
 from loguru import logger
+
+from otae_bot.delivery import DeliverySuppressed
 
 from .source import POLL_SECONDS
 from .store import AnnouncementStore
@@ -82,6 +85,10 @@ class AnnouncementService:
                 try:
                     # Receipts for an entire image commit after its ack.
                     await asyncio.wait_for(self.sender(sub.destination, pending), 120)
+                except (ExitState, asyncio.CancelledError):
+                    raise
+                except DeliverySuppressed:
+                    await asyncio.to_thread(self.store.skip_many, pending)
                 except DeliveryDeferred:
                     await asyncio.to_thread(
                         self.store.defer_many, pending, int(self.clock())

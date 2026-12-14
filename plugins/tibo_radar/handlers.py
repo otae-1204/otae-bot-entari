@@ -9,16 +9,19 @@ from typing import Iterable
 from arclet.alconna import Alconna, Args, MultiVar
 from arclet.entari import Account as Bot, Cleanup, Event, MessageChain, Session, Text, command, listen
 from arclet.entari.command import Match
+from arclet.letoderea import ExitState
 from loguru import logger
 from nepattern import AnyString
 
 from otae_bot.groups.features import scope_from_event
 from otae_bot.groups.permissions import can_manage
 from otae_bot.accounts.ready import get_bot, on_ready
+from otae_bot.accounts.runtime import accepts_proactive
 from otae_bot.messaging.inbound import event_user_id, get_channel_id, get_group_id, get_rest
 from otae_bot.messaging.media import png as png_image
+from otae_bot.pipeline.feature_gate import allow_group_delivery
 from otae_bot.scheduling.jobs import timer
-from otae_bot.delivery import Target, resolve_account
+from otae_bot.delivery import DeliverySuppressed, Target, resolve_account, subscription_block_reason
 
 from plugins.tibo_radar.client import TiboRadarClient
 from plugins.tibo_radar.config import tibo_radar_settings
@@ -152,6 +155,10 @@ async def _deliver_subscriptions(bot: Bot, *, initialize_baselines: bool) -> Non
         if not _account_connected(delivery_bot):
             logger.debug("[tibo_radar] subscription deferred group={}: bound account unavailable", subscription.group_id)
             continue
+        if not accepts_proactive(delivery_bot) or not allow_group_delivery(
+            delivery_bot, subscription.group_id, "tibo_radar"
+        ):
+            continue
         if subscription.baseline_pending:
             if initialize_baselines:
                 await asyncio.to_thread(store.mark_subscription_initialized, subscription.group_id)
@@ -187,8 +194,10 @@ async def _deliver_subscriptions(bot: Bot, *, initialize_baselines: bool) -> Non
                 links = list(dict.fromkeys([*_post_links(page_posts), *_source_links()]))
                 target = Target.group(subscription.group_id, channel_id=subscription.channel_id)
                 mode = await deliver_page(delivery_bot, target, page_posts, render, links, service.relevance_label)
-            except asyncio.CancelledError:
+            except (ExitState, asyncio.CancelledError):
                 raise
+            except DeliverySuppressed:
+                break
             except Exception as exc:
                 await asyncio.to_thread(store.mark_subscription_failed, subscription.group_id, type(exc).__name__)
                 logger.warning(
@@ -350,6 +359,10 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
             return
         if not await _is_subscription_manager(bot, event, group_id, event_user_id(event)):
             await session.send(_subscription_permission_text())
+            return
+        reason = await subscription_block_reason(bot, Target.group(group_id))
+        if reason:
+            await session.send(reason)
             return
         _remember_account(bot)
         already_enabled, _subscription = await asyncio.to_thread(store.subscribe, group_id, get_channel_id(event) or group_id, account_key=_account_key(bot))

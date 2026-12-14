@@ -99,10 +99,18 @@ def test_without_an_account_in_the_group_the_broadcast_waits_and_is_not_disabled
     assert not steam.disabled.parents
 
 
-def test_switched_off_group_is_skipped_but_counts_as_done(steam):
+def test_restricted_group_is_skipped_with_an_unrelated_online_account(steam):
+    from otae_bot.config import settings
+
+    with settings.override({"otae": {"accounts": [{"id": "llonebot:9", "proactive": False}]}}):
+        result, sent = broadcast(QQ, IR)
+    assert result is None and sent == {"9": [], "ir-7f3a": []}
+
+
+def test_switched_off_group_is_skipped_without_reporting_delivery(steam):
     steam.store.set_enabled(GroupScope("llonebot", "9", GROUP), "steamInfo", False)
     result, sent = broadcast(QQ, as_job=True)
-    assert result is True and sent == {"9": []}
+    assert result is None and sent == {"9": []}
     assert not steam.disabled.parents
 
 
@@ -206,9 +214,11 @@ async def main():
     assert await say('/steamdisable') == ['已停用本群 Steam 游戏动态播报。']
     assert st.disable_parent_data.is_disabled('100')
     assert await say('/禁用steam') == ['已停用本群 Steam 游戏动态播报。']
-    assert await say('/steamenable') == ['已开启本群 Steam 游戏动态播报。']
+    assert '本群无法开启自动推送' in (await say('/steamenable'))[0]
+    assert st.disable_parent_data.is_disabled('100')
+    with settings.override({'otae': {'accounts': []}}):
+        assert await say('/启用steam') == ['已开启本群 Steam 游戏动态播报。']
     assert not st.disable_parent_data.is_disabled('100')
-    assert await say('/启用steam') == ['已开启本群 Steam 游戏动态播报。']
 
     # 个人名片：@ 未绑定成员、输入有误、本人未绑定、成功出图
     assert await say([Text('/steaminfo '), st.At('9')], user='1') == ['目标成员尚未绑定 Steam ID。']

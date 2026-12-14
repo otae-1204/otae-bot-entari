@@ -103,6 +103,16 @@ class RequestEventTests(unittest.IsolatedAsyncioTestCase):
         await handlers._notify_superuser(account, "测试群", "张三", "bot:flag-3", "100")
         self.assertNotIn("bot:flag-3", handlers._pending)
 
+    async def test_suppressed_notice_does_not_leave_an_approvable_request(self):
+        from otae_bot.config import settings
+
+        bot = _account()
+        handlers._pending["bot:invite"] = {"guild_name": "测试群"}
+        with settings.override({"otae": {"accounts": [{"id": "qq-client:bot", "proactive": False}]}}):
+            await handlers._notify_superuser(bot, "测试群", "张三", "bot:invite")
+        bot.protocol.send_private_message.assert_not_awaited()
+        self.assertNotIn("bot:invite", handlers._pending)
+
     def test_listeners_are_bound_to_the_entari_event_classes(self):
         from pathlib import Path
 

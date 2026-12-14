@@ -13,6 +13,7 @@ from nepattern import AnyString
 from arclet.letoderea import ExitState
 
 from otae_bot.accounts.ready import on_ready
+from otae_bot.delivery import Target, subscription_block_reason
 from otae_bot.messaging.inbound import event_user_id, get_rest
 from otae_bot.infrastructure.rendering.afterglow import RenderError, RenderUnavailable
 from otae_bot.messaging.media import png
@@ -349,6 +350,11 @@ async def handle_add_broadcast_command(session: Session, rest: Match[tuple[str, 
     parts = command_args.split(" ")
     server_name = parts[0]
     server_address = " ".join(parts[1:]) if len(parts) > 1 else ""
+
+    reason = await subscription_block_reason(session.account, Target.from_event(session.account, event), shared_group=True)
+    if reason:
+        await session.send(reason)
+        return
 
     # 先查本地已有服务器
     existing = data_manager.get_server_by_name(group_id, server_name)

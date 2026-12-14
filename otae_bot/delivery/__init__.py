@@ -6,9 +6,12 @@ from otae_bot.delivery.send import (
     SENT,
     SUPPRESSED,
     DeliveryResult,
+    DeliverySuppressed,
     deliver,
     is_not_in_group,
     resolve_account,
+    subscription_block_reason,
+    suppressed_account,
 )
 from otae_bot.delivery.target import Target
 
@@ -18,8 +21,11 @@ __all__ = [
     "SENT",
     "SUPPRESSED",
     "DeliveryResult",
+    "DeliverySuppressed",
     "Target",
     "deliver",
     "is_not_in_group",
     "resolve_account",
+    "subscription_block_reason",
+    "suppressed_account",
 ]

@@ -9,7 +9,8 @@ from dataclasses import asdict, replace
 from arclet.entari import MessageChain
 from loguru import logger
 
-from otae_bot.delivery import Target, deliver
+from otae_bot.accounts.runtime import accepts_proactive
+from otae_bot.delivery import DeliverySuppressed, Target, deliver, subscription_block_reason
 from otae_bot.groups.features import feature_store, group_scope, scope_from_event
 from otae_bot.groups.permissions import can_manage
 from otae_bot.hypergryph.endfield_notifications.classification import LABELS
@@ -99,6 +100,8 @@ class AnnouncementRuntime:
         connected = getattr(bot, "connected", None)
         if bot is None or (connected is not None and not connected.is_set()):
             raise DeliveryDeferred()
+        if not accepts_proactive(bot):
+            raise DeliverySuppressed
         if not destination.private and not feature_store.is_enabled(
             group_scope(bot, destination.target_id), "endfield"
         ):
@@ -159,6 +162,7 @@ class AnnouncementRuntime:
         result = await deliver(
             _target(destination), MessageChain([media.png(png)]), account=bot, plugin="endfield"
         )
+        result.raise_if_suppressed()
         result.raise_for_failure()
         if not result.messages:
             raise RuntimeError("Delivery was not acknowledged")
@@ -193,6 +197,15 @@ class AnnouncementRuntime:
             and not await can_manage(bot, event, scope_from_event(bot, event))
         ):
             return "仅群主、群管理员或 SUPERUSER 可以修改本群公告订阅。"
+        enabling = (
+            command.action == "subscribe"
+            or (command.action == "started" and command.enabled)
+            or (command.action == "lead" and command.minutes > 0)
+        )
+        if enabling:
+            reason = await subscription_block_reason(bot, _target(destination))
+            if reason:
+                return reason
         sub = await asyncio.to_thread(self.store.subscription, destination.key)
         if command.action == "unsubscribe":
             removed = await asyncio.to_thread(self.store.unsubscribe, destination.key)

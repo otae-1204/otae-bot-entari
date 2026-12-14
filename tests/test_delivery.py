@@ -162,6 +162,25 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
 
     # Accounts that take no proactive messages (otae.accounts[].proactive: false)
 
+    async def test_subscription_can_only_switch_accounts_for_a_shared_group(self):
+        current, sender = account("restricted", ["100", "200"]), account("online", ["100"])
+        await self.online(current, sender)
+        with settings.override({"otae": {"accounts": [{"id": "qq:restricted", "proactive": False}]}}):
+            reason = delivery_send.subscription_block_reason
+            self.assertIsNone(await reason(current, Target.group("100"), shared_group=True))
+            self.assertIsNotNone(await reason(current, Target.group("200"), shared_group=True))
+            self.assertIsNotNone(await reason(current, Target.group("100")))
+            self.assertIsNotNone(await reason(current, Target.private("user"), shared_group=True))
+            self.assertIsNone(await reason(sender, Target.private("user")))
+
+    async def test_other_groups_restricted_bot_does_not_turn_an_offline_group_into_a_skip(self):
+        restricted, other = account("restricted", ["100"]), account("sender", ["200"])
+        await self.online(restricted, other)
+        with settings.override({"otae": {"accounts": [{"id": "restricted", "proactive": False}]}}):
+            self.assertEqual((await deliver(Target.group("100"), "x")).status, SUPPRESSED)
+            self.assertEqual((await deliver(Target.group("200"), "x")).status, SENT)
+            self.assertEqual((await deliver(Target.group("300"), "x")).status, NO_ACCOUNT)
+
     async def test_excluded_account_never_sends_and_reports_once_per_interval(self):
         bot = account("1", ["100"])
         await self.online(bot)

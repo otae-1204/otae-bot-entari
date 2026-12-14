@@ -46,7 +46,9 @@ from plugins.steamInfo.steam import (
 from plugins.steamInfo.models import PlayerSummaries, Player
 from plugins.steamInfo.config import load_config
 from otae_bot.accounts.ready import on_ready
-from otae_bot.delivery import NO_ACCOUNT, Target, deliver, resolve_account
+from otae_bot.delivery import (
+    NO_ACCOUNT, SUPPRESSED, Target, deliver, resolve_account, subscription_block_reason, suppressed_account,
+)
 from otae_bot.messaging.inbound import event_chain, event_user_id, get_rest
 from otae_bot.messaging.prompts import prompt
 from otae_bot.scheduling.jobs import timer
@@ -622,7 +624,8 @@ def _summarize_exception(exc: Exception, limit: int = 240) -> str:
     return f"{text[:limit]}..."
 
 
-async def broadcast_steam_info(parent_id: str, steam_info: PlayerSummaries):
+async def broadcast_steam_info(parent_id: str, steam_info: PlayerSummaries) -> bool | None:
+    """Return False to retry, None on suppression, True for an ordinary completed poll."""
     if disable_parent_data.is_disabled(parent_id):
         return True
 
@@ -666,6 +669,8 @@ async def broadcast_steam_info(parent_id: str, steam_info: PlayerSummaries):
     target = Target.group(parent_id)
     bot = await resolve_account(target)
     if bot is None:
+        if suppressed_account(target) is not None:
+            return None
         # 不更新缓存，下次轮询重新比对补发；不停用该群的播报。
         logger.warning(f"[steamInfo] no online account is in group {parent_id}; broadcast deferred")
         return False
@@ -710,12 +715,16 @@ async def broadcast_steam_info(parent_id: str, steam_info: PlayerSummaries):
 
     # deliver picks an online account listed in the group; a switched-off group counts as done.
     result = await deliver(target, uni_msg)
+    if result.status == SUPPRESSED:
+        return None
     if result.status == NO_ACCOUNT:
         logger.warning(f"[steamInfo] no online account is in group {parent_id}; broadcast deferred")
         return False
     try:
         result.raise_for_failure()
         return True
+    except (ExitState, asyncio.CancelledError):
+        raise
     except Exception as exc:
         if _is_steam_broadcast_send_failure(exc):
             disable_parent_data.add(parent_id)
@@ -788,7 +797,8 @@ async def update_steam_info():
         )
 
         broadcast_ok = await broadcast_steam_info(parent_id, steam_info)
-        if not broadcast_ok:
+        # An intentional skip consumes this change, but does not count as a successful send.
+        if broadcast_ok is False:
             continue
 
         steam_info_data.update(parent_id, steam_info["response"])
@@ -1234,8 +1244,11 @@ async def enable_handle(session: Session):
         await session.send("请在群聊或频道中使用 Steam 相关指令。")
         return
 
-    disable_parent_data.remove(parent_id)
-    disable_parent_data.save()
+    reason = await subscription_block_reason(session.account, target, shared_group=True)
+    if reason:
+        await session.send(reason)
+        return
+    await asyncio.to_thread(disable_parent_data.remove, parent_id)
 
     await session.send("已开启本群 Steam 游戏动态播报。")
 
