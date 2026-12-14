@@ -168,6 +168,17 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("content", msg_body)
         self.assertEqual(msg_body["media"], {"file_info": "FILE_INFO_OK", "file_uuid": "uuid-1"})
 
+    async def test_private_json_file_uses_qq_file_attachment(self):
+        channel = f"private:{USER_ID}"
+        await self.adapter._message_create(send_request(
+            '<file src="data:application/json;base64,e30=" title="export.json"/>',
+            channel_id=channel,
+        ))
+        (_, upload_path, upload), (_, send_path, message) = self.calls
+        self.assertEqual((upload_path, send_path), (f"v2/users/{USER_ID}/files", f"v2/users/{USER_ID}/messages"))
+        self.assertEqual((upload["file_type"], upload["file_name"], upload["file_data"]), (4, "export.json", "e30="))
+        self.assertEqual((message["msg_type"], message["media"]["file_info"]), (7, "FILE_INFO_OK"))
+
     async def test_markdown_elements_render_as_plain_text_when_markdown_disabled(self):
         content = '<at name="惠"/> <b>粗体</b> <a href="https://example.com">官网</a><blockquote>引用行</blockquote>'
         await self.adapter._message_create(send_request(content, referrer={"msg_id": "m1", "msg_seq": -1}))

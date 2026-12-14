@@ -263,6 +263,19 @@ class ExportCommandTests(unittest.TestCase):
         self.assertIn("1 个角色共 6 条抽卡记录，含赠礼 2 条", summary)
         self.assertIn(akegf.HOMEPAGE, summary)
 
+    def test_export_skips_store_and_sync_when_account_cannot_send_files(self):
+        from otae_bot.config import settings
+        from plugins.endfield.gacha import handlers
+        from plugins.endfield.catalog.commands import parse_command
+
+        session = AsyncMock()
+        session.account = types.SimpleNamespace(platform="example", self_id="fileless")
+        with settings.override({"otae": {"accounts": [{"id": "example:fileless", "files": False}]}}), \
+                patch.object(handlers, "account_store") as store:
+            asyncio.run(handlers._handle_gacha_export(session, "10001", parse_command("抽卡导出"), Mock()))
+        store.list_roles.assert_not_called()
+        session.send.assert_awaited_once_with("当前机器人暂不支持发送文件，无法在此处导出 AKEGF 抽卡记录。")
+
     def test_sync_failure_still_exports_saved_records(self):
         session, _service = self._run_export(sync_error=RuntimeError("token expired"))
         self.assertEqual(len(session.send.await_args_list), 2)

@@ -105,7 +105,7 @@ otae:
   #     links: allow
   #     link_allowlist: []
   #     forward: image
-  #     files: false
+  #     files: true
   #     quote_reply: quote
 plugins:
   # OneBot 11 接入（可选）：由进程内的 otae_bot/boundary 把 LLBot 的 OneBot 11 正向 WebSocket

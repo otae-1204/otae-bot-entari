@@ -27,7 +27,7 @@ from satori.parser import parse
 from otae_bot.config import settings
 from otae_bot.delivery import Target, deliver
 from otae_bot.messaging.forward import make_forward
-from otae_bot.pipeline import outbound_media
+from otae_bot.pipeline import outbound_media, outbound_policy
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(40))
 PNG_B64 = base64.b64encode(PNG).decode()
@@ -106,6 +106,43 @@ class _OutboundHarness(unittest.IsolatedAsyncioTestCase):
 
     def uploader(self) -> Account:
         return self.account("message.create", "upload.create")
+
+
+class OutboundPolicyTests(_OutboundHarness):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        with self.scope.context():
+            use(outbound_policy.publisher, outbound_policy.apply_outbound_policy, priority=-10)
+
+    async def test_policy_rewrites_hosts_and_drops_files_before_media_upload(self):
+        account = self.uploader()
+        text = (
+            "访问 https://Foo.example.org:8080/1.2/example.net?q=2.3。 "
+            "允许 cdn.example.com 与 EXAMPLE.COM，其他 notexample.com、foo.test。 "
+            "版本 v1.2.3、小数 1.25、邮箱 user@example.org"
+        )
+        attachment = File.of(raw=b'{"record": "private"}', mime="application/json", name="export.json")
+        chain = MessageChain([Text(text), attachment, Image.of(raw=PNG)])
+        with settings.override({"otae": {"accounts": [{
+            "id": "ir_web:bot", "links": "rewrite", "link_allowlist": ["example.com"], "files": False,
+        }]}}):
+            await account.protocol.send_message("g1", chain)
+        (output,) = account.protocol.sent
+        self.assertIn("https://Foo·example·org:8080/1.2/example.net?q=2.3。", output)
+        self.assertIn("允许 cdn.example.com 与 EXAMPLE.COM，其他 notexample·com、foo·test。", output)
+        self.assertIn("版本 v1.2.3、小数 1.25、邮箱 user@example.org", output)
+        self.assertIn("当前机器人暂不支持发送文件附件。", output)
+        self.assertEqual(len(account.protocol.uploads), 1)
+        self.assertEqual([tag for tag, _ in media_srcs(output)], ["img"])
+        self.assertEqual(chain[0].text, text)
+        self.assertIs(chain[1], attachment)
+
+    async def test_unconfigured_account_keeps_attachment_and_links(self):
+        account = self.account()
+        attachment = File.of(raw=b"file", mime="text/plain", name="test.txt")
+        await account.protocol.send_message("g1", [Text("example.org"), attachment])
+        (output,) = account.protocol.sent
+        self.assertTrue(output.startswith("example.org<file"))
 
 
 class OutboundMediaTests(_OutboundHarness):

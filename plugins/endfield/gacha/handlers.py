@@ -12,6 +12,7 @@ from arclet.entari import File, MessageChain, Session, Text
 from arclet.letoderea import ExitState
 from loguru import logger
 
+from otae_bot.accounts.runtime import account_profile
 from otae_bot.infrastructure.changelog import ChangelogDataError, load_changelog
 from otae_bot.messaging.media import download, file, png
 from otae_bot.messaging.prompts import prompt
@@ -317,6 +318,9 @@ async def _handle_xhh_import(session, qq_user_id: str, command: ParsedEndfieldCo
 
 
 async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfieldCommand, cipher: CredentialCipher) -> None:
+    if not account_profile(session.account).files:
+        await session.send("当前机器人暂不支持发送文件，无法在此处导出 AKEGF 抽卡记录。")
+        return
     roles = await asyncio.to_thread(account_store.resolve_roles, qq_user_id, command.account_selector)
     if not roles:
         await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")

@@ -179,6 +179,7 @@ class CoreLogicTests(unittest.TestCase):
 
         class FakeSession:
             def __init__(self):
+                self.account = types.SimpleNamespace(platform="test", self_id="bot")
                 self.event = types.SimpleNamespace(
                     user=types.SimpleNamespace(id="user"),
                     channel=types.SimpleNamespace(id="private", type=prompts.ChannelType.DIRECT),

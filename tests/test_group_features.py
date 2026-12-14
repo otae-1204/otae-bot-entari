@@ -137,7 +137,8 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await permissions.can_manage(
                     current.account, current.event, scope_from_event(current.account, current.event)))
             current.account.guild_member_get.assert_not_awaited()
-        for role in ("admin", "owner", Role("administrator"), {"id": "group_owner"}):
+        for role in ("admin", "owner", Role("admin", "管理员"), Role("owner", "群主"),
+                     Role("administrator"), {"id": "group_owner"}):
             current = session(roles=[role])
             with patch.object(permissions.Config, "SUPERUSERS", []):
                 self.assertTrue(await permissions.can_manage(
@@ -169,10 +170,13 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await permissions.can_manage(current.account, current.event, scope), allowed)
 
     async def test_failed_permission_checks_deny_access(self):
-        current = session()
-        current.account.guild_member_get.side_effect = TimeoutError()
-        self.assertFalse(await permissions.can_manage(
-            current.account, current.event, scope_from_event(current.account, current.event)))
+        for roles in ([], [Role("unknown", "群主")]):
+            with self.subTest(roles=roles):
+                current = session(roles=roles)
+                current.account.guild_member_get.side_effect = TimeoutError()
+                self.assertFalse(await permissions.can_manage(
+                    current.account, current.event, scope_from_event(current.account, current.event)))
+                current.account.guild_member_get.assert_awaited_once_with(guild_id="100", user_id="200")
 
     async def test_member_lookup_cannot_authorize_a_different_user(self):
         current = session()

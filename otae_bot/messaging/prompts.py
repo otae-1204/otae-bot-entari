@@ -6,10 +6,60 @@ import asyncio
 from time import perf_counter
 
 import aiohttp
-from arclet.entari import MessageChain, MessageCreatedEvent, Session
+from arclet.entari import MessageChain, MessageCreatedEvent, Session, Text
+from arclet.entari.config import EntariConfig
 from arclet.letoderea import defer, step_out
+from arclet.letoderea.breakpoint import StepOut
 from loguru import logger
 from satori import ChannelType
+
+from otae_bot.accounts.runtime import AccountKey, account_key, account_profile
+
+_PromptScope = tuple[AccountKey, ChannelType, str, str]
+_next_prompts: dict[_PromptScope, StepOut] = {}
+
+
+def _prompt_scope(session: Session) -> _PromptScope | None:
+    channel, user = session.event.channel, session.event.user
+    if not channel or not user:
+        return None
+    return account_key(session.account), channel.type, channel.id, user.id
+
+
+async def _prompt_next(session: Session, message: str, timeout: int) -> MessageChain | None:
+    key = _prompt_scope(session)
+    if key is None:
+        return None
+    prefixes = tuple(prefix for prefix in EntariConfig.instance.basic.prefix if prefix)
+
+    async def waiter(content: MessageChain, candidate_session: Session):
+        if _next_prompts.get(key) is not step or _prompt_scope(candidate_session) != key:
+            return None
+        # A new command can replace this menu and must reach the dispatcher.
+        if content and isinstance(content[0], Text) and content[0].text.lstrip().startswith(prefixes):
+            return None
+        return content
+
+    waiter.__annotations__ = {"content": MessageChain, "candidate_session": Session}
+    step = step_out(MessageCreatedEvent, waiter, block=False, priority=15)
+    previous = _next_prompts.get(key)
+    _next_prompts[key] = step
+    if previous is not None:
+        previous.dispose()
+    try:
+        await session.send(message)
+        if _next_prompts.get(key) is not step:
+            return None
+        return await step.wait(timeout=timeout)
+    except asyncio.CancelledError:
+        task = asyncio.current_task()
+        if _next_prompts.get(key) is step or (task is not None and task.cancelling()):
+            raise
+        return None  # Replaced by a newer menu in the same conversation.
+    finally:
+        if _next_prompts.get(key) is step:
+            del _next_prompts[key]
+        step.dispose()
 
 
 async def prompt(session: Session, message: str, timeout: int = 60):
@@ -26,7 +76,10 @@ async def prompt(session: Session, message: str, timeout: int = 60):
 
 
 async def prompt_silently(session: Session, message: str, timeout: int = 60):
-    """Send ``message`` and wait for a reply that quotes it; ``None`` on timeout, without a notice."""
+    """Wait for a reply using the account's configured mode, without a timeout notice."""
+    if account_profile(session.account).quote_reply == "next":
+        return await _prompt_next(session, message, timeout)
+
     sent_messages = await session.send(message)
     message_ids = {
         str(item.id)
