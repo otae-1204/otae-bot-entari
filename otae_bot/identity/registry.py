@@ -22,21 +22,21 @@ class IdentityParticipant:
 
 class IdentityRegistry:
     def __init__(self):
-        self._items: dict[str, IdentityParticipant] = {}
+        self._items: dict[str, tuple[str, IdentityParticipant]] = {}
         self._lock = RLock()
 
     def register(self, participant: IdentityParticipant) -> None:
         with self._lock:
-            self._items[participant.name] = participant
+            # Entari may release the module behind its weak proxy before PluginUnloaded.
+            self._items[participant.name] = (participant.module.__name__, participant)
 
     def participants(self) -> tuple[IdentityParticipant, ...]:
         with self._lock:
-            return tuple(self._items.values())
+            return tuple(item for _, item in self._items.values())
 
     def unregister_owner(self, owner: str) -> None:
         with self._lock:
-            for name, item in tuple(self._items.items()):
-                module_name = item.module.__name__
+            for name, (module_name, item) in tuple(self._items.items()):
                 if module_name == owner or module_name.startswith(owner + "."):
                     if sys.modules.get(module_name) is not item.module:
                         del self._items[name]

@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import sqlite3
+import sys
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from types import ModuleType, SimpleNamespace
 
@@ -83,6 +85,24 @@ def test_bidirectional_flatten_unlink_and_reject_replays(links):
     assert store.resolve(b.key) == "bravo"
     assert store.resolve(d.key) == "alpha"
 
+
+def test_unload_releases_expired_modules_and_preserves_reloaded_participants(monkeypatch):
+    registry = IdentityRegistry()
+    owner = "plugins.demo"
+    module = ModuleType(owner + ".handlers")
+    registry.register(IdentityParticipant("old", "旧业务", weakref.proxy(module), str, lambda *_: None))
+    del module
+
+    current = ModuleType(owner + ".current")
+    monkeypatch.setitem(sys.modules, current.__name__, weakref.proxy(current))
+    live = IdentityParticipant("live", "当前业务", sys.modules[current.__name__], str, lambda *_: None)
+    registry.register(live)
+    registry.unregister_owner(owner)
+    assert registry.participants() == (live,)
+
+    monkeypatch.delitem(sys.modules, current.__name__)
+    registry.unregister_owner(owner)
+    assert not registry.participants()
 
 def test_data_priority_and_transaction_rollback(links):
     store, _ = links
