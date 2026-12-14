@@ -8,6 +8,7 @@ from arclet.entari import At, Event
 from arclet.letoderea import ExitState
 from loguru import logger
 
+from otae_bot.identity import resolve_user_id, resolve_user_ids
 from otae_bot.messaging.inbound import event_chain, event_user_id, get_group_id, is_group
 
 from ..account.challenge.i18n import get_challenge_locale
@@ -83,7 +84,8 @@ async def _handle_usage_stats(
                 return
 
     if mentions:
-        roles = await asyncio.to_thread(account_store.list_all_roles, list(mentions))
+        target_id = await resolve_user_id(active_bot, mentions[0])
+        roles = await asyncio.to_thread(account_store.list_all_roles, [target_id])
         if not roles:
             await session.send("该群友暂未绑定终末地账号，无法查询使用率。")
             return
@@ -107,7 +109,8 @@ async def _handle_usage_stats(
             )
             await session.send("获取本群成员列表失败，已终止统计任务。")
             return
-        roles = await asyncio.to_thread(account_store.list_all_roles, member_ids)
+        canonical_ids = await resolve_user_ids(active_bot, member_ids)
+        roles = await asyncio.to_thread(account_store.list_all_roles, canonical_ids)
     else:
         roles = await asyncio.to_thread(account_store.list_all_roles)
     if not roles:

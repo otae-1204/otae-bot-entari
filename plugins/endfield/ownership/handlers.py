@@ -6,6 +6,7 @@ import asyncio
 from arclet.entari import Event, MessageChain
 from loguru import logger
 
+from otae_bot.identity import resolve_user_ids
 from otae_bot.messaging.inbound import event_user_id, get_group_id, is_group
 
 from ..account.crypto import CredentialCipher, CredentialKeyError
@@ -74,7 +75,8 @@ async def _handle_ownership_stats(
             )
             await session.send("获取本群成员列表失败，已终止统计任务。")
             return
-        roles = await asyncio.to_thread(account_store.list_all_roles, member_ids)
+        canonical_ids = await resolve_user_ids(active_bot, member_ids)
+        roles = await asyncio.to_thread(account_store.list_all_roles, canonical_ids)
     else:
         roles = await asyncio.to_thread(account_store.list_all_roles)
 

@@ -13,6 +13,7 @@ from arclet.letoderea import ExitState
 from loguru import logger
 
 from otae_bot.infrastructure.http.asset_policy import asset_render_budget
+from otae_bot.identity import resolve_user_id
 from otae_bot.messaging.inbound import is_group
 
 from ... import caches
@@ -73,7 +74,9 @@ async def _handle_challenge(
         await session.send("单次查询仅支持 @ 一位群友。")
         return
 
-    target_user_id = mentioned_users[0] if mentioned_users else qq_user_id
+    target_user_id = qq_user_id
+    if mentioned_users:
+        target_user_id = await resolve_user_id(bot or session.account, mentioned_users[0])
     roles = await asyncio.to_thread(account_store.list_roles, target_user_id)
     if not roles:
         if mentioned_users:

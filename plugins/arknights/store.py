@@ -15,6 +15,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from otae_bot.hypergryph.identity import merge_game_user
+
 from .crypto import ArknightsCipher, EncryptedCredential
 from .paths import DB_PATH
 
@@ -144,6 +146,10 @@ class ArknightsStore:
                 self.conn = None
 
     # ------------------------------------------------------------------ writes
+
+    def merge_user(self, source_id: str, target_id: str) -> None:
+        """Move the source bindings, keeping the target's primary and duplicate roles."""
+        merge_game_user(self.conn, self.db_path, self._lock, source_id, target_id, "uid,game_id")
 
     def bind_roles(
         self,

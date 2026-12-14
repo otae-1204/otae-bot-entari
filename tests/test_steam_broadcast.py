@@ -232,6 +232,9 @@ async def main():
         get_user_data.assert_awaited_once()
         assert get_user_data.await_args.args[0] == int(SID)
         assert await say([Text('/steaminfo '), st.At(default_account.self_id), st.At('1')], user='3') == sent
+        assert await say('/steaminfo', group='200', user='1') == sent
+        assert await say([Text('/steaminfo '), st.At('1')], group='200', user='3') == sent
+        assert st.bind_data.get_all('200') == []
         sent = await say('/steaminfo 39734273', user='3')
         assert sent == ['<img src="https://example.com/card.png"/>'], sent
 
@@ -244,6 +247,8 @@ async def main():
             assert await say(text) == ['<img src="https://example.com/card.png"/>'], text
         assert parent.await_args.args[0] is default_account
         assert await say('/steamcheck 多余') == []
+        await say('/steamcheck', group='200', user='1')
+        assert users.await_args.args[0] == []
 
     # 更新群信息
     msg = '格式要求：消息需同时包含群名文本与头像图片。'
@@ -297,7 +302,13 @@ async def main():
          patch.object(st, 'append_app_ambiguous_cache') as append_cache, \
          patch.object(st, 'get_steam_users_info', AsyncMock(return_value={'response': {'players': []}})), \
          patch.object(st, 'get_owned_game', AsyncMock(return_value=None)):
-        assert await say('/steam时长 x', group='200', user='1') == ['当前群聊尚未有成员绑定 Steam ID。']
+        assert await say('/steam时长 x', group='200', user='3') == ['当前群聊尚未有成员绑定 Steam ID。']
+        with patch.object(st, '_resolve_steam_game_query', AsyncMock(return_value=('x', None, apps[0]))) as resolve:
+            for query, user in (('/steam时长 x', '1'), ([Text('/steamgame x '), st.At('1')], '3')):
+                sent = await say(query, group='200', user=user)
+                assert sent == ['已绑定的 1 位成员中，暂无关于 甲游戏 的公开游玩时长数据。'], sent
+                assert resolve.await_args.args[1] == 'x'
+            assert st.bind_data.get_all('200') == []
         prompt_text = st._game_candidate_prompt('游戏', apps)
         with patch.object(st, 'resolve_steam_app_candidates', AsyncMock(return_value=apps)), \
              patch('plugins.steamInfo.steam.write_app_ambiguous_cache'):

@@ -25,6 +25,7 @@ from otae_bot.hypergryph.attendance_registry import (
 )
 from otae_bot.groups.features import feature_store, scope_from_event
 from otae_bot.accounts.ready import on_ready
+from otae_bot.identity import IdentityParticipant, registry as identity_registry, resolve_user_id
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import event_user_id, is_group
 from otae_bot.messaging.prompts import prompt_silently
@@ -376,13 +377,14 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
     if command.action == "gacha_export" and is_group(event):
         await session.send("导出的文件含你的完整抽卡记录，只在私聊发送。请私聊发送 /ef 抽卡导出。")
         return
-    qq_user_id = str(event_user_id(event))
+    raw_id = event_user_id(event)
 
     try:
+        qq_user_id = await resolve_user_id(bot or getattr(session, "account", None), raw_id)
         if command.action == "bind":
             cipher = CredentialCipher.from_settings()
             # The [message] log hides codes and tokens this user sends until the dialog ends.
-            with sensitive_input(qq_user_id):
+            with sensitive_input(raw_id):
                 return await _handle_binding(session, qq_user_id, cipher)
         if command.action == "challenge":
             if command.challenge_view in {"usage", "usage_history", "usage_refresh"}:
@@ -436,7 +438,7 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
                 session, qq_user_id, command, cipher, group=is_group(event), event=event, bot=bot,
             )
         if command.action == "gacha_import":
-            with sensitive_input(qq_user_id):
+            with sensitive_input(raw_id):
                 return await _handle_gacha_import(session, qq_user_id, command)
         if command.action == "gacha_export":
             cipher = CredentialCipher.from_settings()
@@ -622,6 +624,21 @@ async def _companion_attendance(user_id: str, *, group: bool) -> AttendanceResul
         png=await _attendance_png(view),
         text=format_attendance_report(view),
     )
+
+
+def _identity_summary(user_id: str) -> str:
+    roles = _companion_roles(user_id)
+    return f"{len(roles)} 个角色" if roles else ""
+
+
+def _merge_identity(source: str, target: str) -> None:
+    account_store.merge_user(source, target)
+
+
+identity_registry.register(IdentityParticipant(
+    name="endfield", label="终末地", module=sys.modules[__name__],
+    summarize=_identity_summary, merge=_merge_identity,
+))
 
 
 register_attendance_capability(

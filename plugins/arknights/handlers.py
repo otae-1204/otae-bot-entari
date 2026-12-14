@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from arclet.letoderea import ExitState
 from loguru import logger
 from nepattern import AnyString
 
+from otae_bot.identity import IdentityParticipant, registry as identity_registry, resolve_user_id
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import event_user_id, is_group
 from otae_bot.messaging.prompts import prompt
@@ -112,14 +114,16 @@ describe_command(
 _arknights_alconna = Alconna(list(ROOT_ALIASES), Args["rest;?", MultiVar(AnyString)])
 
 _store: ArknightsStore | None = None
+_store_lock = threading.Lock()
 _client: ArknightsClient | None = None
 
 
 def _store_instance() -> ArknightsStore:
     global _store
-    if _store is None:
-        _store = ArknightsStore()
-    return _store
+    with _store_lock:
+        if _store is None:
+            _store = ArknightsStore()
+        return _store
 
 
 async def _client_instance() -> ArknightsClient:
@@ -174,15 +178,16 @@ async def _dispatch(session: Session, command) -> None:
         if command.action not in handled:
             return await _send_arknights_help(session)
 
-        user_id = str(event_user_id(event))
+        raw_id = event_user_id(event)
         group = is_group(event)
         if requires_private_chat(command.action) and group:
             await session.send(PRIVATE_ONLY_NOTICE)
             return
 
+        user_id = await resolve_user_id(session.account, raw_id)
         if command.action == ACTION_BIND:
             # The [message] log hides codes and tokens this user sends until the dialog ends.
-            with sensitive_input(user_id):
+            with sensitive_input(raw_id):
                 return await _handle_bind(session, user_id)
         if command.action == ACTION_ACCOUNTS:
             return await _handle_accounts(session, user_id, reveal_uid=not group)
@@ -246,7 +251,7 @@ async def _handle_bind(session: Session, user_id: str) -> None:
             "该鹰角账号下未找到明日方舟角色（支持官服与 B服；请确认已在森空岛绑定角色）。"
         )
         return
-    store = _store_instance()
+    store = await asyncio.to_thread(_store_instance)
     previous_roles = await asyncio.to_thread(store.list_roles, user_id)
     previous = {(role.uid, role.game_id) for role in previous_roles}
     bound = await asyncio.to_thread(store.bind_roles, user_id, account_token, roles, cipher)
@@ -353,7 +358,7 @@ async def _solve_captcha(session: Session, user_id: str, required: HypergryphCap
 
 
 async def _handle_accounts(session: Session, user_id: str, *, reveal_uid: bool) -> None:
-    roles = _store_instance().list_roles(user_id)
+    roles = await asyncio.to_thread(_companion_roles, user_id)
     await session.send(format_accounts(roles, reveal_uid=reveal_uid))
 
 
@@ -361,7 +366,7 @@ async def _handle_primary(session: Session, user_id: str, selector: str, *, reve
     if not selector.strip():
         await session.send(PRIMARY_NEEDS_SELECTOR)
         return
-    store = _store_instance()
+    store = await asyncio.to_thread(_store_instance)
     resolution = await asyncio.to_thread(store.set_primary, user_id, selector)
     if not resolution.resolved or resolution.role is None:
         await session.send(format_selector_failure(resolution, reveal_uid=reveal_uid))
@@ -376,7 +381,7 @@ async def _handle_unbind(session: Session, user_id: str, selector: str, *, revea
     if not selector.strip():
         await session.send(UNBIND_NEEDS_SELECTOR)
         return
-    store = _store_instance()
+    store = await asyncio.to_thread(_store_instance)
     resolution = await asyncio.to_thread(store.unbind, user_id, selector)
     if not resolution.resolved or resolution.role is None:
         await session.send(format_selector_failure(resolution, reveal_uid=reveal_uid))
@@ -396,7 +401,7 @@ async def _handle_attendance(session: Session, user_id: str, selector: str) -> N
     bot = session.account
     group = is_group(event)
     cipher = ArknightsCipher.from_settings()
-    store = _store_instance()
+    store = await asyncio.to_thread(_store_instance)
     roles, resolution = await asyncio.to_thread(store.resolve_roles, user_id, selector)
     if not roles:
         await session.send(format_selector_failure(resolution, reveal_uid=not group))
@@ -446,7 +451,7 @@ def _companion_roles(user_id: str) -> list:
 
 async def _companion_attendance(user_id: str, *, group: bool) -> AttendanceResult:
     """Sign every bound Arknights role after ``/ef 签到`` signed Endfield."""
-    store = _store_instance()
+    store = await asyncio.to_thread(_store_instance)
     roles = await asyncio.to_thread(store.list_roles, user_id)
     if not roles:
         return AttendanceResult(ok=False, text="尚未绑定明日方舟账号，请私聊使用 /ak 绑定。")
@@ -461,6 +466,21 @@ async def _companion_attendance(user_id: str, *, group: bool) -> AttendanceResul
         png=await _attendance_png(view),
         text=format_attendance_report(view, reveal_uid=not group),
     )
+
+
+def _identity_summary(user_id: str) -> str:
+    roles = _companion_roles(user_id)
+    return f"{len(roles)} 个角色" if roles else ""
+
+
+def _merge_identity(source: str, target: str) -> None:
+    _store_instance().merge_user(source, target)
+
+
+identity_registry.register(IdentityParticipant(
+    name="arknights", label="明日方舟", module=sys.modules[__name__],
+    summarize=_identity_summary, merge=_merge_identity,
+))
 
 
 register_attendance_capability(
@@ -481,6 +501,6 @@ async def _close_arknights_state() -> None:
     store, _store = _store, None
     client, _client = _client, None
     if store is not None:
-        store.close()
+        await asyncio.to_thread(store.close)
     if client is not None:
         await client.close()

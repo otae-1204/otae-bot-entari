@@ -49,11 +49,13 @@ from otae_bot.accounts.ready import on_ready
 from otae_bot.delivery import (
     NO_ACCOUNT, SUPPRESSED, Target, deliver, resolve_account, subscription_block_reason, suppressed_account,
 )
+from otae_bot.identity import IdentityParticipant, registry as identity_registry, resolve_user_id
 from otae_bot.messaging.inbound import event_chain, event_user_id, get_rest
 from otae_bot.messaging.prompts import prompt
 from otae_bot.scheduling.jobs import timer
 import aiohttp
 import asyncio
+import sys
 import re
 import time
 import base64
@@ -136,6 +138,20 @@ except FileNotFoundError as e:
     logger.error(
         f"{e}, steam_info_entari 无法使用，请参考 `https://github.com/zhaomaoniu/steam-info-entari` 配置字体文件"
     )
+
+
+def _identity_summary(user_id: str) -> str:
+    return "已绑定" if bind_data.find_user(user_id) else ""
+
+
+def _merge_identity(source: str, target: str) -> None:
+    bind_data.merge_user(source, target)
+
+
+identity_registry.register(IdentityParticipant(
+    name="steamInfo", label="Steam", module=sys.modules[__name__],
+    summarize=_identity_summary, merge=_merge_identity,
+))
 
 
 async def get_target(event: Event, bot: Bot) -> Optional[Target]:
@@ -918,17 +934,12 @@ async def bind_handle(session: Session, rest: Match[tuple[str, ...]]):
 
     steam_id = get_steam_id(arg)
 
-    if user_data := bind_data.get(parent_id, event_user_id(event)):
-        user_data["steam_id"] = steam_id
-        bind_data.save()
-
+    raw_id = event_user_id(event)
+    canonical = await resolve_user_id(session.account, raw_id)
+    updated = await asyncio.to_thread(bind_data.bind_user, parent_id, canonical, raw_id, steam_id)
+    if updated:
         await session.send(f"Steam ID 更新成功：{steam_id}")
-        return
     else:
-        bind_data.add(
-            parent_id, {"user_id": event_user_id(event), "steam_id": steam_id, "nickname": None})
-        bind_data.save()
-
         await session.send(f"Steam ID 绑定成功：{steam_id}")
 
 
@@ -941,10 +952,9 @@ async def unbind_handle(session: Session):
         await session.send("请在群聊或频道中使用 Steam 相关指令。")
         return
     user_id = event_user_id(event)
-
-    removed_records = bind_data.remove(parent_id, user_id)
+    canonical = await resolve_user_id(session.account, user_id)
+    removed_records = await asyncio.to_thread(bind_data.unbind_user, parent_id, canonical, user_id)
     if removed_records:
-        bind_data.save()
         steam_info_changed = steam_info_data.prune_players(
             parent_id, bind_data.get_all(parent_id)
         )
@@ -961,6 +971,15 @@ async def unbind_handle(session: Session):
         await session.send("当前未绑定任何 Steam ID。")
 
 
+def _mentioned_user(event: Event, bot: Bot) -> str | None:
+    return next((at.id for at in event_chain(event)[At] if at.id and at.id != bot.self_id), None)
+
+
+async def _personal_binding(bot: Bot, parent_id: str, raw_id: str) -> dict | None:
+    canonical = await resolve_user_id(bot, raw_id)
+    return await asyncio.to_thread(bind_data.lookup, parent_id, canonical, raw_id, cross_group=True)
+
+
 @command.on(info)
 async def info_handle(session: Session, rest: Match[tuple[str, ...]]):
     bot = session.account
@@ -971,12 +990,11 @@ async def info_handle(session: Session, rest: Match[tuple[str, ...]]):
         await session.send("请在群聊或频道中使用 Steam 相关指令。")
         return
 
-    uni_arg = MessageChain(event_chain(event))
-    target_id = next((at.id for at in uni_arg[At] if at.id and at.id != bot.self_id), None)
+    target_id = _mentioned_user(event, bot)
     plain_arg = get_rest(rest)
 
     if target_id:
-        user_data = bind_data.get(parent_id, target_id)
+        user_data = await _personal_binding(bot, parent_id, target_id)
         if user_data is None:
             await session.send("目标成员尚未绑定 Steam ID。")
             return
@@ -989,7 +1007,7 @@ async def info_handle(session: Session, rest: Match[tuple[str, ...]]):
         steam_id = get_steam_id(plain_arg)
         steam_friend_code = str(int(steam_id) - STEAM_ID_OFFSET)
     else:
-        user_data = bind_data.get(parent_id, event_user_id(event))
+        user_data = await _personal_binding(bot, parent_id, event_user_id(event))
         if user_data is None:
             await session.send(
                 "你尚未绑定 Steam ID，请先使用：/steambind <Steam ID 或 好友代码>"
@@ -1074,7 +1092,10 @@ async def game_handle(session: Session, rest: Match[tuple[str, ...]]):
         await session.send("请在群聊或频道中使用 Steam 相关指令。")
         return
 
+    target_id = _mentioned_user(event, bot)
     query = get_rest(rest)
+    if target_id:
+        query = " ".join(re.sub(r"<at\b[^>]*?/?>", " ", query).split())
     if not query:
         await session.send("用法：/steamgame <游戏名 或 AppID>")
         return
@@ -1084,6 +1105,9 @@ async def game_handle(session: Session, rest: Match[tuple[str, ...]]):
         return
 
     bound_players = _bound_players(parent_id)
+    personal = await _personal_binding(bot, parent_id, target_id or event_user_id(event))
+    if personal and all(player["steam_id"] != personal["steam_id"] for player in bound_players):
+        bound_players.append(personal)
     if not bound_players:
         await session.send("当前群聊尚未有成员绑定 Steam ID。")
         return
@@ -1281,11 +1305,9 @@ async def set_nickname_handle(session: Session, rest: Match[tuple[str, ...]]):
         await session.send("用法：/steamnickname <昵称>")
         return
 
-    user_data = bind_data.get(parent_id, event_user_id(event))
-    if user_data is None:
+    raw_id = event_user_id(event)
+    canonical = await resolve_user_id(session.account, raw_id)
+    if not await asyncio.to_thread(bind_data.set_nickname, parent_id, canonical, raw_id, nickname):
         await session.send("尚未绑定账号，请先通过 /steambind 绑定 Steam ID 后再设置昵称。")
         return
-
-    user_data["nickname"] = nickname
-    bind_data.save()
     await session.send(f"Steam 播报昵称已设置为：{nickname}")

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, List, Dict, Optional, Tuple
 
 from otae_bot.config.paths import IMAGE_PATH
+from otae_bot.identity.transaction import current_merge
 from .models import PlayerSummariesResponse
 
 
@@ -160,6 +161,7 @@ def format_display_name(
 
 class BindData:
     def __init__(self, save_path: Path) -> None:
+        self._lock = threading.RLock()
         self.content: Dict[str, List[Dict[str, str]]] = {}
         self._save_path = save_path
 
@@ -173,7 +175,77 @@ class BindData:
             self.save()
 
     def save(self) -> None:
-        _atomic_write_json(self._save_path, self.content)
+        with self._lock:
+            _atomic_write_json(self._save_path, self.content)
+
+    def find_user(self, user_id: str) -> dict | None:
+        """Find a personal binding without bringing another group's nickname along."""
+        with self._lock:
+            for records in self.content.values():
+                for record in records:
+                    if record["user_id"] == user_id:
+                        return {"user_id": user_id, "steam_id": record["steam_id"], "nickname": None}
+        return None
+
+    def _replace(self, content: dict) -> None:
+        _atomic_write_json(self._save_path, content)
+        self.content = content
+
+    def merge_user(self, source_id: str, target_id: str) -> None:
+        if source_id == target_id:
+            return
+        transaction = current_merge.get()
+        if transaction is not None:
+            transaction.resources.enter_context(self._lock)
+        with self._lock:
+            if not self.find_user(source_id):
+                return
+            previous = self.content
+            merged = {}
+            for group_id, records in previous.items():
+                target_bound = any(row["user_id"] == target_id for row in records)
+                merged[group_id] = [
+                    dict(row, user_id=target_id) if row["user_id"] == source_id else row
+                    for row in records if not (target_bound and row["user_id"] == source_id)
+                ]
+            self._replace(merged)
+            if transaction is not None:
+                transaction.rollback.callback(self._replace, previous)
+
+    def lookup(self, group_id: str, canonical: str, raw: str, *, cross_group: bool = False) -> dict | None:
+        with self._lock:
+            local = self.get(group_id, canonical) or self.get(group_id, raw)
+            if local or not cross_group:
+                return local
+            return self.find_user(canonical) or self.find_user(raw)
+
+    def bind_user(self, group_id: str, canonical: str, raw: str, steam_id: str) -> bool:
+        with self._lock:
+            existing = self.lookup(group_id, canonical, raw)
+            if raw != canonical:
+                self.remove(group_id, raw)
+            self.add(group_id, {"user_id": canonical, "steam_id": steam_id,
+                                "nickname": existing.get("nickname") if existing else None})
+            self.save()
+            return existing is not None
+
+    def unbind_user(self, group_id: str, canonical: str, raw: str) -> list[dict]:
+        with self._lock:
+            removed = self.remove(group_id, canonical)
+            if raw != canonical:
+                removed.extend(self.remove(group_id, raw))
+            if removed:
+                self.save()
+            return removed
+
+    def set_nickname(self, group_id: str, canonical: str, raw: str, nickname: str) -> bool:
+        with self._lock:
+            local = self.lookup(group_id, canonical, raw)
+            if local is None:
+                return False
+            local["nickname"] = nickname
+            self.save()
+            return True
 
     def add(self, parent_id: str, content: Dict[str, str]) -> None:
         parent_id = str(parent_id)

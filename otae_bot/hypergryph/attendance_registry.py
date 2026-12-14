@@ -15,6 +15,7 @@ direction is enforced by ``tests/test_architecture.py``.
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -208,7 +209,7 @@ async def collect_outcomes(
             )
             continue
         try:
-            roles = tuple(capability.roles(user_id) or ())
+            roles = tuple(await asyncio.to_thread(capability.roles, user_id) or ())
         except ExitState:
             raise
         except Exception as exc:  # noqa: BLE001 - one game must not abort the other
