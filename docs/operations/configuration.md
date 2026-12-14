@@ -18,9 +18,28 @@
 | `basic:` | Entari：`network`（连接）、`prefix`、`superusers`、`log`、`ignore_self_message` | Entari；`superusers` 下所有平台的 ID 合并成一份管理员名单（`otae_bot.config.settings.Config.SUPERUSERS`） |
 | `otae:` | 核心设置：`llm`、`http_asset`、`http_cache`、`browser`、`render`、`media`、`accounts`、`help_cache_path` | `core_settings()`，模型 `otae_bot/config/core.py` |
 | `plugins: plugins.<目录名>:` | 各插件设置 | `plugin_settings("<目录名>", 模型)` |
-| `plugins: server:` | 进程内 OneBot 11 接入 | `otae_bot/boundary`，见 [连接](connections.md) |
+| `plugins: server:` | 进程内 OneBot 11 或 QQ 官方 WebSocket 接入 | `otae_bot/boundary`，见 [连接](connections.md) |
 
 插件设置是 `otae_bot.config.model.Settings` 的子类，写在插件目录里（如 `plugins/bilibilibot/config.py`），每项有默认值和一句说明。值转换不了、或引用的变量未设置（不带 `:-`）时，用默认值并记一条警告 `[config] <段>.<键> … using the default`，不打印值。
+
+## 账号能力
+
+在 `otae.accounts` 中为每个受限账号单独写一项。优先用 `平台:self_id` 精确匹配，其次匹配单独的 `self_id`。完整示例见[连接](connections.md)。
+
+| 字段 | 默认值 | 何时调整 |
+|---|---|---|
+| `id` | 必填 | 填登录账号标识，例如 `qq:<机器人用户ID>`。同一标识只保留第一项 |
+| `name` | 空字符串 | 填便于区分的账号备注，会用于关联摘要 |
+| `user_id_scope` | `platform` | 同一平台的账号共享用户 ID 时用默认值。每个应用独立分配 OpenID 时设为 `account`，按机器人 `self_id` 隔离关联和互动成员记录 |
+| `proactive` | `true` | QQ 官方机器人设为 `false`，只允许会话内被动回复 |
+| `links` | `allow` | 文本链接受限时用 `rewrite`，把未放行域名中的点换成「·」 |
+| `link_allowlist` | `[]` | 配合 `rewrite` 填允许保留的域名，如 `["example.com"]` 同时放行其子域名。绑定流程需要打开的授权链接应先确认可用 |
+| `files` | `true` | 账号无法发送附件时设为 `false`，AKEGF 导出也会提示不可用 |
+| `quote_reply` | `quote` | 默认引用菜单回复。接入端无法提供引用时用 `next`，由原会话的同一用户发送下一条消息 |
+
+首次使用前确定 `user_id_scope`。切换范围后，新消息会按新作用域查找关联和成员，旧记录仍在原作用域。旧版指令历史缺少作用域时，仅在同平台能确定唯一作用域的情况下并入本群互动样本。
+
+QQ 官方应用的 `QQBOT_APP_ID_n` 和 `QQBOT_SECRET_n` 由 `entari.yml` 引用。将每处 `n` 改成对应编号，例如 `QQBOT_APP_ID_1` 和 `QQBOT_SECRET_1`。管理员名单按平台收到的原始用户 ID 填写。关联个人账号后如需授予另一端管理权限，单独将该端用户 ID 加入 `basic.superusers`。
 
 ## 进程环境变量（例外）
 
