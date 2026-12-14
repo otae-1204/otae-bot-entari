@@ -155,7 +155,6 @@ class ValidateTests(unittest.TestCase):
                             "proactive": "false",
                             "links": "rewrite",
                             "link_allowlist": "example.com, qq.com",
-                            "forward": "image",
                             "files": "0",
                             "quote_reply": "next",
                         },
@@ -173,7 +172,6 @@ class ValidateTests(unittest.TestCase):
                 proactive=False,
                 links="rewrite",
                 link_allowlist=["example.com", "qq.com"],
-                forward="image",
                 files=False,
                 quote_reply="next",
             ),
@@ -185,15 +183,15 @@ class ValidateTests(unittest.TestCase):
 
         with patch("otae_bot.config.model.logger") as log:
             core = validate(CoreSettings, {"accounts": [
-                {"id": "qq:special", "links": "bad", "forward": "bad", "quote_reply": "bad"},
+                {"id": "qq:special", "links": "bad", "quote_reply": "bad"},
                 {"id": " "},
                 {"id": " qq:special ", "proactive": False},
             ]}, "otae")
         self.assertEqual(len(core.accounts), 1)
         profile = core.accounts[0]
-        self.assertEqual((profile.links, profile.forward, profile.quote_reply), ("allow", "native", "quote"))
+        self.assertEqual((profile.links, profile.quote_reply), ("allow", "quote"))
         self.assertTrue(profile.proactive)
-        self.assertEqual(log.warning.call_count, 5)
+        self.assertEqual(log.warning.call_count, 4)
 
 
 if __name__ == "__main__":

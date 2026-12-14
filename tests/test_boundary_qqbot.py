@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import unittest
+from contextlib import asynccontextmanager
 from dataclasses import asdict, make_dataclass
 from datetime import datetime
+from hashlib import md5, sha1
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -162,11 +164,102 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         (_, up_action, up_body), (_, msg_action, msg_body) = self.calls
         self.assertEqual(up_action, f"v2/groups/{GROUP_ID}/files")
         self.assertEqual(up_body["file_type"], 1)
+        self.assertEqual(up_body["file_name"], "image.png")
         self.assertEqual(up_body["file_data"], TINY_PNG)
         self.assertEqual(msg_action, f"v2/groups/{GROUP_ID}/messages")
         self.assertEqual(msg_body["msg_type"], 7)
         self.assertNotIn("content", msg_body)
-        self.assertEqual(msg_body["media"], {"file_info": "FILE_INFO_OK", "file_uuid": "uuid-1"})
+        self.assertEqual(msg_body["media"], {"file_info": "FILE_INFO_OK"})
+
+    async def test_binary_upload_at_five_mb_uses_inline_file_data(self):
+        data = base64.b64encode(b"x" * 5_000_000).decode()
+        await self.adapter._message_create(send_request(
+            f'<file src="data:application/octet-stream;base64,{data}"/>',
+        ))
+
+        (_, upload_path, upload), (_, _, message) = self.calls
+        self.assertEqual(upload_path, f"v2/groups/{GROUP_ID}/files")
+        self.assertEqual(upload, {
+            "file_type": 4,
+            "file_name": "file.bin",
+            "file_data": data,
+            "srv_send_msg": False,
+        })
+        self.assertEqual(message["media"], {"file_info": "FILE_INFO_OK"})
+
+    async def test_large_private_file_upload_uses_server_part_order_and_indices(self):
+        first_chunk = b"a" * 3_000_000
+        last_chunk = b"b" * 2_000_001
+        raw = first_chunk + last_chunk
+        puts = {}
+
+        @asynccontextmanager
+        async def put(url, *, data):
+            puts[url] = bytes(data)
+            yield SimpleNamespace(raise_for_status=lambda: None)
+
+        self.adapter.session = SimpleNamespace(put=put)
+        call_api = self.adapter.call_api
+
+        async def chunked_call(method, action, params):
+            if action.endswith("/upload_prepare"):
+                self.calls.append((method, action, params))
+                return {
+                    "upload_id": "upload-1",
+                    "block_size": "3000000",
+                    "parts": [
+                        {"index": "2", "presigned_url": "https://cos.example.test/second"},
+                        {"index": "1", "presigned_url": "https://cos.example.test/first"},
+                    ],
+                    "upload_config": {"concurrency": "2"},
+                }
+            if action.endswith("/upload_part_finish"):
+                self.calls.append((method, action, params))
+                return {}
+            return await call_api(method, action, params)
+
+        self.adapter.call_api = chunked_call
+        data = base64.b64encode(raw).decode()
+        results = await self.adapter._message_create(send_request(
+            f'<file src="data:application/octet-stream;base64,{data}" title="archive.bin"/>',
+            channel_id=f"private:{USER_ID}",
+        ))
+
+        self.assertEqual(len(results), 1)
+        endpoint = f"v2/users/{USER_ID}"
+        self.assertEqual([path for _, path, _ in self.calls], [
+            f"{endpoint}/upload_prepare",
+            f"{endpoint}/upload_part_finish",
+            f"{endpoint}/upload_part_finish",
+            f"{endpoint}/files",
+            f"{endpoint}/messages",
+        ])
+        self.assertEqual(self.calls[0][2], {
+            "file_type": 4,
+            "file_name": "archive.bin",
+            "file_size": "5000001",
+            "md5": md5(raw).hexdigest(),
+            "sha1": sha1(raw).hexdigest(),
+            "md5_10m": md5(raw).hexdigest(),
+        })
+        self.assertEqual(puts, {
+            "https://cos.example.test/first": first_chunk,
+            "https://cos.example.test/second": last_chunk,
+        })
+        finished = {params["part_index"]: params for _, _, params in self.calls[1:3]}
+        self.assertEqual(finished, {
+            1: {"upload_id": "upload-1", "part_index": 1, "block_size": "3000000",
+                "md5": md5(first_chunk).hexdigest()},
+            2: {"upload_id": "upload-1", "part_index": 2, "block_size": "2000001",
+                "md5": md5(last_chunk).hexdigest()},
+        })
+        self.assertEqual(self.calls[3][2], {
+            "upload_id": "upload-1",
+            "file_type": 4,
+            "file_name": "archive.bin",
+            "srv_send_msg": False,
+        })
+        self.assertEqual(self.calls[4][2]["media"], {"file_info": "FILE_INFO_OK"})
 
     async def test_private_json_file_uses_qq_file_attachment(self):
         channel = f"private:{USER_ID}"

@@ -206,7 +206,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             {
                 "otae": {
                     "accounts": [
-                        {"id": "1", "links": "rewrite", "forward": "image"},
+                        {"id": "1", "links": "rewrite"},
                         {"id": "qq:1", "proactive": False, "files": False},
                     ]
                 }
@@ -217,7 +217,6 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(runtime.account_profile(official).links, "allow")
             self.assertTrue(runtime.account_profile(llbot).proactive)
             self.assertEqual(runtime.account_profile(llbot).links, "rewrite")
-            self.assertEqual(runtime.account_profile(llbot).forward, "image")
 
     async def test_refresh_guilds_caches_unsupported_guild_list(self):
         from satori.exception import NotFoundException

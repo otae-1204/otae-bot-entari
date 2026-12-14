@@ -111,10 +111,6 @@ class AccountProfile(Settings):
         default_factory=list,
         description="links 为 rewrite 时原样放行的域名后缀（如 example.com 同时放行子域名）",
     )
-    forward: Literal["native", "image"] = field(
-        default="native",
-        description="合并转发处理：native = 正常发合并转发；image = 多页图拼成一张长图发送，避免逐条占回复额度",
-    )
     files: bool = field(
         default=True,
         description="是否允许发送文件附件；false = 不发文件，改为文字说明",

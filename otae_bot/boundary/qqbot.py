@@ -38,6 +38,7 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from hashlib import md5, sha1
+from mimetypes import guess_extension
 from time import monotonic
 from typing import Any
 
@@ -48,7 +49,6 @@ from satori.adapters.qq.audit_store import audit_result
 from satori.adapters.qq.events import event_handlers
 from satori.adapters.qq.exception import AuditException
 from satori.adapters.qq.message import (
-    MAX_FILESIZE_ONCE,
     QQGroupMessageEncoder,
     QQGuildMessageEncoder,
     decode_segments,
@@ -90,6 +90,9 @@ _GROUP_C2C_MESSAGE_EVENTS = frozenset({
     "C2C_MESSAGE_CREATE",
 })
 _MEDIA_FILE_TYPES = {"img": 1, "image": 1, "video": 2, "audio": 3, "file": 4}
+_MEDIA_FILENAMES = {1: "image.png", 2: "video.mp4", 3: "audio.silk", 4: "file.bin"}
+_MAX_INLINE_FILE_BYTES = 5_000_000
+_MD5_10M_BYTES = 10_002_432
 
 
 def default_qq_intents() -> Intents:
@@ -192,58 +195,83 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
         filename = attrs.get("name") or attrs.get("title")
         file_type = _MEDIA_FILE_TYPES[type_]
         request = {"file_type": file_type, "srv_send_msg": False}
-        if filename:
-            request["file_name"] = filename
         if src.startswith("data:"):
             header, _, encoded = src.partition(",")
             if not header.endswith(";base64") or not encoded:
                 raise ActionFailed(f"Invalid QQ media data for {type_} in {self.channel_id}")
+            if not filename:
+                filename = _MEDIA_FILENAMES[file_type]
+                extension = guess_extension(header[5:].partition(";")[0])
+                if extension:
+                    filename = filename.partition(".")[0] + extension
             raw = base64.b64decode(encoded)
-            if len(raw) > MAX_FILESIZE_ONCE:
+            if len(raw) > _MAX_INLINE_FILE_BYTES:
                 result = await self._send_file_chunked(raw, file_type, filename)
             else:
-                request["file_data"] = encoded
+                request.update(file_name=filename, file_data=encoded)
                 result = await self.net.call_api("post", f"{self._endpoint}/files", request)
         else:
+            if filename:
+                request["file_name"] = filename
             request["url"] = src
             result = await self.net.call_api("post", f"{self._endpoint}/files", request)
-        if not isinstance(result, dict) or not result.get("file_info"):
+        file_info = result.get("file_info") if isinstance(result, dict) else None
+        if not isinstance(file_info, str) or not file_info:
             raise ActionFailed(f"QQ media upload failed for {type_} in {self.channel_id}")
         return result
 
-    async def _send_file_chunked(self, raw: bytes, file_type: int, filename: str | None = None) -> dict:
+    async def _send_file_chunked(self, raw: bytes, file_type: int, filename: str) -> dict:
         prepared = await self.net.call_api("post", f"{self._endpoint}/upload_prepare", {
             "file_type": file_type,
-            "file_name": filename or "file",
-            "file_size": len(raw),
+            "file_name": filename,
+            "file_size": str(len(raw)),
             "md5": md5(raw).hexdigest(),
             "sha1": sha1(raw).hexdigest(),
-            "md5_10m": md5(raw[:MAX_FILESIZE_ONCE]).hexdigest(),
+            "md5_10m": md5(memoryview(raw)[:_MD5_10M_BYTES]).hexdigest(),
         })
-        upload_id = prepared["upload_id"]
-        block_size = int(prepared["block_size"])
-        concurrency = max(1, int(prepared["upload_config"]["concurrency"]))
+        try:
+            upload_id = prepared["upload_id"]
+            block_size = int(prepared["block_size"])
+            concurrency = max(1, int((prepared.get("upload_config") or {}).get("concurrency", 1)))
+            parts = sorted(prepared["parts"], key=lambda part: int(part["index"]))
 
-        async def upload_part(part, chunk):
-            async with self.net.session.put(part["presigned_url"], data=chunk) as response:
+            # QQ plans can start at 0 or 1. The acknowledgement uses the server's index.
+            first_index = int(parts[0]["index"]) if parts else 0
+            chunks: list[tuple[int, str, memoryview]] = []
+            offset = 0
+            raw_view = memoryview(raw)
+            for expected_index, part in enumerate(parts, start=first_index):
+                index = int(part["index"])
+                size = int(part.get("block_size") or block_size)
+                url = part["presigned_url"]
+                chunk = raw_view[offset:offset + size]
+                if index != expected_index or size <= 0 or not chunk:
+                    raise ValueError
+                chunks.append((index, url, chunk))
+                offset += len(chunk)
+            if first_index not in (0, 1) or (parts and offset != len(raw)):
+                raise ValueError
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ActionFailed(f"Invalid QQ upload plan for {self.channel_id}") from exc
+
+        async def upload_part(index: int, url: str, chunk: memoryview) -> None:
+            async with self.net.session.put(url, data=chunk) as response:
                 response.raise_for_status()
             await self.net.call_api("post", f"{self._endpoint}/upload_part_finish", {
                 "upload_id": upload_id,
-                "part_index": part["index"],
-                "block_size": len(chunk),
+                "part_index": index,
+                "block_size": str(len(chunk)),
                 "md5": md5(chunk).hexdigest(),
             })
 
-        offset = 0
-        parts = prepared["parts"]
-        for start in range(0, len(parts), concurrency):
-            batch = []
-            for part in parts[start:start + concurrency]:
-                size = int(part.get("block_size") or block_size)
-                batch.append(upload_part(part, memoryview(raw)[offset:offset + size]))
-                offset += size
-            await asyncio.gather(*batch)
-        return await self.net.call_api("post", f"{self._endpoint}/files", {"upload_id": upload_id})
+        for start in range(0, len(chunks), concurrency):
+            await asyncio.gather(*(upload_part(*part) for part in chunks[start:start + concurrency]))
+        return await self.net.call_api("post", f"{self._endpoint}/files", {
+            "upload_id": upload_id,
+            "file_type": file_type,
+            "file_name": filename,
+            "srv_send_msg": False,
+        })
 
     async def visit(self, element: RawElement):
         if self._allow_markdown:
@@ -324,7 +352,7 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
         if self.attachment:
             if not self.content:
                 data["content"] = None
-            data["media"] = self.attachment
+            data["media"] = {"file_info": self.attachment["file_info"]}
             data["msg_type"] = 7
         elif self.use_markdown:
             data["msg_type"] = 2

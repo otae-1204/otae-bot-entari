@@ -94,7 +94,7 @@ otae:
   help_cache_path: "data/cache/help-cards"   # 运行时帮助卡片缓存目录（相对仓库根）
   # 按账号声明的能力配置清单（未列出的账号默认具备全部能力；代码按能力查表，不按平台名分支）
   # 每项支持：id（"平台:账号ID" 或 "账号ID"）、name（日志备注）、proactive（是否允许主动推送）、
-  # links（allow / rewrite）、link_allowlist（rewrite 放行域名后缀）、forward（native / image）、
+  # links（allow / rewrite）、link_allowlist（rewrite 放行域名后缀）、
   # files（是否允许发文件）、quote_reply（quote / next）
   accounts: []
   # 示例（QQ 官方机器人）：
@@ -104,7 +104,6 @@ otae:
   #     proactive: false
   #     links: allow
   #     link_allowlist: []
-  #     forward: image
   #     files: true
   #     quote_reply: quote
 plugins:
