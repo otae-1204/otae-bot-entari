@@ -20,22 +20,34 @@ from typing import Any
 
 SERVER_PLUGIN = "entari_plugin_server"
 ONEBOT11_ADAPTER = "otae_bot.boundary.onebot11:OneBotBoundaryAdapter"
+QQBOT_ADAPTER = "otae_bot.boundary.qqbot:QQBotBoundaryAdapter"
+
+
+def _is_onebot_adapter(path: str) -> bool:
+    return path == ONEBOT11_ADAPTER or "onebot" in path.lower()
 
 
 def server_plugin_config(declared: Mapping[str, Any], runtime_dir: Path = Path(".runtime")) -> dict:
     """entari-plugin-server config for the ``plugins: server:`` section of entari.yml.
 
-    ``declared`` lists the OneBot 11 endpoints as ``adapters`` entries (``endpoint``,
-    ``access_token``); entries without ``$path`` get the boundary adapter. Whatever
-    the file says, the server runs in direct-adapter mode on loopback with a token
-    fresh per process, and on POSIX on a unix socket instead of a TCP port.
+    ``declared`` lists in-process adapters (OneBot 11 endpoints with ``endpoint`` /
+    ``access_token``, or QQ official bots with ``$path`` = :data:`QQBOT_ADAPTER`,
+    ``app_id``, ``secret``). Entries without ``$path`` default to :data:`QQBOT_ADAPTER`
+    when ``app_id`` is present without ``endpoint``, and otherwise :data:`ONEBOT11_ADAPTER`.
+    Whatever the file says, the server runs in direct-adapter mode on loopback with a
+    token fresh per process, and on POSIX on a unix socket instead of a TCP port.
     """
     config: dict = copy.deepcopy(dict(declared))
     adapters = []
     for entry in config.get("adapters") or []:
         adapter = dict(entry)
-        adapter.setdefault("$path", ONEBOT11_ADAPTER)
-        adapter["access_token"] = str(adapter.get("access_token") or "") or None
+        if "$path" not in adapter:
+            if "app_id" in adapter and "endpoint" not in adapter:
+                adapter["$path"] = QQBOT_ADAPTER
+            else:
+                adapter["$path"] = ONEBOT11_ADAPTER
+        if _is_onebot_adapter(str(adapter["$path"])):
+            adapter["access_token"] = str(adapter.get("access_token") or "") or None
         adapters.append(adapter)
     options = dict(config.get("options") or {})
     options["access_log"] = False

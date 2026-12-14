@@ -1,7 +1,8 @@
 arclet-entari[full]==0.19.4
-# ONEBOT_CLIENTS: OneBot 11 served in-process as Satori (otae_bot/boundary)
+# ONEBOT_CLIENTS / QQ official bot served in-process as Satori (otae_bot/boundary)
 entari-plugin-server==0.8.2
 satori-python-adapter-onebot11==0.6.0
+satori-python-adapter-qq==0.6.4
 httpx>=0.24.0
 aiohttp>=3.8.0
 mcstatus
