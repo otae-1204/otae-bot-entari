@@ -237,6 +237,29 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, 1)
         self.assertEqual(runtime.known_guilds(bot), frozenset())
 
+    async def test_old_guild_unsupported_response_cannot_poison_reconnected_account(self):
+        from satori.exception import NotFoundException
+
+        started, finish = asyncio.Event(), asyncio.Event()
+        old = account("1")
+
+        async def unsupported():
+            started.set()
+            await finish.wait()
+            raise NotFoundException("unsupported")
+            yield  # pragma: no cover
+
+        old.protocol.guild_list = unsupported
+        runtime.set_account(old)
+        old_refresh = asyncio.create_task(runtime.refresh_guilds(old))
+        await started.wait()
+        new = account("1", ["200"])
+        runtime.set_account(new)
+        finish.set()
+        await old_refresh
+        await runtime.refresh_guilds(new)
+        self.assertEqual(runtime.known_guilds(new), frozenset({"200"}))
+
     async def test_switched_off_group_is_not_reported_as_no_proactive(self):
         bot = account("9")
         self.store.set_enabled(GroupScope("qq", "9", "100"), "hyw", False)

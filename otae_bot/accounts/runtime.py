@@ -15,6 +15,7 @@ from time import monotonic
 from typing import Any
 
 from arclet.entari import Account
+from arclet.letoderea import ExitState
 from loguru import logger
 from satori.exception import NotFoundException
 
@@ -81,7 +82,10 @@ def accepts_proactive(account: Any) -> bool:
 def set_account(account: Account) -> None:
     key = account_key(account)
     # Re-inserting moves it last: the latest login is the default account.
-    _accounts.pop(key, None)
+    if _accounts.pop(key, None) is not account:
+        _guild_list_unsupported.discard(key)
+        _guilds_at.pop(key, None)
+        _guild_locks.pop(key, None)
     _accounts[key] = account
 
 
@@ -157,6 +161,8 @@ async def _refresh_guilds(account: Any, max_age: float) -> None:
     requested = monotonic()
     lock = _guild_locks.setdefault(key, asyncio.Lock())
     async with lock:
+        if _accounts.get(key) is not account:
+            return
         # A listing that finished while this call waited for the lock is fresh enough.
         listed_at = _guilds_at.get(key)
         if listed_at is not None and (listed_at >= requested or requested - listed_at < max_age):
@@ -165,8 +171,10 @@ async def _refresh_guilds(account: Any, max_age: float) -> None:
             return
         try:
             guilds = await asyncio.wait_for(_list_guilds(account), GUILD_LIST_TIMEOUT_SECONDS)
+        except (ExitState, asyncio.CancelledError):
+            raise
         except (NotFoundException, NotImplementedError):
-            if key in _accounts:
+            if _accounts.get(key) is account:
                 _guild_list_unsupported.add(key)
                 _guilds_at[key] = monotonic()
                 _guilds.setdefault(key, frozenset())
@@ -175,8 +183,8 @@ async def _refresh_guilds(account: Any, max_age: float) -> None:
         except Exception as exc:  # noqa: BLE001 - Keep the previous listing; retry after max_age.
             logger.warning(f"[runtime] guild.list failed for account {name}: {type(exc).__name__}: {exc}")
             guilds = None
-        if key not in _accounts:
-            return  # Went offline meanwhile.
+        if _accounts.get(key) is not account:
+            return  # The listing belongs to a disconnected or replaced account.
         _guilds_at[key] = monotonic()
         if guilds is not None:
             _guilds[key] = guilds

@@ -7,7 +7,9 @@ live under ``plugins: plugins.<目录名>:`` and are declared next to each plugi
 
 from __future__ import annotations
 
-from .model import Settings, field
+from typing import Literal
+
+from .model import Settings, _warn, field
 
 
 class LlmSettings(Settings):
@@ -101,7 +103,7 @@ class AccountProfile(Settings):
         default=True,
         description="是否允许主动推送（定时、后台任务）；false = 不发主动消息，指令内回复不受影响",
     )
-    links: str = field(
+    links: Literal["allow", "rewrite"] = field(
         default="allow",
         description="文本里的网址处理：allow = 原样发送；rewrite = 改写非白名单域名（. 换 ·）避免被拦截",
     )
@@ -109,7 +111,7 @@ class AccountProfile(Settings):
         default_factory=list,
         description="links 为 rewrite 时原样放行的域名后缀（如 example.com 同时放行子域名）",
     )
-    forward: str = field(
+    forward: Literal["native", "image"] = field(
         default="native",
         description="合并转发处理：native = 正常发合并转发；image = 多页图拼成一张长图发送，避免逐条占回复额度",
     )
@@ -117,7 +119,7 @@ class AccountProfile(Settings):
         default=True,
         description="是否允许发送文件附件；false = 不发文件，改为文字说明",
     )
-    quote_reply: str = field(
+    quote_reply: Literal["quote", "next"] = field(
         default="quote",
         description="引用回复选择模式：quote = 等用户引用机器人消息回复；next = 改为等同一用户的下一条消息",
     )
@@ -137,3 +139,16 @@ class CoreSettings(Settings):
         description="按账号声明的能力配置清单（未列出的账号默认具备全部能力）",
     )
     help_cache_path: str = field(default="data/cache/help-cards", description="运行时帮助卡片缓存目录（相对仓库根）")
+
+    def __post_init__(self) -> None:
+        seen = set()
+        accounts = []
+        for index, profile in enumerate(self.accounts):
+            account_id = profile.id.strip()
+            if not account_id or account_id in seen:
+                reason = "is empty" if not account_id else "is a duplicate"
+                _warn(f"otae.accounts[{index}]", "id", f"{reason} and the entry is ignored")
+                continue
+            seen.add(account_id)
+            accounts.append(profile)
+        self.accounts = accounts

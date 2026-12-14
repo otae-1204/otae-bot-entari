@@ -180,6 +180,21 @@ class ValidateTests(unittest.TestCase):
         )
         log.warning.assert_called_once()
 
+    def test_account_profiles_skip_blank_and_duplicate_ids_and_validate_modes(self):
+        from otae_bot.config.core import CoreSettings
+
+        with patch("otae_bot.config.model.logger") as log:
+            core = validate(CoreSettings, {"accounts": [
+                {"id": "qq:special", "links": "bad", "forward": "bad", "quote_reply": "bad"},
+                {"id": " "},
+                {"id": " qq:special ", "proactive": False},
+            ]}, "otae")
+        self.assertEqual(len(core.accounts), 1)
+        profile = core.accounts[0]
+        self.assertEqual((profile.links, profile.forward, profile.quote_reply), ("allow", "native", "quote"))
+        self.assertTrue(profile.proactive)
+        self.assertEqual(log.warning.call_count, 5)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import unittest
-from dataclasses import make_dataclass
+from dataclasses import asdict, make_dataclass
 from datetime import datetime
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from arclet.entari.config import BasicConfModel, config_model_validate
-from satori import Api, At, Author, EventType, Quote, Text
+from satori import Api, At, Author, Channel, ChannelType, Event, EventType, File, Guild, Image, Member, Quote, Text, User
 from satori.adapters.qq.events import event_handlers
-from satori.adapters.qq.message import IDX_MAPPING, MESSAGE_MAPPING
 from satori.adapters.qq.utils import Opcode, Payload
-from satori.exception import ActionFailed
+from satori.exception import ActionFailed, NotFoundException
+from satori.model import MessageObject
 from satori.parser import parse
 from satori.server.model import Request
 
@@ -70,6 +72,23 @@ def send_request(content: str, *, channel_id: str = GROUP_ID, referrer: dict | N
     if referrer is not None:
         params["referrer"] = referrer
     return Request(None, Api.MESSAGE_CREATE.value, params, platform="qq", self_id=BOT_ID)  # type: ignore[arg-type]
+
+
+def group_event(adapter, msg_id, *elements):
+    user = User(USER_ID)
+    channel = Channel(GROUP_ID, ChannelType.TEXT)
+    guild = Guild(GROUP_ID)
+    member = Member(user=user)
+    timestamp = datetime.now()
+    referrer = {"msg_id": msg_id}
+    message = MessageObject.from_elements(msg_id, list(elements), channel, guild, member, user, timestamp, referrer=referrer)
+    return Event(EventType.MESSAGE_CREATED, timestamp, adapter._qq_login, channel=channel, guild=guild,
+                 member=member, user=user, message=message, referrer=referrer)
+
+
+def record_token(adapter, msg_id):
+    event = group_event(adapter, msg_id, Text("Message"))
+    adapter.record_inbound_event(event, Payload(op=0, t="GROUP_MESSAGE_CREATE", d={"id": msg_id}))
 
 
 class ConfigWiringTests(unittest.TestCase):
@@ -130,8 +149,10 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
             return {"id": "ROBOT1.0_x"}
 
         self.adapter.call_api = fail_upload  # type: ignore[method-assign]
-        with self.assertRaises(ActionFailed):
-            await self.adapter._message_create(send_request(f'<img src="data:image/png;base64,{TINY_PNG}"/>'))
+        with patch("satori.adapters.qq.message.logger") as logs:
+            with self.assertRaisesRegex(ActionFailed, "upload failed"):
+                await self.adapter._message_create(send_request(f'<img src="data:image/png;base64,{TINY_PNG}"/>'))
+        logs.error.assert_not_called()
 
     async def test_image_only_send_uploads_base64_and_omits_blank_content(self):
         results = await self.adapter._message_create(
@@ -186,6 +207,60 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         # max_replies_per_message=2: first 2 use m_old (seq 1, 2), 3rd rotates to m_new (seq 1).
         self.assertEqual(sent_meta, [("m_old", 1), ("m_old", 2), ("m_new", 1)])
 
+    async def test_concurrent_sends_reserve_different_sequences(self):
+        record_token(self.adapter, "group-source")
+        requests = [send_request("hello", referrer={"msg_id": "group-source"}) for _ in range(2)]
+        send = self.adapter.call_api
+
+        async def concurrent_call(*args):
+            await asyncio.sleep(0)
+            return await send(*args)
+
+        self.adapter.call_api = concurrent_call
+        await asyncio.gather(*(self.adapter._message_create(request) for request in requests))
+        self.assertEqual([body["msg_seq"] for _, _, body in self.calls], [1, 2])
+
+    async def test_expired_referrer_is_not_recreated_even_if_event_is_replayed(self):
+        with patch("otae_bot.boundary.qqbot.monotonic", return_value=0):
+            record_token(self.adapter, "old")
+        with patch("otae_bot.boundary.qqbot.monotonic", return_value=3570):
+            record_token(self.adapter, "new")
+            record_token(self.adapter, "old")
+            await self.adapter._message_create(send_request("reply", referrer={"msg_id": "old"}))
+        self.assertEqual(self.calls[-1][2]["msg_id"], "new")
+
+    async def test_group_referrer_does_not_supply_private_message_or_upload_credentials(self):
+        record_token(self.adapter, "group-source")
+        await self.adapter._message_create(send_request(
+            f'<img src="data:image/png;base64,{TINY_PNG}"/>',
+            channel_id=f"private:{USER_ID}",
+            referrer={"msg_id": "group-source"},
+        ))
+        self.assertEqual([action for _, action, _ in self.calls], [
+            f"v2/users/{USER_ID}/files", f"v2/users/{USER_ID}/messages",
+        ])
+        self.assertNotIn("msg_id", self.calls[-1][2])
+
+    async def test_missing_id_propagates_and_does_not_charge_quota(self):
+        record_token(self.adapter, "old")
+        record_token(self.adapter, "new")
+        self.adapter.config.max_replies_per_message = 1
+        send = self.adapter.call_api
+        self.adapter.call_api = AsyncMock(return_value={})
+        request = send_request("hello", referrer={"msg_id": "old"})
+        with self.assertRaisesRegex(ActionFailed, "no message id"):
+            await self.adapter._message_create(request)
+        self.adapter.call_api = send
+        await self.adapter._message_create(request)
+        self.assertEqual((self.calls[-1][2]["msg_id"], self.calls[-1][2]["msg_seq"]), ("old", 2))
+
+    async def test_unknown_explicit_quote_is_not_replaced_by_passive_message(self):
+        event = group_event(self.adapter, "source", Text("source"))
+        payload = Payload(op=0, d={"id": "source", "message_scene": {"ext": ["msg_idx=REFIDX_source"]}})
+        self.adapter.record_inbound_event(event, payload)
+        await self.adapter._message_create(send_request('<quote id="unknown"/>hello', referrer={"msg_id": "source"}))
+        self.assertEqual(self.calls[-1][2]["message_reference"], {"message_id": "unknown"})
+
 
 class QuoteUnificationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -199,8 +274,7 @@ class QuoteUnificationTests(unittest.IsolatedAsyncioTestCase):
         )
         sent_id = sent[0].id
         ref_idx = sent[0].referrer["ref_idx"]
-        self.assertEqual(IDX_MAPPING[sent_id], ref_idx)
-        self.assertEqual(MESSAGE_MAPPING[ref_idx].id, sent_id)
+        self.assertEqual(self.adapter.resolve_quote_index(GROUP_ID, sent_id), ref_idx)
 
         # Real QQ group quote payload: message_type=0, no msg_elements, ref_msg_idx in message_scene.ext, leading space.
         payload = Payload(
@@ -235,6 +309,7 @@ class QuoteUnificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(elements[0].attrs["id"], sent_id)
         self.assertEqual(elements[0].children[0].type, "author")
         self.assertEqual(elements[0].children[0].attrs["id"], BOT_ID)
+        self.assertEqual(elements[0].children[1].attrs["text"], "候选列表：请回复 1 或 2")
         # Leading spaces after @bot are trimmed cleanly.
         self.assertEqual(elements[1].type, "at")
         self.assertEqual(elements[2].type, "text")
@@ -252,6 +327,77 @@ class QuoteUnificationTests(unittest.IsolatedAsyncioTestCase):
         )
         _, _, body = self.calls[-1]
         self.assertEqual(body["message_reference"], {"message_id": ref_idx})
+
+    async def test_inline_quote_preserves_typed_media_and_message_metadata(self):
+        sent = (await self.adapter._message_create(send_request("previous answer")))[0]
+        ref_idx = sent.referrer["ref_idx"]
+        image = Image("https://example.test/image.png")
+        file = File("https://example.test/document.json")
+        event = group_event(self.adapter, "quoting", Quote(ref_idx), Text(" 2"), image, file)
+        original = event.message
+        metadata = (original.channel, original.guild, original.member, original.user, original.created_at, original.referrer)
+        self.adapter.normalize_inbound_message(event, Payload(op=0))
+        self.assertIs(event.message, original)
+        self.assertEqual(
+            (original.channel, original.guild, original.member, original.user, original.created_at, original.referrer),
+            metadata,
+        )
+        quote, text, second, third = original.message
+        self.assertEqual(quote.id, sent.id)
+        author, body = quote.children
+        self.assertIsInstance(author, Author)
+        self.assertEqual((author.id, author.name, body.text), (BOT_ID, "otae", "previous answer"))
+        self.assertEqual(text.text, "2")
+        self.assertIs(second, image)
+        self.assertIs(third, file)
+
+    async def test_reference_cache_and_message_get_are_scoped_to_the_channel(self):
+        sent = (await self.adapter._message_create(send_request("group message")))[0]
+        ref_idx = sent.referrer["ref_idx"]
+        other_channel = f"private:{USER_ID}"
+        event = group_event(self.adapter, "quoting", Quote(ref_idx), Text(" 1"))
+        event.channel = Channel(other_channel, ChannelType.DIRECT)
+        self.adapter.normalize_inbound_message(event, Payload(op=0))
+        quote = event.message.message[0]
+        self.assertEqual((quote.id, quote.children), (ref_idx, []))
+        self.assertEqual(self.adapter.resolve_quote_index(other_channel, sent.id), sent.id)
+        for channel in (GROUP_ID, other_channel):
+            request = Request(None, Api.MESSAGE_GET.value, {"channel_id": channel, "message_id": sent.id},
+                              platform="qq", self_id=BOT_ID)
+            if channel == GROUP_ID:
+                self.assertEqual((await self.adapter._message_get(request)).id, sent.id)
+            else:
+                with self.assertRaises(NotFoundException):
+                    await self.adapter._message_get(request)
+
+    async def test_event_normalization_failure_does_not_stop_gateway_loop(self):
+        def incoming(msg_id):
+            return Payload(op=0, t="GROUP_MESSAGE_CREATE", d={
+                "id": msg_id,
+                "group_openid": GROUP_ID,
+                "content": " 1",
+                "author": {"member_openid": USER_ID},
+                "timestamp": "2026-12-13T23:57:49+08:00",
+                "message_scene": {"ext": []},
+            })
+
+        async def receive(_):
+            connection = SimpleNamespace()
+            for msg_id in ("bad", "good"):
+                yield connection, asdict(incoming(msg_id))
+
+        self.adapter.message_receive = receive
+        normalize = self.adapter.normalize_inbound_message
+
+        def fail_one(event, payload):
+            if event.message.id == "bad":
+                raise ValueError("invalid payload")
+            normalize(event, payload)
+
+        with patch.object(self.adapter, "normalize_inbound_message", side_effect=fail_one):
+            await self.adapter.message_handle((0, 1))
+        posted = self.adapter.server.events
+        self.assertEqual([event.message.id for event in posted if event.message], ["good"])
 
     async def test_c2c_private_send_and_quote_unification(self):
         channel_id = f"private:{USER_ID}"

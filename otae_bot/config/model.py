@@ -88,6 +88,10 @@ def _scalar(value: Any, tp: Any) -> Any:
 
 def _coerce(value: Any, tp: Any, *, where: str = "") -> Any:
     origin = typing.get_origin(tp)
+    if origin is typing.Literal:
+        if value not in typing.get_args(tp):
+            raise _Invalid
+        return value
     if origin in (typing.Union, types.UnionType):
         args = [arg for arg in typing.get_args(tp) if arg is not type(None)]
         if value is None:

@@ -32,23 +32,26 @@ what breaks against QQ's v2 group / C2C API in ``otae-bot``:
 
 from __future__ import annotations
 
+import asyncio
+import base64
 from collections import OrderedDict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from hashlib import md5, sha1
 from time import monotonic
 from typing import Any
 
+from arclet.letoderea import ExitState
 from loguru import logger
 from satori import Api, At, Author, EventType, Quote, Text
 from satori.adapters.qq.audit_store import audit_result
 from satori.adapters.qq.events import event_handlers
 from satori.adapters.qq.exception import AuditException
-from satori.exception import ActionFailed
 from satori.adapters.qq.message import (
-    IDX_MAPPING,
-    MESSAGE_MAPPING,
+    MAX_FILESIZE_ONCE,
     QQGroupMessageEncoder,
     QQGuildMessageEncoder,
+    decode_segments,
     remove_empty,
 )
 from satori.adapters.qq.utils import Opcode, Payload, decode_user
@@ -59,9 +62,9 @@ from satori.adapters.qq.websocket import (
     QQBotWebsocketConfig,
 )
 from satori.element import Element
+from satori.exception import ActionFailed, NotFoundException
 from satori.model import Channel, ChannelType, Event, Login, LoginStatus, MessageObject, User
 from satori.parser import Element as RawElement
-from satori.parser import parse
 from satori.server.model import Request
 
 __all__ = [
@@ -79,12 +82,14 @@ _DEFAULT_REPLY_WINDOW_SECONDS = 3600
 _REPLY_WINDOW_MARGIN_SECONDS = 30
 _MAX_TOKENS_PER_CHANNEL = 24
 _MAX_TRACKED_CHANNELS = 1024
-_MAX_SENT_REF_CACHE = 2048
+_MAX_RETIRED_TOKENS = 8192
+_MAX_QUOTE_CACHE = 2048
 _GROUP_C2C_MESSAGE_EVENTS = frozenset({
     "GROUP_AT_MESSAGE_CREATE",
     "GROUP_MESSAGE_CREATE",
     "C2C_MESSAGE_CREATE",
 })
+_MEDIA_FILE_TYPES = {"img": 1, "image": 1, "video": 2, "audio": 3, "file": 4}
 
 
 def default_qq_intents() -> Intents:
@@ -118,18 +123,9 @@ class QQBotBoundaryConfig(QQBotWebsocketConfig):
 class _ReplyToken:
     msg_id: str
     received_at: float
-    msg_scene: dict[str, Any] = field(default_factory=dict)
-    direct: bool = False
     used: int = 0
+    pending: int = 0
     next_seq: int = 1
-
-
-@dataclass(frozen=True)
-class _SentRecord:
-    msg_id: str
-    author_id: str
-    author_name: str | None
-    content: str
 
 
 def _parse_scene_ext(raw: dict[str, Any]) -> dict[str, str]:
@@ -145,35 +141,6 @@ def _parse_scene_ext(raw: dict[str, Any]) -> dict[str, str]:
             key, _, value = item.partition("=")
             result[key] = value
     return result
-
-
-def _raw_to_element(node: RawElement) -> Element:
-    """Convert a parsed ``satori.parser.Element`` back into a typed Satori element."""
-    children = [_raw_to_element(child) for child in node.children]
-    if node.type == "text":
-        return Text(str(node.attrs.get("text", "")))
-    if node.type == "quote":
-        attrs = dict(node.attrs)
-        quote_id = str(attrs.pop("id", "") or "")
-        return Quote(quote_id, content=children, **{k: v for k, v in attrs.items() if v is not None})
-    if node.type == "at":
-        attrs = dict(node.attrs)
-        return At(
-            id=attrs.get("id"),
-            name=attrs.get("name"),
-            role=attrs.get("role"),
-            type=attrs.get("type"),
-        )
-    if node.type == "author":
-        attrs = dict(node.attrs)
-        return Author(
-            id=str(attrs.get("id", "") or ""),
-            name=attrs.get("name"),
-            avatar=attrs.get("avatar"),
-        )
-    from satori.element import Custom
-
-    return Custom(node.type, dict(node.attrs), children)
 
 
 def _strip_leading_text_whitespace(elements: list[Element], self_id: str) -> bool:
@@ -213,13 +180,70 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
         super().__init__(login, adapter, channel_id, referrer)
         self._adapter = adapter
         self._allow_markdown = bool(adapter.config.allow_markdown)
+        self._direct = channel_id.startswith("private:")
+        if self._direct:
+            self._endpoint = f"v2/users/{channel_id.removeprefix('private:')}"
+        else:
+            self._endpoint = f"v2/groups/{channel_id}"
 
     async def send_file(self, type_: str, attrs: dict) -> dict:
-        """Upload media and raise on failure instead of returning None and dropping it."""
-        result = await super().send_file(type_, attrs)
-        if not result:
+        """Upload without the upstream catch that logs the source and suppresses errors."""
+        src = attrs.get("url") or attrs["src"]
+        filename = attrs.get("name") or attrs.get("title")
+        file_type = _MEDIA_FILE_TYPES[type_]
+        request = {"file_type": file_type, "srv_send_msg": False}
+        if filename:
+            request["file_name"] = filename
+        if src.startswith("data:"):
+            header, _, encoded = src.partition(",")
+            if not header.endswith(";base64") or not encoded:
+                raise ActionFailed(f"Invalid QQ media data for {type_} in {self.channel_id}")
+            raw = base64.b64decode(encoded)
+            if len(raw) > MAX_FILESIZE_ONCE:
+                result = await self._send_file_chunked(raw, file_type, filename)
+            else:
+                request["file_data"] = encoded
+                result = await self.net.call_api("post", f"{self._endpoint}/files", request)
+        else:
+            request["url"] = src
+            result = await self.net.call_api("post", f"{self._endpoint}/files", request)
+        if not isinstance(result, dict) or not result.get("file_info"):
             raise ActionFailed(f"QQ media upload failed for {type_} in {self.channel_id}")
         return result
+
+    async def _send_file_chunked(self, raw: bytes, file_type: int, filename: str | None = None) -> dict:
+        prepared = await self.net.call_api("post", f"{self._endpoint}/upload_prepare", {
+            "file_type": file_type,
+            "file_name": filename or "file",
+            "file_size": len(raw),
+            "md5": md5(raw).hexdigest(),
+            "sha1": sha1(raw).hexdigest(),
+            "md5_10m": md5(raw[:MAX_FILESIZE_ONCE]).hexdigest(),
+        })
+        upload_id = prepared["upload_id"]
+        block_size = int(prepared["block_size"])
+        concurrency = max(1, int(prepared["upload_config"]["concurrency"]))
+
+        async def upload_part(part, chunk):
+            async with self.net.session.put(part["presigned_url"], data=chunk) as response:
+                response.raise_for_status()
+            await self.net.call_api("post", f"{self._endpoint}/upload_part_finish", {
+                "upload_id": upload_id,
+                "part_index": part["index"],
+                "block_size": len(chunk),
+                "md5": md5(chunk).hexdigest(),
+            })
+
+        offset = 0
+        parts = prepared["parts"]
+        for start in range(0, len(parts), concurrency):
+            batch = []
+            for part in parts[start:start + concurrency]:
+                size = int(part.get("block_size") or block_size)
+                batch.append(upload_part(part, memoryview(raw)[offset:offset + size]))
+                offset += size
+            await asyncio.gather(*batch)
+        return await self.net.call_api("post", f"{self._endpoint}/files", {"upload_id": upload_id})
 
     async def visit(self, element: RawElement):
         if self._allow_markdown:
@@ -282,35 +306,18 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
             return
 
         self.strip_buttons()
-        event_id = self.referrer.get("event_id") if self.referrer else None
-        token = self._adapter.pick_reply_token(self.channel_id, self.referrer)
-        if token is not None:
-            msg_id: str | None = token.msg_id
-            msg_seq: int = token.next_seq
-            msg_scene = token.msg_scene
-        else:
-            msg_id = self.referrer.get("msg_id") if self.referrer else None
-            raw_seq = self.referrer.get("msg_seq") if self.referrer else None
-            msg_seq = (raw_seq + 1) if isinstance(raw_seq, int) and raw_seq >= 0 else 1
-            msg_scene = self.referrer.get("msg_scene", {}) if self.referrer else {}
-
-        exts = msg_scene.get("ext", []) if isinstance(msg_scene, dict) else []
-        refidx = {k: v for k, _, v in (ext.partition("=") for ext in exts if isinstance(ext, str))}.get("msg_idx", "")
+        event_id = None
+        if self.referrer and bool(self.referrer.get("direct")) == self._direct:
+            event_id = self.referrer.get("event_id")
         if self.reference:
-            target_ref = (
-                self.reference
-                if self.reference.startswith("REFIDX")
-                else IDX_MAPPING.get(self.reference) or refidx or self.reference
-            )
-            message_reference = {"message_id": target_ref}
+            target = self._adapter.resolve_quote_index(self.channel_id, self.reference)
+            message_reference = {"message_id": target}
         else:
             message_reference = None
 
         data: dict[str, Any] = {
             "message_reference": message_reference,
             "event_id": event_id,
-            "msg_id": msg_id,
-            "msg_seq": msg_seq,
             "content": self.content,
             "msg_type": 0,
         }
@@ -337,32 +344,32 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
             data.pop("markdown", None)
             data.update(self.card_payload)
 
-        if self.channel_id.startswith("private:") or (self.referrer and self.referrer.get("direct", False)):
-            endpoint = f"v2/users/{self.channel_id.split(':', 1)[-1]}/messages"
-        else:
-            endpoint = f"v2/groups/{self.channel_id}/messages"
-
+        token, msg_seq = self._adapter.reserve_reply_token(self.channel_id, self._direct, self.referrer)
+        msg_id = token.msg_id if token is not None else None
+        data.update(msg_id=msg_id, msg_seq=msg_seq)
         try:
-            resp = await self.net.call_api("post", endpoint, remove_empty(data))
-        except AuditException as exc:
-            audit_res = await exc.get_audit_result()
-            if not audit_res or not audit_res.message_id:
-                self.reset()
-                raise ActionFailed(f"QQ message audit rejected in {self.channel_id}") from exc
-            resp = {"id": audit_res.message_id}
-        except Exception:
+            try:
+                resp = await self.net.call_api("post", f"{self._endpoint}/messages", remove_empty(data))
+            except AuditException as exc:
+                audit_res = await exc.get_audit_result()
+                if not audit_res or not audit_res.message_id:
+                    raise ActionFailed(f"QQ message audit rejected in {self.channel_id}") from exc
+                resp = {"id": audit_res.message_id}
+            sent_id = resp.get("id") if isinstance(resp, dict) else None
+            if not isinstance(sent_id, str) or not sent_id.strip():
+                raise ActionFailed(f"QQ message.create response has no message id for {self.channel_id}")
+            if token is not None:
+                token.used += 1
+        finally:
+            if token is not None:
+                token.pending -= 1
             self.reset()
-            raise
 
-        if token is not None:
-            token.used += 1
-            token.next_seq = msg_seq + 1
-
-        referrer = self.referrer.copy() if self.referrer else {}
-        referrer |= {
+        referrer = {
             "event_id": event_id,
             "msg_id": msg_id,
             "msg_seq": msg_seq,
+            "direct": self._direct,
         }
         ref_idx = None
         if isinstance(resp.get("ext_info"), dict):
@@ -370,7 +377,6 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
             if ref_idx:
                 referrer["ref_idx"] = ref_idx
 
-        sent_id = str(resp["id"])
         self._adapter.record_sent_message(
             sent_id=sent_id,
             ref_idx=ref_idx,
@@ -380,7 +386,6 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
             referrer=referrer,
         )
         self.results.append(MessageObject(sent_id, self._raw_content, referrer=referrer))
-        self.reset()
 
 
 class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
@@ -394,9 +399,13 @@ class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
         super().__init__(config)
         self._qq_login: Login | None = None
         self._guild_login: Login | None = None
-        self._reply_tokens: OrderedDict[str, deque[_ReplyToken]] = OrderedDict()
-        self._sent_by_ref_idx: OrderedDict[str, _SentRecord] = OrderedDict()
+        self._reply_tokens: OrderedDict[tuple[str, bool], deque[_ReplyToken]] = OrderedDict()
+        self._retired_tokens: OrderedDict[tuple[str, bool, str], None] = OrderedDict()
+        self._quotes: OrderedDict[tuple[str, str], MessageObject] = OrderedDict()
+        self._quote_indices: dict[tuple[str, str], str] = {}
+        self._guild_message_get = self.routes[Api.MESSAGE_GET.value]
         self.route(Api.MESSAGE_CREATE)(self._message_create)
+        self.route(Api.MESSAGE_GET)(self._message_get)
 
     def ensure(self, platform: str, self_id: str) -> bool:
         if platform == "qqguild" and not self.config.enable_guild_login:
@@ -479,95 +488,113 @@ class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
             event = None
             if handler:
                 try:
-                    event = await handler(login, guild_login, self, payload)
-                except Exception as exc:  # noqa: BLE001
-                    logger.exception(f"failed to handle event {event_type}: {exc!r}")
-                    event = None
+                    incoming = payload
+                    if event_type in _GROUP_C2C_MESSAGE_EVENTS and payload.data.get("message_type") == 103:
+                        # Decode the reply below using our conversation-scoped cache.
+                        # The upstream handler uses a process-wide quote cache.
+                        incoming = replace(payload, d={**payload.data, "message_type": 0})
+                    event = await handler(login, guild_login, self, incoming)
+                    if event and event_type in _GROUP_C2C_MESSAGE_EVENTS and event.type == EventType.MESSAGE_CREATED:
+                        self.normalize_inbound_message(event, payload)
+                        self.record_inbound_event(event, payload)
+                except (ExitState, asyncio.CancelledError):
+                    raise
+                except Exception as exc:
+                    logger.error("Failed to handle QQ event {}: {}", event_type, type(exc).__name__)
+                    continue
             if not event:
                 if not self.config.enable_guild_login:
                     continue
                 event = Event(EventType.INTERNAL, datetime.now(), guild_login or login)
             if event.login is guild_login and not self.config.enable_guild_login:
                 continue
-            if event_type in _GROUP_C2C_MESSAGE_EVENTS and event.type == EventType.MESSAGE_CREATED:
-                self.record_inbound_event(event, payload)
-                self.normalize_inbound_message(event, payload)
             event._type = event_type
             event._data = payload.data
             await self.server.post(event)
 
     def record_inbound_event(self, event: Event, payload: Payload) -> None:
-        """Record an inbound message's ``msg_id`` as a fresh passive reply token for its channel."""
-        raw = payload.data if isinstance(payload.data, dict) else {}
-        channel_id = str(getattr(event.channel, "id", "") or "")
-        msg_id = str(raw.get("id") or getattr(event.message, "id", "") or "")
-        if not channel_id or not msg_id:
+        """Record reply credentials from the gateway in their original conversation."""
+        raw = payload.data
+        channel = event.channel
+        if channel is None or event.message is None:
             return
+        msg_id = str(raw.get("id") or event.message.id or "")
+        if not msg_id:
+            return
+        key = (channel.id, channel.type == ChannelType.DIRECT)
         now = monotonic()
-        bucket = self._prune_channel_tokens(channel_id, now)
-        for existing in bucket:
-            if existing.msg_id == msg_id:
-                return
-        bucket.append(
-            _ReplyToken(
-                msg_id=msg_id,
-                received_at=now,
-                msg_scene=raw.get("message_scene") if isinstance(raw.get("message_scene"), dict) else {},
-                direct=payload.type == "C2C_MESSAGE_CREATE",
-            )
-        )
-        while len(bucket) > _MAX_TOKENS_PER_CHANNEL:
-            bucket.popleft()
+        bucket = self._prune_channel_tokens(key, now)
+        if (*key, msg_id) in self._retired_tokens or any(token.msg_id == msg_id for token in bucket):
+            return
+        bucket.append(_ReplyToken(msg_id=msg_id, received_at=now))
+        if len(bucket) > _MAX_TOKENS_PER_CHANNEL:
+            self._retire_token(key, bucket.popleft())
+        if ref_idx := _parse_scene_ext(raw).get("msg_idx"):
+            message = event.message
+            self._cache_quote(channel.id, ref_idx, replace(
+                message,
+                channel=message.channel or channel,
+                guild=message.guild or event.guild,
+                member=message.member or event.member,
+                user=message.user or event.user,
+                created_at=message.created_at or event.timestamp,
+                referrer=message.referrer or event.referrer,
+            ))
 
-    def _prune_channel_tokens(self, channel_id: str, now: float) -> deque[_ReplyToken]:
-        bucket = self._reply_tokens.get(channel_id)
+    def _retire_token(self, key: tuple[str, bool], token: _ReplyToken) -> None:
+        self._retired_tokens[(*key, token.msg_id)] = None
+        if len(self._retired_tokens) > _MAX_RETIRED_TOKENS:
+            self._retired_tokens.popitem(last=False)
+
+    def _prune_channel_tokens(self, key: tuple[str, bool], now: float) -> deque[_ReplyToken]:
+        bucket = self._reply_tokens.get(key)
         if bucket is None:
             bucket = deque()
-            self._reply_tokens[channel_id] = bucket
-            while len(self._reply_tokens) > _MAX_TRACKED_CHANNELS:
-                self._reply_tokens.popitem(last=False)
+            self._reply_tokens[key] = bucket
+            if len(self._reply_tokens) > _MAX_TRACKED_CHANNELS:
+                old_key, old_bucket = self._reply_tokens.popitem(last=False)
+                for token in old_bucket:
+                    self._retire_token(old_key, token)
         else:
-            self._reply_tokens.move_to_end(channel_id)
-        window = max(60, int(self.config.reply_window_seconds) - _REPLY_WINDOW_MARGIN_SECONDS)
-        while bucket and now - bucket[0].received_at > window:
-            bucket.popleft()
+            self._reply_tokens.move_to_end(key)
+        window = max(1, int(self.config.reply_window_seconds) - _REPLY_WINDOW_MARGIN_SECONDS)
+        while bucket and now - bucket[0].received_at >= window:
+            self._retire_token(key, bucket.popleft())
         return bucket
 
-    def pick_reply_token(self, channel_id: str, referrer: dict[str, Any] | None) -> _ReplyToken | None:
-        """Pick an active reply token for ``channel_id``, rotating to a newer one when quota is full."""
-        now = monotonic()
-        bucket = self._prune_channel_tokens(channel_id, now)
+    def reserve_reply_token(
+        self, channel_id: str, direct: bool, referrer: dict[str, Any] | None,
+    ) -> tuple[_ReplyToken | None, int]:
+        """Reserve the sequence and count the in-flight reply before yielding to HTTP."""
+        key = (channel_id, direct)
+        bucket = self._prune_channel_tokens(key, monotonic())
+        if not bucket:
+            return None, 1
         max_replies = max(1, int(self.config.max_replies_per_message))
-        requested_id = str((referrer or {}).get("msg_id") or "")
+        requested_id = (referrer or {}).get("msg_id")
+        requested = next((token for token in bucket if token.msg_id == requested_id), None)
+        token = requested
+        if token is None or token.used + token.pending >= max_replies:
+            token = next(
+                (candidate for candidate in reversed(bucket) if candidate.used + candidate.pending < max_replies),
+                requested or bucket[-1],  # QQ permits a larger allowance in some groups.
+            )
+        seq = token.next_seq
+        token.next_seq += 1
+        token.pending += 1
+        return token, seq
 
-        requested: _ReplyToken | None = None
-        if requested_id:
-            requested = next((tok for tok in bucket if tok.msg_id == requested_id), None)
-            if requested is None:
-                requested = _ReplyToken(
-                    msg_id=requested_id,
-                    received_at=now,
-                    msg_scene=(referrer or {}).get("msg_scene") or {},
-                    direct=bool((referrer or {}).get("direct", False)),
-                )
-                bucket.append(requested)
-                while len(bucket) > _MAX_TOKENS_PER_CHANNEL:
-                    bucket.popleft()
-
-        if requested is not None and requested.used < max_replies:
-            return requested
-
-        # Prefer the newest token with remaining quota (e.g. a later step in a prompt dialog).
-        for candidate in reversed(bucket):
-            if candidate.used < max_replies:
-                return candidate
-
-        # All known tokens reached the nominal cap: still hand back the requested or newest
-        # active token so developer-owner groups (50 replies) keep working while normal groups
-        # receive QQ's real error code instead of a silent drop.
-        if requested is not None:
-            return requested
-        return bucket[-1] if bucket else None
+    def _cache_quote(self, channel_id: str, ref_idx: str, message: MessageObject) -> None:
+        key = (channel_id, ref_idx)
+        if previous := self._quotes.pop(key, None):
+            self._quote_indices.pop((channel_id, previous.id), None)
+        self._quotes[key] = message
+        self._quote_indices[channel_id, message.id] = ref_idx
+        if len(self._quotes) > _MAX_QUOTE_CACHE:
+            (old_channel, old_ref), old_message = self._quotes.popitem(last=False)
+            old_key = (old_channel, old_message.id)
+            if self._quote_indices.get(old_key) == old_ref:
+                self._quote_indices.pop(old_key)
 
     def record_sent_message(
         self,
@@ -579,74 +606,75 @@ class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
         login: Login,
         referrer: dict[str, Any],
     ) -> None:
-        """Remember ``ref_idx <-> sent_id`` so quoted replies to bot messages match and carry author."""
-        if not ref_idx:
+        if not isinstance(ref_idx, str) or not ref_idx:
             return
-        user = login.user or User(login.id)
-        record = _SentRecord(msg_id=sent_id, author_id=user.id, author_name=user.name, content=content)
-        self._sent_by_ref_idx[ref_idx] = record
-        self._sent_by_ref_idx.move_to_end(ref_idx)
-        while len(self._sent_by_ref_idx) > _MAX_SENT_REF_CACHE:
-            self._sent_by_ref_idx.popitem(last=False)
-
-        IDX_MAPPING[sent_id] = ref_idx
         channel_type = ChannelType.DIRECT if channel_id.startswith("private:") else ChannelType.TEXT
-        MESSAGE_MAPPING[ref_idx] = MessageObject(
+        self._cache_quote(channel_id, ref_idx, MessageObject(
             sent_id,
             content,
             channel=Channel(channel_id, channel_type),
-            user=user,
+            user=login.user or User(login.id),
             created_at=datetime.now(timezone.utc),
             referrer=referrer,
-        )
+        ))
 
-    def _resolve_ref_idx(self, ref_idx: str) -> tuple[str, str | None, str | None]:
-        """Resolve a ``REFIDX_...`` to ``(unified_msg_id, author_id, author_name)``."""
-        sent = self._sent_by_ref_idx.get(ref_idx)
-        if sent is not None:
-            return sent.msg_id, sent.author_id, sent.author_name
-        cached = MESSAGE_MAPPING.get(ref_idx)
-        if cached is not None:
-            user = getattr(cached, "user", None)
-            return str(cached.id), getattr(user, "id", None), getattr(user, "name", None)
-        return ref_idx, None, None
+    def resolve_quote_index(self, channel_id: str, message_id: str) -> str:
+        return self._quote_indices.get((channel_id, message_id), message_id)
+
+    async def _message_get(self, request: Request) -> MessageObject:
+        if request.platform == "qqguild":
+            return await self._guild_message_get(request)
+        channel_id = request.params["channel_id"]
+        message_id = request.params["message_id"]
+        ref_idx = self.resolve_quote_index(channel_id, message_id)
+        if cached := self._quotes.get((channel_id, ref_idx)):
+            return cached
+        raise NotFoundException(f"QQ message {message_id} is not cached in {channel_id}")
 
     def normalize_inbound_message(self, event: Event, payload: Payload) -> None:
-        """Synthesize/unify inbound ``<quote>`` from ``ref_msg_idx`` and strip leading reply whitespace."""
-        if event.message is None:
+        """Update typed elements in place while keeping MessageObject metadata."""
+        message = event.message
+        if message is None:
             return
-        raw = payload.data if isinstance(payload.data, dict) else {}
-        ext = _parse_scene_ext(raw)
-        ref_msg_idx = ext.get("ref_msg_idx")
-
-        parsed = parse(event.message.content)
-        elements = [_raw_to_element(node) for node in parsed]
+        raw = payload.data
+        elements = list(message.message)
+        quote_pos = next((i for i, el in enumerate(elements) if isinstance(el, Quote)), None)
+        existing = elements[quote_pos] if quote_pos is not None else None
+        ref_idx = _parse_scene_ext(raw).get("ref_msg_idx")
+        children = list(existing.children) if existing else []
+        if raw.get("message_type") == 103:
+            wire_elements = raw.get("msg_elements") or []
+            wire_quote = wire_elements[0] if wire_elements and isinstance(wire_elements[0], dict) else {}
+            ref_idx = wire_quote.get("msg_idx") or ref_idx
+            if not children:
+                author = wire_quote.get("author") or {}
+                if author_id := author.get("id") or author.get("username"):
+                    children.append(Author(author_id, author.get("username")))
+                children.extend(decode_segments(wire_quote))
+        ref_idx = ref_idx or (existing.id if existing else None)
         changed = False
-
-        if ref_msg_idx:
-            resolved_id, author_id, author_name = self._resolve_ref_idx(ref_msg_idx)
-            quote_pos = next((i for i, el in enumerate(elements) if isinstance(el, Quote)), None)
-            if quote_pos is not None:
-                existing = elements[quote_pos]
-                assert isinstance(existing, Quote)
-                children = list(existing.children)
-                has_author = any(isinstance(child, Author) and child.id for child in children)
-                if author_id and not has_author:
-                    children.insert(0, Author(author_id, author_name))
-                if existing.id != resolved_id or len(children) != len(existing.children):
-                    elements[quote_pos] = Quote(resolved_id, content=children)
-                    changed = True
-            else:
-                quote_children: list[Element] = [Author(author_id, author_name)] if author_id else []
-                elements.insert(0, Quote(resolved_id, content=quote_children))
+        if ref_idx:
+            channel_id = event.channel.id if event.channel else ""
+            index = self.resolve_quote_index(channel_id, ref_idx)
+            cached = self._quotes.get((channel_id, index))
+            if cached is not None:
+                ref_idx = cached.id
+                body = [el for el in cached.message if not isinstance(el, (Quote, Author))]
+                if not any(not isinstance(el, Author) for el in children):
+                    children.extend(body)
+                if cached.user:
+                    children = [el for el in children if not isinstance(el, Author)]
+                    children.insert(0, Author(cached.user.id, cached.user.name, cached.user.avatar))
+            quote = Quote(ref_idx, forward=existing.forward if existing else None, content=children)
+            if quote_pos is None:
+                elements.insert(0, quote)
+                changed = True
+            elif quote.id != existing.id or quote.children != existing.children:
+                elements[quote_pos] = quote
                 changed = True
 
-        self_id = str(event.login.id or "")
-        if _strip_leading_text_whitespace(elements, self_id):
-            changed = True
-
-        if changed:
-            event.message = MessageObject.from_elements(event.message.id, elements)
+        if _strip_leading_text_whitespace(elements, str(event.login.id or "")) or changed:
+            message.message = elements
 
     async def _message_create(self, request: Request) -> list[MessageObject]:
         login = self._get_login(request.self_id, request.platform == "qqguild")
