@@ -10,6 +10,9 @@ from otae_bot.accounts.event_login import EventLoginEntari
 from otae_bot.command_usage import close_command_usage, install_command_usage_recorders
 from otae_bot.config.settings import core_settings, loaded_config, server_declaration
 from otae_bot.hypergryph.attendance_registry import on_plugin_unloaded
+from otae_bot.identity import close_identity
+from otae_bot.identity.commands import install_identity_commands
+from otae_bot.identity.registry import on_identity_plugin_unloaded
 from otae_bot.infrastructure.http.tls import prewarm_shared_ssl_context
 from otae_bot.infrastructure.loop_watchdog import (
     close_loop_watchdog,
@@ -59,15 +62,18 @@ def create_app() -> EventLoginEntari:
     # from now on, so hot-reloaded plugins are covered without reinstalling.
     install_group_feature_gates()
     install_command_usage_recorders()
+    install_identity_commands()
     listen(Startup)(start_loop_watchdog)
     # The render-server is a separate long-lived process: a missing one only costs a warning.
     listen(Startup)(probe_render_server)
     listen(Cleanup)(close_loop_watchdog)
     listen(Cleanup)(close_shared_resources)
     listen(Cleanup)(close_command_usage)
+    listen(Cleanup)(close_identity)
     # A game plugin that is unloaded for good must stop advertising its
     # attendance capability to the other game's /ak 签到 or /ef 签到.
     listen(PluginUnloaded)(on_plugin_unloaded)
+    listen(PluginUnloaded)(on_identity_plugin_unloaded)
     for name in discover_plugins():
         load_plugin(name)
     return app

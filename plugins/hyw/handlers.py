@@ -620,6 +620,8 @@ async def handle_link(session: Session, result: Arparma):
         quoted_id = str(session.reply.origin.id)
     elif quote := _unfetched_quote(session):
         quoted_id = str(quote.id)
+    elif result.header_result == "link":
+        return  # Unquoted /link is handled by the account-link command.
     else:
         await send_text(session, "请先引用或回复一条 HYW 生成的回答消息，再发送 /link。")
         return

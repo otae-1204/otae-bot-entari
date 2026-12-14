@@ -99,6 +99,10 @@ class AccountProfile(Settings):
         default="",
         description="备注名，仅用于日志（可选）",
     )
+    user_id_scope: Literal["platform", "account"] = field(
+        default="platform",
+        description="用户 ID 的有效范围：platform 同平台共享，account 按机器人账号隔离",
+    )
     proactive: bool = field(
         default=True,
         description="是否允许主动推送（定时、后台任务）；false = 不发主动消息，指令内回复不受影响",

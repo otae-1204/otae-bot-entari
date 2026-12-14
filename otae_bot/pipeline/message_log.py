@@ -46,8 +46,12 @@ def is_sensitive(user_id: str) -> bool:
     return str(user_id) in _sensitive
 
 
+# An incoming command can be logged before the command handler enters sensitive_input.
+_LINK_CODE = re.compile(r"((?:账号关联|关联账号|link)\s+)[a-z0-9]{8}(?![a-z0-9])", re.I)
+
+
 def redact_record(record) -> None:
-    message = record["message"]
+    message = _LINK_CODE.sub(r"\1<已隐藏>", record["message"])
     line = LINE.fullmatch(message)
     if line is None:
         record["message"] = redact(message)
