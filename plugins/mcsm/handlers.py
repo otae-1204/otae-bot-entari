@@ -22,6 +22,8 @@ from arclet.letoderea import ExitState
 from satori import ChannelType
 from otae_bot.accounts.runtime import accepts_proactive, account_key
 from otae_bot.delivery import Target, deliver
+from otae_bot.groups.features import scope_from_event
+from otae_bot.groups.permissions import can_manage
 from otae_bot.pipeline.message_log import sensitive_input
 from otae_bot.messaging.inbound import event_chain, event_plain_text, event_user_id, get_rest
 from otae_bot.messaging.media import png
@@ -157,64 +159,17 @@ def _mcsm_status_text(value: object) -> str:
     return f"{emoji} {name}"
 
 
-async def _extract_at_users(event: Event, bot: Bot) -> List[str]:
-    """从消息段中提取被 @ 的用户 ID。"""
-    users: List[str] = []
-    try:
-        msg = event_chain(event)
-        for seg in msg:
-            if isinstance(seg, At):
-                uid = getattr(seg, "target", "") or getattr(seg, "user_id", "")
-                if uid:
-                    users.append(str(uid))
-    except Exception:
-        pass
-    return users
-
-
-GROUP_ADMIN_ROLE_TOKENS = {
-    "admin",
-    "administrator",
-    "owner",
-    "manager",
-    "群主",
-    "管理员",
-}
-
-
-def _member_has_group_admin_role(member: object) -> bool:
-    roles = getattr(member, "roles", None) or []
-    for role in roles:
-        for value in (
-            str(getattr(role, "id", "") or ""),
-            str(getattr(role, "name", "") or ""),
-        ):
-            lowered = value.strip().lower()
-            if not lowered:
-                continue
-            if lowered in GROUP_ADMIN_ROLE_TOKENS:
-                return True
-            if any(token in lowered for token in GROUP_ADMIN_ROLE_TOKENS):
-                return True
-    return False
+def _extract_at_users(event: Event, bot: Bot) -> list[str]:
+    return [seg.id for seg in event_chain(event) if isinstance(seg, At) and seg.id and seg.id != bot.self_id]
 
 
 async def _is_group_manager(bot: Bot, event: Event, group_id: str, user_id: str) -> bool:
-    if _is_superuser(user_id) or _store.is_admin(group_id, user_id):
+    scope = scope_from_event(bot, event)
+    if not scope or scope.group_id != group_id or user_id != event_user_id(event):
+        return False
+    if _is_superuser(user_id) or await _asyncio.to_thread(_store.is_admin, group_id, user_id):
         return True
-    member = getattr(event, "member", None)
-    if member is not None and _member_has_group_admin_role(member):
-        return True
-    getter = getattr(bot, "guild_member_get", None)
-    if callable(getter) and group_id:
-        try:
-            member = await getter(guild_id=group_id, user_id=str(user_id))
-        except Exception as exc:
-            logger.debug(f"[MCSM] 获取群成员角色失败: {exc}")
-        else:
-            if member is not None and _member_has_group_admin_role(member):
-                return True
-    return False
+    return await can_manage(bot, event, scope)
 
 
 async def _require_group_manager(bot: Bot, event: Event, group_id: str, user_id: str) -> Optional[str]:
@@ -2390,10 +2345,10 @@ async def _cmd_admin(
         await _finish_error(session, perm_err)
         return
 
-    at_users = await _extract_at_users(event, bot)
+    at_users = _extract_at_users(event, bot)
     if not at_users:
         target_text = admin_parts[1] if len(admin_parts) > 1 else ""
-        if target_text.isdigit():
+        if target_text and target_text != bot.self_id and not any(isinstance(seg, At) for seg in event_chain(event)):
             at_users = [target_text]
         else:
             await _finish_notice(session, "未指定目标成员", (f"请 @ 目标成员，或指定其 QQ 号：/mcsm admin {action} @某人",), "error")

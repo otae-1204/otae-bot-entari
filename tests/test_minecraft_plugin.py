@@ -200,7 +200,7 @@ async def main():
         assert await say('/as srv2 b.example.net') == ['服务器添加成功：srv2（b.example.net）']
         sent = await say('/ping')
         assert len(sent) == 1 and drawn[-1][0] == 'draw_server_list', drawn[-1]
-        assert [r['name'] for r in drawn[-1][1][0]] == ['srv1', 'srv2'] and drawn[-1][1][1] == '100', drawn[-1]
+        assert [r['name'] for r in drawn[-1][1][0]] == ['srv1', 'srv2'] and drawn[-1][1][1] == '本群', drawn[-1]
         assert await say('/usn srv1 srvA') == ['服务器名称更新成功。']
         assert await say('/usn nosuch x') == ['更新失败：未找到指定的服务器。']
         assert (await say('/usn srvA'))[0].startswith('用法：/updateservername')

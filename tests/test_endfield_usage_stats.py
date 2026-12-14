@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-import plugins.endfield.account.challenge.handlers as challenge_handlers
+import plugins.endfield.handlers as endfield_handlers
 import plugins.endfield.usage.handlers as usage_handlers
 from plugins.endfield.account.challenge.models import (
     ChallengeMember,
@@ -390,37 +390,22 @@ def test_parse_usage_history_commands():
     assert duplicated.error == "历史选项不可重复输入。"
 
 
-def test_challenge_dispatch_sends_every_usage_view_to_usage_handler():
-    """使用率三态都必须进 _handle_usage_stats，别再漏掉 history。"""
-    import asyncio
-
-    import plugins.endfield.handlers as handlers
+@pytest.mark.parametrize("text", ["影拓 使用率", "回响 使用率 历史", "使用率 刷新 本群"])
+def test_usage_checks_group_capability_before_requiring_credentials(text):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+    from satori import Member, Role, User
     from plugins.endfield.catalog.commands import parse_command
 
-    routed = []
-
-    async def fake_usage_stats(session, event, command, *, bot=None):
-        routed.append(command.challenge_view)
-
-    original = challenge_handlers._handle_usage_stats
-    challenge_handlers._handle_usage_stats = fake_usage_stats
-    try:
-        for text in (
-            "影拓 使用率",
-            "影拓 使用率 历史",
-            "使用率 刷新",
-        ):
-            command = parse_command(text)
-            assert command.error == "", (text, command.error)
-            asyncio.run(
-                challenge_handlers._handle_challenge(
-                    object(), object(), "10001", command, object()
-                )
-            )
-    finally:
-        challenge_handlers._handle_usage_stats = original
-
-    assert routed == ["usage", "usage_history", "usage_refresh"]
+    bot = SimpleNamespace(platform="chat", self_id="bot", self_info=SimpleNamespace(features=["message.create"]))
+    user = User("owner")
+    event = SimpleNamespace(user=user, guild=SimpleNamespace(id="group"), member=Member(user, roles=[Role("owner")]))
+    session = SimpleNamespace(account=bot, send=AsyncMock())
+    command = parse_command(text)
+    with patch.object(endfield_handlers.CredentialCipher, "from_settings") as credentials:
+        asyncio.run(endfield_handlers._handle_personal_command(session, event, command, bot=bot))
+    credentials.assert_not_called()
+    assert "当前机器人无法获取群成员列表" in session.send.await_args.args[0]
 
 
 def test_legacy_challenge_schema_upgrade_keeps_records(tmp_path):
@@ -648,6 +633,27 @@ def test_difficulty_isolation_and_unknown_stage(tmp_path):
     assert normal.operators[0].operator_key == "c" * 32
     with pytest.raises(UsageResolutionError):
         service.build_stage_report("group", roles, FAMILY_MONUMENT, terms=("不存在的关卡",))
+
+
+def test_usage_for_mentioned_member_skips_group_listing_and_limits_role_lookup():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+    from satori import At
+    from plugins.endfield.catalog.commands import parse_command
+
+    bot = SimpleNamespace(platform="chat", self_id="bot", self_info=SimpleNamespace(features=["message.create"]))
+    event = SimpleNamespace(user=SimpleNamespace(id="viewer"), guild=SimpleNamespace(id="group"),
+                            content=[At("bot"), At("member-A")])
+    session = SimpleNamespace(account=bot, send=AsyncMock())
+    command = parse_command("回响 使用率")
+    with patch.object(usage_handlers.account_store, "list_all_roles", return_value=[]) as roles:
+        asyncio.run(usage_handlers._handle_usage_stats(session, event, command, bot=bot))
+        roles.assert_called_once_with(["member-A"])
+        session.send.assert_awaited_once_with("该群友暂未绑定终末地账号，无法查询使用率。")
+        event.content = []
+        asyncio.run(usage_handlers._handle_usage_stats(session, event, command, bot=bot))
+        assert "/ef 回响 使用率 全局" in session.send.await_args.args[0]
+        roles.assert_called_once()
 
 
 def test_parse_usage_commands():

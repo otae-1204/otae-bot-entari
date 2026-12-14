@@ -60,12 +60,15 @@ async def main():
          patch.object(peek.httpx, 'AsyncClient', ok):
         # 不在白名单的群：/peek 不回复
         assert await say('/peek') == []
-        # 只有 SuperUser 能改设置；参数是必填的，缺了就匹配不上
+        # 只有 SuperUser 能改设置
         for text in ('/add_whitelist 100', '/添加白名单 100', '/add_peek pc http://pc', '/添加窥视 pc http://pc',
                      '/del_peek pc', '/删除窥视 pc', '/set_default_peek pc', '/设置默认窥视 pc'):
             assert one(await say(text)) == '权限不足，无法执行该操作。', text
-        assert await say('/add_whitelist', user='root') == []
-        assert one(await say('/add_whitelist 100', user='root')) == '群号 100 已加入白名单。'
+        assert one(await say('/add_whitelist')) == '权限不足，无法执行该操作。'
+        assert one(await say('/add_whitelist', user='root', private=True)) == '请输入待添加的群号。'
+        assert one(await say('/peek', private=True)) == '该指令仅支持在群聊或频道中使用。'
+        assert one(await say('/add_whitelist', user='root')) == '群号 100 已加入白名单。'
+        assert one(await say('/add_whitelist 100', user='root')) == '群号 100 已在白名单列表中。'
         assert one(await say('/add_whitelist_group 100', user='root')) == '群号 100 已在白名单列表中。'
         assert one(await say('/添加白名单 200', user='root')) == '群号 200 已加入白名单。'
         assert json.loads(STATE.read_text())['white_list'] == ['100', '200']

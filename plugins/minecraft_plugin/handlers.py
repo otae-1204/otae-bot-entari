@@ -58,7 +58,7 @@ async def _get_group_name(event: Event, group_id: str, bot) -> str:
     try:
         guild_get = getattr(bot, "guild_get", None)
         if callable(guild_get):
-            full_guild = await guild_get(guild_id=str(group_id))
+            full_guild = await asyncio.wait_for(guild_get(guild_id=str(group_id)), timeout=5)
             full_name = str(getattr(full_guild, "name", "") or "").strip()
             if full_name:
                 return full_name
@@ -67,7 +67,7 @@ async def _get_group_name(event: Event, group_id: str, bot) -> str:
     except Exception:
         pass
 
-    return str(group_id)
+    return "本群"
 
 
 async def _render_ping_result(info: dict) -> bytes:
@@ -518,7 +518,7 @@ async def handle_online_command(session: Session, rest: Match[tuple[str, ...]]):
         if guild:
             try:
                 bot = session.account  # The account that got the command is in this group.
-                full_guild = await bot.guild_get(guild_id=str(guild.id))
+                full_guild = await asyncio.wait_for(bot.guild_get(guild_id=str(guild.id)), timeout=5)
                 server_name = full_guild.name or server_name
                 avatar_url = full_guild.avatar
                 if avatar_url:

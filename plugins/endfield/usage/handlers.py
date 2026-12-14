@@ -14,7 +14,12 @@ from ..account.challenge.i18n import get_challenge_locale
 from ..account.crypto import CredentialCipher, CredentialKeyError
 from ..catalog.commands import ParsedEndfieldCommand
 from ..cold_start import cold_start_command
-from ..ownership.service import collect_group_member_ids, GroupMemberListError, is_group_manager
+from ..ownership.service import (
+    GroupMemberListError,
+    GroupMemberListUnavailable,
+    collect_group_member_ids,
+    is_group_manager,
+)
 from ..replies import _finish_pngs, _is_endfield_superuser
 from ..state import account_store, usage_stats_service
 from ..rendering.usage import draw_usage_history, draw_usage_overview, draw_usage_stage
@@ -49,8 +54,8 @@ async def _handle_usage_stats(
     refresh_all = command.challenge_view == "usage_refresh" and not command.challenge_kind
     family_label = "影拓与回响" if refresh_all else USAGE_FAMILY_LABELS[family]
     user_id = str(event_user_id(event))
-    active_bot = bot
-    mentions = _challenge_mention_targets(event, bot)
+    active_bot = bot if bot is not None else getattr(session, "account", None)
+    mentions = _challenge_mention_targets(event, active_bot)
     if len(mentions) > 1:
         await session.send("单次查询仅支持 @ 一位群友。")
         return
@@ -61,9 +66,6 @@ async def _handle_usage_stats(
         await session.send("刷新只能对统计范围做，@群友 仅用于查看。")
         return
     subject_label = "个人统计" if mentions else ""
-    if scope == "group" and active_bot is None:
-        # The account that got the command is in this group; not whichever logged in last.
-        active_bot = session.account
 
     if command.challenge_view == "usage_refresh":
         if scope == "global":
@@ -80,9 +82,24 @@ async def _handle_usage_stats(
                 )
                 return
 
-    if scope == "group":
+    if mentions:
+        roles = await asyncio.to_thread(account_store.list_all_roles, list(mentions))
+        if not roles:
+            await session.send("该群友暂未绑定终末地账号，无法查询使用率。")
+            return
+    elif scope == "group":
         try:
             member_ids = await collect_group_member_ids(active_bot, get_group_id(event))
+        except GroupMemberListUnavailable:
+            if command.challenge_view == "usage_refresh":
+                await session.send(f"当前机器人无法获取群成员列表，无法刷新本群{family_label}使用率快照。")
+            else:
+                usage_cmd = "回响 使用率" if family == USAGE_FAMILY_WAR_ECHO else "影拓 使用率"
+                await session.send(
+                    f"当前机器人无法获取群成员列表，暂不支持本群{family_label}使用率统计。"
+                    f"发送「/ef {usage_cmd} 全局」查看全局统计。"
+                )
+            return
         except GroupMemberListError as exc:
             logger.warning(
                 "[endfield-usage] group member listing failed "
@@ -93,12 +110,6 @@ async def _handle_usage_stats(
         roles = await asyncio.to_thread(account_store.list_all_roles, member_ids)
     else:
         roles = await asyncio.to_thread(account_store.list_all_roles)
-    if mentions:
-        # @群友:只看这个人绑定的角色，其余人不下场。
-        roles = await asyncio.to_thread(account_store.list_all_roles, list(mentions))
-        if not roles:
-            await session.send("该群友暂未绑定终末地账号，无法查询使用率。")
-            return
     if not roles:
         await session.send("统计范围内还没有绑定终末地账号的成员。")
         return

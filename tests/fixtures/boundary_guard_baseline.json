@@ -26,7 +26,6 @@
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "existing = _store.find_instance_by_uuid(group_id, uuid)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "existing = _store.get_panel(group_id)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "existing_alias = _store.find_instance_by_uuid(group_id, uuid)", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _is_superuser(user_id) or _store.is_admin(group_id, user_id):", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _store.alias_exists(group_id, alias):", "count": 2},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _store.alias_exists(group_id, options.alias):", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "if _store.has_panel(group_id):", "count": 1},

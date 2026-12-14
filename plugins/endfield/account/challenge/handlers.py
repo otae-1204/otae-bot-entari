@@ -35,7 +35,7 @@ from ...rendering.war_echoes import (
 )
 from ...replies import _finish_pngs, _IncompletePages, _one_page, _send_forward_pngs
 from ...state import account_store, official_client
-from ...usage.handlers import _challenge_mention_targets, _handle_usage_stats, _piggyback_usage_snapshot
+from ...usage.handlers import _challenge_mention_targets, _piggyback_usage_snapshot
 from ...usage.service import (
     FAMILY_MONUMENT as USAGE_FAMILY_MONUMENT,
     FAMILY_WAR_ECHO as USAGE_FAMILY_WAR_ECHO,
@@ -65,8 +65,6 @@ async def _handle_challenge(
     bot=None,
 ) -> None:
     """Render one personal challenge query without prompting in group chats."""
-    if command.challenge_view in {"usage", "usage_history", "usage_refresh"}:
-        return await _handle_usage_stats(session, event, command, bot=bot)
     mentioned_users = _challenge_mention_targets(event, bot)
     if mentioned_users and not is_group(event):
         await session.send("通过 @群友 查询他人挑战数据仅限在群聊中使用。")

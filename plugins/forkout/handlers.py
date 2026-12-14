@@ -20,6 +20,7 @@ from arclet.entari import (
     command,
     listen,
 )
+from arclet.letoderea import ExitState
 from nepattern import AnyString
 from PIL import Image
 
@@ -28,6 +29,7 @@ from otae_bot.infrastructure.http.tls import ashared_ssl_context
 from otae_bot.infrastructure.rendering.executor import run_image_render
 from otae_bot.infrastructure.storage.json_store import JsonStore
 from otae_bot.messaging import media
+from otae_bot.messaging.inbound import get_group_id
 
 
 _FORKOUT_TEXT_RE = re.compile(r"/(?:forkout|叉出去|叉|[Xx])(?=$|\s)")
@@ -61,28 +63,8 @@ def _message_has_command(message: MessageChain) -> bool:
     return any(isinstance(seg, Text) and _FORKOUT_TEXT_RE.search(_text_of(seg)) for seg in message)
 
 
-def _get_group_id(event: Event) -> str | None:
-    guild = getattr(event, "guild", None)
-    channel = getattr(event, "channel", None)
-    if guild and guild.id:
-        return str(guild.id)
-    if channel and channel.id:
-        return str(channel.id)
-    return None
-
-
-async def _extract_at_users(event: Event) -> list[str]:
-    users: list[str] = []
-    for seg in _event_message(event):
-        if isinstance(seg, At):
-            uid = (
-                getattr(seg, "id", "")
-                or getattr(seg, "target", "")
-                or getattr(seg, "user_id", "")
-            )
-            if uid:
-                users.append(str(uid))
-    return users
+def _extract_at_users(message: MessageChain, self_id: str) -> list[str]:
+    return [seg.id for seg in message if isinstance(seg, At) and seg.id and seg.id != self_id]
 
 
 async def _extract_reply_id(event: Event) -> str | None:
@@ -115,9 +97,13 @@ async def _download_avatar(account: Account | None, satori_url: str | None, qq_n
     if satori_url and account is not None:
         try:
             return await account.download(satori_url)
+        except (ExitState, asyncio.CancelledError):
+            raise
         except Exception:
             pass
 
+    if not qq_number.isdigit():
+        return None
     for api in _QQ_AVATAR_APIS:
         try:
             url = api.format(qq=qq_number)
@@ -125,6 +111,8 @@ async def _download_avatar(account: Account | None, satori_url: str | None, qq_n
                 resp = await client.get(url, follow_redirects=True)
             if resp.status_code == 200 and len(resp.content) > 100:
                 return resp.content
+        except (ExitState, asyncio.CancelledError):
+            raise
         except Exception:
             continue
 
@@ -170,12 +158,13 @@ async def handle_forkout(session: Session, account: Account):
     if not has_command:
         return
 
-    at_users = await _extract_at_users(event)
+    group_id = get_group_id(event)
+    if not group_id:
+        return
+    at_users = _extract_at_users(message, account.self_id)
     reply_id = await _extract_reply_id(event)
     if not at_users and not reply_id:
         return
-
-    group_id = _get_group_id(event)
 
     if at_users:
         target_uid = at_users[0]
@@ -183,6 +172,8 @@ async def handle_forkout(session: Session, account: Account):
         try:
             member = await account.guild_member_get(guild_id=group_id, user_id=target_uid)
             avatar_url = member.user.avatar if member and member.user else None
+        except (ExitState, asyncio.CancelledError):
+            raise
         except Exception:
             pass
 
@@ -207,7 +198,7 @@ async def handle_forkout(session: Session, account: Account):
 @command.on(fork_rank)
 async def handle_fork_rank(session: Session):
     event, bot = session.event, session.account
-    group_id = _get_group_id(event)
+    group_id = get_group_id(event)
     if not group_id:
         await session.send("该指令仅支持在群聊或频道中使用。")
         return
@@ -230,9 +221,13 @@ async def handle_fork_rank(session: Session):
     for uid, _ in top:
         try:
             member = await bot.guild_member_get(guild_id=group_id, user_id=uid)
-            names[uid] = member.nick or member.user.name if member else uid
+            name = getattr(member, "nick", None) or getattr(getattr(member, "user", None), "name", None)
+        except (ExitState, asyncio.CancelledError):
+            raise
         except Exception:
-            names[uid] = uid
+            name = None
+        suffix = uid[-4:] if len(uid) > 4 else ""
+        names[uid] = name if name and name != uid else f"成员 ****{suffix}"
 
     lines = ["=== 被叉排行榜 ==="]
     for i, (uid, count) in enumerate(top, 1):

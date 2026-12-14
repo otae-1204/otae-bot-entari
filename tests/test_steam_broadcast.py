@@ -106,6 +106,16 @@ def test_switched_off_group_is_skipped_but_counts_as_done(steam):
     assert not steam.disabled.parents
 
 
+def test_missing_guild_info_uses_generic_name_without_exposing_group_id(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    avatar = object()
+    monkeypatch.setattr(handlers.parent_data, "get", lambda group: (avatar, group))
+    bot = SimpleNamespace(guild_get=AsyncMock(side_effect=asyncio.TimeoutError))
+    assert asyncio.run(handlers._resolve_parent_info(bot, "opaque-group")) == (avatar, "本群")
+    bot.guild_get.assert_awaited_once_with(guild_id="opaque-group")
+
+
 def test_kicked_group_disables_its_broadcast(steam):
     result, _ = broadcast(("9", "llonebot", [GROUP], RuntimeError("发送失败：已被移出该群")))
     assert result is False

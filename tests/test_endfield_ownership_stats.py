@@ -30,7 +30,6 @@ from plugins.endfield.ownership.service import (
     OwnershipStatsService,
     build_operator_catalog,
     collect_group_member_ids,
-    member_has_group_admin_role,
     parse_operator_snapshot,
     register_ownership_stats_renderer,
     render_ownership_stats,
@@ -1247,13 +1246,6 @@ class OwnershipGroupAndCommandTests(unittest.TestCase):
         bot = Bot()
         self.assertEqual(asyncio.run(collect_group_member_ids(bot, "group")), {"100", "200"})
         self.assertEqual(bot.guild_id, "group")
-        self.assertTrue(member_has_group_admin_role(SimpleNamespace(is_owner=True, roles=[])))
-        self.assertTrue(
-            member_has_group_admin_role(
-                SimpleNamespace(roles=[SimpleNamespace(id="admin", name="群管理员")])
-            )
-        )
-        self.assertFalse(member_has_group_admin_role(SimpleNamespace(roles=[])))
 
         class BrokenBot:
             async def guild_member_list(self, guild_id):
@@ -1266,6 +1258,22 @@ class OwnershipGroupAndCommandTests(unittest.TestCase):
         with self.assertRaises(GroupMemberListError) as caught:
             asyncio.run(collect_group_member_ids(object(), "123"))
         self.assertEqual(str(caught.exception), "当前适配器不支持获取群成员列表")
+
+    def test_group_member_capability_and_temporary_failure_have_distinct_replies(self):
+        event = SimpleNamespace(user=SimpleNamespace(id="viewer"), guild=SimpleNamespace(id="group"))
+        getter = mock.AsyncMock(side_effect=TimeoutError)
+        bot = SimpleNamespace(
+            platform="chat", self_id="bot", guild_member_list=getter,
+            self_info=SimpleNamespace(features=["message.create"]),
+        )
+        command = parse_command("持有率 群内")
+        unavailable = _ownership_reply(ownership_handlers._handle_ownership_stats, event, command, bot=bot)
+        self.assertIn("/ef 持有率 全局", unavailable)
+        getter.assert_not_called()
+        bot.self_info.features.append("guild.member.list")
+        failed = _ownership_reply(ownership_handlers._handle_ownership_stats, event, command, bot=bot)
+        self.assertIn("获取本群成员列表失败", failed)
+        getter.assert_awaited_once()
 
     def test_renderer_is_a_backend_registration_hook(self):
         report = SimpleNamespace(scope="global")

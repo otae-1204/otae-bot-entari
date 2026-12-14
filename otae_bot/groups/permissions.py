@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
+from arclet.letoderea import ExitState
 from loguru import logger
 
 from otae_bot.config.settings import Config
@@ -65,6 +66,8 @@ async def can_manage(account, event, scope: GroupScope) -> bool:
             member
         ):
             return True
+    except (ExitState, asyncio.CancelledError):
+        raise
     except Exception as exc:  # noqa: BLE001 - adapter failures must deny access
         logger.debug(
             "[group_manager] member lookup failed error_type={}", type(exc).__name__

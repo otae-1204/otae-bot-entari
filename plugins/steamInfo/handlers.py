@@ -65,6 +65,7 @@ from typing import Union, Optional, List, Dict, Any
 from arclet.alconna import Alconna, Args, MultiVar
 from arclet.entari import At, Event, Account as Bot, Image, MessageChain, Session, Text, command
 from arclet.entari.command import Match
+from arclet.letoderea import ExitState
 from nepattern import AnyString
 from otae_bot.config.settings import Config as GlobalConfig, system_proxy
 from otae_bot.config.paths import IMAGE_PATH
@@ -230,13 +231,15 @@ async def _resolve_parent_info(
         guild_get = getattr(bot, "guild_get", None)
         if callable(guild_get):
             try:
-                full_guild = await guild_get(guild_id=str(parent_id))
+                full_guild = await asyncio.wait_for(guild_get(guild_id=str(parent_id)), timeout=5)
                 parent_name = str(
                     _get_attr_or_item(full_guild, "name", "") or parent_name
                 )
                 avatar_url = str(
                     _get_attr_or_item(full_guild, "avatar", "") or avatar_url
                 )
+            except (ExitState, asyncio.CancelledError):
+                raise
             except Exception as exc:
                 logger.debug(f"Failed to fetch guild info {parent_id}: {exc}")
 
@@ -254,6 +257,8 @@ async def _resolve_parent_info(
         except Exception as exc:
             logger.debug(f"Failed to cache parent info {parent_id}: {exc}")
 
+    if not parent_name or parent_name == parent_id:
+        parent_name = "本群"
     return avatar, parent_name
 
 

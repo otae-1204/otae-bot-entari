@@ -16,6 +16,7 @@ from ..state import account_store, ownership_stats_service
 from .service import (
     collect_group_member_ids,
     GroupMemberListError,
+    GroupMemberListUnavailable,
     is_group_manager,
     OwnershipRefreshResult,
     OwnershipStatsRendererUnavailable,
@@ -60,6 +61,12 @@ async def _handle_ownership_stats(
     if scope == "group":
         try:
             member_ids = await collect_group_member_ids(active_bot, get_group_id(event))
+        except GroupMemberListUnavailable:
+            if command.action == "ownership_refresh":
+                await session.send("当前机器人无法获取群成员列表，无法刷新本群持有率快照。")
+            else:
+                await session.send("当前机器人无法获取群成员列表，暂不支持本群持有率统计。发送「/ef 持有率 全局」查看全局统计。")
+            return
         except GroupMemberListError as exc:
             logger.warning(
                 "[endfield-ownership] group member listing failed "

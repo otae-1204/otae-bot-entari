@@ -12,6 +12,11 @@ from typing import Any, Literal
 
 from arclet.letoderea import ExitState
 from loguru import logger
+from satori.exception import ApiNotAvailable, MethodNotAllowedException, NotFoundException
+
+from otae_bot.groups.features import scope_from_event
+from otae_bot.groups.permissions import can_manage
+from otae_bot.messaging.inbound import event_user_id
 
 
 from ..account.client import (
@@ -87,6 +92,10 @@ class GroupMemberListError(RuntimeError):
     ):
         super().__init__(message)
         self.standard_error_type = type(standard_error).__name__ if standard_error else "none"
+
+
+class GroupMemberListUnavailable(GroupMemberListError):
+    """The account cannot provide a member list for this scope."""
 
 
 class OwnershipStatsRendererUnavailable(RuntimeError):
@@ -1304,12 +1313,15 @@ async def collect_group_member_ids(bot: Any, guild_id: str) -> set[str]:
     getter = getattr(bot, "guild_member_list", None)
     if not guild_id:
         raise GroupMemberListError("当前会话缺少群号")
-    if not callable(getter):
-        raise GroupMemberListError("当前适配器不支持获取群成员列表")
+    features = getattr(getattr(bot, "self_info", None), "features", None)
+    if not callable(getter) or (features and "guild.member.list" not in features):
+        raise GroupMemberListUnavailable("当前适配器不支持获取群成员列表")
     try:
         members = await _standard_group_members(getter, str(guild_id))
-    except ExitState:
+    except (ExitState, asyncio.CancelledError):
         raise
+    except (ApiNotAvailable, MethodNotAllowedException, NotFoundException, NotImplementedError) as exc:
+        raise GroupMemberListUnavailable("当前适配器不支持获取群成员列表", standard_error=exc) from exc
     except Exception as exc:
         raise GroupMemberListError("获取当前群成员列表失败", standard_error=exc) from exc
     return _group_member_ids(members)
@@ -1342,56 +1354,11 @@ def _group_member_ids(members: Iterable[Any]) -> set[str]:
     return user_ids
 
 
-GROUP_ADMIN_ROLE_TOKENS = {
-    "admin",
-    "administrator",
-    "owner",
-    "manager",
-    "群主",
-    "管理员",
-}
-
-
-def member_has_group_admin_role(member: Any) -> bool:
-    if member is None:
-        return False
-    for attribute in ("is_owner", "is_admin", "is_administrator", "owner", "admin"):
-        value = _field(member, attribute)
-        if value is True or (
-            isinstance(value, str) and value.strip().casefold() in {"1", "true", "yes", "on"}
-        ):
-            return True
-    roles = _field(member, "roles") or ()
-    if isinstance(roles, (str, bytes, Mapping)):
-        roles = (roles,)
-    for role in roles:
-        values = role.values() if isinstance(role, Mapping) else (
-            getattr(role, "id", ""),
-            getattr(role, "name", ""),
-        )
-        for value in values:
-            lowered = str(value or "").strip().casefold()
-            if lowered and any(token in lowered for token in GROUP_ADMIN_ROLE_TOKENS):
-                return True
-    return False
-
-
 async def is_group_manager(bot: Any, event: Any, guild_id: str, user_id: str) -> bool:
-    member = getattr(event, "member", None)
-    if member_has_group_admin_role(member):
-        return True
-    getter = getattr(bot, "guild_member_get", None)
-    if not callable(getter) or not guild_id:
+    scope = scope_from_event(bot, event)
+    if not scope or scope.group_id != guild_id or user_id != event_user_id(event):
         return False
-    try:
-        member = getter(guild_id=str(guild_id), user_id=str(user_id))
-        if inspect.isawaitable(member):
-            member = await member
-    except ExitState:
-        raise
-    except Exception:
-        return False
-    return member_has_group_admin_role(member)
+    return await can_manage(bot, event, scope)
 
 
 def _group_roles(roles: Sequence[EndfieldRole]) -> dict[tuple[str, str], tuple[EndfieldRole, ...]]:

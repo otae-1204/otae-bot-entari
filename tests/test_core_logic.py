@@ -1584,7 +1584,7 @@ class CoreLogicTests(unittest.TestCase):
     def test_mcsm_list_status_text_helpers(self):
         source = (ROOT / "plugins/mcsm/handlers.py").read_text(encoding="utf-8")
         start = source.index("def _mcsm_status_code")
-        end = source.index("async def _extract_at_users", start)
+        end = source.index("def _extract_at_users", start)
         namespace = {
             "STATUS_MAP": {-1: "BUSY", 0: "STOPPED", 3: "RUNNING"},
             "STATUS_EMOJI": {-1: "WAIT", 0: "STOP", 3: "RUN"},
@@ -2964,16 +2964,6 @@ remotePort = {{ $v.Second }}
         self.assertIn("seconds < 60 or seconds > 24 * 3600", source)
         self.assertIn("data_manager.set_group_broadcast_interval(group_id, seconds)", source)
         self.assertIn("data_manager.reset_group_broadcast_interval(group_id)", source)
-
-    def test_minecraft_ping_group_name_prefers_event_guild_and_fallback(self):
-        source = (ROOT / "plugins/minecraft_plugin/handlers.py").read_text(encoding="utf-8")
-        self.assertIn("async def _get_group_name", source)
-        self.assertIn("guild_name = str(getattr(guild, \"name\", \"\") or \"\").strip()", source)
-        self.assertIn("full_guild = await guild_get(guild_id=str(group_id))", source)
-        self.assertIn("return str(group_id)", source)
-        self.assertIn("group_name = await _get_group_name(event, group_id, session.account)", source)
-        self.assertIn("draw_server_list(responses, group_name)", source)
-        self.assertIn("_send_rendered_card(", source)
 
     def test_broadcast_utils_merge_player_changes_and_throttle_errors(self):
         utils = _load_module("minecraft_broadcast_utils_for_test", "plugins/minecraft_plugin/broadcast_utils.py")

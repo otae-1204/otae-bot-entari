@@ -1,13 +1,15 @@
 """远程屏幕窥视插件 - 查询远程服务器桌面截图。"""
 
+import asyncio
+
 import httpx
 from arclet.alconna import Alconna, Args
-from arclet.entari import Event, MessageChain, Session, Text, command
+from arclet.entari import MessageChain, Session, Text, command
 from arclet.entari.command import Match
 
 from otae_bot.infrastructure.http.tls import ashared_ssl_context
 from otae_bot.config.settings import Config as GlobalConfig
-from otae_bot.messaging.inbound import event_user_id
+from otae_bot.messaging.inbound import event_user_id, get_group_id
 from otae_bot.messaging.media import image
 from plugins.peek.store import PeekState
 
@@ -22,22 +24,11 @@ status_end = "/status"
 
 peek = Alconna(["peek", "窥视"], Args["target?", str])
 add_peek = Alconna(["add_peek", "添加窥视"], Args["nickname", str]["peek_http_path", str])
-add_whitelist = Alconna(["add_whitelist", "添加白名单", "add_whitelist_group"], Args["group_id", str])
+add_whitelist = Alconna(["add_whitelist", "添加白名单", "add_whitelist_group"], Args["group_id?", str])
 del_peek = Alconna(["del_peek", "删除窥视"], Args["nickname", str])
 set_def_peek = Alconna(["set_default_peek", "设置默认窥视"], Args["nickname", str])
 
 # 辅助
-
-def _get_group_id(event: Event) -> str:
-    """跨协议获取群/频道 ID。"""
-    guild = getattr(event, "guild", None)
-    channel = getattr(event, "channel", None)
-    if guild and guild.id:
-        return str(guild.id)
-    if channel and channel.id:
-        return str(channel.id)
-    return ""
-
 
 def _join_endpoint(base_url: str, endpoint: str) -> str:
     return base_url.rstrip("/") + endpoint
@@ -51,7 +42,7 @@ async def handle_peek(
     target: Match[str],
 ):
     event = session.event
-    group_id = _get_group_id(event)
+    group_id = get_group_id(event)
     if not group_id:
         await session.send("该指令仅支持在群聊或频道中使用。")
         return
@@ -117,7 +108,7 @@ async def handle_add_whitelist(
         await session.send("权限不足，无法执行该操作。")
         return
 
-    gid = group_id.result.strip() if group_id.available else ""
+    gid = group_id.result.strip() if group_id.available else get_group_id(event)
     if not gid:
         await session.send("请输入待添加的群号。")
         return
@@ -125,7 +116,7 @@ async def handle_add_whitelist(
     if gid not in white_list:
         white_list.append(gid)
         state.data["white_list"] = white_list
-        state.save()
+        await asyncio.to_thread(state.save)
         await session.send(f"群号 {gid} 已加入白名单。")
         return
     else:
@@ -153,7 +144,7 @@ async def handle_add_peek(
         await session.send("格式：/add_peek <昵称> <http地址>")
         return
 
-    group_id = _get_group_id(event)
+    group_id = get_group_id(event)
     if not group_id:
         await session.send("该指令仅支持在群聊或频道中使用。")
         return
@@ -209,7 +200,7 @@ async def handle_del_peek(
         await session.send("请输入待删除的目标昵称。")
         return
 
-    group_id = _get_group_id(event)
+    group_id = get_group_id(event)
     if not group_id:
         await session.send("该指令仅支持在群聊或频道中使用。")
         return
@@ -255,7 +246,7 @@ async def handle_set_def_peek(
         await session.send("格式：/set_default_peek <昵称>")
         return
 
-    group_id = _get_group_id(event)
+    group_id = get_group_id(event)
     if not group_id:
         await session.send("该指令仅支持在群聊或频道中使用。")
         return

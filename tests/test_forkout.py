@@ -35,8 +35,15 @@ async def main():
     assert ranking == ['=== 被叉排行榜 ===\n1ST 群名片42 - 被叉 2 次\n2ND 群名片7 - 被叉 1 次'], ranking
     assert await say('/xrank', group='200') == ['本群暂无被叉记录。']
 
-    # 私聊里没有群，排行按私聊频道算（保持现有行为）
-    assert await say('/forkrank', private=True) == ['本群暂无被叉记录。']
+    assert await say('/forkrank', private=True) == ['该指令仅支持在群聊或频道中使用。']
+    account.protocol.answers.pop('guild.member.get')
+    with patch.object(forkout.httpx, 'AsyncClient', side_effect=AssertionError('unexpected avatar lookup')) as http:
+        assert await say([At(account.self_id), Text('/叉')], group='200') == []
+        sent = await say([At(account.self_id), Text('/叉 '), At('opaque-ABCD')], group='200')
+        assert len(sent) == 1 and '<img' in sent[0], sent
+        http.assert_not_called()
+    ranking = await say('/forkrank', group='200')
+    assert '成员 ****ABCD' in ranking[0] and 'opaque-ABCD' not in ranking[0], ranking
 
     # 群功能关闭后命令不响应
     from otae_bot.groups.features import feature_store, group_scope

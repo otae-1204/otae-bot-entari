@@ -181,8 +181,10 @@ class TiboRadarTests(unittest.TestCase):
             member=SimpleNamespace(roles=[]),
         )
 
-        self.assertTrue(asyncio.run(_is_subscription_manager(object(), admin_event, "group-1", "admin-1")))
-        self.assertFalse(asyncio.run(_is_subscription_manager(object(), regular_event, "group-1", "member-1")))
+        bot = SimpleNamespace(platform="chat", self_id="bot")
+        self.assertTrue(asyncio.run(_is_subscription_manager(bot, admin_event, "group-1", "admin-1")))
+        regular_event.member.roles = [SimpleNamespace(id="member", name="群管理员")]
+        self.assertFalse(asyncio.run(_is_subscription_manager(bot, regular_event, "group-1", "member-1")))
 
     @patch.object(GlobalConfig, "SUPERUSERS", ["root"])
     def test_subscription_manager_accepts_superuser(self):
@@ -192,7 +194,8 @@ class TiboRadarTests(unittest.TestCase):
             user=SimpleNamespace(id=superuser_id),
             member=SimpleNamespace(roles=[]),
         )
-        self.assertTrue(asyncio.run(_is_subscription_manager(object(), event, "group-1", superuser_id)))
+        bot = SimpleNamespace(platform="chat", self_id="bot")
+        self.assertTrue(asyncio.run(_is_subscription_manager(bot, event, "group-1", superuser_id)))
 
     def test_service_status_does_not_promote_old_rejected_window(self):
         with TemporaryDirectory() as tmp:

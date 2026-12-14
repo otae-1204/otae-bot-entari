@@ -400,7 +400,15 @@ async def main():
         assert await say('/mcsm 显示 survival', user='8') == ['实例已设定为取消隐藏\n实例：survival']
         assert starts(await say('/mcsm admin foo', user='8'), '管理员指令用法')
         assert await say('/mcsm admin list') == ['本群 MCSM 管理员\n  8']  # 绑定面板者即管理员
+        from satori import At, Role, Text
         assert starts(await say('/mcsm admin add', user='8'), '未指定目标成员')
+        spoof = Member(User('visitor'), roles=[Role('member', '群管理员')])
+        assert starts(await say('/mcsm admin add someone', user='visitor', member=spoof), '权限不足')
+        owner = Member(User('owner'), roles=[Role('owner')])
+        await say([Text('/mcsm admin add '), At(default_account.self_id), At('member-A')], user='owner', member=owner)
+        assert mc._store.is_admin(G, 'member-A') and not mc._store.is_admin(G, default_account.self_id)
+        await say('/mcsm admin remove member-A', user='8')
+        assert not mc._store.is_admin(G, 'member-A')
         assert await say('/mcsm admin add 123', user='8') == ['MCSM 群管理员已更新\n已授权群管理员：123']
         assert await say('/mcsm admin list') == ['本群 MCSM 管理员\n  8\n  123']
         assert await say('/mcsm admin remove 123', user='8') == ['MCSM 群管理员已更新\n已解除群管理员：123']

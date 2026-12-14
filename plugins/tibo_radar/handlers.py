@@ -12,7 +12,8 @@ from arclet.entari.command import Match
 from loguru import logger
 from nepattern import AnyString
 
-from otae_bot.config.settings import Config as GlobalConfig
+from otae_bot.groups.features import scope_from_event
+from otae_bot.groups.permissions import can_manage
 from otae_bot.accounts.ready import get_bot, on_ready
 from otae_bot.messaging.inbound import event_user_id, get_channel_id, get_group_id, get_rest
 from otae_bot.messaging.media import png as png_image
@@ -68,72 +69,11 @@ def _chunk(items: list, size: int = 3) -> list[list]:
     return [items[index : index + size] for index in range(0, len(items), size)]
 
 
-_GROUP_ADMIN_ROLE_TOKENS = {
-    "admin",
-    "administrator",
-    "owner",
-    "manager",
-    "群主",
-    "管理员",
-}
-
-
-def _is_superuser(user_id: str) -> bool:
-    configured = GlobalConfig.SUPERUSERS
-    if isinstance(configured, str):
-        configured = [configured]
-    return str(user_id) in {str(value) for value in configured}
-
-
-def _member_has_group_admin_role(member: object) -> bool:
-    """Accept Satori roles and the common adapter-level admin flags."""
-
-    for attribute in ("is_owner", "is_admin", "is_administrator", "owner", "admin"):
-        value = getattr(member, attribute, False)
-        if value is True or (
-            isinstance(value, str) and value.strip().lower() in {"1", "true", "yes", "on"}
-        ):
-            return True
-
-    roles = getattr(member, "roles", None) or []
-    if isinstance(roles, (str, bytes, dict)):
-        roles = [roles]
-    for role in roles:
-        if isinstance(role, dict):
-            values = role.values()
-        else:
-            values = (
-                getattr(role, "id", ""),
-                getattr(role, "name", ""),
-            )
-        for value in values:
-            lowered = str(value or "").strip().lower()
-            if lowered and (
-                lowered in _GROUP_ADMIN_ROLE_TOKENS
-                or any(token in lowered for token in _GROUP_ADMIN_ROLE_TOKENS)
-            ):
-                return True
-    return False
-
-
 async def _is_subscription_manager(bot: Bot, event: Event, group_id: str, user_id: str) -> bool:
-    """Check SuperUser or the sender's current group owner/admin role."""
-
-    if _is_superuser(user_id):
-        return True
-    member = getattr(event, "member", None)
-    if member is not None and _member_has_group_admin_role(member):
-        return True
-    getter = getattr(bot, "guild_member_get", None)
-    if callable(getter) and group_id:
-        try:
-            member = await getter(guild_id=group_id, user_id=str(user_id))
-        except Exception as exc:
-            logger.debug("[tibo_radar] failed to fetch group member role: {}", exc)
-        else:
-            if member is not None and _member_has_group_admin_role(member):
-                return True
-    return False
+    scope = scope_from_event(bot, event)
+    if not scope or scope.group_id != group_id or user_id != event_user_id(event):
+        return False
+    return await can_manage(bot, event, scope)
 
 
 def _subscription_permission_text() -> str:
