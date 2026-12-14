@@ -88,9 +88,13 @@ def group_event(adapter, msg_id, *elements):
                  member=member, user=user, message=message, referrer=referrer)
 
 
-def record_token(adapter, msg_id):
+def record_token(adapter, msg_id, *, private=False):
     event = group_event(adapter, msg_id, Text("Message"))
-    adapter.record_inbound_event(event, Payload(op=0, t="GROUP_MESSAGE_CREATE", d={"id": msg_id}))
+    if private:
+        event.channel = Channel(f"private:{USER_ID}", ChannelType.DIRECT)
+        event.guild = None
+    kind = "C2C_MESSAGE_CREATE" if private else "GROUP_MESSAGE_CREATE"
+    adapter.record_inbound_event(event, Payload(op=0, t=kind, d={"id": msg_id}))
 
 
 class ConfigWiringTests(unittest.TestCase):
@@ -140,11 +144,13 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         await self.adapter.refresh_login({"id": BOT_ID, "username": "otae", "avatar": ""})
 
     async def test_send_failure_raises_instead_of_returning_empty_list(self):
+        record_token(self.adapter, "m1")
         self.adapter.call_api = AsyncMock(side_effect=ActionFailed("40054010 url rejected"))  # type: ignore[method-assign]
         with self.assertRaises(ActionFailed):
             await self.adapter._message_create(send_request("https://mcmod.cn/class/123"))
 
     async def test_media_upload_failure_raises_instead_of_dropping_image(self):
+        record_token(self.adapter, "m1")
         async def fail_upload(method, action, params=None):
             if action.endswith("/files"):
                 raise ActionFailed("upload failed")
@@ -157,6 +163,7 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         logs.error.assert_not_called()
 
     async def test_image_only_send_uploads_base64_and_omits_blank_content(self):
+        record_token(self.adapter, "m1")
         results = await self.adapter._message_create(
             send_request(f'<img src="data:image/png;base64,{TINY_PNG}"/>', referrer={"msg_id": "m1", "msg_seq": -1})
         )
@@ -172,6 +179,7 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(msg_body["media"], {"file_info": "FILE_INFO_OK"})
 
     async def test_binary_upload_at_five_mb_uses_inline_file_data(self):
+        record_token(self.adapter, "m1")
         data = base64.b64encode(b"x" * 5_000_000).decode()
         await self.adapter._message_create(send_request(
             f'<file src="data:application/octet-stream;base64,{data}"/>',
@@ -188,6 +196,7 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(message["media"], {"file_info": "FILE_INFO_OK"})
 
     async def test_large_private_file_upload_uses_server_part_order_and_indices(self):
+        record_token(self.adapter, "c0", private=True)
         first_chunk = b"a" * 3_000_000
         last_chunk = b"b" * 2_000_001
         raw = first_chunk + last_chunk
@@ -262,6 +271,7 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls[4][2]["media"], {"file_info": "FILE_INFO_OK"})
 
     async def test_private_json_file_uses_qq_file_attachment(self):
+        record_token(self.adapter, "c0", private=True)
         channel = f"private:{USER_ID}"
         await self.adapter._message_create(send_request(
             '<file src="data:application/json;base64,e30=" title="export.json"/>',
@@ -273,6 +283,7 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((message["msg_type"], message["media"]["file_info"]), (7, "FILE_INFO_OK"))
 
     async def test_markdown_elements_render_as_plain_text_when_markdown_disabled(self):
+        record_token(self.adapter, "m1")
         content = '<at name="惠"/> <b>粗体</b> <a href="https://example.com">官网</a><blockquote>引用行</blockquote>'
         await self.adapter._message_create(send_request(content, referrer={"msg_id": "m1", "msg_seq": -1}))
         _, _, body = self.calls[-1]
@@ -335,15 +346,88 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_group_referrer_does_not_supply_private_message_or_upload_credentials(self):
         record_token(self.adapter, "group-source")
-        await self.adapter._message_create(send_request(
-            f'<img src="data:image/png;base64,{TINY_PNG}"/>',
-            channel_id=f"private:{USER_ID}",
-            referrer={"msg_id": "group-source"},
-        ))
-        self.assertEqual([action for _, action, _ in self.calls], [
-            f"v2/users/{USER_ID}/files", f"v2/users/{USER_ID}/messages",
-        ])
-        self.assertNotIn("msg_id", self.calls[-1][2])
+        with self.assertRaisesRegex(ActionFailed, "missing or expired"):
+            await self.adapter._message_create(send_request(
+                f'<img src="data:image/png;base64,{TINY_PNG}"/>',
+                channel_id=f"private:{USER_ID}",
+                referrer={"msg_id": "group-source"},
+            ))
+        self.assertEqual(self.calls, [])
+
+    async def test_expired_or_missing_tokens_never_send_a_proactive_message(self):
+        with patch("otae_bot.boundary.qqbot.monotonic", return_value=0):
+            record_token(self.adapter, "expired")
+        with patch("otae_bot.boundary.qqbot.monotonic", return_value=3600):
+            for referrer in ({"msg_id": "expired"}, None):
+                with self.assertRaisesRegex(ActionFailed, "missing or expired"):
+                    await self.adapter._message_create(send_request("reply", referrer=referrer))
+        self.assertEqual(self.calls, [])
+
+    async def test_media_uploaded_after_the_reply_window_cannot_be_posted(self):
+        clock = 0
+        send = self.adapter.call_api
+
+        async def slow_upload(method, action, params):
+            nonlocal clock
+            clock = 3600
+            return await send(method, action, params)
+
+        with patch("otae_bot.boundary.qqbot.monotonic", side_effect=lambda: clock):
+            record_token(self.adapter, "source")
+            self.adapter.call_api = slow_upload
+            with self.assertRaisesRegex(ActionFailed, "missing or expired"):
+                await self.adapter._message_create(send_request(f'<img src="data:image/png;base64,{TINY_PNG}"/>'))
+        self.assertEqual([route for _, route, _ in self.calls], [f"v2/groups/{GROUP_ID}/files"])
+
+    async def test_default_and_configured_quotas_are_per_message_and_conversation(self):
+        for options, group_limit, private_limit in (
+            ({}, 5, 4),
+            ({"max_replies_per_message": 2}, 2, 2),
+            ({"max_replies_per_message": 6}, 6, 4),
+        ):
+            with self.subTest(options=options):
+                adapter, calls = make_adapter(**options)
+                await adapter.refresh_login({"id": BOT_ID, "username": "otae"})
+                for private, channel, limit in (
+                    (False, GROUP_ID, group_limit),
+                    (True, f"private:{USER_ID}", private_limit),
+                ):
+                    record_token(adapter, "source", private=private)
+                    request = send_request("reply", channel_id=channel)
+                    for _ in range(limit):
+                        await adapter._message_create(request)
+                    self.assertEqual([body["msg_seq"] for _, _, body in calls], list(range(1, limit + 1)))
+                    self.assertTrue(all(body["msg_id"] == "source" for _, _, body in calls))
+                    with self.assertRaisesRegex(ActionFailed, "quota exhausted"):
+                        await adapter._message_create(request)
+                    self.assertEqual(len(calls), limit)
+                    calls.clear()
+
+    async def test_in_flight_reply_reserves_last_slot_and_cancellation_releases_it(self):
+        record_token(self.adapter, "source")
+        self.adapter.config.max_replies_per_message = 1
+        entered = asyncio.Event()
+        send = self.adapter.call_api
+
+        async def blocked(*args):
+            entered.set()
+            await asyncio.Event().wait()
+
+        request = send_request("reply")
+        self.adapter.call_api = blocked
+        pending = asyncio.create_task(self.adapter._message_create(request))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            self.adapter.call_api = send
+            with self.assertRaisesRegex(ActionFailed, "quota exhausted"):
+                await self.adapter._message_create(request)
+            self.assertEqual(self.calls, [])
+        finally:
+            pending.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await pending
+        await self.adapter._message_create(request)
+        self.assertEqual(self.calls[0][2]["msg_seq"], 2)
 
     async def test_missing_id_propagates_and_does_not_charge_quota(self):
         record_token(self.adapter, "old")
@@ -370,6 +454,7 @@ class QuoteUnificationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.adapter, self.calls = make_adapter()
         await self.adapter.refresh_login({"id": BOT_ID, "username": "otae", "avatar": ""})
+        record_token(self.adapter, "m0")
 
     async def test_message_type_0_quote_with_ref_msg_idx_matches_bot_sent_message(self):
         # Bot sends message; QQ returns id + ext_info.ref_idx.
@@ -504,6 +589,7 @@ class QuoteUnificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event.message.id for event in posted if event.message], ["good"])
 
     async def test_c2c_private_send_and_quote_unification(self):
+        record_token(self.adapter, "c0", private=True)
         channel_id = f"private:{USER_ID}"
         sent = await self.adapter._message_create(
             send_request("私聊候选", channel_id=channel_id, referrer={"msg_id": "c0", "msg_seq": -1, "direct": True})

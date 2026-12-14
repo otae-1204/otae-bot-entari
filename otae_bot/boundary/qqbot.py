@@ -14,7 +14,8 @@ what breaks against QQ's v2 group / C2C API in ``otae-bot``:
   per channel: consecutive sends on the same message get monotonic ``msg_seq``
   without a wasted retry, and once a token reaches ``max_replies_per_message`` (or
   nears the 60-minute window) sending rotates to a newer received message in the
-  same channel when one exists.
+  same channel when one exists. Private replies are capped at four. Without
+  an available token the adapter rejects the send before posting a message.
 - Quote ID unification: QQ's send response carries ``id`` (``ROBOT1.0_...``) plus
   ``ext_info.ref_idx`` (``REFIDX_...``), while inbound quoted replies carry
   ``ref_msg_idx=REFIDX_...`` in ``message_scene.ext`` (often with ``message_type=0``
@@ -78,6 +79,7 @@ __all__ = [
 BOUNDARY_QQ_FEATURES = ("message.create", "message.delete", "login.get", "user.channel.create")
 
 _DEFAULT_MAX_REPLIES = 5
+_MAX_PRIVATE_REPLIES = 4
 _DEFAULT_REPLY_WINDOW_SECONDS = 3600
 _REPLY_WINDOW_MARGIN_SECONDS = 30
 _MAX_TOKENS_PER_CHANNEL = 24
@@ -191,6 +193,8 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
 
     async def send_file(self, type_: str, attrs: dict) -> dict:
         """Upload without the upstream catch that logs the source and suppresses errors."""
+        # Avoid an upload when no reply can be sent. Recheck after the upload in flush().
+        self._adapter.available_reply_token(self.channel_id, self._direct, self.referrer)
         src = attrs.get("url") or attrs["src"]
         filename = attrs.get("name") or attrs.get("title")
         file_type = _MEDIA_FILE_TYPES[type_]
@@ -373,7 +377,7 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
             data.update(self.card_payload)
 
         token, msg_seq = self._adapter.reserve_reply_token(self.channel_id, self._direct, self.referrer)
-        msg_id = token.msg_id if token is not None else None
+        msg_id = token.msg_id
         data.update(msg_id=msg_id, msg_seq=msg_seq)
         try:
             try:
@@ -386,11 +390,9 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
             sent_id = resp.get("id") if isinstance(resp, dict) else None
             if not isinstance(sent_id, str) or not sent_id.strip():
                 raise ActionFailed(f"QQ message.create response has no message id for {self.channel_id}")
-            if token is not None:
-                token.used += 1
+            token.used += 1
         finally:
-            if token is not None:
-                token.pending -= 1
+            token.pending -= 1
             self.reset()
 
         referrer = {
@@ -547,7 +549,7 @@ class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
         if channel is None or event.message is None:
             return
         msg_id = str(raw.get("id") or event.message.id or "")
-        if not msg_id:
+        if not msg_id.strip():
             return
         key = (channel.id, channel.type == ChannelType.DIRECT)
         now = monotonic()
@@ -590,23 +592,34 @@ class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
             self._retire_token(key, bucket.popleft())
         return bucket
 
+    def available_reply_token(
+        self, channel_id: str, direct: bool, referrer: dict[str, Any] | None,
+    ) -> _ReplyToken:
+        key = (channel_id, direct)
+        bucket = self._prune_channel_tokens(key, monotonic()) if key in self._reply_tokens else ()
+        limit = max(1, int(self.config.max_replies_per_message))
+        if direct:
+            limit = min(limit, _MAX_PRIVATE_REPLIES)
+        requested_id = (referrer or {}).get("msg_id")
+        newest = None
+        for token in reversed(bucket):
+            if token.used + token.pending >= limit:
+                continue
+            if token.msg_id == requested_id:
+                return token
+            if newest is None:
+                newest = token
+        if newest is not None:
+            return newest
+        reason = "quota exhausted" if bucket else "missing or expired token"
+        logger.warning("QQ passive reply blocked: {} (direct={}, limit={})", reason, direct, limit)
+        raise ActionFailed(f"QQ passive reply unavailable: {reason}")
+
     def reserve_reply_token(
         self, channel_id: str, direct: bool, referrer: dict[str, Any] | None,
-    ) -> tuple[_ReplyToken | None, int]:
-        """Reserve the sequence and count the in-flight reply before yielding to HTTP."""
-        key = (channel_id, direct)
-        bucket = self._prune_channel_tokens(key, monotonic())
-        if not bucket:
-            return None, 1
-        max_replies = max(1, int(self.config.max_replies_per_message))
-        requested_id = (referrer or {}).get("msg_id")
-        requested = next((token for token in bucket if token.msg_id == requested_id), None)
-        token = requested
-        if token is None or token.used + token.pending >= max_replies:
-            token = next(
-                (candidate for candidate in reversed(bucket) if candidate.used + candidate.pending < max_replies),
-                requested or bucket[-1],  # QQ permits a larger allowance in some groups.
-            )
+    ) -> tuple[_ReplyToken, int]:
+        """Reserve a slot and sequence together before yielding to HTTP."""
+        token = self.available_reply_token(channel_id, direct, referrer)
         seq = token.next_seq
         token.next_seq += 1
         token.pending += 1
