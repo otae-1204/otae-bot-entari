@@ -201,6 +201,18 @@ async def scenario():
     assert '用法' in (await say('/账号关联 解除', private=True, user=first))[0]
     assert '已解除' in (await say('/账号关联 解除', private=True, user=second, account=other))[0]
     assert await identity.resolve_user_id(other, second) == second
+    # 兼容「确定」作为确认词
+    generated2 = await say('/账号关联', user=first, private=True)
+    code2 = generated2[0].splitlines()[1]
+    before = len(other.protocol.sent)
+    task = asyncio.create_task(say('/账号关联 ' + code2, user=second, private=True, account=other))
+    while len(other.protocol.sent) == before:
+        await asyncio.sleep(0.01)
+    await say('确定', user=second, private=True, account=other)
+    await task
+    assert await identity.resolve_user_id(other, second) == first
+    assert '已解除' in (await say('/账号关联 解除', private=True, user=second, account=other))[0]
+    assert await identity.resolve_user_id(other, second) == second
 
 with settings.override({'otae': {'accounts': [{'id': 'qq:second', 'user_id_scope': 'account'}]}}):
     run(asyncio.wait_for(scenario(), 15))

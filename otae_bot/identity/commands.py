@@ -29,6 +29,7 @@ HELP = """私聊关联账号
 /账号关联 状态 —— 查看主账号、关联账号和绑定摘要
 /账号关联 解除 [序号] —— 主账号按编号解除，副账号直接解除自身
 解除后，已合并的数据保留在主账号。管理员权限各自独立。"""
+_CONFIRM_WORDS = frozenset({"确认", "确定"})
 _confirming: set[IdentityKey] = set()
 _installed = False
 
@@ -92,7 +93,7 @@ async def _manage(session: Session, current: Link, args: list[str]) -> str:
             "请回复「确认」完成关联，回复「取消」放弃。"
         )
         answer = await prompt(session, message, timeout=max(1, min(120, plan.expires_at - int(time.time()))))
-        if answer is None or answer.extract_plain_text().strip() != "确认":
+        if answer is None or answer.extract_plain_text().strip() not in _CONFIRM_WORDS:
             return "已取消本次关联。"
         await asyncio.to_thread(identity.store.confirm, plan)
         return f"已关联到 {_masked(target.primary)}。发送「/账号关联 状态」查看绑定。"
