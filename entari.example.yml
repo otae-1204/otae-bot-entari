@@ -136,6 +136,7 @@ plugins:
     rsshub: true   # 直连 B 站被拦时是否用 RSSHub 兜底；false 关闭（只剩动态兜底，内置的公共镜像也不再请求）
     lottery_filter_uids: "*"   # 动态订阅跳过社交抽奖的账号：* = 所有账号；逗号分隔的 UID 收窄；留空关闭过滤
     live_batch: true   # 直播状态走批量接口；false 回到逐个房间查询（回滚开关）
+    preview_dedup_seconds: 15.0   # 同一会话短时间内重复收到相同 B 站链接的防重窗口（秒），0 表示关闭
   # 明日方舟：终末地（/ef）
   plugins.endfield:
     credential_key: "${{ env.ENDFIELD_CREDENTIAL_KEY :- }}"   # 账号凭据加密密钥（密钥）：Base64 编码的 32 字节，填 "${{ env.ENDFIELD_CREDENTIAL_KEY :- }}"；留空时禁用账号绑定与凭据读取
