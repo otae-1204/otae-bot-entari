@@ -1,11 +1,11 @@
 {
   "schema": 2,
-  "head": "ca12c21",
+  "head": "1974ea2",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-15",
-    "commit_count": 812,
+    "commit_count": 813,
     "merge_commit_count": 49,
     "version_count": 78
   },
@@ -24,6 +24,14 @@
         "Steam"
       ],
       "highlights": [
+        {
+          "kind": "fix",
+          "date": "2026-12-15",
+          "text": "优化终末地冷启动提示触发时机：进程已预热后不再因检查数据清单卡住，少量小头像与备用源重试不再误弹加载提示，同时保留大立绘与冷表加载的即时提示。",
+          "commits": [
+            "1974ea2"
+          ]
+        },
         {
           "kind": "fix",
           "date": "2026-12-15",
