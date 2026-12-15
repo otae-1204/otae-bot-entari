@@ -457,6 +457,8 @@ class ModelSession:
             self.api, timeout or self.timeout, request.get("reasoning"), max_output_tokens=model.settings["max_tokens"])
         if request.get("reasoning") is not None:
             settings = with_reasoning(settings, self.api, request["reasoning"])
+        if request.get("tool_choice") == "none":
+            settings = {**(settings or {}), "tool_choice": "none"}
         if self.provider == "deepseek" and self.api == "responses" and (settings or {}).get("openai_reasoning_effort") != "none":
             # DeepSeek requires reasoning_text when replaying tool history with thinking enabled.
             # It rejects empty strings, so represent an off-mode turn with one space on the wire.

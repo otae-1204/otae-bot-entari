@@ -12,9 +12,11 @@ class RecordingBackend:
         self.switches = iter(switches)
         self.efforts = []
         self.choices = []
+        self.tool_policies = []
 
     def call(self, request):
         self.efforts.append(request["reasoning"])
+        self.tool_policies.append(request.get("tool_choice"))
         switch = next((tool for tool in request["context"]["tools"] if tool["name"] == "set_reasoning"), None)
         self.choices.append(switch["parameters"]["properties"]["level"]["enum"] if switch else [])
         level = next(self.switches, None)
@@ -32,7 +34,7 @@ class RecordingBackend:
         }
 
 
-def run(backend, *, provider="deepseek", model="deepseek-flash", mode="auto"):
+def run(backend, *, provider="deepseek", model="deepseek-flash", mode="auto", max_rounds=6):
     return asyncio.run(answer(
         "Test reasoning settings.",
         provider=provider,
@@ -40,7 +42,7 @@ def run(backend, *, provider="deepseek", model="deepseek-flash", mode="auto"):
         backend=backend,
         reasoning_mode=mode,
         search_provider="ddgs",
-        max_rounds=6,
+        max_rounds=max_rounds,
     ))
 
 
@@ -56,6 +58,14 @@ def test_fixed_off_mode_does_not_expose_switch(tmp_path):
     run(backend, mode="off")
     assert backend.efforts == ["off"]
     assert backend.choices == [[]]
+
+
+def test_last_round_requests_an_answer_after_tool_work(tmp_path):
+    backend = RecordingBackend(tmp_path, ["off"])
+    result = run(backend, max_rounds=2)
+    assert backend.tool_policies == [None, "none"]
+    assert result.messages[-2]["role"] == "toolResult"
+    assert result.text == "Done."
 
 
 def test_gemini_rejects_off_and_keeps_three_tiers(tmp_path):

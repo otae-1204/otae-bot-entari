@@ -385,6 +385,7 @@ async def _prepared_blocks(config: HywConfig, text: str, images: list[str]) -> l
 async def run_request(session: Session, config: HywConfig, scope: Scope, text: str, images: list[str], prior: list[dict], *, rich: bool = False):
     try:
         from hyw_frontier import answer
+        from hyw_frontier.agent import AgentLimitError
         from hyw_frontier.errors import FrontierError
         from hyw_frontier.rendering import RenderError
     except ImportError:
@@ -442,7 +443,7 @@ async def run_request(session: Session, config: HywConfig, scope: Scope, text: s
                 raise HywError(f"{RENDER_FAILED}，且没能取回文字答案，请稍后重试。") from None
             await send_text(session, f"{RENDER_FAILED}\n\n{body}")
             return
-        except FrontierError as error:
+        except (FrontierError, AgentLimitError) as error:
             logger.warning("[hyw] answer failed: {}", failure_summary(error, _config_secrets(config)))
             raise HywError(str(error)) from None
     finally:

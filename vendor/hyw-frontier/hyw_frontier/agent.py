@@ -249,6 +249,7 @@ class SearchAgent:
         for _ in range(self.max_rounds):
             self._check_cancelled()
             round_number = _ + 1
+            final_round = round_number == self.max_rounds
             reasoning_settings = {"mode": self.reasoning_mode, "mapping": reasoning,
                                   "level": settings.get("reasoning_level"), "effort": settings.get("reasoning")}
             previous = next((message for message in reversed(self.context["messages"])
@@ -292,6 +293,8 @@ class SearchAgent:
                 previously_sent = images_sent
                 request = {"command": "stream" if self.streaming else "complete",
                            "provider": provider, "model": model, "context": self.context, **settings}
+                if final_round:
+                    request["tool_choice"] = "none"
                 model_started = time.monotonic()
                 self._model_started, self._first_output = model_started, False
                 try:
@@ -313,7 +316,7 @@ class SearchAgent:
                     if response.get("stopReason") == "toolUse":
                         raise AgentLimitError("模型请求工具但没有给出工具调用，任务已停止。")
                     return response
-                if round_number == self.max_rounds:
+                if final_round:
                     raise AgentLimitError("已无后续模型轮次，未执行本轮工具以避免无效检索；请缩小问题范围。")
                 if len(calls) > 8 or calls_used + len(calls) > self.max_calls:
                     raise AgentLimitError("达到工具调用预算，已停止；未将尚未核实的信息作为完成结果。")
