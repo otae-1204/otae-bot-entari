@@ -635,11 +635,27 @@ class HywLayout:
             y = self.text(spans, x, y, width, "title", spec)
             self.component("title", "title", x, top, width, y - top)
             has_content = True
-        for index, section in enumerate(document.sections):
+        if document.subtitle:
             if has_content:
-                y += max(36, trailing)
+                y += 10
             top = y
-            if len(section) == 1 and section[0].kind in {"summary", "code", "table"}:
+            y = self.text(
+                (Inline(document.subtitle),),
+                x,
+                y,
+                width,
+                "subtitle",
+                TextSpec(13, 20, color="#737378", wrap="break-word"),
+            )
+            self.component("subtitle", "subtitle", x, top, width, y - top)
+            has_content = True
+        for index, section in enumerate(document.sections):
+            is_card = len(section) == 1 and section[0].kind in {"summary", "code", "table"}
+            if has_content:
+                gap = 48 if index == 0 and document.subtitle and is_card else 36
+                y += max(gap, trailing)
+            top = y
+            if is_card:
                 y = self.block(section[0], x, y, width)
                 trailing = 0
             else:

@@ -16,7 +16,110 @@ from .render_protocol import parse_answer as parse_protocol
 from .source_titles import source_key
 from .media_refs import is_display_url
 
-__all__ = ["adapt_answer", "parse_protocol"]
+__all__ = [
+    "adapt_answer",
+    "format_answer_subtitle",
+    "format_model_name",
+    "format_search_provider",
+    "parse_protocol",
+]
+
+_MODEL_TOKENS = {
+    "deepseek": "DeepSeek",
+    "gemini": "Gemini",
+    "gpt": "GPT",
+    "claude": "Claude",
+    "qwen": "Qwen",
+    "glm": "GLM",
+    "kimi": "Kimi",
+    "doubao": "Doubao",
+    "minimax": "MiniMax",
+    "grok": "Grok",
+    "llama": "Llama",
+    "mistral": "Mistral",
+    "openai": "OpenAI",
+    "anthropic": "Anthropic",
+    "google": "Google",
+    "sonnet": "Sonnet",
+    "opus": "Opus",
+    "haiku": "Haiku",
+    "flash": "Flash",
+    "pro": "Pro",
+    "lite": "Lite",
+    "mini": "Mini",
+    "nano": "Nano",
+    "chat": "Chat",
+    "reasoner": "Reasoner",
+    "turbo": "Turbo",
+    "preview": "Preview",
+    "plus": "Plus",
+    "max": "Max",
+    "ultra": "Ultra",
+    "thinking": "Thinking",
+    "exp": "Exp",
+    "coder": "Coder",
+}
+
+_HYPHEN_PREFIXES = frozenset({"GPT", "GLM"})
+
+_SEARCH_PROVIDERS = {
+    "ddgs": "DuckDuckGo",
+    "jina": "Jina",
+    "parallel": "Parallel",
+}
+
+
+def format_model_name(model: str) -> str:
+    """Turn a raw model slug into a readable display name without inventing details."""
+    text = str(model or "").strip()
+    if not text:
+        return ""
+    if "/" in text:
+        text = text.rsplit("/", 1)[-1].strip()
+    if not text:
+        return ""
+    raw_tokens = [token for token in re.split(r"[-_]+", text) if token]
+    if not raw_tokens:
+        return text
+    formatted: list[str] = []
+    for token in raw_tokens:
+        lower = token.lower()
+        if lower in _MODEL_TOKENS:
+            piece = _MODEL_TOKENS[lower]
+        elif re.fullmatch(r"o\d+(?:\.\d+)*", lower):
+            piece = lower
+        elif re.fullmatch(r"[vr]\d+(?:\.\d+)*", lower):
+            piece = token.upper()
+        elif any(ch.isdigit() for ch in token):
+            piece = token
+        else:
+            piece = token.capitalize()
+        if formatted and formatted[-1] in _HYPHEN_PREFIXES and piece[:1].isdigit():
+            formatted[-1] = f"{formatted[-1]}-{piece}"
+        else:
+            formatted.append(piece)
+    return " ".join(formatted)
+
+
+def format_search_provider(search_provider: str) -> str:
+    text = str(search_provider or "").strip()
+    if not text:
+        return ""
+    return _SEARCH_PROVIDERS.get(text.lower(), text)
+
+
+def format_answer_subtitle(metadata: dict) -> str:
+    if not isinstance(metadata, dict):
+        return ""
+    model = format_model_name(metadata.get("model") or "")
+    search = format_search_provider(metadata.get("search_provider") or "")
+    if model and search:
+        return f"由 {model} 提供回答，搜索结果来自 {search}"
+    if model:
+        return f"由 {model} 提供回答"
+    if search:
+        return f"搜索结果来自 {search}"
+    return ""
 
 
 def safe_url(value: str) -> str:
@@ -121,10 +224,11 @@ def adapt_answer(parsed: dict, metadata: dict, limits: Limits, *, reading: bool 
         sections.append(tuple(pending))
     # Runtime diagnostics belong in the web status/trace, never the exported answer.
     warning = '模型输出未完整' if metadata.get('truncated') else ''
+    subtitle = format_answer_subtitle(metadata)
     # The renderer indexes authored links; the model need not write a separate source list.
     # Keep inline links unchanged and never fetch remote icons or invent missing references.
     return HywDocument(title, tuple(sections), tuple(references.values()), (), '', '#ef4444', warning,
-                       title_inlines=title_inlines, reading=reading)
+                       title_inlines=title_inlines, reading=reading, subtitle=subtitle)
 
 
 def _blocks(document: HywDocument):

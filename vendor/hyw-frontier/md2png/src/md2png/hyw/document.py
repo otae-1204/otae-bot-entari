@@ -52,6 +52,7 @@ class HywDocument:
     metadata: str = ""
     title_inlines: tuple[Inline, ...] = ()
     reading: bool = False
+    subtitle: str = ""
 
 
 def rich(spans: tuple[Inline, ...]) -> tuple[Inline, ...]:

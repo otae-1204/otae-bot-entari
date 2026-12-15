@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
 import inspect
+import json
 from pathlib import Path
 from threading import Event
 import time
@@ -36,6 +37,33 @@ class ModelBackend(Protocol):
     home: Path
 
     def call(self, request: dict) -> dict: ...
+
+
+def _used_search_provider(messages: list[dict], search_provider: str) -> str:
+    """Return the search provider actually used in this turn, or empty if no search succeeded."""
+    used_image_search = False
+    for message in messages:
+        name = message.get("toolName")
+        if (message.get("role") != "toolResult" or message.get("isError")
+                or name not in {"web_search", "search_images"}):
+            continue
+        content = message.get("content") or []
+        if not content or content[0].get("type") != "text":
+            continue
+        try:
+            data = json.loads(content[0]["text"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if not any(isinstance(batch, dict) and batch.get("ok") for batch in data.get("results", [])):
+            continue
+        if name == "web_search":
+            return search_provider
+        used_image_search = True
+    if used_image_search:
+        return search_provider if search_provider == "ddgs" else "jina"
+    return ""
 
 
 def answer_links(parsed: dict) -> tuple[str, ...]:
@@ -243,7 +271,8 @@ async def answer(
                     agent.on_event = observe
                     started = time.monotonic()
                     response = agent.run(provider, model, context)
-                    costs = summarize([*model_items(agent.context["messages"][len(context["messages"]):], provider, model),
+                    turn_messages = agent.context["messages"][len(context["messages"]):]
+                    costs = summarize([*model_items(turn_messages, provider, model),
                                        *tools.cost_items()])
                 text = "".join(b["text"] for b in response["content"] if b["type"] == "text")
                 truncated = response.get("stopReason") == "length"
@@ -266,9 +295,15 @@ async def answer(
                 renderer = CardRenderer(timeout=render_timeout)
                 resources.callback(renderer.close)
                 try:
-                    card = renderer.render(text, metadata={"truncated": truncated,
-                                                          "source_titles": source_titles(agent.context["messages"])},
-                                           cancel=cancelled, max_tool_images=max_tool_images,
+                    card = renderer.render(
+                        text,
+                        metadata={
+                            "truncated": truncated,
+                            "source_titles": source_titles(agent.context["messages"]),
+                            "model": model,
+                            "search_provider": _used_search_provider(turn_messages, search_provider),
+                        },
+                        cancel=cancelled, max_tool_images=max_tool_images,
                                            max_images=render_max_images, max_image_edge=render_max_edge,
                                            font_set=fonts or FontSet.bundled(),
                                            **({'image_assets': agent.image_assets} if agent.image_assets else {}),

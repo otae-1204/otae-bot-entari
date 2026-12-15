@@ -20,6 +20,7 @@ must be kept when the upstream code is re-synced.
 | `tools.py` | Default search provider `parallel` → `ddgs` | `ddgs` needs no key; the bot also passes `ddgs` unless configured |
 | `model_backend.py` | Adds `RETRYABLE_STATUSES`, `http_status()`, `transient_failure()`, `_plan_retry()` and the `HYW_RETRY_*` backoff | Upstream has no retry; `tests/test_hyw.py` imports these symbols, and without them a single 429 fails the whole round |
 | `prompts/system.md` | Identity line, drops the `<final_response>` wrapper | Matches the bot's help text; the final answer is Markdown, not XML |
+| `api.py` / `pillow_card.py` / `md2png/src/md2png/hyw/{document,layout}.py` | Adds optional card `subtitle` under the H1 title displaying the model and actually used search provider | Shows attribution (`由 {model} 提供回答，搜索结果来自 {search}` or `由 {model} 提供回答`) cleanly below the title without disturbing the bottom truncation warning |
 
 ## Excluded from the vendored copy
 
