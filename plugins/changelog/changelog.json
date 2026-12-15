@@ -1,20 +1,20 @@
 {
   "schema": 2,
-  "head": "be19c2c",
+  "head": "ca12c21",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
-    "last_date": "2026-12-14",
-    "commit_count": 811,
+    "last_date": "2026-12-15",
+    "commit_count": 812,
     "merge_commit_count": 49,
     "version_count": 78
   },
   "releases": [
     {
       "version": "v2.2.0",
-      "date": "2026-12-14",
+      "date": "2026-12-15",
       "from": "2026-12-13",
-      "to": "2026-12-14",
+      "to": "2026-12-15",
       "title": "接入 QQ 官方机器人与跨平台账号关联",
       "summary": "支持 QQ 官方机器人进程内 WebSocket 接入、按账号声明能力与被动回复限制、群聊 @ 免前缀、私聊跨平台账号关联与业务自动合并，以及终末地本群互动成员统计回退。",
       "tags": [
@@ -24,6 +24,14 @@
         "Steam"
       ],
       "highlights": [
+        {
+          "kind": "fix",
+          "date": "2026-12-15",
+          "text": "私聊「/账号关联」二次确认同时兼容回复「确认」与「确定」。",
+          "commits": [
+            "ca12c21"
+          ]
+        },
         {
           "kind": "feat",
           "date": "2026-12-14",
