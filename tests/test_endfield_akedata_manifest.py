@@ -62,6 +62,21 @@ class ManifestStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(path.startswith("/manifest.json?t="))  # still busts CDN caches
         self.assertEqual(ttl, 0)  # memory caching is the state above, not the API pool
 
+    async def test_fresh_request_waits_even_inside_the_fresh_window(self):
+        await akedata.fetch_akedata_manifest()
+        self.current = manifest("1.5.4@2-2")
+        self.assertEqual(
+            (await akedata.fetch_akedata_manifest(fresh=True))["latest"], "1.5.4@2-2"
+        )
+        self.assertEqual(len(self.paths), 2)
+
+    async def test_fresh_request_raises_when_the_refresh_fails_but_keeps_the_cache(self):
+        old = await akedata.fetch_akedata_manifest()
+        self.current = RuntimeError("cdn down")
+        with self.assertRaisesRegex(RuntimeError, "manifest 刷新失败"):
+            await akedata.fetch_akedata_manifest(fresh=True)
+        self.assertIs(await akedata.fetch_akedata_manifest(), old)
+
     async def test_unknown_manifest_schema_fails_on_cold_start(self):
         self.current = {"schemaVersion": 9}
         with self.assertRaisesRegex(RuntimeError, r"schemaVersion=9.*NagiYume/AKEDatabase#22"):

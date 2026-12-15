@@ -1,4 +1,12 @@
-"""Refresh public collection data on demand, with a bot-wide persisted cooldown."""
+"""Refresh public collection data on demand, with a bot-wide persisted cooldown.
+
+AKEData only changes when the game publishes a new build or hotfix; between
+those events the manifest and every table stay identical. Checking the manifest
+is cheap (a few KB, revalidated with ETag), while rebuilding a snapshot is not
+(the shared Chinese text table alone is several MB compressed). The refresher
+therefore checks the manifest with a short success cooldown, backs off on
+failures, and only downloads version tables when the revision fingerprint moves.
+"""
 
 from __future__ import annotations
 
@@ -32,8 +40,11 @@ from .models import (
 from .service import EndfieldService
 from .snapshot_store import persist_snapshot
 
-CHECK_INTERVAL_SECONDS = 24 * 60 * 60
-RETRY_INTERVAL_SECONDS = 30 * 60
+CHECK_INTERVAL_SECONDS = 60
+RETRY_INTERVAL_SECONDS = 60
+MAX_RETRY_INTERVAL_SECONDS = 30 * 60
+_STATE_SCHEMA = 2
+_MAX_BACKOFF_STEPS = 16
 _DEFAULT_STATE_PATH = Path("data/endfield/collection_refresh.json")
 
 Snapshot = ArchiveSnapshotView | MedalSnapshotView
@@ -73,6 +84,7 @@ class CollectionSnapshotRefresher:
         state_path: str | Path = _DEFAULT_STATE_PATH,
         check_interval_seconds: int = CHECK_INTERVAL_SECONDS,
         retry_interval_seconds: int = RETRY_INTERVAL_SECONDS,
+        max_retry_interval_seconds: int = MAX_RETRY_INTERVAL_SECONDS,
     ) -> None:
         self._targets = {
             "medal": _RefreshTarget(
@@ -88,6 +100,7 @@ class CollectionSnapshotRefresher:
         self._check = self._state_store.get("check", {})
         self.check_interval_seconds = check_interval_seconds
         self.retry_interval_seconds = retry_interval_seconds
+        self.max_retry_interval_seconds = max_retry_interval_seconds
 
     def _complete(self, revision: str) -> bool:
         return bool(revision) and all(
@@ -96,19 +109,39 @@ class CollectionSnapshotRefresher:
             for target in self._targets.values()
         )
 
+    def _failure_count(self) -> int:
+        check = self._check
+        if not isinstance(check, dict) or check.get("schema") != _STATE_SCHEMA:
+            return 0
+        failures = check.get("failures")
+        if isinstance(failures, bool) or not isinstance(failures, int):
+            return 0
+        return max(0, failures)
+
+    def _retry_delay(self, failures: int) -> int:
+        if failures <= 0:
+            return 0
+        return min(
+            self.max_retry_interval_seconds,
+            self.retry_interval_seconds * (2 ** min(failures - 1, _MAX_BACKOFF_STEPS)),
+        )
+
     def _cooling_down(self) -> bool:
         check = self._check
-        if not isinstance(check, dict) or check.get("schema") != 1:
+        if not isinstance(check, dict) or check.get("schema") != _STATE_SCHEMA:
             return False
         checked_at = check.get("checked_at")
-        if not isinstance(checked_at, (int, float)):
+        if isinstance(checked_at, bool) or not isinstance(checked_at, (int, float)):
             return False
-        complete = check.get("complete") is True
-        interval = self.check_interval_seconds if complete else self.retry_interval_seconds
-        if not 0 <= time.time() - checked_at < interval:
+        age = time.time() - checked_at
+        if not 0 <= age:
             return False
-        # Removed/legacy snapshots must still initialize even if check metadata survived.
-        return not complete or self._complete(check.get("revision", ""))
+        if check.get("complete") is True:
+            # Snapshots removed or replaced since the check must not hide behind a success.
+            if not self._complete(str(check.get("revision") or "")):
+                return False
+            return age < self.check_interval_seconds
+        return age < self._retry_delay(self._failure_count())
 
     async def ensure_fresh(self) -> dict[str, bool]:
         """Queries share one check, including after restart; no timer or user-keyed cache."""
@@ -119,7 +152,7 @@ class CollectionSnapshotRefresher:
                 return results
             revision = ""
             try:
-                manifest = await fetch_akedata_manifest()
+                manifest = await fetch_akedata_manifest(fresh=True)
                 revision = source_revision(manifest)
                 token = uuid4().hex
                 for kind in self._targets:
@@ -129,24 +162,45 @@ class CollectionSnapshotRefresher:
                         logger.warning(f"[endfield] {kind} query refresh failed; keeping snapshot: {exc}")
             except Exception as exc:  # noqa: BLE001 - queries can use existing snapshots offline
                 logger.warning(f"[endfield] collection manifest check failed; keeping snapshots: {exc}")
-            self._check = {
-                "schema": 1,
-                "checked_at": int(time.time()),
-                "revision": revision,
-                "complete": self._complete(revision),
-            }
-            try:
-                await persist_snapshot(self._state_store, self._state_lock, check=self._check)
-            except Exception as exc:  # noqa: BLE001 - retain the in-memory cooldown on disk failure
-                logger.warning(f"[endfield] collection check state save failed: {exc}")
+            await self._record_check(revision, count_failure=True)
             return results
 
     async def refresh(self, kind: str, *, force: bool = True) -> bool:
         """Manual and automatic refreshes share the entire fetch/save critical section."""
         async with self._lock:
-            # Resolve inside the lock so an older queued refresh cannot overwrite a newer build.
-            manifest = await fetch_akedata_manifest()
-            return await self._refresh(kind, manifest, source_revision(manifest), uuid4().hex, force=force)
+            revision = ""
+            try:
+                # Resolve inside the lock so an older queued refresh cannot overwrite a newer build.
+                manifest = await fetch_akedata_manifest(fresh=True)
+                revision = source_revision(manifest)
+                refreshed = await self._refresh(kind, manifest, revision, uuid4().hex, force=force)
+            except Exception:
+                await self._record_check(revision, count_failure=True)
+                raise
+            await self._record_check(revision, count_failure=False)
+            return refreshed
+
+    async def _record_check(self, revision: str, *, count_failure: bool) -> None:
+        """Persist the outcome of a check; a complete check clears the failure count.
+
+        ``count_failure`` marks an incomplete automatic check (or a failed
+        manual one) as a failed attempt. A successful manual refresh does not:
+        when the other collection is still behind it records ``complete=False``
+        with zero failures so the next query re-checks immediately.
+        """
+        complete = self._complete(revision)
+        failures = self._failure_count() + 1 if count_failure and not complete else 0
+        self._check = {
+            "schema": _STATE_SCHEMA,
+            "checked_at": int(time.time()),
+            "revision": revision,
+            "complete": complete,
+            "failures": failures,
+        }
+        try:
+            await persist_snapshot(self._state_store, self._state_lock, check=self._check)
+        except Exception as exc:  # noqa: BLE001 - retain the in-memory state on disk failure
+            logger.warning(f"[endfield] collection check state save failed: {exc}")
 
     async def _refresh(
         self, kind: str, manifest: dict[str, Any], revision: str, token: str, *, force: bool,

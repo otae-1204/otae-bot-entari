@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import os
 import tempfile
 import threading
@@ -26,6 +27,7 @@ from plugins.endfield.catalog.models import (
 )
 from plugins.endfield.catalog.refresh import (
     CHECK_INTERVAL_SECONDS,
+    MAX_RETRY_INTERVAL_SECONDS,
     RETRY_INTERVAL_SECONDS,
     CollectionSnapshotRefresher,
     SnapshotPersistenceError,
@@ -63,7 +65,9 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.medals = MedalSnapshotStore(str(self.root / "medals.json"))
         self.archives = ArchiveSnapshotStore(str(self.root / "archives.json"))
         self.manifest = manifest()
-        self.fetch_manifest = AsyncMock(side_effect=lambda: copy.deepcopy(self.manifest))
+        self.fetch_manifest = AsyncMock(
+            side_effect=lambda **_kwargs: copy.deepcopy(self.manifest)
+        )
         self.source = SimpleNamespace(
             fetch_medal_snapshot_akedata=AsyncMock(side_effect=self.medal_snapshot),
             fetch_archive_snapshot_akedata=AsyncMock(side_effect=self.archive_snapshot),
@@ -92,6 +96,9 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
             check_interval_seconds=CHECK_INTERVAL_SECONDS,
             retry_interval_seconds=RETRY_INTERVAL_SECONDS,
         )
+
+    def check_state(self):
+        return json.loads((self.root / "check.json").read_text(encoding="utf-8"))["check"]
 
     @staticmethod
     async def medal_snapshot(*, manifest, fetched_at, cache_token):
@@ -311,7 +318,12 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results, [{"medal": True, "archive": True}, {"medal": False, "archive": False}])
         self.source.fetch_medal_snapshot_akedata.assert_awaited_once()
 
-    async def test_many_queries_share_manifest_tables_and_daily_cooldown(self):
+    async def test_policy_intervals(self):
+        self.assertEqual(CHECK_INTERVAL_SECONDS, 60)
+        self.assertEqual(RETRY_INTERVAL_SECONDS, 60)
+        self.assertEqual(MAX_RETRY_INTERVAL_SECONDS, 30 * 60)
+
+    async def test_many_queries_share_manifest_tables_and_check_cooldown(self):
         self.use_cooldown()
         self.fetch_manifest.assert_not_awaited()  # Constructing the refresher never checks upstream.
         results = await asyncio.gather(*(self.refresher.ensure_fresh() for _ in range(20)))
@@ -339,7 +351,7 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.source.fetch_medal_snapshot_akedata.assert_awaited_once()
         self.assertEqual(self.medals.load_current_view().fetched_at, NOW)
 
-    async def test_hotfix_waits_for_daily_check_then_all_users_see_new_snapshot(self):
+    async def test_hotfix_waits_for_the_check_cooldown_then_all_users_see_new_snapshot(self):
         self.use_cooldown()
         await self.refresher.ensure_fresh()
         self.manifest = manifest("1.5.3@10506508-8")
@@ -352,6 +364,83 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.source.fetch_medal_snapshot_akedata.await_count, 2)
         self.assertEqual(self.medals.load_current_view().source_revision, source_revision(self.manifest))
 
+    async def test_checks_request_a_fresh_manifest(self):
+        await self.refresher.ensure_fresh()
+        self.assertEqual(self.fetch_manifest.await_args.kwargs, {"fresh": True})
+        await self.refresher.refresh("medal")
+        self.assertEqual(self.fetch_manifest.await_args.kwargs, {"fresh": True})
+
+    async def test_failed_checks_back_off_and_success_resets_the_delay(self):
+        self.use_cooldown()
+        self.fetch_manifest.side_effect = TimeoutError("offline")
+        await self.refresher.ensure_fresh()
+        self.assertEqual(self.check_state()["failures"], 1)
+        for failures in range(1, 4):
+            delay = min(
+                RETRY_INTERVAL_SECONDS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_SECONDS,
+            )
+            calls = self.fetch_manifest.await_count
+            self.clock.return_value += delay - 1
+            await self.refresher.ensure_fresh()
+            self.assertEqual(self.fetch_manifest.await_count, calls)
+            self.clock.return_value += 1
+            await self.refresher.ensure_fresh()
+            self.assertEqual(self.fetch_manifest.await_count, calls + 1)
+            self.assertEqual(self.check_state()["failures"], failures + 1)
+        self.fetch_manifest.side_effect = lambda **_kwargs: copy.deepcopy(self.manifest)
+        self.clock.return_value += MAX_RETRY_INTERVAL_SECONDS
+        self.assertTrue(all((await self.refresher.ensure_fresh()).values()))
+        self.assertEqual(self.check_state()["failures"], 0)
+
+    async def test_failure_backoff_stops_at_the_cap(self):
+        self.use_cooldown()
+        self.fetch_manifest.side_effect = TimeoutError("offline")
+        for _ in range(7):
+            await self.refresher.ensure_fresh()
+            self.clock.return_value += MAX_RETRY_INTERVAL_SECONDS
+        self.assertEqual(self.check_state()["failures"], 7)
+        calls = self.fetch_manifest.await_count
+        self.clock.return_value -= 1
+        await self.refresher.ensure_fresh()
+        self.assertEqual(self.fetch_manifest.await_count, calls)
+        self.clock.return_value += 1
+        await self.refresher.ensure_fresh()
+        self.assertEqual(self.fetch_manifest.await_count, calls + 1)
+
+    async def test_manual_refresh_records_check_state_for_the_next_query(self):
+        self.use_cooldown()
+        await self.refresher.ensure_fresh()
+        self.clock.return_value += CHECK_INTERVAL_SECONDS
+        await self.refresher.refresh("medal")
+        self.assertEqual(self.fetch_manifest.await_count, 2)
+        await self.refresher.ensure_fresh()
+        self.assertEqual(self.fetch_manifest.await_count, 2)
+        self.assertEqual(self.source.fetch_medal_snapshot_akedata.await_count, 2)
+
+    async def test_manual_refresh_with_other_collection_behind_checks_again_next_query(self):
+        self.use_cooldown()
+        await self.refresher.ensure_fresh()
+        self.clock.return_value += CHECK_INTERVAL_SECONDS
+        self.manifest = manifest("1.5.3@10506508-8")
+        await self.refresher.refresh("medal")
+        self.assertEqual(
+            self.medals.load_current_view().source_revision, source_revision(self.manifest)
+        )
+        self.assertEqual(await self.refresher.ensure_fresh(), {"medal": False, "archive": True})
+
+    async def test_old_state_schema_is_ignored(self):
+        self.use_cooldown()
+        await self.refresher.ensure_fresh()
+        state = self.check_state()
+        state["schema"] = 1
+        (self.root / "check.json").write_text(
+            json.dumps({"check": state}), encoding="utf-8"
+        )
+        self.use_cooldown()
+        self.clock.return_value += 1
+        await self.refresher.ensure_fresh()
+        self.assertEqual(self.fetch_manifest.await_count, 2)
+
     async def test_manifest_failure_is_throttled_across_users_and_restarts(self):
         self.use_cooldown()
         self.fetch_manifest.side_effect = TimeoutError("offline")
@@ -361,7 +450,7 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.clock.return_value += RETRY_INTERVAL_SECONDS - 1
         await self.refresher.ensure_fresh()
         self.fetch_manifest.assert_awaited_once()
-        self.fetch_manifest.side_effect = lambda: copy.deepcopy(self.manifest)
+        self.fetch_manifest.side_effect = lambda **_kwargs: copy.deepcopy(self.manifest)
         self.clock.return_value += 1
         self.assertTrue(all((await self.refresher.ensure_fresh()).values()))
         self.assertEqual(self.fetch_manifest.await_count, 2)
@@ -401,7 +490,7 @@ class CollectionRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.clock.return_value += CHECK_INTERVAL_SECONDS
         self.fetch_manifest.side_effect = TimeoutError("offline")
         await self.refresher.ensure_fresh()
-        self.fetch_manifest.side_effect = lambda: copy.deepcopy(self.manifest)
+        self.fetch_manifest.side_effect = lambda **_kwargs: copy.deepcopy(self.manifest)
         await self.refresher.refresh("medal")
         self.assertEqual(self.source.fetch_medal_snapshot_akedata.await_count, 3)
 
