@@ -293,14 +293,27 @@ def fmt_downloads_short(n: int) -> str:
     return f"{n:,}"
 
 
-def fmt_version_range(versions: tuple[str, ...] | list[str]) -> str:
-    releases = [v for v in versions if all(part.isdigit() for part in v.split("."))]
-    chosen = releases or list(versions)
-    if not chosen:
-        return ""
-    if len(chosen) == 1:
-        return f"MC {chosen[0]}"
-    return f"MC {chosen[0]} – {chosen[-1]}"
+def extract_release_versions(versions: tuple[str, ...] | list[str]) -> list[str]:
+    """抽取正式游戏版本并按版本号从新到旧去重排序（无正式版时回退原列表）。"""
+    releases = [v.strip() for v in versions if v and all(part.isdigit() for part in v.strip().split("."))]
+    chosen = list(dict.fromkeys(releases)) if releases else list(dict.fromkeys(v.strip() for v in versions if v.strip()))
+
+    def _ver_key(ver: str) -> tuple[int, ...]:
+        nums = [int(p) for p in ver.split(".") if p.isdigit()]
+        return tuple(nums) if nums else (0,)
+
+    chosen.sort(key=_ver_key, reverse=True)
+    return chosen
+
+
+def fmt_versions_compact(versions: tuple[str, ...] | list[str], *, max_show: int = 5) -> list[str]:
+    """列表卡/文字摘要用：绝不写跨版本区间，<=max_show 全列，超出列最新并标注总数。"""
+    ordered = extract_release_versions(versions)
+    if not ordered:
+        return []
+    if len(ordered) <= max_show:
+        return ordered
+    return [*ordered[: max_show - 1], f"等 {len(ordered)} 版"]
 
 
 def fmt_license(lic_id: str) -> str:
@@ -568,11 +581,25 @@ def build_list_document(
             if ld in LOADER_LABELS:
                 bg, fg, bd = pal["loaders"].get(ld, (pal["pill_bg"], pal["pill_fg"], pal["pill_border"]))
                 tag_nodes.append(_pill(LOADER_LABELS[ld], bg=bg, fg=fg, border=bd))
-        ver_str = fmt_version_range(mod.game_versions)
-        if ver_str:
-            tag_nodes.append(_pill(ver_str, bg=pal["pill_bg"], fg=pal["pill_fg"], border=pal["pill_border"]))
+        ver_tags = fmt_versions_compact(mod.game_versions, max_show=4)
+        for v_idx, v_text in enumerate(ver_tags):
+            is_more = v_text.startswith("等 ")
+            tag_nodes.append(
+                _pill(
+                    v_text,
+                    bg=pal["pill_bg"],
+                    fg=pal["muted"] if is_more else pal["pill_fg"],
+                    border=pal["pill_border"],
+                    weight=500 if v_idx == 0 and not is_more else 400,
+                )
+            )
 
-        bottom_line = _row(_row(*tag_nodes, gap=6, align="center", grow=1), _source_pill(mod.source, pal), gap=8, align="center")
+        bottom_line = _row(
+            b.stack(*tag_nodes, direction="row", wrap=True, style={"gap": 6, "align": "center", "grow": 1}),
+            _source_pill(mod.source, pal),
+            gap=8,
+            align="center",
+        )
 
         body_children: list[Any] = [top_line]
         if summary_text:
@@ -731,12 +758,27 @@ def build_detail_document(
         )
 
     # 4. 兼容与环境矩阵
-    def info_row(label: str, *nodes: Any):
+    def info_row(label: str, *nodes: Any, wrap_nodes: bool = False):
+        content = (
+            b.stack(*nodes, direction="row", wrap=True, style={"gap": 6, "align": "center", "grow": 1})
+            if wrap_nodes
+            else _row(*nodes, gap=6, align="center", grow=1)
+        )
         return _row(
-            b.text(label, style={"width": 78, "font_size": 13, "font_weight": 700, "color": pal["sub"], "shrink": 0}),
-            _row(*nodes, gap=6, align="center", grow=1),
+            b.text(
+                label,
+                style={
+                    "width": 78,
+                    "font_size": 13,
+                    "font_weight": 700,
+                    "color": pal["sub"],
+                    "shrink": 0,
+                    "padding": [4, 0, 0, 0] if wrap_nodes else 0,
+                },
+            ),
+            content,
             gap=10,
-            align="center",
+            align="start" if wrap_nodes else "center",
         )
 
     meta_rows: list[Any] = []
@@ -754,15 +796,24 @@ def build_detail_document(
         if ld in LOADER_LABELS
     ]
     if loader_pills:
-        meta_rows.append(info_row("加载器", *loader_pills))
+        meta_rows.append(info_row("加载器", *loader_pills, wrap_nodes=True))
 
-    ver_range = fmt_version_range(detail.game_versions)
-    if ver_range:
-        releases = [v for v in detail.game_versions if all(part.isdigit() for part in v.split("."))]
-        recent = list(reversed(releases[-4:])) if len(releases) > 1 else []
-        ver_pills = [_pill(ver_range, bg=pal["accent_bg"], fg=pal["accent"], border=pal["accent_border"], font_size=13, weight=700, px=10, py=4)]
-        ver_pills.extend(_pill(v, bg=pal["pill_bg"], fg=pal["pill_fg"], border=pal["pill_border"], font_size=12, px=8, py=3) for v in recent)
-        meta_rows.append(info_row("游戏版本", *ver_pills))
+    all_versions = extract_release_versions(detail.game_versions)
+    if all_versions:
+        ver_pills = [
+            _pill(
+                v,
+                bg=pal["accent_bg"] if idx == 0 else pal["pill_bg"],
+                fg=pal["accent"] if idx == 0 else pal["pill_fg"],
+                border=pal["accent_border"] if idx == 0 else pal["pill_border"],
+                font_size=12,
+                weight=700 if idx == 0 else 500,
+                px=9,
+                py=3,
+            )
+            for idx, v in enumerate(all_versions)
+        ]
+        meta_rows.append(info_row("游戏版本", *ver_pills, wrap_nodes=True))
 
     env_pills: list[Any] = []
     if detail.client_side != "unknown":
@@ -938,7 +989,7 @@ def format_result_text(result: ModQueryResult) -> str:
         elif d.description:
             lines.append(d.description)
         loaders = " / ".join(LOADER_LABELS[x] for x in d.loaders if x in LOADER_LABELS)
-        ver = fmt_version_range(d.game_versions)
+        ver = " / ".join(extract_release_versions(d.game_versions))
         meta_parts = [p for p in (loaders, ver, f"下载 {fmt_downloads_short(d.downloads)}" if d.downloads else "") if p]
         if meta_parts:
             lines.append(" · ".join(meta_parts))
@@ -955,7 +1006,7 @@ def format_result_text(result: ModQueryResult) -> str:
     for idx, m in enumerate(result.items, 1):
         name = f"{m.zh_name}（{m.title}）" if m.zh_name and m.zh_name.lower() != m.title.lower() else m.title
         summary = m.zh_description or m.description
-        ver = fmt_version_range(m.game_versions)
+        ver = " / ".join(fmt_versions_compact(m.game_versions, max_show=4))
         loaders = "/".join(LOADER_LABELS[x] for x in m.loaders[:3] if x in LOADER_LABELS)
         tail = " · ".join(p for p in (loaders, ver, fmt_downloads_short(m.downloads)) if p)
         lines.append(f"{idx}. {name} [{m.source}]")

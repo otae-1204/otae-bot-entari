@@ -18,6 +18,8 @@ from plugins.McModQuery.models import ModDetail, ModIntro, ModQueryResult, ModSu
 from plugins.McModQuery.rendering import (
     build_detail_document,
     build_list_document,
+    extract_release_versions,
+    fmt_versions_compact,
     format_result_text,
     select_biome,
 )
@@ -304,6 +306,14 @@ class McModUnitTests(unittest.TestCase):
             self.assertIn("永暮森林", res.detail.intro.lead)
 
     def test_document_builders_and_text_fallback(self):
+        self.assertEqual(
+            extract_release_versions(("1.18.2", "1.20.1", "24w14a", "1.19.2", "1.21.1-rc1")),
+            ["1.20.1", "1.19.2", "1.18.2"],
+        )
+        self.assertEqual(
+            fmt_versions_compact(("1.18.2", "1.19.2", "1.20.1", "1.20.4", "1.21.1"), max_show=4),
+            ["1.21.1", "1.20.4", "1.20.1", "等 5 版"],
+        )
         self.assertEqual(select_biome(datetime.datetime(2026, 6, 1, 8, 0)), "cherry_morning")
         self.assertEqual(select_biome(datetime.datetime(2026, 6, 1, 14, 0)), "plains_afternoon")
         self.assertEqual(select_biome(datetime.datetime(2026, 6, 1, 18, 0)), "lush_dusk")
