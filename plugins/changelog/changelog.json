@@ -1,11 +1,11 @@
 {
   "schema": 2,
-  "head": "1974ea2",
+  "head": "c31464e",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-15",
-    "commit_count": 813,
+    "commit_count": 820,
     "merge_commit_count": 49,
     "version_count": 78
   },
@@ -16,14 +16,52 @@
       "from": "2026-12-13",
       "to": "2026-12-15",
       "title": "接入 QQ 官方机器人与跨平台账号关联",
-      "summary": "支持 QQ 官方机器人进程内 WebSocket 接入、按账号声明能力与被动回复限制、群聊 @ 免前缀、私聊跨平台账号关联与业务自动合并，以及终末地本群互动成员统计回退。",
+      "summary": "支持 QQ 官方机器人进程内 WebSocket 接入、按账号声明能力与被动回复限制、群聊 @ 免前缀、私聊跨平台账号关联与业务自动合并，重构 Minecraft 模组查询卡片，并升级 HYW 动态思考与 B 站官方短链防重。",
       "tags": [
         "QQ 官方机器人",
         "账号关联",
+        "Minecraft",
+        "HYW",
+        "B 站",
         "终末地",
         "Steam"
       ],
       "highlights": [
+        {
+          "kind": "feat",
+          "date": "2026-12-15",
+          "text": "重构「/mod」「/模组」模组查询并下线「/资料」：改用本地中英别名表、Modrinth 官方 API 与 MCIM（中文摘要及 CurseForge 独占模组），按 Minecraft 群系融合风渲染 2 倍高清列表卡与详情卡（支持自带画廊背景图、实机截图、正文清洗/可选术语保护机翻及全量正式版本展示）。",
+          "commits": [
+            "8001b9b",
+            "4c13cc4"
+          ]
+        },
+        {
+          "kind": "feat",
+          "date": "2026-12-15",
+          "text": "「/q」启用动态思考强度与 DeepSeek Flash 四档推理映射，并在回答卡片标题下方展示本次使用的模型与搜索引擎来源。",
+          "commits": [
+            "a7ce456",
+            "97fc41f"
+          ]
+        },
+        {
+          "kind": "fix",
+          "date": "2026-12-15",
+          "text": "B 站链接解析支持官方短链识别并增加同会话短时防重（默认 15 秒，可在 entari.yml 调整或关闭）。",
+          "commits": [
+            "90f4c86",
+            "c31464e"
+          ]
+        },
+        {
+          "kind": "docs",
+          "date": "2026-12-15",
+          "text": "主帮助图补充跨平台「/账号关联」指令说明。",
+          "commits": [
+            "cc1bc80"
+          ]
+        },
         {
           "kind": "fix",
           "date": "2026-12-15",
