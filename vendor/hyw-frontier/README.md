@@ -110,11 +110,11 @@ if __name__ == "__main__":
     # 附图调用：asyncio.run(main("分析这张图片", Path("input.png")))
 ```
 
-注入的 `Model` 决定提供商、协议和模型设置，不要同时传入 `provider`、`api`、`base_url`、`api_key` 或 `backend`。不传 `reasoning` 时保留实例设置；已验证的 DeepSeek 模型可显式传入三档映射，仅逐请求覆盖思考强度，不修改共享实例。共享客户端应在同一个事件循环中使用；Hyw 不关闭调用方注入的模型或客户端。示例模型为限时 ID，失效后需通过 `HYW_MODEL` 显式指定可用模型，不自动回退。
+注入的 `Model` 决定提供商、协议和模型设置，不要同时传入 `provider`、`api`、`base_url`、`api_key` 或 `backend`。不传 `reasoning` 时保留实例设置。支持档位映射的模型可显式传入映射，逐请求覆盖思考强度。共享客户端应在同一个事件循环中使用；Hyw 不关闭调用方注入的模型或客户端。示例模型为限时 ID，失效后需通过 `HYW_MODEL` 显式指定可用模型，不自动回退。
 
-思考等级切换工具及相关提示词暂时停用，页面可手动选择固定思考强度，并按模型记住设置。DeepSeek 可选 `off/low/high/max`；Gemini 3.8 Flash 可选 `low/medium/high`，不支持关闭或 `minimal`；本地 Qwen 保留模型自身设置。
+页面可手动选择固定思考强度，并按模型记住设置。DeepSeek 可选 `off/low/high/max`；Gemini 3.8 Flash 可选 `low/medium/high`，不支持关闭或 `minimal`；本地 Qwen 保留模型自身设置。
 
-API 的 `reasoning={"high": "max", "medium": "low", "low": "off"}` 必须且只能包含高／中／低三个键，值可重复，不接受单个字符串。上述默认映射用于已验证的 DeepSeek；Gemini 默认映射为 `{"high": "high", "medium": "medium", "low": "low"}`。`reasoning_mode="auto"` 暂时全程保持 `medium`（DeepSeek 实际强度 `low`，Gemini 为 `medium`），也可用 `"high"`、`"medium"`、`"low"` 固定对应档位。页面选择具体强度时，三档都映射到该强度，不在提问过程中自动切换。
+API 的 `reasoning` 映射包含 `low`、`medium`、`high`，值可以重复。`deepseek-flash` 还支持 `off` 键，默认映射为 `{"off": "off", "low": "low", "medium": "high", "high": "max"}`。Gemini 3.8 Flash 默认使用同名的低、中、高三档。有档位映射时，`reasoning_mode="auto"` 从 `medium` 开始，模型可根据任务难度调整后续轮次。指定一个受支持的档位会全程使用该档。
 
 也可以不注入实例，直接向 `answer()` 传入模型 ID 和连接参数；更底层的模型传输可通过 `backend` 注入。完整参数、返回字段及生命周期约定见 [库接口文档](docs/library.md)。
 

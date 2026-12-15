@@ -19,7 +19,7 @@ from .reverse_image import ENGINES
 SEARCH_PROVIDER = "ddgs"
 SEARCH_PROVIDERS = ("jina", "parallel", "ddgs")
 # Temporarily disabled; keep the schema and implementation available for restoration.
-DISABLED_TOOLS = frozenset({"fill_thinking", "set_reasoning"})
+DISABLED_TOOLS = frozenset({"fill_thinking"})
 TOOL_FILE = Path(__file__).with_name("tools.json")
 _REGISTRY = json.loads(TOOL_FILE.read_text(encoding="utf-8"))
 

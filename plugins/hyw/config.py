@@ -40,7 +40,9 @@ class HywSettings(Settings):
     request_timeout: float = setting(
         default=90, description="单次模型调用超时秒数；超时后至多再试 1 次，重试超时取 min(30, max(15, 本值/2))"
     )
-    reasoning_mode: str = setting(default="auto", description="推理强度：auto（全程 medium）、high、medium、low")
+    reasoning_mode: str = setting(
+        default="auto", description="推理强度：auto 从 medium 开始并允许切换，固定档位为 off、low、medium、high"
+    )
     max_rounds: int = setting(default=10, description="每次提问的模型轮次上限（含最终作答；小于 1 回退 10）")
     render_timeout: float = setting(default=45, description="卡片绘制时限秒数；失败时改发纯文字答案")
     render_max_images: int = setting(default=16, description="送进卡片渲染的配图上限，按正文引用顺序保留前 N 张")
@@ -144,7 +146,7 @@ class HywConfig:
         if reader_engine not in {"default", "browser"}:
             reader_engine = cls.reader_engine
         reasoning_mode = settings.reasoning_mode.strip().lower() or cls.reasoning_mode
-        if reasoning_mode not in {"auto", "high", "medium", "low"}:
+        if reasoning_mode not in {"auto", "off", "low", "medium", "high"}:
             reasoning_mode = cls.reasoning_mode
         return cls(
             api_key=api_key,

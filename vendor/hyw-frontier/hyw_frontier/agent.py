@@ -185,10 +185,14 @@ class SearchAgent:
                      resolve_reasoning(provider, model, self.reasoning))
         initial_level = "medium" if self.reasoning_mode == "auto" else self.reasoning_mode
         if reasoning is None and self.reasoning_mode != "auto":
-            raise ValueError("固定思考档位需要当前模型支持的三档映射")
+            raise ValueError("固定思考档位需要当前模型支持的档位映射")
+        if reasoning is not None and initial_level not in reasoning:
+            raise ValueError(f"当前模型的映射不支持 {initial_level} 档")
         settings = {"reasoning": reasoning[initial_level], "reasoning_level": initial_level} if reasoning is not None else {}
 
         def set_reasoning(level):
+            if level not in reasoning:
+                return {"ok": False, "code": "reasoning_unavailable", "error": "当前模型未配置该档位"}
             settings.update(reasoning=reasoning[level], reasoning_level=level)
             return {"ok": True, "level": level, "reasoning": reasoning[level], "effective": "next_round"}
 
@@ -217,6 +221,12 @@ class SearchAgent:
         self.context["tools"] = [tool for tool in self.tools.definitions if tool["name"] in requested
                                  and (tool["name"] != "crop_user_image" or crops.originals)
                                  and (tool["name"] != "set_reasoning" or self.tools.set_reasoning is not None)]
+        for index, tool in enumerate(self.context["tools"]):
+            if tool["name"] == "set_reasoning":
+                switch_tool = deepcopy(tool)
+                switch_tool["parameters"]["properties"]["level"]["enum"] = list(reasoning)
+                self.context["tools"][index] = switch_tool
+                break
         media = ImagePipeline(self.context["messages"], max_images=self.max_tool_images,
                               max_reader_images=self.max_reader_images)
         self._media = media
@@ -243,7 +253,7 @@ class SearchAgent:
                                   "level": settings.get("reasoning_level"), "effort": settings.get("reasoning")}
             previous = next((message for message in reversed(self.context["messages"])
                              if message.get("role") == "assistant"), None)
-            reconsider = switching_enabled and needs_reconsideration(previous, provider, model, reasoning_settings)
+            reconsider = self.tools.set_reasoning is not None and needs_reconsideration(previous, provider, model, reasoning_settings)
             # Only the first request after a change gets the reminder; never rewrite
             # the shared/session prompt or accumulate it in conversation messages.
             prompt = f"{base_prompt}\n\n{RECONSIDER_PROMPT}" if reconsider else base_prompt

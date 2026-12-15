@@ -164,7 +164,7 @@ plugins:
     max_concurrent: 2   # 同时进行的问答数
     timeout: 300   # 一次问答总超时秒数
     request_timeout: 90   # 单次模型调用超时秒数；超时后至多再试 1 次，重试超时取 min(30, max(15, 本值/2))
-    reasoning_mode: "auto"   # 推理强度：auto（全程 medium）、high、medium、low
+    reasoning_mode: "auto"   # 推理强度：auto 从 medium 开始并允许切换，固定档位为 off、low、medium、high
     max_rounds: 10   # 每次提问的模型轮次上限（含最终作答；小于 1 回退 10）
     render_timeout: 45   # 卡片绘制时限秒数；失败时改发纯文字答案
     render_max_images: 16   # 送进卡片渲染的配图上限，按正文引用顺序保留前 N 张

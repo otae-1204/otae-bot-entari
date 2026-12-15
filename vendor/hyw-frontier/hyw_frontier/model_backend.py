@@ -458,14 +458,13 @@ class ModelSession:
         if request.get("reasoning") is not None:
             settings = with_reasoning(settings, self.api, request["reasoning"])
         if self.provider == "deepseek" and self.api == "responses" and (settings or {}).get("openai_reasoning_effort") != "none":
-            # Off-mode turns contain no reasoning item. DeepSeek requires the field when
-            # replaying assistant history with tools after enabling thinking. Send an empty
-            # raw item, never invented reasoning; leave real reasoning and stored history intact.
+            # DeepSeek requires reasoning_text when replaying tool history with thinking enabled.
+            # It rejects empty strings, so represent an off-mode turn with one space on the wire.
             for index, message in enumerate(messages):
                 if (isinstance(message, ModelResponse) and message.provider_name == "deepseek"
                         and not any(isinstance(part, ThinkingPart) for part in message.parts)):
                     message.parts = [ThinkingPart("", id=f"rs_empty_{index}", provider_name="deepseek",
-                                                  provider_details={"raw_content": [""]}), *message.parts]
+                                                  provider_details={"raw_content": [" "]}), *message.parts]
         if request["command"] != "stream":
             return _response(await model.request(messages, settings, parameters), self.provider, request["model"], self.api)
         emit = on_event or (lambda event: None)

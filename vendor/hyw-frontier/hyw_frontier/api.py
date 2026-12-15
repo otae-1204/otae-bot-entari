@@ -108,7 +108,7 @@ async def answer(
     search_provider: str = "parallel",
     search_mode: str = "turbo",
     reasoning: dict[str, str] | None = None,
-    reasoning_mode: Literal["auto", "high", "medium", "low"] = "auto",
+    reasoning_mode: Literal["auto", "off", "low", "medium", "high"] = "auto",
     max_rounds: int = 30,
     max_tool_images: int = MAX_IMAGES,
     max_reader_images: int = MAX_READER_IMAGES,
@@ -161,11 +161,10 @@ async def answer(
     `base_url` and `api_key` override project-local connection settings.
     A native Pydantic AI `Model` instance may replace the model ID. Its provider and
     settings are authoritative; do not also pass provider/api/base_url/api_key/backend.
-    `reasoning` optionally selects effort: exactly high/medium/low keys, each
-    mapped to off/low/high/max for verified DeepSeek models, or low/medium/high for
-    Gemini 3.8 Flash (duplicates allowed).
-    Dynamic switching is temporarily disabled. `reasoning_mode='auto'` keeps medium
-    throughout each question; high/medium/low locks the corresponding tier.
+    `reasoning` optionally maps low, medium, and high to model effort values, with
+    an optional off tier for DeepSeek Flash. Gemini 3.8 Flash keeps three tiers.
+    With a tier mapping, `reasoning_mode='auto'` starts at medium and lets the model
+    switch tiers for subsequent rounds. An explicit tier locks that tier.
     Model IDs use the project mapping by default; native Models keep their own settings
     when reasoning is omitted. Explicit mappings override only request-local effort.
     Its requests run on this caller's event loop. Its client lifecycle remains caller-owned;

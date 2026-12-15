@@ -1,10 +1,16 @@
 {
-  "tiers": ["high", "medium", "low"],
+  "tiers": ["off", "low", "medium", "high"],
   "default": "medium",
   "profiles": [
     {
       "providers": ["deepseek"],
-      "models": ["deepseek-flash", "deepseek-v4.1-flash-expires-on-0910"],
+      "models": ["deepseek-flash"],
+      "levels": ["off", "low", "high", "max"],
+      "mapping": {"off": "off", "low": "low", "medium": "high", "high": "max"}
+    },
+    {
+      "providers": ["deepseek"],
+      "models": ["deepseek-v4.1-flash-expires-on-0910"],
       "levels": ["off", "low", "high", "max"],
       "mapping": {"high": "max", "medium": "low", "low": "off"}
     },

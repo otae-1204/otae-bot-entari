@@ -68,7 +68,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((config.api_key, config.base_url, config.model), ("steam-key", "https://steam.test/v1", "m"))
 
     def test_reasoning_mode_is_read_and_invalid_values_fall_back_to_auto(self):
-        cases = {None: "auto", "": "auto", "low": "low", " High ": "high", "medium": "medium", "max": "auto"}
+        cases = {None: "auto", "": "auto", "off": "off", "low": "low", " High ": "high", "medium": "medium", "max": "auto"}
         for raw, expected in cases.items():
             values = {} if raw is None else {"reasoning_mode": raw}
             with self.subTest(raw=raw), _hyw(values):

@@ -2,11 +2,11 @@
   {
     "name": "set_reasoning",
     "label": "切换思考等级",
-    "description": "切换后续模型轮次的思考等级，每次提问默认 medium（中）；特别简单用 low（低），特别困难、尤其图片与复杂关系交织时用 high（高）。当前轮不变，保持所选等级直到再次切换；尽量与必要的检索同轮调用，每轮只调用一次",
+    "description": "切换后续模型轮次的思考等级。每次提问默认 medium（中），简单任务用 low（低），极简单且模型支持时可用 off（关闭），特别困难的任务用 high（高）。下一轮起应用所选档位，直到再次切换。尽量与必要的检索同轮调用，每轮至多一次。",
     "parameters": {
       "type": "object",
       "properties": {
-        "level": {"type": "string", "enum": ["high", "medium", "low"], "description": "逻辑档位，由调用方映射到实际模型强度，不需要提供推理过程"}
+        "level": {"type": "string", "enum": ["off", "low", "medium", "high"], "description": "逻辑档位，由调用方映射到实际模型强度"}
       },
       "required": ["level"],
       "additionalProperties": false

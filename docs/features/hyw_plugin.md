@@ -37,6 +37,8 @@ plugins:
     home: data/hyw-frontier
 ```
 
+`reasoning_mode: auto` 从 `medium` 开始。有档位映射的模型可根据任务难度调整下一轮的思考强度。对 `deepseek-flash`，HYW 的 `off`、`low`、`medium`、`high` 分别对应 DeepSeek 的关闭思考、`low`、`high`、`max`。指定固定档位会全程使用该档。
+
 `proxy: direct` 与 `search_proxy: direct` 表示模型、用户图片和 DuckDuckGo 都直连，不继承全局代理（`.env` 的 `HTTP_PROXY` / `HTTPS_PROXY`）。留空才继承。
 
 重试参数由 hyw-frontier 自己从进程环境读取，仍写在 `.env`：`HYW_RETRY_ATTEMPTS`、`HYW_RETRY_BASE_DELAY`、`HYW_RETRY_MAX_DELAY`、`HYW_RETRY_BUDGET`；`jina` / `parallel` 的 `JINA_API_KEY` / `PARALLEL_API_KEY` 同理。
