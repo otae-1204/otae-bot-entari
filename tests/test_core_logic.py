@@ -2695,12 +2695,15 @@ remotePort = {{ $v.Second }}
         self.assertEqual(len(message), 1)
         self.assertEqual(str(message[0]), "hello")
 
-    def test_mcmod_search_url_encodes_keyword(self):
-        mcmod_module = _load_module("mcmod_for_test", "plugins/McModQuery/handlers.py")
+    def test_mcmod_parse_args_handles_spaces_and_count(self):
+        from plugins.McModQuery.handlers import parse_mod_args
 
+        self.assertEqual(parse_mod_args("Create Steam 5"), ("Create Steam", 5))
+        self.assertEqual(parse_mod_args("机械动力 99"), ("机械动力", 10))
+        self.assertEqual(parse_mod_args("机械动力 -3"), ("机械动力", 1))
         self.assertEqual(
-            mcmod_module._search_url("\u66ae\u8272 forest", filter_args="&filter=3&mold=0"),
-            "https://search.mcmod.cn/s?key=%E6%9A%AE%E8%89%B2+forest&filter=3&mold=0",
+            parse_mod_args("Applied Energistics 2", is_exact_name=lambda s: s == "Applied Energistics 2"),
+            ("Applied Energistics 2", None),
         )
 
     def test_peek_helpers_join_endpoints(self):

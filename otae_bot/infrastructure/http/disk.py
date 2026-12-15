@@ -71,6 +71,13 @@ _PUBLIC_IMAGE_HOSTS: dict[str, dict[str, str]] = {
     },
     # Minecraft 正版玩家头像（按 UUID 寻址的公共图片）。
     "minecraft-avatars": {"mc-heads.net": "/avatar/"},
+    # Minecraft 模组图标与画廊截图（Modrinth / CurseForge 公共 CDN）。
+    "mcmod-assets": {
+        "cdn.modrinth.com": "/data/",
+        "mediafilez.forgecdn.net": "/",
+        "media.forgecdn.net": "/",
+        "edge.forgecdn.net": "/",
+    },
 }
 
 

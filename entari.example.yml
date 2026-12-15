@@ -173,6 +173,21 @@ plugins:
   # MCSManager 面板管理
   plugins.mcsm:
     deploy_large_package_mb: 200   # 部署时超过多少 MB 的压缩包改走大包策略（远程直链安装）
+  # Minecraft 模组查询（Modrinth 官方为主 + MCIM 中文摘要/CurseForge + 可选正文机翻）
+  plugins.McModQuery:
+    mcim_enabled: true   # 是否启用 MCIM 镜像（用于获取中文摘要翻译及 CurseForge 独占模组详情）
+    mcim_user_agent: "otae-bot/1.0"   # 访问 MCIM 时的固定 User-Agent（上线前需在 mcmod-info-mirror/mcim-rust-api#12 登记）
+    modrinth_user_agent: "otae-bot/1.0 (https://github.com/otae-1204/otae-bot-entari)"   # 访问 Modrinth 官方 API 时的 User-Agent
+    alias_files: []   # 可选的外部中英模组映射表文件路径列表（支持 JSON 或 CSV）
+    glossary_files: []   # 可选的外部 Minecraft 术语表路径列表（兼容 CFPAOrg/Glossary TSV 与 JSON）
+    translate_provider: "none"   # 正文介绍机翻渠道：none（关闭）、tencent（腾讯云 TMT）、azure（微软 Azure）
+    tencent_secret_id: "${{ env.MCMOD_TENCENT_SECRET_ID :- }}"   # 腾讯云机器翻译 SecretId（密钥）
+    tencent_secret_key: "${{ env.MCMOD_TENCENT_SECRET_KEY :- }}"   # 腾讯云机器翻译 SecretKey（密钥）
+    tencent_region: "ap-beijing"   # 腾讯云机器翻译地域（默认 ap-beijing）
+    azure_translator_key: "${{ env.MCMOD_AZURE_TRANSLATOR_KEY :- }}"   # 微软 Azure Translator 密钥（密钥）
+    azure_translator_region: "global"   # 微软 Azure Translator 区域（全局资源留空或填 global）
+    translate_cache_path: "data/mcmod_translate_cache.sqlite3"   # 正文翻译结果的内容哈希 SQLite 缓存路径
+    translate_cache_max_entries: 2000   # 正文翻译缓存最大保留条数（超出按 LRU 淘汰）
   # Minecraft 服务器状态与播报
   plugins.minecraft_plugin:
     broadcast_interval: 300   # 全局默认播报间隔秒数（各群可用命令单独设置）

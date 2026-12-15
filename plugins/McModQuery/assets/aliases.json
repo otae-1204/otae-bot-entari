@@ -1,0 +1,481 @@
+[
+  {
+    "zh_name": "机械动力",
+    "en_name": "Create",
+    "aliases": ["机械动力", "create", "动力"],
+    "modrinth_slug": "create",
+    "curseforge_id": 328085,
+    "zh_intro": "以旋转应力、齿轮传动与自动化流水线为核心的科技与建筑模组，提供丰富的动态结构、列车系统与美学装饰方块，兼顾视觉表现与工程玩法。"
+  },
+  {
+    "zh_name": "机械动力 Fabric 版",
+    "en_name": "Create Fabric",
+    "aliases": ["机械动力fabric", "create fabric", "create-fabric"],
+    "modrinth_slug": "create-fabric",
+    "curseforge_id": 624165
+  },
+  {
+    "zh_name": "机械动力：蒸汽与铁轨",
+    "en_name": "Create: Steam 'n' Rails",
+    "aliases": ["蒸汽与铁轨", "机械动力蒸汽与铁轨", "steam n rails", "snr"],
+    "modrinth_slug": "create-steam-n-rails",
+    "curseforge_id": 688231
+  },
+  {
+    "zh_name": "机械动力：工艺与附加",
+    "en_name": "Create Crafts & Additions",
+    "aliases": ["工艺与附加", "机械动力工艺与附加", "createaddition", "cca"],
+    "modrinth_slug": "createaddition",
+    "curseforge_id": 439890
+  },
+  {
+    "zh_name": "钠",
+    "en_name": "Sodium",
+    "aliases": ["钠", "sodium"],
+    "modrinth_slug": "sodium",
+    "curseforge_id": 394468,
+    "zh_intro": "现代高性能 Minecraft 渲染引擎替代模组，大幅提升游戏帧率、降低微卡顿并修复大量原版渲染问题，同时保持高度的视觉一致性。"
+  },
+  {
+    "zh_name": "锂",
+    "en_name": "Lithium",
+    "aliases": ["锂", "lithium"],
+    "modrinth_slug": "lithium",
+    "curseforge_id": 360438,
+    "zh_intro": "面向客户端与服务端的通用游戏逻辑优化模组，优化物理碰撞、生物 AI 与区块刻计算，在不改变原版特性的前提下显著提升 TPS。"
+  },
+  {
+    "zh_name": "虹光光影",
+    "en_name": "Iris Shaders",
+    "aliases": ["iris", "虹光", "iris光影", "虹光光影"],
+    "modrinth_slug": "iris",
+    "curseforge_id": 455508,
+    "zh_intro": "与钠（Sodium）深度配合的开源现代光影加载器，兼容绝大多数现有 OptiFine 光影包，兼顾高帧率与光影画质。"
+  },
+  {
+    "zh_name": "铁氧体磁芯",
+    "en_name": "FerriteCore",
+    "aliases": ["铁氧体磁芯", "铁氧体", "ferritecore"],
+    "modrinth_slug": "ferrite-core",
+    "curseforge_id": 429235,
+    "zh_intro": "专注降低 Minecraft 内存占用的优化模组，在大型整合包中可显著减少方块状态与模型相关的内存开销。"
+  },
+  {
+    "zh_name": "实体渲染机制优化",
+    "en_name": "Entity Culling",
+    "aliases": ["实体剔除", "实体渲染机制优化", "entityculling", "entity culling"],
+    "modrinth_slug": "entityculling",
+    "curseforge_id": 448233
+  },
+  {
+    "zh_name": "即时渲染优化",
+    "en_name": "ImmediatelyFast",
+    "aliases": ["即时渲染", "immediatelyfast"],
+    "modrinth_slug": "immediatelyfast",
+    "curseforge_id": 686911
+  },
+  {
+    "zh_name": "现代修复",
+    "en_name": "ModernFix",
+    "aliases": ["现代修复", "modernfix"],
+    "modrinth_slug": "modernfix",
+    "curseforge_id": 790626
+  },
+  {
+    "zh_name": "钕 / 铷替代（Embeddium）",
+    "en_name": "Embeddium",
+    "aliases": ["embeddium", "嵌入式钠"],
+    "modrinth_slug": "embeddium",
+    "curseforge_id": 908741
+  },
+  {
+    "zh_name": "物品管理器",
+    "en_name": "Just Enough Items (JEI)",
+    "aliases": ["jei", "物品管理器", "配方查询"],
+    "modrinth_slug": "jei",
+    "curseforge_id": 238222,
+    "zh_intro": "经典轻量的物品与配方查询模组，支持在背包界面快速检索合成、烧炼与各模组扩展配方及物品用途。"
+  },
+  {
+    "zh_name": "大致足够的物品",
+    "en_name": "Roughly Enough Items (REI)",
+    "aliases": ["rei", "大致足够的物品"],
+    "modrinth_slug": "rei",
+    "curseforge_id": 310111
+  },
+  {
+    "zh_name": "EMI 配方查询",
+    "en_name": "EMI",
+    "aliases": ["emi"],
+    "modrinth_slug": "emi",
+    "curseforge_id": 580555
+  },
+  {
+    "zh_name": "玉",
+    "en_name": "Jade",
+    "aliases": ["玉", "jade", "waila", "hwyla"],
+    "modrinth_slug": "jade",
+    "curseforge_id": 324717,
+    "zh_intro": "屏幕顶部 HUD 信息提示模组，准星指向方块或生物时实时显示名称、所属模组、挖掘工具、容器内容与机器进度。"
+  },
+  {
+    "zh_name": "苹果皮",
+    "en_name": "AppleSkin",
+    "aliases": ["苹果皮", "appleskin"],
+    "modrinth_slug": "appleskin",
+    "curseforge_id": 248787,
+    "zh_intro": "在饥饿条上直观显示饱和度、消耗度以及手持食物可恢复的饥饿值与饱和度，辅助生存期食物管理。"
+  },
+  {
+    "zh_name": "鼠标手势",
+    "en_name": "Mouse Tweaks",
+    "aliases": ["鼠标手势", "mousetweaks", "mouse tweaks"],
+    "modrinth_slug": "mouse-tweaks",
+    "curseforge_id": 60089
+  },
+  {
+    "zh_name": "模组菜单",
+    "en_name": "Mod Menu",
+    "aliases": ["模组菜单", "modmenu", "mod menu"],
+    "modrinth_slug": "modmenu",
+    "curseforge_id": 308702
+  },
+  {
+    "zh_name": "Fabric API",
+    "en_name": "Fabric API",
+    "aliases": ["fabric api", "fabric-api", "fapi"],
+    "modrinth_slug": "fabric-api",
+    "curseforge_id": 306612
+  },
+  {
+    "zh_name": "Xaero 的小地图",
+    "en_name": "Xaero's Minimap",
+    "aliases": ["xaero小地图", "小地图", "xaeros minimap", "xaero's minimap"],
+    "modrinth_slug": "xaeros-minimap",
+    "curseforge_id": 263420
+  },
+  {
+    "zh_name": "Xaero 的世界地图",
+    "en_name": "Xaero's World Map",
+    "aliases": ["xaero世界地图", "世界地图", "xaeros world map", "xaero's world map"],
+    "modrinth_slug": "xaeros-world-map",
+    "curseforge_id": 317780
+  },
+  {
+    "zh_name": "旅行地图",
+    "en_name": "JourneyMap",
+    "aliases": ["旅行地图", "journeymap"],
+    "modrinth_slug": "journeymap",
+    "curseforge_id": 32274
+  },
+  {
+    "zh_name": "应用能源 2",
+    "en_name": "Applied Energistics 2",
+    "aliases": ["ae2", "应用能源", "应用能源2", "applied energistics 2"],
+    "modrinth_slug": "ae2",
+    "curseforge_id": 223794,
+    "zh_intro": "以物质能量（ME）网络为核心的高级仓储与自动化科技模组，支持海量物品数字存储、跨维度传输与多步骤自动合成。"
+  },
+  {
+    "zh_name": "通用机械",
+    "en_name": "Mekanism",
+    "aliases": ["通用机械", "mek", "mekanism"],
+    "modrinth_slug": "mekanism",
+    "curseforge_id": 268560,
+    "zh_intro": "内容庞大的综合科技模组，涵盖五倍矿石处理、气体与流体管网、核裂变与聚变反应堆、数字采矿机及模块化动力装甲。"
+  },
+  {
+    "zh_name": "精致存储",
+    "en_name": "Refined Storage",
+    "aliases": ["精致存储", "rs", "refined storage"],
+    "modrinth_slug": "refined-storage",
+    "curseforge_id": 243076
+  },
+  {
+    "zh_name": "农夫乐事",
+    "en_name": "Farmer's Delight",
+    "aliases": ["农夫乐事", "farmers delight", "farmer's delight", "fd"],
+    "modrinth_slug": "farmers-delight",
+    "curseforge_id": 398521,
+    "zh_intro": "轻量贴合原版画风的农业与烹饪拓展模组，新增厨锅、砧板、沃土与数十种作物和料理，丰富生存期的食物与农场玩法。"
+  },
+  {
+    "zh_name": "精妙背包",
+    "en_name": "Sophisticated Backpacks",
+    "aliases": ["精妙背包", "sophisticated backpacks"],
+    "modrinth_slug": "sophisticated-backpacks",
+    "curseforge_id": 422301
+  },
+  {
+    "zh_name": "传送石碑",
+    "en_name": "Waystones",
+    "aliases": ["传送石碑", "传送石", "waystones"],
+    "modrinth_slug": "waystones",
+    "curseforge_id": 245755
+  },
+  {
+    "zh_name": "暮色森林",
+    "en_name": "The Twilight Forest",
+    "aliases": ["暮色森林", "暮色", "twilight forest", "the twilight forest", "tf"],
+    "modrinth_slug": "",
+    "curseforge_id": 227639,
+    "zh_intro": "经典大型维度冒险模组，通过花环水池投入钻石开启永暮森林维度，包含娜迦、巫妖、九头蛇、冰雪女王等循序渐进的 Boss 与迷宫地牢。"
+  },
+  {
+    "zh_name": "植物魔法",
+    "en_name": "Botania",
+    "aliases": ["植物魔法", "植魔", "botania"],
+    "modrinth_slug": "botania",
+    "curseforge_id": 225643,
+    "zh_intro": "以自然魔力（Mana）与红石逻辑为核心的魔法向「科技」模组，通过产能花、功能花与自动化布置实现丰富的工具、饰品与 Boss 挑战。"
+  },
+  {
+    "zh_name": "匠魂",
+    "en_name": "Tinkers' Construct",
+    "aliases": ["匠魂", "匠魂3", "tcon", "tinkers construct", "tinkers' construct"],
+    "modrinth_slug": "",
+    "curseforge_id": 74072,
+    "zh_intro": "经典模块化工具锻造模组，通过冶炼炉熔炼合金、浇筑部件并自由组合不同材料特性，打造并持续强化专属武器与工具。"
+  },
+  {
+    "zh_name": "神秘时代",
+    "en_name": "Thaumcraft",
+    "aliases": ["神秘时代", "神秘", "tc", "thaumcraft"],
+    "modrinth_slug": "",
+    "curseforge_id": 223628
+  },
+  {
+    "zh_name": "新生魔艺",
+    "en_name": "Ars Nouveau",
+    "aliases": ["新生魔艺", "ars nouveau", "ars"],
+    "modrinth_slug": "ars-nouveau",
+    "curseforge_id": 401955
+  },
+  {
+    "zh_name": "灾变",
+    "en_name": "L_Ender 's Cataclysm",
+    "aliases": ["灾变", "cataclysm", "l_ender's cataclysm"],
+    "modrinth_slug": "",
+    "curseforge_id": 551586
+  },
+  {
+    "zh_name": "冰火传说",
+    "en_name": "Ice and Fire: Dragons",
+    "aliases": ["冰火传说", "冰与火之歌", "ice and fire"],
+    "modrinth_slug": "",
+    "curseforge_id": 264231
+  },
+  {
+    "zh_name": "Alex 的生物",
+    "en_name": "Alex's Mobs",
+    "aliases": ["alex的生物", "alexs mobs", "alex's mobs"],
+    "modrinth_slug": "",
+    "curseforge_id": 426558
+  },
+  {
+    "zh_name": "车万女仆",
+    "en_name": "Touhou Little Maid",
+    "aliases": ["车万女仆", "女仆", "touhou little maid", "tlm"],
+    "modrinth_slug": "touhou-little-maid",
+    "curseforge_id": 355044
+  },
+  {
+    "zh_name": "永恒枪械工坊：零",
+    "en_name": "Timeless and Classics Zero",
+    "aliases": ["永恒枪械工坊", "永恒枪械", "tacz", "枪械"],
+    "modrinth_slug": "timeless-and-classics-zero",
+    "curseforge_id": 1028108
+  },
+  {
+    "zh_name": "方块的宝可梦",
+    "en_name": "Cobblemon",
+    "aliases": ["cobblemon", "方块宝可梦", "宝可梦"],
+    "modrinth_slug": "cobblemon",
+    "curseforge_id": 687131
+  },
+  {
+    "zh_name": "史诗战斗",
+    "en_name": "Epic Fight",
+    "aliases": ["史诗战斗", "epic fight", "epicfight"],
+    "modrinth_slug": "epic-fight",
+    "curseforge_id": 405076
+  },
+  {
+    "zh_name": "更好的战斗",
+    "en_name": "Better Combat",
+    "aliases": ["更好的战斗", "better combat"],
+    "modrinth_slug": "better-combat",
+    "curseforge_id": 639842
+  },
+  {
+    "zh_name": "锦致装饰",
+    "en_name": "Supplementaries",
+    "aliases": ["锦致装饰", "supplementaries"],
+    "modrinth_slug": "supplementaries",
+    "curseforge_id": 412082
+  },
+  {
+    "zh_name": "夸克",
+    "en_name": "Quark",
+    "aliases": ["夸克", "quark"],
+    "modrinth_slug": "",
+    "curseforge_id": 243121
+  },
+  {
+    "zh_name": "超多生物群系",
+    "en_name": "Biomes O' Plenty",
+    "aliases": ["超多生物群系", "bop", "biomes o plenty", "biomes o' plenty"],
+    "modrinth_slug": "biomes-o-plenty",
+    "curseforge_id": 220318
+  },
+  {
+    "zh_name": "Terralith 地形拓展",
+    "en_name": "Terralith",
+    "aliases": ["terralith", "泰拉地形"],
+    "modrinth_slug": "terralith",
+    "curseforge_id": 513688
+  },
+  {
+    "zh_name": "遥远的地平线",
+    "en_name": "Distant Horizons",
+    "aliases": ["遥远的地平线", "远景", "dh", "distant horizons"],
+    "modrinth_slug": "distanthorizons",
+    "curseforge_id": 508933,
+    "zh_intro": "通过 LOD（多细节层次）渲染大幅突破原版视距限制，在保持流畅帧率的同时呈现数百区块外的壮阔山脉与建筑轮廓。"
+  },
+  {
+    "zh_name": "简单语音聊天",
+    "en_name": "Simple Voice Chat",
+    "aliases": ["简单语音", "简单语音聊天", "语音聊天", "svc", "simple voice chat"],
+    "modrinth_slug": "simple-voice-chat",
+    "curseforge_id": 416089
+  },
+  {
+    "zh_name": "投影",
+    "en_name": "Litematica",
+    "aliases": ["投影", "蓝图", "litematica"],
+    "modrinth_slug": "litematica",
+    "curseforge_id": 308892,
+    "zh_intro": "现代建筑蓝图与全息投影工具模组，支持选区保存结构、逐层投影对照、材料统计与轻松放置，是生存大型建筑常用辅助。"
+  },
+  {
+    "zh_name": "Tweakeroo",
+    "en_name": "Tweakeroo",
+    "aliases": ["tweakeroo", "灵魂出窍"],
+    "modrinth_slug": "tweakeroo",
+    "curseforge_id": 297344
+  },
+  {
+    "zh_name": "MiniHUD",
+    "en_name": "MiniHUD",
+    "aliases": ["minihud", "迷你信息"],
+    "modrinth_slug": "minihud",
+    "curseforge_id": 244260
+  },
+  {
+    "zh_name": "地毯",
+    "en_name": "Carpet Mod",
+    "aliases": ["地毯", "地毯模组", "carpet", "假人"],
+    "modrinth_slug": "carpet",
+    "curseforge_id": 349239,
+    "zh_intro": "生电与技术生存核心服务端模组，提供假人召唤、游戏刻速控制、生物刷新与性能分析等丰富的原版机制调试功能。"
+  },
+  {
+    "zh_name": "Spark 性能分析",
+    "en_name": "spark",
+    "aliases": ["spark", "性能分析"],
+    "modrinth_slug": "spark",
+    "curseforge_id": 361579
+  },
+  {
+    "zh_name": "区块预生成",
+    "en_name": "Chunky",
+    "aliases": ["chunky", "区块预生成"],
+    "modrinth_slug": "chunky",
+    "curseforge_id": 485681
+  },
+  {
+    "zh_name": "搬箱",
+    "en_name": "Carry On",
+    "aliases": ["搬箱", "搬运", "carry on", "carryon"],
+    "modrinth_slug": "carry-on",
+    "curseforge_id": 274259
+  },
+  {
+    "zh_name": "一键砍树",
+    "en_name": "FallingTree",
+    "aliases": ["一键砍树", "砍树", "fallingtree"],
+    "modrinth_slug": "fallingtree",
+    "curseforge_id": 349559
+  },
+  {
+    "zh_name": "死亡遗骸",
+    "en_name": "Corpse",
+    "aliases": ["尸体", "死亡遗骸", "墓碑", "corpse"],
+    "modrinth_slug": "corpse",
+    "curseforge_id": 316582
+  },
+  {
+    "zh_name": "自然罗盘",
+    "en_name": "Nature's Compass",
+    "aliases": ["自然罗盘", "群系罗盘", "natures compass", "nature's compass"],
+    "modrinth_slug": "natures-compass",
+    "curseforge_id": 252848
+  },
+  {
+    "zh_name": "探险家指南针",
+    "en_name": "Explorer's Compass",
+    "aliases": ["探险家指南针", "结构罗盘", "explorers compass", "explorer's compass"],
+    "modrinth_slug": "explorers-compass",
+    "curseforge_id": 491794
+  },
+  {
+    "zh_name": "抽屉",
+    "en_name": "Storage Drawers",
+    "aliases": ["抽屉", "储物抽屉", "storage drawers"],
+    "modrinth_slug": "",
+    "curseforge_id": 223852
+  },
+  {
+    "zh_name": "更多箱子",
+    "en_name": "Iron Chests",
+    "aliases": ["更多箱子", "铁箱子", "iron chests"],
+    "modrinth_slug": "iron-chests",
+    "curseforge_id": 228756
+  },
+  {
+    "zh_name": "经验机制改革",
+    "en_name": "Clumps",
+    "aliases": ["经验球合并", "经验合并", "clumps"],
+    "modrinth_slug": "clumps",
+    "curseforge_id": 256717
+  },
+  {
+    "zh_name": "帕秋莉手册",
+    "en_name": "Patchouli",
+    "aliases": ["帕秋莉手册", "帕秋莉", "patchouli"],
+    "modrinth_slug": "patchouli",
+    "curseforge_id": 306770
+  },
+  {
+    "zh_name": "GeckoLib 动画前置",
+    "en_name": "GeckoLib",
+    "aliases": ["geckolib", "壁虎前置"],
+    "modrinth_slug": "geckolib",
+    "curseforge_id": 388172
+  },
+  {
+    "zh_name": "Curios 饰品栏",
+    "en_name": "Curios API",
+    "aliases": ["curios", "饰品栏"],
+    "modrinth_slug": "curios",
+    "curseforge_id": 309927
+  },
+  {
+    "zh_name": "KubeJS 魔改",
+    "en_name": "KubeJS",
+    "aliases": ["kubejs", "kjs"],
+    "modrinth_slug": "kubejs",
+    "curseforge_id": 238086
+  }
+]

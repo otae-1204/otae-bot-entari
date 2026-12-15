@@ -210,6 +210,7 @@ class ExampleFileTests(unittest.TestCase):
         from plugins.bilibilibot.config import BiliSettings
         from plugins.endfield.config import EndfieldSettings
         from plugins.hyw.config import HywSettings
+        from plugins.McModQuery.config import McModQuerySettings
         from plugins.mcsm.config import McsmSettings
         from plugins.minecraft_plugin.config import MinecraftSettings
         from plugins.radar.config import RadarSettings
@@ -217,9 +218,9 @@ class ExampleFileTests(unittest.TestCase):
         from plugins.tibo_radar.config import TiboRadarSettings
 
         plugins = {"arknights": ArknightsSettings, "bilibilibot": BiliSettings,
-                   "endfield": EndfieldSettings, "hyw": HywSettings, "mcsm": McsmSettings,
-                   "minecraft_plugin": MinecraftSettings, "radar": RadarSettings, "steamInfo": SteamSettings,
-                   "tibo_radar": TiboRadarSettings}
+                   "endfield": EndfieldSettings, "hyw": HywSettings, "McModQuery": McModQuerySettings,
+                   "mcsm": McsmSettings, "minecraft_plugin": MinecraftSettings, "radar": RadarSettings,
+                   "steamInfo": SteamSettings, "tibo_radar": TiboRadarSettings}
         return CoreSettings, plugins
 
     def test_every_setting_is_documented_with_its_default(self):

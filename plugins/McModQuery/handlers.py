@@ -1,94 +1,108 @@
-"""Minecraft Mod/资料搜索 — mcmod.cn 查询."""
+"""Minecraft 模组查询 — Modrinth 官方 API + MCIM 中文摘要/CurseForge + Afterglow 卡片。"""
 
-import httpx
-from lxml import etree as _etree
-from urllib.parse import quote_plus
+from __future__ import annotations
 
-from arclet.alconna import Alconna, Args
+import asyncio
+import re
+from collections.abc import Callable
+
+from arclet.alconna import Alconna, Args, MultiVar
 from arclet.entari import MessageChain, Session, Text, command
 from arclet.entari.command import Match
+from arclet.letoderea import ExitState
+from loguru import logger
+from nepattern import AnyString
 
-from otae_bot.infrastructure.http.tls import ashared_ssl_context
-from otae_bot.infrastructure.http.user_agent import get_user_agent
+from otae_bot.infrastructure.rendering.afterglow import RenderError, RenderUnavailable
+from otae_bot.messaging import media
+from otae_bot.messaging.inbound import get_rest
 
-mod = Alconna(["mod", "模组"], Args["rest", str]["count?", int])
-item = Alconna(["资料"], Args["rest", str])
+from .catalog import load_alias_index
+from .client import ModQueryError, query_mods
+from .config import mcmod_settings
+from .rendering import format_result_text, render_mod_query_card
 
+mod = Alconna(["mod", "模组"], Args["rest;?", MultiVar(AnyString)])
 
-def _parse_search_results(html_text: str, count: int = 3):
-    url = _etree.HTML(html_text)
-    hrefs = url.xpath('//div[@class="head"]/a[@href]/@href')
-    titles = url.xpath('//div[@class="head"]')
-    for i in range(len(titles)):
-        titles[i] = titles[i].xpath('.//text()')
-
-    class_hrefs = [h for h in hrefs if h.split("/")[3] == "class"]
-    return class_hrefs[:count], titles[:count]
-
-
-def _build_result_msg(name: str, hrefs: list, titles: list, prefix: str) -> str:
-    if not hrefs:
-        return "未找到相关搜索结果，建议更换关键词重试。"
-    for i in range(len(titles)):
-        titles[i][0] = "".join(titles[i])
-    msg = prefix
-    for i in range(len(hrefs)):
-        msg += f"{titles[i][0]}：\n{hrefs[i]}\n"
-    return msg
+_INT_TOKEN_RE = re.compile(r"^[+-]?\d+$")
+USAGE_TEXT = "用法：/mod <模组名> [数量（1–10）]"
 
 
-async def _fetch_search_html(keyword: str, *, filter_args: str = "") -> str:
-    url = _search_url(keyword, filter_args=filter_args)
-    async with httpx.AsyncClient(timeout=15, follow_redirects=True, verify=await ashared_ssl_context()) as client:
-        resp = await client.get(url, headers=get_user_agent())
-        resp.raise_for_status()
-        return resp.text
+def parse_mod_args(
+    raw: str,
+    *,
+    is_exact_name: Callable[[str], bool] | None = None,
+) -> tuple[str, int | None]:
+    """解析 `/mod <模组名> [数量]`，支持带空格的模组名与末尾可选数量。
+
+    若完整字符串本身精确命中别名（如 ``Applied Energistics 2``），不会误把末尾数字拆成数量。
+    """
+    text = raw.strip()
+    if not text:
+        return "", None
+    if is_exact_name is not None and is_exact_name(text):
+        return text, None
+    parts = text.split()
+    if len(parts) >= 2 and _INT_TOKEN_RE.match(parts[-1]):
+        count = max(1, min(10, int(parts[-1])))
+        name = " ".join(parts[:-1]).strip()
+        if name:
+            return name, count
+    return text, None
 
 
-def _search_url(keyword: str, *, filter_args: str = "") -> str:
-    query = quote_plus(keyword)
-    return f"https://search.mcmod.cn/s?key={query}{filter_args}"
+async def _send_text(session: Session, text: str) -> None:
+    await session.send(MessageChain([Text(text)]))
 
 
 @command.on(mod)
-async def handle_mod(session: Session, rest: Match[str], count: Match[int]):
-    name = rest.result.strip() if rest.available else ""
+async def handle_mod(session: Session, rest: Match[tuple[str, ...]]):
+    raw = get_rest(rest)
+    if not raw:
+        await _send_text(session, USAGE_TEXT)
+        return
+
+    cfg = mcmod_settings()
+    index = await asyncio.to_thread(load_alias_index, tuple(cfg.alias_files))
+    name, explicit_count = parse_mod_args(raw, is_exact_name=lambda s: index.exact_match(s) is not None)
     if not name:
-        await session.send("格式：/mod <模组名> [数量]")
+        await _send_text(session, USAGE_TEXT)
         return
-    limit = max(1, min(10, count.result)) if count.available else 3
 
     try:
-        html_text = await _fetch_search_html(name)
-    except httpx.TimeoutException:
-        await session.send("MC 百科搜索请求超时，请稍后再试。")
+        result = await query_mods(name, explicit_count=explicit_count, settings=cfg)
+    except ExitState:
+        raise
+    except asyncio.CancelledError:
+        raise
+    except ModQueryError as exc:
+        if exc.timeout:
+            await _send_text(session, "模组查询请求超时，请稍后再试。")
+        else:
+            await _send_text(session, "模组查询服务暂时不可用，请稍后重试。")
         return
-    except httpx.HTTPError:
-        await session.send("MC 百科搜索请求失败，请稍后重试。")
+    except Exception as exc:
+        logger.warning(f"[mcmod] 查询异常 ({name})：{exc}")
+        await _send_text(session, "模组查询失败，请稍后重试。")
         return
 
-    hrefs, titles = _parse_search_results(html_text, limit)
-    msg = _build_result_msg(name, hrefs, titles, f"MC 百科相关模组结果如下（仅展示前 {len(hrefs)} 项）：\n")
-    await session.send(MessageChain([Text(msg)]))
-
-
-@command.on(item)
-async def handle_item(session: Session, rest: Match[str]):
-    text = rest.result.strip() if rest.available else ""
-    if not text:
-        await session.send("格式：/资料 <资料名>")
+    if result.is_empty:
+        await _send_text(session, "未找到相关模组，建议换用英文原名或常见简称重试。")
         return
-    name = "".join(text.split(" "))
 
     try:
-        html_text = await _fetch_search_html(name, filter_args="&filter=3&mold=0")
-    except httpx.TimeoutException:
-        await session.send("MC 百科搜索请求超时，请稍后再试。")
+        png_bytes = await render_mod_query_card(result)
+    except ExitState:
+        raise
+    except asyncio.CancelledError:
+        raise
+    except (RenderUnavailable, RenderError) as exc:
+        logger.warning(f"[mcmod] 卡片渲染降级为文字 ({name})：{exc}")
+        await _send_text(session, format_result_text(result))
         return
-    except httpx.HTTPError:
-        await session.send("MC 百科搜索请求失败，请稍后重试。")
+    except Exception as exc:
+        logger.warning(f"[mcmod] 卡片渲染异常，降级为文字 ({name})：{exc}")
+        await _send_text(session, format_result_text(result))
         return
 
-    hrefs, titles = _parse_search_results(html_text, 5)
-    msg = _build_result_msg(name, hrefs, titles, f"MC 百科相关资料结果如下（仅展示前 {len(hrefs)} 项）：\n")
-    await session.send(MessageChain([Text(msg)]))
+    await session.send(MessageChain([media.png(png_bytes)]))
