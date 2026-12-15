@@ -9,6 +9,7 @@ from random import randint
 import re
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any, Awaitable, Callable
+from urllib.parse import urljoin
 
 import httpx
 from loguru import logger
@@ -392,11 +393,11 @@ class BiliSession:
             raise BiliAPIError(f"Bilibili request failed: {url}: {exc}") from exc
 
     async def head_location(self, url: str) -> str:
-        """Resolve a short link (b23.tv) to its redirect target."""
+        """Resolve a Bilibili short link (b23.tv, bili2233.cn, etc.) to its redirect target."""
         client = await self._http()
         resp = await client.get(url, follow_redirects=False)
         if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
-            return resp.headers["location"]
+            return urljoin(str(resp.url), resp.headers["location"])
         if resp.next_request is not None:
             return str(resp.next_request.url)
         return str(resp.url)

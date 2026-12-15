@@ -79,9 +79,14 @@ async def main():
         # 链接预览：规则两侧、解析不出、成功、异常
         assert await say('今天天气不错') == [] and not preview.called
         assert await say('/foo https://b23.tv/x') == [] and not preview.called
+        assert await say('/foo https://bili2233.cn/jn85eEz') == [] and not preview.called
         assert await say('看看 https://b23.tv/abc') == []
-        preview.assert_awaited_once_with('看看 https://b23.tv/abc')
+        preview.assert_awaited_once_with('看看 https://b23.tv/abc', scope='qq:test-bot:group:100')
+        preview.reset_mock()
         preview.return_value = object()
+        assert await say('看看 https://bili2233.cn/jn85eEz') == ['CARD']
+        preview.assert_awaited_once_with('看看 https://bili2233.cn/jn85eEz', scope='qq:test-bot:group:100')
+        assert await say('HTTPS://BILI2233.CN/jn85eEz') == ['CARD']
         assert await say('BV1xx411c7mD') == ['CARD']
         assert await say('https://www.bilibili.com/video/BV1') == ['CARD']
         preview.side_effect = RuntimeError('boom')

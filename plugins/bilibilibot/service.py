@@ -7,6 +7,10 @@ refreshing and listing, plus the chat link preview. Polling lives in
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from time import monotonic
+from typing import Callable
+
 from arclet.entari import Text
 from loguru import logger
 
@@ -14,10 +18,89 @@ from otae_bot.infrastructure.rendering.afterglow import RenderError
 from otae_bot.messaging.media import png
 
 from .api import BiliAPIError, BiliApi
+from .config import bili_settings
 from .models import BiliCard, KIND_DYNAMIC, KIND_LIVE, KIND_VIDEO, SUPPORTED_KINDS, TargetInfo
 from .refs import parse_target_ref
 from .rendering import card_text, draw_bili_card
 from .store import BiliStore
+
+DEFAULT_PREVIEW_DEDUP_SECONDS = 15.0
+_IN_FLIGHT_TTL_SECONDS = 60.0
+_DEDUP_BYPASS = object()
+
+
+@dataclass(slots=True)
+class _DedupEntry:
+    token: object
+    expires_at: float
+
+
+class LinkPreviewDeduper:
+    """Suppress duplicate link previews for the same canonical target in one conversation.
+
+    Covers both in-flight requests (another bot echoing the link while we are
+    still fetching/rendering) and a short post-send cooldown window.
+    """
+
+    def __init__(
+        self,
+        cooldown_seconds: float | Callable[[], float] = DEFAULT_PREVIEW_DEDUP_SECONDS,
+        *,
+        clock: Callable[[], float] = monotonic,
+    ):
+        self._cooldown = cooldown_seconds
+        self._clock = clock
+        self._entries: dict[tuple[str, str, str], _DedupEntry] = {}
+
+    def _window(self) -> float:
+        raw = self._cooldown() if callable(self._cooldown) else self._cooldown
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return DEFAULT_PREVIEW_DEDUP_SECONDS
+        return max(0.0, value)
+
+    def _prune(self, now: float) -> None:
+        if len(self._entries) < 64:
+            return
+        expired = [key for key, entry in self._entries.items() if entry.expires_at <= now]
+        for key in expired:
+            self._entries.pop(key, None)
+
+    def claim(self, scope: str, kind: str, value: str) -> object | None:
+        window = self._window()
+        if window <= 0 or not value:
+            return _DEDUP_BYPASS
+        now = self._clock()
+        self._prune(now)
+        key = (scope, kind, value)
+        existing = self._entries.get(key)
+        if existing is not None and existing.expires_at > now:
+            return None
+        token = object()
+        self._entries[key] = _DedupEntry(token=token, expires_at=now + max(window, _IN_FLIGHT_TTL_SECONDS))
+        return token
+
+    def commit(self, scope: str, kind: str, value: str, token: object) -> None:
+        if token is _DEDUP_BYPASS:
+            return
+        window = self._window()
+        key = (scope, kind, value)
+        existing = self._entries.get(key)
+        if existing is None or existing.token is not token:
+            return
+        if window <= 0:
+            self._entries.pop(key, None)
+            return
+        existing.expires_at = self._clock() + window
+
+    def release(self, scope: str, kind: str, value: str, token: object) -> None:
+        if token is _DEDUP_BYPASS:
+            return
+        key = (scope, kind, value)
+        existing = self._entries.get(key)
+        if existing is not None and existing.token is token:
+            self._entries.pop(key, None)
 
 
 KIND_ALIASES = {
@@ -43,10 +126,19 @@ def expand_kinds(raw: str) -> list[str]:
 
 
 class BiliService:
-    def __init__(self, store: BiliStore, client: BiliApi):
+    def __init__(
+        self,
+        store: BiliStore,
+        client: BiliApi,
+        *,
+        preview_deduper: LinkPreviewDeduper | None = None,
+    ):
         self.store = store
         self.client = client
         self._last_resolve_error = ""
+        self.preview_deduper = preview_deduper or LinkPreviewDeduper(
+            lambda: bili_settings().preview_dedup_seconds
+        )
 
     # --- follow / unfollow / refresh --------------------------------------
 
@@ -221,12 +313,43 @@ class BiliService:
                 lines.append(f"  - {name} ({sub.target_uid}{extra})")
         return lines
 
-    async def preview_link(self, text: str) -> BiliCard | None:
-        """Render one chat link into a card; None when the link is not understood."""
+    async def preview_link(self, text: str, *, scope: str = "") -> BiliCard | None:
+        """Render one chat link into a card; None when unknown or deduplicated."""
         parsed = await self.client.parse_link(text)
         if parsed is None:
             return None
-        return await self.client.card_for_link(parsed)
+        token = self.preview_deduper.claim(scope, parsed.kind, parsed.value)
+        if token is None:
+            logger.debug(
+                f"[bilibilibot] link preview deduplicated: scope={scope or '-'} {parsed.kind}:{parsed.value}"
+            )
+            return None
+        claimed: list[tuple[str, str, object]] = [(parsed.kind, parsed.value, token)]
+        try:
+            card = await self.client.card_for_link(parsed)
+            if card is None:
+                for kind, value, claim_token in claimed:
+                    self.preview_deduper.release(scope, kind, value, claim_token)
+                return None
+            resolved_value = card.room_id if parsed.kind == KIND_LIVE and card.room_id else ""
+            if resolved_value and resolved_value != parsed.value:
+                resolved_token = self.preview_deduper.claim(scope, parsed.kind, resolved_value)
+                if resolved_token is None:
+                    for kind, value, claim_token in claimed:
+                        self.preview_deduper.release(scope, kind, value, claim_token)
+                    logger.debug(
+                        f"[bilibilibot] link preview deduplicated after resolve: "
+                        f"scope={scope or '-'} {parsed.kind}:{resolved_value}"
+                    )
+                    return None
+                claimed.append((parsed.kind, resolved_value, resolved_token))
+            for kind, value, claim_token in claimed:
+                self.preview_deduper.commit(scope, kind, value, claim_token)
+            return card
+        except BaseException:
+            for kind, value, claim_token in claimed:
+                self.preview_deduper.release(scope, kind, value, claim_token)
+            raise
 
     async def card_to_segment(self, card: BiliCard):
         """The card as an image; plain text when the render-server cannot draw it."""

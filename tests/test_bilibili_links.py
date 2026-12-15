@@ -16,10 +16,14 @@ def bili():
 
 
 class _FakeSession:
-    def __init__(self, location: str):
+    def __init__(self, location: str | dict[str, str]):
         self.location = location
+        self.calls: list[str] = []
 
     async def head_location(self, url: str) -> str:
+        self.calls.append(url)
+        if isinstance(self.location, dict):
+            return self.location.get(url, url)
         return self.location
 
 
@@ -65,6 +69,47 @@ async def test_short_link_expands_to_mobile_dynamic(bili):
     parsed = await bili.api.links.parse_link(api, "https://b23.tv/abc")
     assert parsed.kind == bili.api.links.KIND_DYNAMIC
     assert parsed.value == "1266116596080836657"
+
+
+@asyncio_test
+async def test_bili2233_and_other_official_short_links_expand(bili):
+    for host in ("bili2233.cn", "bili22.cn", "bili23.cn", "bili33.cn", "acg.tv"):
+        session = _FakeSession(
+            "https://www.bilibili.com/video/BV1NEUPz4EK9?share_source=COPY&unique_k=jn85eEz"
+        )
+        api = SimpleNamespace(session=session)
+        parsed = await bili.api.links.parse_link(api, f"看看 https://{host}/jn85eEz，很厉害")
+        assert parsed is not None, host
+        assert (parsed.kind, parsed.value) == (bili.api.links.KIND_VIDEO, "BV1NEUPz4EK9")
+        assert session.calls == [f"https://{host}/jn85eEz"]
+
+
+@asyncio_test
+async def test_chained_short_link_follows_redirects_up_to_limit(bili):
+    session = _FakeSession(
+        {
+            "https://bili2233.cn/jn85eEz": "https://b23.tv/nextHop",
+            "https://b23.tv/nextHop": "https://www.bilibili.com/video/BV1NEUPz4EK9",
+        }
+    )
+    api = SimpleNamespace(session=session)
+    parsed = await bili.api.links.parse_link(api, "https://bili2233.cn/jn85eEz")
+    assert parsed is not None
+    assert (parsed.kind, parsed.value) == (bili.api.links.KIND_VIDEO, "BV1NEUPz4EK9")
+    assert session.calls == ["https://bili2233.cn/jn85eEz", "https://b23.tv/nextHop"]
+
+
+@asyncio_test
+async def test_lookalike_short_link_hosts_are_not_expanded(bili):
+    for text in (
+        "https://notbili2233.cn/jn85eEz",
+        "https://bili2233.cn.evil.tld/jn85eEz",
+        "https://fakeb23.tv/abc",
+    ):
+        session = _FakeSession("https://www.bilibili.com/video/BV1NEUPz4EK9")
+        api = SimpleNamespace(session=session)
+        assert await bili.api.links.parse_link(api, text) is None, text
+        assert session.calls == [], text
 
 
 @asyncio_test
@@ -266,7 +311,7 @@ async def test_handler_silently_skips_an_invisible_dynamic(bili):
     unavailable = bili.api.session.DynamicDetailUnavailable
     sent = []
 
-    async def preview_link(text):
+    async def preview_link(text, *, scope=""):
         assert "t.bilibili.com/1" in text
         raise unavailable("动态 1 不可见")
 
@@ -281,3 +326,131 @@ async def test_handler_silently_skips_an_invisible_dynamic(bili):
         patch.setattr(handlers.service, "preview_link", preview_link)
         assert await handlers.handle_link_preview(session) is None
     assert sent == []
+
+
+@asyncio_test
+async def test_preview_dedup_suppresses_short_then_full_link_in_same_scope():
+    import asyncio
+    from plugins.bilibilibot.api.links import ParsedLink
+    from plugins.bilibilibot.models import BiliCard, KIND_LIVE, KIND_VIDEO
+    from plugins.bilibilibot.service import BiliService, LinkPreviewDeduper
+
+    now = [100.0]
+
+    class _Client:
+        def __init__(self):
+            self.card_calls = 0
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def parse_link(self, text: str):
+            if "jn85eEz" in text or "BV1NEUPz4EK9" in text:
+                return ParsedLink(KIND_VIDEO, "BV1NEUPz4EK9", "https://www.bilibili.com/video/BV1NEUPz4EK9")
+            if "live.bilibili.com/777" in text:
+                return ParsedLink(KIND_LIVE, "777", "https://live.bilibili.com/777")
+            if "live.bilibili.com/25731103" in text:
+                return ParsedLink(KIND_LIVE, "25731103", "https://live.bilibili.com/25731103")
+            return None
+
+        async def card_for_link(self, parsed: ParsedLink):
+            self.card_calls += 1
+            if parsed.kind == KIND_VIDEO and self.card_calls == 1:
+                self.started.set()
+                await self.release.wait()
+            return BiliCard(
+                parsed.kind,
+                "标题",
+                item_id=parsed.value,
+                room_id="25731103" if parsed.kind == KIND_LIVE else "",
+                url=parsed.url,
+            )
+
+    client = _Client()
+    service = BiliService(
+        store=SimpleNamespace(),
+        client=client,
+        preview_deduper=LinkPreviewDeduper(15.0, clock=lambda: now[0]),
+    )
+
+    # 1. In-flight race: BotB echoes full URL while BotA is still fetching short link.
+    first_task = asyncio.create_task(
+        service.preview_link("https://bili2233.cn/jn85eEz", scope="qq:1:group:100")
+    )
+    await client.started.wait()
+    dup_in_flight = await service.preview_link(
+        "BotB: https://www.bilibili.com/video/BV1NEUPz4EK9", scope="qq:1:group:100"
+    )
+    assert dup_in_flight is None
+    client.release.set()
+    first_card = await first_task
+    assert first_card is not None
+    assert client.card_calls == 1
+
+    # 2. Within cooldown in same group: suppressed; different group: allowed.
+    now[0] += 5.0
+    assert (
+        await service.preview_link(
+            "https://www.bilibili.com/video/BV1NEUPz4EK9", scope="qq:1:group:100"
+        )
+        is None
+    )
+    other_group = await service.preview_link(
+        "https://www.bilibili.com/video/BV1NEUPz4EK9", scope="qq:1:group:200"
+    )
+    assert other_group is not None
+    assert client.card_calls == 2
+
+    # 3. After cooldown expires: previews again.
+    now[0] += 11.0
+    after_cooldown = await service.preview_link(
+        "https://bili2233.cn/jn85eEz", scope="qq:1:group:100"
+    )
+    assert after_cooldown is not None
+    assert client.card_calls == 3
+
+    # 4. Short live room id resolved to canonical long room id suppresses duplicate long link.
+    short_live = await service.preview_link("https://live.bilibili.com/777", scope="qq:1:group:100")
+    assert short_live is not None
+    assert (
+        await service.preview_link("https://live.bilibili.com/25731103", scope="qq:1:group:100")
+        is None
+    )
+
+
+@asyncio_test
+async def test_preview_dedup_releases_claim_on_error_and_respects_zero_window():
+    from plugins.bilibilibot.api.links import ParsedLink
+    from plugins.bilibilibot.models import BiliCard, KIND_VIDEO
+    from plugins.bilibilibot.service import BiliService, LinkPreviewDeduper
+
+    attempts = [0]
+
+    class _FlakyClient:
+        async def parse_link(self, text: str):
+            return ParsedLink(KIND_VIDEO, "BV1NEUPz4EK9", "https://www.bilibili.com/video/BV1NEUPz4EK9")
+
+        async def card_for_link(self, parsed: ParsedLink):
+            attempts[0] += 1
+            if attempts[0] == 1:
+                raise RuntimeError("transient")
+            return BiliCard(KIND_VIDEO, "标题", item_id=parsed.value, url=parsed.url)
+
+    service = BiliService(
+        store=SimpleNamespace(),
+        client=_FlakyClient(),
+        preview_deduper=LinkPreviewDeduper(15.0, clock=lambda: 100.0),
+    )
+    with pytest.raises(RuntimeError):
+        await service.preview_link("https://bili2233.cn/jn85eEz", scope="qq:1:group:100")
+    # Failed first attempt must not block a subsequent retry.
+    retried = await service.preview_link("https://bili2233.cn/jn85eEz", scope="qq:1:group:100")
+    assert retried is not None
+    assert attempts[0] == 2
+
+    disabled = BiliService(
+        store=SimpleNamespace(),
+        client=_FlakyClient(),
+        preview_deduper=LinkPreviewDeduper(0.0, clock=lambda: 100.0),
+    )
+    assert await disabled.preview_link("https://bili2233.cn/jn85eEz", scope="qq:1:group:100") is not None
+    assert await disabled.preview_link("https://bili2233.cn/jn85eEz", scope="qq:1:group:100") is not None

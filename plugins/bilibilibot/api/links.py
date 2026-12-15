@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from ..models import KIND_DYNAMIC, KIND_LIVE, KIND_VIDEO
 from .mapping import bvid_from_url
@@ -25,6 +25,15 @@ T_DYNAMIC_RE = re.compile(r"^/(\d+)/?$")
 OPUS_RE = re.compile(r"^/opus/(\d+)/?$")
 DYNAMIC_RE = re.compile(r"^/dynamic/(\d+)/?$")
 SHORT_LINK_HOST = "b23.tv"
+SHORT_LINK_HOSTS = (
+    "b23.tv",
+    "bili2233.cn",
+    "bili22.cn",
+    "bili23.cn",
+    "bili33.cn",
+    "acg.tv",
+)
+MAX_SHORT_LINK_HOPS = 3
 # ASCII punctuation that commonly trails a pasted link in a chat message,
 # including the wrappers used by Markdown and inline-code formatting.
 LINK_TRAILING_CHARS = ")]}>,.;:!?'\"`*~|"
@@ -48,6 +57,20 @@ def _is_bilibili_host(host: str) -> bool:
     return host == "bilibili.com" or host.endswith(".bilibili.com")
 
 
+def is_short_link_host(host: str) -> bool:
+    return any(_is_host(host, short_host) for short_host in SHORT_LINK_HOSTS)
+
+
+def has_bili_link_hint(text: str) -> bool:
+    """Fast pre-check before invoking async link parsing/expansion."""
+    lower = text.lower()
+    return (
+        "bilibili.com" in lower
+        or any(host in lower for host in SHORT_LINK_HOSTS)
+        or "BV" in text
+    )
+
+
 @dataclass(slots=True)
 class ParsedLink:
     """One recognised link: kind is live/video/dynamic, value is its id."""
@@ -63,10 +86,19 @@ async def parse_link(api: Any, text: str) -> ParsedLink | None:
         url = raw.rstrip(LINK_TRAILING_CHARS)
         parsed = urlparse(url)
         host = _hostname(parsed)
-        if _is_host(host, SHORT_LINK_HOST):
-            url = await expand_short_url(api, url)
-            parsed = urlparse(url)
-            host = _hostname(parsed)
+        if is_short_link_host(host):
+            hops = 0
+            while is_short_link_host(host) and hops < MAX_SHORT_LINK_HOPS:
+                expanded = await expand_short_url(api, url)
+                if not expanded:
+                    break
+                expanded = urljoin(url, expanded.strip())
+                if expanded == url:
+                    break
+                url = expanded
+                parsed = urlparse(url)
+                host = _hostname(parsed)
+                hops += 1
         if _is_host(host, "t.bilibili.com"):
             match = T_DYNAMIC_RE.match(parsed.path)
             if match:
@@ -93,5 +125,5 @@ async def parse_link(api: Any, text: str) -> ParsedLink | None:
 
 
 async def expand_short_url(api: Any, url: str) -> str:
-    """Resolve a b23.tv short link through the shared session."""
+    """Resolve a Bilibili short link (b23.tv, bili2233.cn, etc.) through the shared session."""
     return await api.session.head_location(url)

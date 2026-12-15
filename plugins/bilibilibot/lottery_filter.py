@@ -37,7 +37,10 @@ PRIZE_WORDS = re.compile(
     r"(?:抽取|抽出)[^。！？!?\n]{0,80}(?:周边|周邊|京东卡|京東卡|iPad|手机|手機|手柄)"
 )
 FORWARD_PRIZE = re.compile(r"(?:转发|轉發|评论|評論|关注|關注|点赞|點讚)(?:有奖|有獎|抽|赢|贏)")
-LOTTERY_URL = re.compile(r"(?:bilibili\.com|b23\.tv)/\S*lottery", re.IGNORECASE)
+LOTTERY_URL = re.compile(
+    r"(?:bilibili\.com|b23\.tv|bili2233\.cn|bili22\.cn|bili23\.cn|bili33\.cn|acg\.tv)/\S*lottery",
+    re.IGNORECASE,
+)
 
 # 只有这些键承载正文；作者昵称、计数与界面动作不参与判定。
 _CONTENT_KEYS = frozenset(

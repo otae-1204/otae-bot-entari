@@ -20,6 +20,7 @@ from otae_bot.groups.permissions import can_manage
 from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
 
 from plugins.bilibilibot.api import BiliApi
+from plugins.bilibilibot.api.links import has_bili_link_hint
 from plugins.bilibilibot.config import bili_settings
 from plugins.bilibilibot.models import BiliCard
 from plugins.bilibilibot.notifier import Notifier, SenderUnavailable
@@ -276,7 +277,13 @@ async def _has_bili_link(event: Event) -> bool:
     text = event_plain_text(event).strip()
     if not text or text.startswith("/"):
         return False
-    return ("bilibili.com" in text or "b23.tv" in text or "BV" in text)
+    return has_bili_link_hint(text)
+
+
+def _preview_scope(session: Session) -> str:
+    platform, self_id = runtime.account_key(getattr(session, "account", None))
+    sub_type, sub_id = _subscriber(session.event)
+    return f"{platform}:{self_id}:{sub_type}:{sub_id}"
 
 
 @listen(MessageCreatedEvent)
@@ -286,7 +293,7 @@ async def handle_link_preview(session: Session):
         return
     text = event_plain_text(event)
     try:
-        card = await service.preview_link(text)
+        card = await service.preview_link(text, scope=_preview_scope(session))
         if card is None:
             return
         await session.send(MessageChain([await service.card_to_segment(card)]))
