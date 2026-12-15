@@ -195,6 +195,7 @@ class _ManifestState:
     retry_at: float = 0.0
     warned_at: float = float("-inf")
     task: asyncio.Task | None = None
+    failures: int = 0  # failed refreshes, including the ones that kept a cached value
 
 
 _manifest = _ManifestState()
@@ -206,17 +207,21 @@ def reset_manifest_state() -> None:
     _manifest = _ManifestState()
 
 
-async def fetch_akedata_manifest() -> dict[str, Any]:
+async def fetch_akedata_manifest(*, fresh: bool = False) -> dict[str, Any]:
     """``manifest.json`` → ``{latest, versions:[{id, tableCfgPath, ...}], sharedRevision}``。
 
     Stale-while-revalidate: a manifest younger than ``MANIFEST_FRESH_SECONDS``
     is returned as is; one younger than ``MANIFEST_STALE_LIMIT_SECONDS`` is
     returned while a single background task refreshes it; otherwise callers
     wait for that refresh. A failed refresh keeps serving the last manifest.
+
+    ``fresh=True`` waits for a new refresh even inside the fresh window and
+    raises if that refresh failed, so the on-demand snapshot check never
+    mistakes an old manifest for "upstream unchanged".
     """
     state = _manifest
     now = time.monotonic()
-    if state.value is not None:
+    if not fresh and state.value is not None:
         age = now - state.fetched_at
         if age < MANIFEST_FRESH_SECONDS:
             return state.value
@@ -224,7 +229,11 @@ async def fetch_akedata_manifest() -> dict[str, Any]:
             if now >= state.retry_at:
                 _manifest_refresh(state)
             return state.value
-    return await asyncio.shield(_manifest_refresh(state))
+    failures = state.failures
+    manifest = await asyncio.shield(_manifest_refresh(state))
+    if fresh and state.failures != failures:
+        raise RuntimeError("AKEData manifest 刷新失败")
+    return manifest
 
 
 def _manifest_refresh(state: _ManifestState) -> asyncio.Task:
@@ -248,6 +257,7 @@ async def _load_manifest(state: _ManifestState) -> dict[str, Any]:
         if not isinstance(manifest, dict) or not manifest.get("latest"):
             raise RuntimeError("AKEData manifest 结构异常")
     except Exception as exc:
+        state.failures += 1
         if state.value is None:
             raise
         now = time.monotonic()

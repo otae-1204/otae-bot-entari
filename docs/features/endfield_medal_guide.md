@@ -30,10 +30,12 @@
 
 > 取数细节见 `docs/reference/akedata_data_access_guide.md`；森空岛字段见 `docs/reference/skland_endfield_personal_api.md`。
 
-公开快照与档案共用按需刷新：查询统计或缺章时触发，全机器人共享 **24 小时** manifest
-检查冷却，启动和空闲时不轮询。完整构建、热更号或发布元数据变化才拉表，不再每 6 小时
-强制校验大表。并发查询合并，成功/失败检查状态落盘，重启沿用冷却；失败保留旧快照，
-**30 分钟**后由查询触发重试。手动 `/zmd 奖章 刷新` 绕过冷却强制刷新，与按需更新共用锁。
+公开快照与档案共用按需刷新：查询统计或缺章时触发，启动和空闲时不轮询。
+AKEData 只在游戏发布新版本或热更时变化，检测只取最新 manifest（几 KB，支持 ETag 304），
+成功检查全机器人共享 **1 分钟**冷却，失败后从 **1 分钟**起指数退避、最长 **30 分钟**
+由查询触发重试。完整构建、热更号或发布元数据变化才拉表，不再每 6 小时强制校验大表。
+并发查询合并，检查状态落盘、重启沿用冷却；失败或表尚未就绪时保留旧快照。
+手动 `/zmd 奖章 刷新` 绕过冷却强制刷新，与按需更新共用锁。
 基线始终使用上一游戏大版本，热更不会重置“本版本新增”。具体失败处理和实现见
 [档案指南的按需刷新说明](endfield_archive_guide.md#按需刷新档案与蚀刻章共用)。
 
@@ -53,7 +55,7 @@
 | `plugins/endfield/rendering/medal_common.py` | F1/F2 共用部件：古铜强调色、统计格、奖章块、分页、奖章图与档位徽记的缩放内联 |
 | `plugins/endfield/catalog/commands.py` | 奖章命令解析（`MEDAL_ALIASES` / `MEDAL_REFRESH_ALIASES` / `MEDAL_MISSING_ALIASES`） |
 | `plugins/endfield/handlers.py` | `_handle_medal` / `_handle_medal_missing` |
-| `plugins/endfield/catalog/refresh.py` | 公共快照按需/手动刷新、全局冷却、修订检测、失败重试 |
+| `plugins/endfield/catalog/refresh.py` | 公共快照按需/手动刷新、成功检查冷却、失败指数退避、修订检测 |
 | `plugins/endfield/catalog/snapshot_store.py` | current/baseline/修订指纹的原子持久化 |
 
 ---
