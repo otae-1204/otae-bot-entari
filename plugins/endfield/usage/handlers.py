@@ -14,7 +14,7 @@ from otae_bot.messaging.inbound import event_chain, event_user_id, get_group_id,
 from ..account.challenge.i18n import get_challenge_locale
 from ..account.crypto import CredentialCipher, CredentialKeyError
 from ..catalog.commands import ParsedEndfieldCommand
-from ..cold_start import cold_start_command
+from ..cold_start import cold_start_command, notice_default_ake_public
 from ..ownership.service import (
     GroupMemberListError,
     group_stat_members,
@@ -139,6 +139,7 @@ async def _handle_usage_stats(
 
     try:
         with cold_start_command(session):
+            await notice_default_ake_public()
             locale = await _usage_challenge_locale()
             if command.challenge_view == "usage_history":
                 history = await asyncio.to_thread(

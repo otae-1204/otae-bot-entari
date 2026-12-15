@@ -360,6 +360,72 @@ class ColdStartNoticeTests(unittest.IsolatedAsyncioTestCase):
             await caches._clear_endfield_caches("icon")
         self.assertTrue(akedata.i18n_process_warm())
 
+    async def test_warm_process_manifest_probe_times_out_quickly_without_noticing(self):
+        akedata.remember_i18n_loaded(I18N_PATH)
+
+        async def slow_manifest():
+            await asyncio.sleep(5)
+            return {}
+
+        with (
+            patch.object(cold_start, "MANIFEST_PROBE_TIMEOUT_SECONDS", 0.05),
+            patch.object(cold_start, "fetch_akedata_manifest", slow_manifest),
+        ):
+            self.assertFalse(await cold_start.ake_public_tables_cold())
+
+    async def test_note_remote_assets_uses_threshold_for_small_batches_and_one_for_heavy(self):
+        small_urls = [IMAGE_URL.replace("test-icon", f"small-{i}") for i in range(3)]
+        large_urls = [
+            IMAGE_URL.replace("test-icon", f"batch-{i}")
+            for i in range(cold_start.SMALL_ASSET_COLD_THRESHOLD)
+        ]
+
+        matcher = _Matcher()
+        with (
+            cold_start.cold_start_command(matcher),
+            patch.object(cold_start, "cached_public_resource", AsyncMock(return_value=False)),
+        ):
+            await cold_start.note_remote_assets(small_urls, namespace=cold_start.REMOTE_ASSET_NAMESPACE)
+            self.assertEqual(matcher.sent, [])
+            await cold_start.note_remote_assets(
+                [small_urls[0]], namespace=cold_start.REMOTE_ASSET_NAMESPACE, min_missing=1
+            )
+            self.assertEqual(matcher.sent, [cold_start.COLD_START_NOTICE])
+
+        matcher2 = _Matcher()
+        with (
+            cold_start.cold_start_command(matcher2),
+            patch.object(cold_start, "cached_public_resource", AsyncMock(return_value=False)),
+        ):
+            await cold_start.note_remote_assets(large_urls, namespace=cold_start.REMOTE_ASSET_NAMESPACE)
+            self.assertEqual(matcher2.sent, [cold_start.COLD_START_NOTICE])
+
+    async def test_resolve_asset_groups_does_not_notice_on_fallback_retries(self):
+        from plugins.endfield.rendering import cards
+
+        primary = IMAGE_URL.replace("test-icon", "primary")
+        backup = IMAGE_URL.replace("test-icon", "backup")
+        prepared_miss = cards._PreparedAssets(urls={}, resources={}, contents={}, failures={primary: "404"})
+        prepared_hit = cards._PreparedAssets(
+            urls={backup: "data:image/png;base64,AA=="},
+            resources={},
+            contents={backup: b"png"},
+            failures={},
+        )
+
+        notes: list[tuple[list[str], int | None]] = []
+
+        async def record_note(urls, *, namespace, min_missing=None):
+            notes.append((list(urls), min_missing))
+
+        with (
+            patch.object(cards, "note_remote_assets", record_note),
+            patch.object(cards, "_prepare_assets", AsyncMock(side_effect=[prepared_miss, prepared_hit])),
+        ):
+            await cards._resolve_asset_groups({"icon": [primary, backup]}, inline=True)
+
+        self.assertEqual(notes, [([primary], None)])
+
 
 async def _ready(value):
     return value

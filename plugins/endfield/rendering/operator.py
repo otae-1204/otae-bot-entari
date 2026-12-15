@@ -1006,7 +1006,12 @@ async def load_art(view: OperatorView) -> OperatorArt:
     groups = image_groups(view, detail, styles, used_terms(card_texts(view, detail), styles))
     (assets, _mapped, sources), (portrait_assets, _portrait_mapped, portrait_sources) = await asyncio.gather(
         _resolve_asset_groups(groups, inline=True),
-        _resolve_asset_groups({"portrait": portrait_urls(view)}, inline=True, budget_seconds=_portrait_render_budget()),
+        _resolve_asset_groups(
+            {"portrait": portrait_urls(view)},
+            inline=True,
+            budget_seconds=_portrait_render_budget(),
+            cold_start_min_missing=1,
+        ),
     )
     contents = {key: assets.contents.get(url, b"") for key, url in sources.items() if url}
     portrait = portrait_assets.contents.get(portrait_sources.get("portrait", ""), b"") or None

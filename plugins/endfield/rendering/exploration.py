@@ -497,7 +497,7 @@ async def load_art(view: ExplorationView) -> ExplorationArt:
     urls = remote_urls(thumbnails)
     contents: dict[str, bytes] = {}
     if urls:
-        await note_remote_assets(urls, namespace=REMOTE_ASSET_NAMESPACE)
+        await note_remote_assets(urls, namespace=REMOTE_ASSET_NAMESPACE, min_missing=1)
         contents = (await _prepare_assets(urls, inline=True)).contents
     return await asyncio.to_thread(prepare_art, thumbnails, contents)
 

@@ -906,6 +906,7 @@ async def _resolve_asset_groups(
     *,
     inline: bool,
     budget_seconds: float | None = None,
+    cold_start_min_missing: int | None = None,
 ) -> tuple[_PreparedAssets, dict[str, str], dict[str, str]]:
     """先拉每组首选 URL，失败的再补拉备用源，避免目录页一次打出大量空链。
 
@@ -913,13 +914,16 @@ async def _resolve_asset_groups(
     ``budget_seconds`` 缺省取整卡预算；外层已有截止时间时只会收紧。
     """
     with asset_render_budget(budget_seconds):
-        return await _resolve_asset_groups_within_budget(groups, inline=inline)
+        return await _resolve_asset_groups_within_budget(
+            groups, inline=inline, cold_start_min_missing=cold_start_min_missing
+        )
 
 
 async def _resolve_asset_groups_within_budget(
     groups: dict[str, Sequence[str]],
     *,
     inline: bool,
+    cold_start_min_missing: int | None = None,
 ) -> tuple[_PreparedAssets, dict[str, str], dict[str, str]]:
     normalized = {key: unique_urls(*candidates) for key, candidates in groups.items()}
     chosen_source: dict[str, str] = {}
@@ -931,7 +935,12 @@ async def _resolve_asset_groups_within_budget(
             continue
         first_batch.append(candidates[0])
         pending[key] = candidates
-    await note_remote_assets(first_batch, namespace=REMOTE_ASSET_NAMESPACE)
+    if cold_start_min_missing is None:
+        await note_remote_assets(first_batch, namespace=REMOTE_ASSET_NAMESPACE)
+    else:
+        await note_remote_assets(
+            first_batch, namespace=REMOTE_ASSET_NAMESPACE, min_missing=cold_start_min_missing
+        )
     assets = await _prepare_assets(first_batch, inline=inline)
     retry_urls: list[str] = []
     retry_keys: list[str] = []
@@ -948,7 +957,6 @@ async def _resolve_asset_groups_within_budget(
         else:
             chosen_source[key] = ""
     if retry_urls:
-        await note_remote_assets(retry_urls, namespace=REMOTE_ASSET_NAMESPACE)
         extra = await _prepare_assets(retry_urls, inline=inline)
         assets = _merge_prepared_assets(assets, extra)
         for key in retry_keys:

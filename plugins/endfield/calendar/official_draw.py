@@ -24,7 +24,7 @@ TIMELINE_OFFSET_X = -4
 async def draw_official_version_calendar(calendar: OfficialVersionCalendar) -> bytes:
     started = perf_counter()
     asset_urls = tuple(asset.url for asset in calendar.assets)
-    await note_remote_assets(asset_urls, namespace=REMOTE_ASSET_NAMESPACE)
+    await note_remote_assets(asset_urls, namespace=REMOTE_ASSET_NAMESPACE, min_missing=1)
     prepared = await _prepare_assets(asset_urls, inline=False)
     for asset in calendar.assets:
         if not prepared.urls.get(asset.url) or len(prepared.contents.get(asset.url, b"")) < 8_000:

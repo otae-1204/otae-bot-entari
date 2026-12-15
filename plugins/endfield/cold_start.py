@@ -9,6 +9,7 @@ the scope, so they stay quiet even when they download icons.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -29,6 +30,8 @@ from .providers.warfarin import API_CACHE_NAMESPACE, WarfarinClient
 
 
 COLD_START_NOTICE = "终末地数据正在初次加载，预计耗时约十余秒，完成后将自动发送结果。"
+MANIFEST_PROBE_TIMEOUT_SECONDS = 1.0
+SMALL_ASSET_COLD_THRESHOLD = 8
 
 REMOTE_ASSET_NAMESPACE = "endfield-assets"
 ACCOUNT_UI_ASSET_NAMESPACE = "endfield-account-ui-assets"
@@ -94,7 +97,9 @@ async def ake_public_tables_cold() -> bool:
     if not i18n_process_warm():
         return True
     try:
-        manifest = await fetch_akedata_manifest()
+        manifest = await asyncio.wait_for(
+            fetch_akedata_manifest(), timeout=MANIFEST_PROBE_TIMEOUT_SECONDS
+        )
     except Exception:
         return False
     current = i18n_path_from_manifest(manifest)
@@ -182,19 +187,33 @@ def _warfarin_requests(kind: str, query: str) -> Iterator[tuple[str, dict[str, A
     yield (f"{WarfarinClient.BASE_URL}/cn/{leaf}", None)
 
 
-async def note_remote_assets(urls: Iterable[Any], *, namespace: str) -> None:
+async def note_remote_assets(
+    urls: Iterable[Any],
+    *,
+    namespace: str,
+    min_missing: int = SMALL_ASSET_COLD_THRESHOLD,
+) -> None:
     """Before one batch of remote images. No-op unless this command armed a notice."""
     state = _notice.get()
     if state is None or state.sent or namespace not in _ASSET_NAMESPACES:
         return
-    if await remote_assets_cold(urls, namespace=namespace):
+    if await remote_assets_cold(urls, namespace=namespace, min_missing=min_missing):
         await send_cold_start_notice()
 
 
-async def remote_assets_cold(urls: Iterable[Any], *, namespace: str) -> bool:
+async def remote_assets_cold(
+    urls: Iterable[Any],
+    *,
+    namespace: str,
+    min_missing: int = 1,
+) -> bool:
     pending = _remote_urls(urls)
     if not pending:
         return False
+    threshold = max(1, int(min_missing))
+    if len(pending) < threshold:
+        return False
+    missing = 0
     for url in pending:
         if not await cached_public_resource(
             url,
@@ -203,7 +222,9 @@ async def remote_assets_cold(urls: Iterable[Any], *, namespace: str) -> bool:
             asset=True,
             disk_aliases=shared_image_namespaces(namespace),
         ):
-            return True
+            missing += 1
+            if missing >= threshold:
+                return True
     return False
 
 
