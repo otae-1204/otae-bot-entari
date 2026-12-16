@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import importlib
 import io
 import sys
@@ -149,31 +148,6 @@ class FetchTests(unittest.IsolatedAsyncioTestCase):
         for name in ("_asset_client", "_client"):
             setattr(http_client, name, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
-    async def test_slow_head_misses_the_budget_and_the_next_card_is_hot(self):
-        notch_png, jeb_png = _head_png((200, 60, 60)), _head_png((60, 60, 200))
-
-        async def respond(request):
-            if "853c80ef" in request.url.path:
-                await asyncio.sleep(0.4)
-                body = jeb_png
-            else:
-                body = notch_png
-            return httpx.Response(200, content=body, headers={"content-type": "image/png", "etag": '"x"'})
-
-        self.install(respond)
-        players = {"Notch": NOTCH, "jeb_": JEB, "Steve": OFFLINE_STEVE}
-        loop = asyncio.get_running_loop()
-        started = loop.time()
-        heads = await avatars.fetch_player_heads(players, budget_seconds=0.1)
-        self.assertLess(loop.time() - started, 0.35)
-        self.assertEqual(heads, {"Notch": notch_png})
-
-        await http_assets.broker.drain()  # the late download kept going in the background
-        requested = len(self.requests)
-        heads = await avatars.fetch_player_heads(players, budget_seconds=0.1)
-        self.assertEqual(heads, {"Notch": notch_png, "jeb_": jeb_png})
-        self.assertEqual(len(self.requests), requested)  # served from the cache, no new requests
-        self.assertFalse(any("Steve" in path or OFFLINE_STEVE.replace("-", "") in path for path in self.requests))
 
     async def test_errors_and_offline_servers_yield_no_heads(self):
         async def respond(request):

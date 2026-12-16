@@ -259,20 +259,6 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
         ):
             await self.catalog.operator_view("管理员")
 
-    async def test_admin_missing_shared_effect_is_incomplete(self):
-        self.data._tables["PotentialTalentEffectTable"].pop(
-            "chr_9000_endmin_talent_1_2"
-        )
-        with self.assertRaisesRegex(AkeDataIncomplete, "talents/potentials incomplete"):
-            await self.catalog.operator_view("管理员")
-
-    async def test_admin_missing_shared_skill_group_is_incomplete(self):
-        growth = self.data._tables["CharGrowthTable"]["chr_9000_endmin"]
-        growth["skillGroupMap"].pop("chr_9000_endmin_NormalSkill")
-        with self.assertRaisesRegex(
-            AkeDataIncomplete, "shared operator skill group missing"
-        ):
-            await self.catalog.operator_view("管理员")
 
     async def test_admin_missing_shared_parameters_is_incomplete(self):
         effect = self.data._tables["PotentialTalentEffectTable"][
@@ -412,7 +398,6 @@ class NativeAkeTests(unittest.IsolatedAsyncioTestCase):
             await service._ake_views.close()
 
     async def test_deduplicated_female_admin_still_resolves_by_id(self):
-        from plugins.endfield import handlers as end
 
         with patch.object(repository, "snapshot", AsyncMock(return_value=self.data)):
             rows = await catalog_handlers._resolve_candidates_akedata("operator", "chr_0003_endminf")

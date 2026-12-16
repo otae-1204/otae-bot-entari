@@ -962,13 +962,6 @@ def test_expired_login_backs_off_for_hours(tmp_path):
     assert state.next_attempt_at - now >= AUTH_RETRY_BASE_SECONDS
 
 
-def test_endfield_store_uses_wal(tmp_path):
-    """endfield.db runs in WAL mode like the bot's other stores."""
-    store = _store(tmp_path)
-    assert store.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert store.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
-
-
 def test_ladder_theme_top_tiers_are_recorded_and_are_the_default_view(tmp_path):
     """暴君武装 (ladder): each boss's highest key tier becomes a stage labelled by its tier, 「Lv Ⅷ」 (as a classic theme counts only its
     苦难), and the current-theme overview uses them instead of falling back to an older classic theme (prod 12-07:

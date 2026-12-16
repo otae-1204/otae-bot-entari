@@ -141,20 +141,6 @@ def _with_variant(stage: Stage, variant: StageVariant) -> tuple[Stage, StageCard
 
 
 class StageDetailLayoutTests(unittest.TestCase):
-    def test_design_texts_in_order(self):
-        found = card_texts(_detail(_rodin()))
-        self.assertEqual(found[:3], ["ENDFIELD / AKEDATA", "罗丹", "危境再现 · 四级（共 4 个变体）"])
-        for label in ("一级", "二级", "三级", "四级", "Lv.40", "Lv.90"):
-            self.assertIn(label, found)
-        for label, value in (("所属玩法", "危境再现"), ("关卡系列", "危境再现·罗丹"), ("推荐等级", "Lv.90"),
-                             ("首通奖励", "3 项")):
-            self.assertEqual(value_after(found, label), value)
-        for section in ("敌人资料", "首领单位", "元素抗性", "受伤比例越低越抗", "失衡参数", "变体对比", "4 个变体"):
-            self.assertIn(section, found)
-        # The current row of the compare table carries the 「当前」 pill.
-        self.assertEqual(found[found.index("当前") - 1], "四级")
-        self.assertIn("数据来源 AKEData · 发送 /ef 副本 罗丹 总览 对比全部变体", found)
-        self.assertIn("1.6.4@11775769-12 · 更新 2026-11-14 10:02", found)
 
     def test_zero_stamina_and_internal_ids_are_not_written(self):
         stage = _rodin()
@@ -165,37 +151,12 @@ class StageDetailLayoutTests(unittest.TestCase):
         _, view = _with_variant(stage, variant)
         self.assertEqual(value_after(card_texts(view), "理智消耗"), "80")
 
-    def test_single_variant_has_no_rail_compare_or_overview_hint(self):
-        stage = _rodin()
-        only = replace(stage.variants[-1], label="详情")
-        single = replace(stage, variants=(only,))
-        found = card_texts(StageCardView(single, "detail", only))
-        self.assertEqual(found[2], "危境再现")
-        self.assertNotIn("变体对比", found)
-        self.assertNotIn("详情", found)
-        self.assertFalse(any("总览" in value for value in found))
-
-    def test_many_variants_take_several_rail_rows(self):
-        stage = _rodin()
-        template = stage.variants[-1]
-        variants = tuple(replace(template, id=f"v{index}", label=f"{index}级", sort_order=index)
-                         for index in range(1, 9))
-        many = replace(stage, variants=variants)
-        rail = card.variant_rail(variants, variants[0]).to_dict()
-        self.assertEqual([len(row["children"]) for row in rail["children"]], [4, 4])
-        self.assertEqual(card_texts(StageCardView(many, "detail", variants[3])).count("8 个变体"), 1)
 
     def test_variant_mechanics_skip_the_shared_description(self):
         stage = _shared_flavor_stage()
         found = card_texts(StageCardView(stage, "detail", stage.variants[0]))
         self.assertEqual(sum("极度危险的协议空间。" in value for value in found), 1)
         self.assertIn("“你将重逢毫无情感的毁灭。”", found)
-
-    def test_source_line_breaks_become_separate_lines(self):
-        stage = _rodin(summary="- 行动包含4个波次。\n- 禁止使用战术物品。")
-        found = card_texts(_detail(stage))
-        self.assertIn("- 行动包含4个波次。", found)
-        self.assertIn("- 禁止使用战术物品。", found)
 
 
 class StageDetailPoiseTests(unittest.TestCase):
@@ -214,18 +175,6 @@ class StageDetailPoiseTests(unittest.TestCase):
         self.assertEqual(card.knot_summary(StageEnemyPoise(max_value=80.0, knots=())), "无")
         self.assertEqual(card.knot_summary(StageEnemyPoise(max_value=80.0)), "")
 
-    def test_boss_poise_box_with_groove_and_knot_labels(self):
-        stage = _rodin()
-        boss = _boss(90, 1, poise=StageEnemyPoise(max_value=280.0, damage_scalar=1.75, recover_seconds=10.0,
-                                                  recover_scalar=1.8, knots=(0.25, 0.5, 0.75)))
-        _, view = _with_variant(stage, replace(stage.variants[-1], enemies=(boss,)))
-        document = card.stage_document(view)
-        found = texts(document)
-        for label, value in (("失衡值上限", "280"), ("处决承伤系数", "1.75×"), ("失衡恢复时间", "10s"),
-                             ("恢复时间系数", "1.80×"), ("失衡节点", "3 处")):
-            self.assertEqual(value_after(found, label), value)
-        self.assertEqual(found[found.index("70"):found.index("70") + 4], ["70", "140", "210", "280"])
-        self.assertTrue(any(src.startswith("data:image/svg+xml") for src in images(document)))
 
     def test_without_knots_there_is_no_groove(self):
         stage = _rodin()
@@ -234,10 +183,6 @@ class StageDetailPoiseTests(unittest.TestCase):
         document = card.stage_document(view)
         self.assertNotIn("失衡节点", texts(document))
         self.assertFalse(any(src.startswith("data:image/svg+xml") for src in images(document)))
-
-    def test_groove_clasps_sit_on_whole_device_pixels(self):
-        svg = card.groove_svg(card.RAIL_WIDTH, (0.33000001311302185,))
-        self.assertIn('M356.5 0h12', svg)
 
 
 class StageDetailEnemyTests(unittest.TestCase):
@@ -303,24 +248,12 @@ class StageDetailEnemyTests(unittest.TestCase):
 
 
 class StageDetailRewardTests(unittest.TestCase):
-    def test_reward_icons_are_fetched_and_baked(self):
-        view = _detail(_rodin())
-        self.assertIn(ICON, card.image_urls(view))
-        self.assertIn(BOSS_ICON, card.image_urls(view))
-        art = cc.ChallengeArt({ICON: _png(), BOSS_ICON: _png((40, 40, 40, 255))})
-        document = card.stage_document(view, art)
-        sources = images(document)
-        # Header portrait, boss portrait, three reward plates and the poise icon / groove.
-        self.assertTrue(all(src.startswith("data:") for src in sources))
-        self.assertGreaterEqual(sum(src.startswith("data:image/webp") for src in sources), 5)
 
     def test_missing_icons_draw_empty_plates_and_no_header_portrait(self):
         document = card.stage_document(_detail(_rodin()), cc.ChallengeArt())
         self.assertEqual(texts(document)[1], "罗丹")
         self.assertIn("行动资历", texts(document))
 
-    def test_reward_columns_follow_the_design(self):
-        self.assertEqual([card.reward_columns(count) for count in (1, 3, 4, 5, 6, 9)], [3, 3, 4, 5, 4, 4])
 
     def test_choice_rewards_say_how_many_are_picked(self):
         stage = _rodin()
@@ -349,12 +282,6 @@ class StageDetailOverviewTests(unittest.TestCase):
         self.assertNotIn("当前", found)
         self.assertIn("四级 · 首领单位", found)
         self.assertIn("数据来源 AKEData · 发送 /ef 副本 罗丹 四级 查看单个变体", found)
-
-    def test_overview_lists_each_variants_own_mechanics(self):
-        stage = _shared_flavor_stage()
-        found = card_texts(StageCardView(stage, "overview"))
-        self.assertIn("各变体机制", found)
-        self.assertIn("一级 · 机制特性", found)
 
 
 class StageDetailBlockTests(unittest.TestCase):

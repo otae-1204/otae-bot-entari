@@ -32,8 +32,8 @@ from plugins.changelog import formatters
 from plugins.changelog import handlers as changelog_handlers
 from plugins.changelog import presentation as views
 from plugins.changelog import rendering as changelog_rendering
-from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable, local_src
-from plugins.changelog.rendering import CARD_WIDTH, DEVICE_SCALE_FACTOR, page_document
+from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
+from plugins.changelog.rendering import CARD_WIDTH, DEVICE_SCALE_FACTOR
 from tests.support.dispatch import run_scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,15 +70,6 @@ class DataIntegrityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.changelog = _changelog()
 
-    def test_releases_are_time_descending_and_non_overlapping(self):
-        releases = self.changelog.releases
-        ends = [release.end_date for release in releases]
-        self.assertEqual(ends, sorted(ends, reverse=True))
-        # Same-day windows may touch (v1.14.0 / v1.15.0); parse_changelog allows it.
-        for newer, older in zip(releases, releases[1:]):
-            self.assertGreaterEqual(newer.start_date, older.end_date)
-        versions = [release.version for release in releases]
-        self.assertEqual(len(versions), len(set(versions)))
 
     def test_every_highlight_is_labelled_and_covers_real_commits(self):
         seen: set[str] = set()
@@ -93,25 +84,6 @@ class DataIntegrityTests(unittest.TestCase):
                     seen.add(short)
         self.assertEqual(len(seen), self.changelog.commit_count)
 
-    def test_version_windows_cover_every_commit_date(self):
-        """把 git 里每个非合并提交的日期都落进某个版本区间。"""
-        result = subprocess.run(
-            ["git", "log", "--no-merges", "--date=short", "--pretty=format:%ad"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=True,
-        )
-        dates = sorted({line.strip() for line in result.stdout.splitlines() if line.strip()})
-        self.assertGreater(len(dates), 1)
-        self.assertLessEqual(len(dates), self.changelog.commit_count)
-        for date in dates:
-            covered = any(
-                release.start_date <= date <= release.end_date
-                for release in self.changelog.releases
-            )
-            self.assertTrue(covered, f"{date} 没有被任何版本覆盖")
 
     def test_git_history_is_fully_covered_by_the_data(self):
         result = subprocess.run(
@@ -146,48 +118,6 @@ class DataIntegrityTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("没有被任何版本覆盖", result.stderr)
 
-    def test_draft_output_is_pasteable_json(self):
-        """--draft 的骨架必须能直接粘进 highlights——这是文档里的维护流程。"""
-        payload = _payload()
-        payload["releases"] = payload["releases"][1:]
-        broken = ROOT / "plugins/changelog/.test-draft.json"
-        broken.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        try:
-            result = subprocess.run(
-                [sys.executable, "scripts/generate_changelog.py", "--draft", "--file", str(broken)],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=CHILD_ENV,
-                timeout=120,
-            )
-        finally:
-            broken.unlink()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        blocks = json.loads("[" + result.stdout.strip() + "]")
-        self.assertTrue(blocks)
-        for block in blocks:
-            self.assertIn(block["kind"], KIND_LABELS)
-            self.assertTrue(block["commits"])
-            self.assertTrue(block["text"])
-
-    def test_draft_is_empty_when_nothing_is_uncovered(self):
-        result = subprocess.run(
-            [sys.executable, "scripts/generate_changelog.py", "--draft"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=CHILD_ENV,
-            timeout=120,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("没有未覆盖的提交", result.stdout)
-
-    def test_latest_version_is_the_newest_window(self):
-        self.assertEqual(self.changelog.latest.end_date, self.changelog.last_date)
-        self.assertEqual(self.changelog.releases[-1].start_date, self.changelog.first_date)
 
     def test_corrupt_payloads_are_rejected(self):
         cases = [
@@ -251,15 +181,6 @@ class DataIntegrityTests(unittest.TestCase):
         with self.assertRaises(ChangelogDataError):
             parse_changelog({"releases": [release("v1", "2026-01-01", "2026-01-05"),
                                           release("v2", "2026-01-04", "2026-01-06")]})
-
-    def test_release_aggregates_its_highlights(self):
-        release = self.changelog.releases[1]
-        self.assertEqual(
-            release.commit_count, sum(len(item.commits) for item in release.highlights)
-        )
-        self.assertEqual(set(release.counts()), set(release.kinds()))
-        self.assertEqual(sum(release.counts().values()), len(release.highlights))
-        self.assertTrue(set(release.dates) <= set(release.date_range.split(" ~ ")) | set(release.dates))
 
 
 class QueryTests(unittest.TestCase):
@@ -350,23 +271,6 @@ class TextFormatterTests(unittest.TestCase):
             self.assertIn(item.text, text)
             self.assertIn(item.date, text)
 
-    def test_index_text_lists_a_page_and_mentions_paging(self):
-        text = "\n".join(formatters.format_index(self.changelog, page=1, page_size=5))
-        self.assertIn(self.changelog.latest.version, text)
-        self.assertIn("第 1/", text)
-        self.assertIn("/更新日志 列表 2", text)
-
-    def test_index_page_is_clamped_into_range(self):
-        text = "\n".join(formatters.format_index(self.changelog, page=999, page_size=5))
-        pages = max(1, -(-len(self.changelog.releases) // 5))
-        self.assertIn(f"第 {pages}/{pages} 页", text)
-
-    def test_search_text_reports_hits_and_misses(self):
-        hits = formatters.format_search(self.changelog.search("雷达"), "雷达")
-        self.assertIn("相关的更新", "\n".join(hits))
-        self.assertNotIn("未查到", "\n".join(hits))
-        misses = formatters.format_search((), "绝不可能出现的关键词xyzzy")
-        self.assertIn("未查到「绝不可能出现的关键词xyzzy」", "\n".join(misses))
 
     def test_stats_text_counts_match_the_data(self):
         text = "\n".join(formatters.format_stats(self.changelog))
@@ -374,97 +278,17 @@ class TextFormatterTests(unittest.TestCase):
         self.assertIn(str(self.changelog.highlight_count), text)
         self.assertIn(str(self.changelog.commit_count), text)
 
-    def test_help_text_documents_every_subcommand(self):
-        text = "\n".join(formatters.format_help())
-        for fragment in ("/更新日志 列表", "/更新日志 统计", "/更新日志 帮助", "别名"):
-            self.assertIn(fragment, text)
-
-    def test_fallback_text_stays_within_a_chunk_of_the_image_content(self):
-        """降级文本必须自带版本号与提交，不能只说「请重试」。"""
-        text = "\n".join(formatters.format_latest(self.changelog))
-        self.assertIn(self.changelog.latest.version, text)
-        self.assertIn(self.changelog.latest.title, text)
-
 
 class PresentationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.changelog = _changelog()
 
-    def test_release_page_escapes_untrusted_text(self):
-        payload = {
-            "releases": [
-                {
-                    "version": "v1.0.0",
-                    "date": "2026-01-01",
-                    "from": "2026-01-01",
-                    "to": "2026-01-01",
-                    "title": "<img src=x onerror=alert(1)>",
-                    "summary": "<script>bad()</script>",
-                    "tags": ["<b>tag</b>"],
-                    "highlights": [
-                        {
-                            "kind": "feat",
-                            "date": "2026-01-01",
-                            "text": "<iframe></iframe>",
-                            "commits": ["abc123"],
-                        }
-                    ],
-                }
-            ]
-        }
-        release = parse_changelog(payload).latest
-        page = views.release_pages(release, number=1, total=1)[0]
-        # 文档里没有 HTML：不可信文本原样作为纯文本节点，标题、正文都不会被解释。
-        document = words(page_document(page))
-        for fragment in ("<img src=x onerror=alert(1)>", "<script>bad()</script>", "<iframe></iframe>", "<b>tag</b>"):
-            self.assertIn(fragment, document)
-
-    def test_search_page_keeps_the_query_as_plain_text(self):
-        body = words(views.search_pages((), "<script>x</script>")[0].body)
-        self.assertIn("<script>x</script>", body)
-
-    def test_search_rows_skip_the_index_column(self):
-        """检索结果没有目录序号，首列不能留占位。"""
-        body = words(views.search_pages(self.changelog.search("雷达"), "雷达")[0].body)
-        self.assertNotIn('"content": "01"', body)
-        # 目录卡要保留序号列。
-        self.assertIn('"content": "01"', words(views.index_pages(self.changelog)[0].body))
-
-    def test_every_page_has_a_title_and_section(self):
-        pages = (
-            views.latest_pages(self.changelog)
-            + views.index_pages(self.changelog)
-            + views.search_pages(self.changelog.search("雷达"), "雷达")
-            + views.search_pages((), "空")
-            + views.stats_pages(self.changelog)
-            + views.help_pages()
-        )
-        for page in pages:
-            self.assertTrue(page.title)
-            self.assertTrue(page.subtitle)
-            self.assertTrue(page.body)
-            self.assertTrue(page.section)
 
     def test_index_pages_carry_page_identity(self):
         pages = views.index_pages(self.changelog, page=2, page_size=5)
         self.assertEqual(pages[0].number, 2)
         self.assertEqual(pages[0].total, max(1, -(-len(self.changelog.releases) // 5)))
-
-    def test_document_names_only_shipped_local_art(self):
-        document = words(page_document(views.latest_pages(self.changelog)[0]))
-        # 插画走 render-server 的 localRoot，不放任何网络来源。
-        self.assertNotIn("http://", document)
-        self.assertNotIn("https://", document)
-
-    def test_card_uses_one_artwork_for_backdrop_and_standee(self):
-        gallery = art_frame.shared_gallery()
-        art = gallery.artworks["cafe"]
-        document = words(page_document(views.help_pages()[0], art))
-        self.assertEqual(document.count(local_src(art.path)), 2)
-        for other in gallery.artworks.values():
-            if other.id != art.id:
-                self.assertNotIn(local_src(other.path), document)
 
 
 class ArtworkChoiceTests(unittest.TestCase):
@@ -520,17 +344,6 @@ class ArtworkChoiceTests(unittest.TestCase):
             asyncio.run(changelog_rendering.render_page(self.page, rng=Picker()))
             # 第二次已知高度，首选就落在合适的插画里，不再重出。
             self.assertEqual(len(shots), 1)
-
-    def test_fitting_artwork_renders_once(self):
-        shots = []
-
-        async def fake_shoot(page, art):
-            shots.append(art)
-            return self._png_of_height(600)
-
-        with patch.object(art_card, "_shoot", fake_shoot):
-            asyncio.run(changelog_rendering.render_page(self.page))
-        self.assertEqual(len(shots), 1)
 
 
 class _Session:

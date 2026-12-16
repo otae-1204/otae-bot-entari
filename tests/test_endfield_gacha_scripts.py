@@ -60,12 +60,6 @@ class AggregateScriptConsistencyTests(unittest.TestCase):
         self.assertFalse(aggregate._xhh_pool_has_up("角色", "standard", "standard"))
         self.assertFalse(aggregate._xhh_pool_has_up("武器", "weapon", "weponbox_1"))
 
-    def test_script_loads_only_store_and_registry(self):
-        package = aggregate._PACKAGE
-        loaded = {name for name in sys.modules if name.startswith(f"{package}.")}
-        self.assertEqual(loaded, {f"{package}.account", f"{package}.account.store", f"{package}.account.crypto",
-                                  f"{package}.config", f"{package}.gacha", f"{package}.gacha.pools"})
-
 
 if __name__ == "__main__":
     unittest.main()

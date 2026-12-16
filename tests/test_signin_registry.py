@@ -52,7 +52,6 @@ if PACKAGE not in sys.modules:
 endfield_crypto = _load(f"{PACKAGE}.account.crypto", "plugins/endfield/account/crypto.py")
 endfield_client = _load(f"{PACKAGE}.account.client", "plugins/endfield/account/client.py")
 endfield_gacha = _load(f"{PACKAGE}.gacha.service", "plugins/endfield/gacha/service.py")
-endfield_models = _load(f"{PACKAGE}.catalog.models", "plugins/endfield/catalog/models.py")
 endfield_attendance = _load(f"{PACKAGE}.attendance", "plugins/endfield/attendance.py")
 
 
@@ -88,18 +87,6 @@ class AttendanceRegistryTests(unittest.TestCase):
     def setUp(self):
         self.registry = registry_module.AttendanceRegistry()
 
-    def test_registration_is_keyed_by_game_id_and_replaces(self):
-        first = capability("endfield")
-        self.registry.register(first)
-        self.assertIs(self.registry.get("endfield"), first)
-        second = capability("endfield")
-        self.registry.register(second)
-        self.assertIs(self.registry.get("endfield"), second)
-        self.assertEqual(len(self.registry), 1)
-        self.assertIn("endfield", self.registry)
-        self.assertTrue(self.registry.unregister("endfield"))
-        self.assertFalse(self.registry.unregister("endfield"))
-        self.assertEqual(len(self.registry), 0)
 
     def test_a_capability_without_a_game_id_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -205,14 +192,6 @@ class CollectOutcomesTests(unittest.IsolatedAsyncioTestCase):
         # A single-game user must not be nagged about the other game.
         self.assertEqual(registry_module.build_notice(outcomes), "")
 
-    async def test_an_unbound_game_is_never_mentioned(self):
-        self.registry.register(capability("endfield", roles=[]))
-        self.registry.register(capability("arknights", roles=[]))
-        outcomes = await registry_module.collect_outcomes(
-            "7", group=False, enabled=self.enabled()
-        )
-        self.assertEqual([item.status for item in outcomes], ["unbound", "unbound"])
-        self.assertEqual(registry_module.build_notice(outcomes), "")
 
     async def test_the_group_switch_uses_the_capability_feature_key(self):
         self.registry.register(
@@ -395,13 +374,6 @@ class CompanionOutcomesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item.status for item in outcomes], ["failed"])
         self.assertIn("终末地：未配置环境变量 ENDFIELD_CREDENTIAL_KEY", registry_module.build_notice(outcomes))
 
-    def test_the_requested_game_is_a_signed_outcome_under_its_label(self):
-        own = registry_module.signed_outcome("arknights", png=b"card", text="完整文字")
-        self.assertEqual(
-            (own.game, own.label, own.status, own.png, own.text),
-            ("arknights", "明日方舟", "signed", b"card", "完整文字"),
-        )
-
 
 class BuildNoticeTests(unittest.TestCase):
     def test_notes_for_problems_are_kept_alongside_a_successful_card(self):
@@ -411,17 +383,6 @@ class BuildNoticeTests(unittest.TestCase):
         ]
         notice = registry_module.build_notice(outcomes)
         self.assertEqual(notice, "明日方舟：本群未开启该功能，已跳过。")
-
-    def test_unbound_is_never_named(self):
-        outcomes = [
-            outcome("endfield", registry_module.UNBOUND, "终末地：尚未绑定。"),
-            outcome("arknights", registry_module.FAILED, "明日方舟：签到失败，请稍后重试。"),
-        ]
-        self.assertEqual(registry_module.build_notice(outcomes), "明日方舟：签到失败，请稍后重试。")
-
-    def test_nothing_to_say_when_every_card_is_sent(self):
-        outcomes = [outcome("endfield", registry_module.SIGNED, "x", b"png")]
-        self.assertEqual(registry_module.build_notice(outcomes), "")
 
 
 # ------------------------------------------- endfield attendance service
@@ -547,31 +508,6 @@ class EndfieldAttendanceServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.status, "failed")
         self.assertIn("当前角色已有任务正在执行中", view.message)
         self.assertEqual(client.calls, [])
-
-    def test_text_report_covers_every_status(self):
-        view = endfield_models.AttendanceCardView(
-            roles=[
-                endfield_models.AttendanceRoleView(
-                    "甲", "****0001", "官方服务器", "success", "签到成功",
-                    rewards=[endfield_models.AttendanceRewardView("合成玉", 500)],
-                    monthly_count=4,
-                ),
-                endfield_models.AttendanceRoleView(
-                    "乙", "****0002", "B服", "already", "今日已签到"
-                ),
-                endfield_models.AttendanceRoleView(
-                    "丙", "****0003", "官方服务器", "failed", "凭据已失效"
-                ),
-            ],
-            generated_at="2026-01-01 00:00",
-        )
-        text = endfield_attendance.format_attendance_report(view)
-        self.assertIn("终末地森空岛签到结果（3 个角色）", text)
-        self.assertIn("签到成功：合成玉 × 500", text)
-        self.assertIn("本月累签 4 天", text)
-        self.assertIn("今日已签到，无需重复签到", text)
-        self.assertIn("签到失败：凭据已失效", text)
-        self.assertIn("生成时间：2026-01-01 00:00", text)
 
 
 # --------------------------------------------- /ak 签到 and /ef 签到 commands

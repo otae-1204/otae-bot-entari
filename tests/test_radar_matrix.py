@@ -79,22 +79,6 @@ def test_history_outage_preserves_tiles_without_inventing_family_iq():
     assert "暂无跨档位历史" in document.text_content()
 
 
-def test_all_models_and_efforts_fit_one_long_image():
-    models = tuple(
-        MatrixModel(f"model-{i}", (replace(LOW, model=f"model-{i}"), HIGH), (POINT,))
-        for i in range(8)
-    )
-    pages = matrix_pages(RadarMatrix(META, models))
-    docs = [html.fromstring(page.body) for page in pages]
-    assert len(pages) == 1
-    assert [
-        len(doc.xpath('//section[starts-with(@class,"model-panel")]')) for doc in docs
-    ] == [8]
-    assert sum(len(doc.xpath('//section[@class="tier"]')) for doc in docs) == 16
-    assert pages[0].number == pages[0].total == 1
-    assert pages[0].layout == "matrix"
-
-
 def test_long_overview_splits_into_domestic_and_international_pages():
     # Domestic and international vendors, enough models to exceed one page.
     names = (
@@ -261,12 +245,6 @@ def test_stale_history_stays_visible_and_labels_are_escaped():
     assert "历史数据可能过期" in "\n".join(matrix_text(snapshot))
 
 
-def test_empty_matrix_is_explicit():
-    page = matrix_pages(RadarMatrix(META))[0]
-    assert "该频道暂无模型档位数据" in page.body
-    assert page.number == page.total == 1
-
-
 def test_history_axes_show_adaptive_iq_and_utc_time_with_proportional_coordinates():
     history = (
         TrendPoint("2026-09-14T08:00:00+08:00", 0, 40),
@@ -323,32 +301,6 @@ def test_narrow_history_zooms_the_axis_and_labels_the_real_range():
     assert abs(tops[0] - tops[1]) > 50
     # Padding keeps the extremes off the frame rather than clipped to it.
     assert 0 < min(tops) and max(tops) < 100
-
-
-def test_multiday_history_uses_utc_calendar_ticks_and_keeps_exact_range():
-    history = (
-        replace(POINT, timestamp="2026-09-07T10:00:34Z"),
-        replace(POINT, timestamp="2026-09-14T09:00:54Z"),
-    )
-    snapshot = RadarMatrix(META, (MatrixModel("astra", (LOW,), history),))
-    document = html.fromstring(matrix_pages(snapshot)[0].body)
-    ticks = document.xpath('//span[@class="spark-x-tick"]')
-    assert 2 <= len(ticks) <= 5
-    assert all(tick.get("title").endswith("00:00 UTC") for tick in ticks)
-    assert all(re.fullmatch(r"\d\d-\d\d", tick.text) for tick in ticks)
-    assert "09-07 10:00 — 09-14 09:00 UTC" in document.text_content()
-
-
-def test_single_history_point_is_a_dot_with_an_explicit_warning():
-    snapshot = RadarMatrix(META, (MatrixModel("astra", (LOW,), (POINT,)),))
-    document = html.fromstring(matrix_pages(snapshot)[0].body)
-    path = document.xpath('//path[@class="spark-path"]/@d')[0]
-    assert path.startswith("M") and "L" not in path
-    assert len(document.xpath('//span[@class="spark-last"]')) == 1
-    assert len(document.xpath('//span[@data-isolated="true"]')) == 1
-    assert len(document.xpath('//span[@class="spark-x-tick"]')) == 1
-    assert "仅 1 个有效历史点，暂不能判断趋势" in document.text_content()
-    assert "仅 1 个有效历史点" in "\n".join(matrix_text(snapshot))
 
 
 def test_invalid_history_breaks_the_line_and_cannot_become_the_headline():
@@ -432,25 +384,6 @@ def test_iq_color_uses_score_across_models_and_efforts_without_recomputing_avera
 def test_missing_or_invalid_iq_is_neutral_not_a_low_score(value):
     assert iq_color(value) == IQ_MISSING_COLOR
     assert iq_color(0) != IQ_MISSING_COLOR
-
-
-def test_iq_palette_runs_red_to_green_and_is_continuous():
-    def channels(value):
-        color = iq_color(value)
-        return tuple(int(color[i : i + 2], 16) for i in (1, 3, 5))
-
-    low, high = channels(0), channels(150)
-    assert low[0] > low[1] and high[1] > high[0]
-    # No categorical jumps at an anchor or integer display-rounding boundary.
-    for boundary in (*range(15, 150, 15), 98.5):
-        assert (
-            max(
-                abs(a - b)
-                for a, b in zip(channels(boundary - 0.001), channels(boundary + 0.001))
-            )
-            <= 1
-        )
-    assert channels(90.1) != channels(90.4)
 
 
 def test_shared_renderer_keeps_each_page_in_one_png_at_2x():

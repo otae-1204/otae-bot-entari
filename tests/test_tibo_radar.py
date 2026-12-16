@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import sys
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
@@ -18,7 +16,7 @@ from plugins.tibo_radar.handlers import _is_subscription_manager
 from plugins.tibo_radar.client import parse_codex_reset_feed, parse_codex_reset_timeline, parse_codexradar_html
 from plugins.tibo_radar.draw_scope import CardSection, render_card
 from plugins.tibo_radar.draw_xfeed import render_xfeed
-from plugins.tibo_radar.models import EVENT_CONFIRMED, EVENT_EXPECTED_WINDOW, EVENT_REJECTED, RELEVANCE_DIRECT, RELEVANCE_INDIRECT, RELEVANCE_NONE, ResetEvent, TiboPost
+from plugins.tibo_radar.models import EVENT_CONFIRMED, EVENT_REJECTED, RELEVANCE_DIRECT, RELEVANCE_INDIRECT, RELEVANCE_NONE, ResetEvent, TiboPost
 from plugins.tibo_radar.service import TiboRadarService
 from plugins.tibo_radar.store import TiboStore
 
@@ -253,7 +251,6 @@ class TiboRadarTests(unittest.TestCase):
             self.assertEqual(image.mode, "RGB")
             self.assertEqual(image.width, 1080)
             self.assertGreaterEqual(image.height, 430)
-
 
 
 TIBO_SCENARIOS = r"""

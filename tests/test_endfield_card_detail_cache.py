@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import re
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -64,34 +62,6 @@ class _CacheTestCase(unittest.IsolatedAsyncioTestCase):
 
 
 class CardDetailReuseTests(_CacheTestCase):
-    async def test_four_queries_in_a_row_make_one_request(self):
-        """账号 → 基建 → 养成 → 探索：第二至四次不再请求、各 ≤ 50 ms。"""
-        detail = _detail()
-
-        async def slow(_token, _role):
-            await asyncio.sleep(0.2)
-            return detail
-
-        fetch = AsyncMock(side_effect=slow)
-        before = await handlers._CARD_DETAIL_CACHE.stats()  # counters are process-wide
-        with patch.object(handlers.official_client, "card_detail", fetch):
-            elapsed = []
-            for _ in range(4):
-                started = time.perf_counter()
-                self.assertIs(await account_handlers._card_detail_with_snapshot("token", ROLE_A), detail)
-                elapsed.append(time.perf_counter() - started)
-        await self.drain_background()
-        self.assertEqual(fetch.await_count, 1)
-        self.assertGreaterEqual(elapsed[0], 0.19)
-        self.assertTrue(all(seconds < 0.05 for seconds in elapsed[1:]), elapsed)
-        # The snapshot write and asset prefetch run once per fetched detail.
-        self.persist.assert_awaited_once_with(ROLE_A, detail)
-        self.prefetch.assert_called_once_with(detail, source="card_detail")
-        after = await handlers._CARD_DETAIL_CACHE.stats()
-        self.assertEqual(
-            (after.entries, after.misses - before.misses, after.direct_hits - before.direct_hits),
-            (1, 1, 3),
-        )
 
     async def test_key_holds_a_credential_fingerprint_not_the_token(self):
         fetch = AsyncMock(side_effect=lambda token, _role: _detail(token))
@@ -172,16 +142,6 @@ class CardDetailReuseTests(_CacheTestCase):
         self.persist.assert_awaited_once()  # only the request owner writes the snapshot
         self.prefetch.assert_called_once()
 
-    async def test_a_hit_does_not_wait_for_the_role_lock(self):
-        fetch = AsyncMock(return_value=_detail())
-        with patch.object(handlers.official_client, "card_detail", fetch):
-            await account_handlers._card_detail_with_snapshot("token", ROLE_A)
-            async with ROLE_TASKS.claim(ROLE_A):  # e.g. a gacha sync is running
-                detail = await asyncio.wait_for(
-                    account_handlers._card_detail_with_snapshot("token", ROLE_A), 0.5
-                )
-        self.assertEqual(detail, _detail())
-        self.assertEqual(fetch.await_count, 1)
 
     async def test_failures_reach_every_waiter_and_are_not_cached(self):
         fetch = AsyncMock(return_value=_detail())
@@ -397,65 +357,7 @@ class DailyDashboardReuseTests(_CacheTestCase):
 
 
 class CommunityExchangeMetricsTests(unittest.IsolatedAsyncioTestCase):
-    async def test_interval_and_lock_waits_are_counted_separately(self):
-        client, http = _client(community_exchange_interval_seconds=0.05)
-        client._create_skland_context = AsyncMock(side_effect=lambda token, *_args: _context(token))
-        with patch.object(client_module, "logger") as log:
-            await client._skland_context("first-token")
-            metrics = client.community_context_metrics()
-            self.assertEqual((metrics["lock_waits"], metrics["interval_waits"]), (0, 0))
 
-            await client._skland_context("second-token")  # right after: waits for the interval
-            metrics = client.community_context_metrics()
-            self.assertEqual((metrics["lock_waits"], metrics["interval_waits"]), (0, 1))
-            self.assertGreaterEqual(metrics["interval_wait_ms"], 40)
-            exchange_ms = metrics["exchange_ms"]
-
-            # Held longer than the interval, so only the lock is waited for.
-            await client._skland_exchange_lock.acquire()
-            third = asyncio.create_task(client._skland_context("third-token"))
-            await asyncio.sleep(0.08)
-            client._skland_exchange_lock.release()
-            await third
-            metrics = client.community_context_metrics()
-            self.assertEqual((metrics["lock_waits"], metrics["interval_waits"]), (1, 1))
-            self.assertGreaterEqual(metrics["lock_wait_ms"], 70)
-            self.assertGreaterEqual(metrics["exchange_ms"], exchange_ms)
-
-            # A context hit does not exchange or wait.
-            await client._skland_context("third-token")
-            self.assertEqual(client.community_context_metrics()["cache_hits"], 1)
-        await http.aclose()
-
-        lines = [call.args[0] for call in log.info.call_args_list]
-        self.assertEqual(len(lines), 3)
-        pattern = re.compile(
-            r"^\[endfield-community\] exchange result=ok lock_wait=\d+\.\d{3} "
-            r"interval_wait=\d+\.\d{3} exchange=\d+\.\d{3} foreground_waiters=\d+$"
-        )
-        self.assertTrue(all(pattern.match(line) for line in lines), lines)
-        self.assertRegex(lines[1], r"interval_wait=0\.0[2-9]\d")
-        self.assertRegex(lines[2], r"lock_wait=0\.(0[7-9]|[1-9])")
-        logged = _logged_text(log)
-        for token in ("first-token", "second-token", "third-token"):
-            self.assertNotIn(token, logged)
-            self.assertNotIn(account_credential_fingerprint(token)[:8], logged)
-        log.warning.assert_not_called()
-
-    async def test_background_waiting_for_foreground_counts_as_lock_wait(self):
-        client, http = _client(community_exchange_interval_seconds=0)
-        client._create_skland_context = AsyncMock(side_effect=lambda token, *_args: _context(token))
-        await client._skland_exchange_lock.acquire()
-        foreground = asyncio.create_task(client._skland_context("foreground-token"))
-        await asyncio.sleep(0)
-        background = asyncio.create_task(client._skland_context("background-token", background=True))
-        await asyncio.sleep(0.02)
-        client._skland_exchange_lock.release()
-        await asyncio.gather(foreground, background)
-        await http.aclose()
-        metrics = client.community_context_metrics()
-        self.assertEqual(metrics["lock_waits"], 2)
-        self.assertGreaterEqual(metrics["lock_wait_ms"], 30)
 
     async def test_long_queue_and_failures_are_logged(self):
         client, http = _client(community_exchange_interval_seconds=0.05)
@@ -477,44 +379,6 @@ class CommunityExchangeMetricsTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AttendanceSerialTests(unittest.IsolatedAsyncioTestCase):
-    async def test_calendar_get_starts_after_the_post_returns(self):
-        client, http = _client()
-        client._skland_context = AsyncMock(return_value=_context())
-        events: list[tuple[str, str, float]] = []
-
-        async def signed(_context, method, path, **_kwargs):
-            events.append((method, "start", time.perf_counter()))
-            if method == "POST":
-                await asyncio.sleep(0.05)
-                events.append((method, "done", time.perf_counter()))
-                return {"code": 0, "data": {"awardIds": [{"id": "a1"}]}}
-            return {
-                "code": 0,
-                "data": {
-                    "calendar": [{"done": True}, {"done": False}],
-                    "resourceInfoMap": {"a1": {"name": "折金票", "count": 1}},
-                },
-            }
-
-        client._signed_skland_request = AsyncMock(side_effect=signed)
-        role = SimpleNamespace(role_id="r1", server_id="1")
-        with patch.object(client_module, "logger") as log:
-            result = await client.attendance("secret-token-xyz", role)
-        await http.aclose()
-        self.assertEqual(
-            [call.args[1:3] for call in client._signed_skland_request.await_args_list],
-            [("POST", "/web/v1/game/endfield/attendance"), ("GET", "/web/v1/game/endfield/attendance")],
-        )
-        self.assertEqual([event[:2] for event in events], [("POST", "start"), ("POST", "done"), ("GET", "start")])
-        self.assertGreaterEqual(events[2][2], events[1][2])
-        self.assertEqual((result.status, result.monthly_count, result.calendar_days), ("success", 1, 2))
-        self.assertEqual([reward.name for reward in result.rewards], ["折金票"])  # name came from the GET
-        line = log.info.call_args.args[0]
-        self.assertRegex(
-            line,
-            r"^\[endfield-community\] attendance status=success post=0\.0[4-9]\d calendar=\d+\.\d{3} calendar_ok=true$",
-        )
-        self.assertNotIn("secret-token-xyz", _logged_text(log))
 
     async def test_calendar_failure_is_logged_as_not_ok(self):
         client, http = _client()

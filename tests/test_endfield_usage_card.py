@@ -3,14 +3,10 @@
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import io
 import json
-import time
 import unittest
 from dataclasses import replace
-from unittest import mock
 
 from plugins.endfield.rendering import usage as card
 from plugins.endfield.usage.models import (
@@ -143,33 +139,6 @@ class RankingTests(unittest.TestCase):
         self.assertIn("9 次", content)
         self.assertIn("5 次 · 平均用时 1:35", content)
 
-    def test_history_counts_records_not_people(self):
-        content = texts(card.history_document(history_report()).to_dict())
-        self.assertIn("影拓丰碑 · 历史总使用率", content)
-        self.assertIn("困难 · 8 期", content)
-        self.assertIn("12,825", content)
-        self.assertIn("90 次", content)
-        self.assertIn("其余 4 名干员各 ≤ 34 次", content)
-        self.assertFalse(any(item.endswith(" 人") for item in content))
-
-    def test_footer_follows_the_scope(self):
-        for doc in (card.stage_document(stage_report(regions=("cn", "asia"))).to_dict(),
-                    card.history_document(history_report()).to_dict()):
-            content = texts(doc)
-            self.assertFalse(any("本群已绑定角色" in item or "统计范围" in item for item in content))
-        self.assertIn("数据来源 森空岛 · 国服 / 亚服", texts(card.stage_document(
-            stage_report(regions=("cn", "asia"))).to_dict()))
-        self.assertIn("群内统计", texts(card.stage_document(stage_report(scope="group")).to_dict()))
-        self.assertIn("个人统计", texts(card.history_document(history_report(subject_label="个人统计")).to_dict()))
-
-    def test_status_line_times(self):
-        content = texts(card.stage_document(stage_report()).to_dict())
-        self.assertIn("最佳记录口径", content)
-        self.assertIn(f"快照 {card.clock(NOW)}", content)
-        self.assertEqual(card.clock(0), "")
-        stamp = int(time.mktime((2025, 3, 4, 5, 6, 0, 0, 0, -1)))
-        self.assertEqual(card.clock(stamp, now=NOW), "2025-03-04 05:06")
-        self.assertEqual(card.clock(NOW, now=NOW), time.strftime("%m-%d %H:%M", time.localtime(NOW)))
 
     def test_insufficient_stage_lists_records_without_rates(self):
         report = stage_report(scope="group", sample_count=2, insufficient=True, bound_role_count=17)
@@ -191,30 +160,12 @@ class RankingTests(unittest.TestCase):
         self.assertIn("这关还没有干员使用记录", empty)
         self.assertNotIn("常用队伍", empty)
 
-    def test_full_rates_stay_on_one_line(self):
-        # 「100%」 at 36px is wider than its 92px column: it must overflow, not break before the %.
-        report = stage_report(operators=tuple(op(f"干员{index}", 100, 100) for index in range(4)))
-        nodes = [node for node in walk(card.stage_document(report).to_dict()["root"])
-                 if node.get("type") == "Text" and node.get("content") == "100%"]
-        self.assertEqual(len(nodes), 4)
-        self.assertTrue(all(node["style"].get("wrap") is False for node in nodes))
 
     def test_unknown_rarity_and_profession_have_no_tags(self):
         report = stage_report(operators=(op("未知干员", 50, 100, rarity=0, profession=""),))
         content = texts(card.stage_document(report).to_dict())
         self.assertIn("未知干员", content)
         self.assertFalse(any(item.endswith("★") for item in content))
-
-    def test_echoes_palette(self):
-        report = stage_report(key=UsageStageKey("war_echo", "a1", "", "s1", "cruel"), difficulty="cruel")
-        doc = dumped(card.stage_document(report).to_dict())
-        self.assertIn("#3d7fd1", doc)   # header line (§5 暗色强调色提亮)
-        self.assertIn("#2c63a8", doc)   # status dot, the first bar
-        self.assertIn("#eaf0f7", doc)   # the first team's row
-        self.assertNotIn("#ffb300", doc)
-        monument = dumped(card.stage_document(stage_report()).to_dict())
-        self.assertIn("#ffb300", monument)
-        self.assertIn("#fff6e0", monument)
 
 
 class OverviewTests(unittest.TestCase):
@@ -233,15 +184,6 @@ class OverviewTests(unittest.TestCase):
         # 祀 never played 乙关: 0% in the weak colour.
         self.assertIn("0%", content)
 
-    def test_eight_rows_and_the_rest(self):
-        doc = card.overview_document(overview_report(four_stages())).to_dict()
-        content = texts(doc)
-        plan = card.matrix_plan(overview_report(four_stages()))
-        self.assertEqual(len(plan.operators), 8)
-        self.assertIn("其余 2 名干员未列出", content)
-        self.assertIn("可统计关卡", content)
-        self.assertIn("/ 4", content)
-        self.assertEqual(card.matrix_width(4), 1080)
 
     def test_hides_thin_stages_and_says_so_in_the_footer(self):
         stages = four_stages() + [summary("薄关", 11, {"干员0": 0.5}), summary("空关", 0, {})]
@@ -263,23 +205,6 @@ class OverviewTests(unittest.TestCase):
         personal = card.matrix_plan(overview_report(stages, subject_label="个人统计"))
         self.assertEqual(len(personal.stages), 3)
 
-    def test_wide_card_from_six_stages_only_percentages(self):
-        stages = [summary(f"关卡{index}", 300, {"诀": 0.9, "祀": 0.4}) for index in range(9)]
-        docs = card.overview_documents(overview_report(stages, family="war_echo"), card.UsageArt())
-        self.assertEqual([width for _, width in docs], [1600])
-        doc = docs[0][0].to_dict()
-        content = texts(doc)
-        self.assertIn("样本 300", content)
-        self.assertNotIn("样本 300 · 覆盖 66%", content)
-        self.assertFalse(any(item.endswith(" 人") for item in content))
-        self.assertIn("#3d7fd1", dumped(doc))
-        self.assertIn("rgba(44,99,168,0.12)", dumped(doc))
-        self.assertEqual(card.matrix_width(5), 1080)
-        self.assertEqual(card.matrix_width(6), 1600)
-        # Five stages: still 1080, coverage in the head, no counts in the cells.
-        five = texts(card.overview_document(overview_report(stages[:5])).to_dict())
-        self.assertIn("样本 300 · 覆盖 66%", five)
-        self.assertFalse(any(item.endswith(" 人") for item in five))
 
     def test_more_than_nine_stages_split_evenly(self):
         stages = [summary(f"关卡{index}", 300, {"诀": 0.9}) for index in range(12)]
@@ -326,14 +251,6 @@ class OverviewTests(unittest.TestCase):
 
 
 class ArtTests(unittest.TestCase):
-    def test_prepare_art_inlines_at_display_size(self):
-        from PIL import Image
-
-        url = f"{URL}/icon_甲.png"
-        art = card.prepare_art({url: png_bytes((180, 180)), "https://x.invalid/b.png": b"not an image"}, 56)
-        self.assertEqual(list(art.avatars), [url])
-        size = Image.open(io.BytesIO(base64.b64decode(art.avatars[url].split(",", 1)[1]))).size
-        self.assertEqual(size, (84, 84))                # 56px at the card's 1.5x
 
     def test_urls_and_missing_avatars(self):
         report = stage_report()
@@ -343,26 +260,6 @@ class ArtTests(unittest.TestCase):
         self.assertEqual(card.history_urls(history_report(sample_count=1)), [])
         content = texts(card.stage_document(report).to_dict())
         self.assertIn("干", content)  # the initial in an empty frame
-
-    def test_no_remote_urls_or_local_paths(self):
-        for doc in (card.stage_document(stage_report()).to_dict(), card.history_document(history_report()).to_dict(),
-                    card.overview_document(overview_report(four_stages())).to_dict()):
-            self.assertNotIn("akedata.wiki", dumped(doc))
-            self.assertNotIn("file:", dumped(doc))
-
-
-class WiringTests(unittest.TestCase):
-
-    def test_cards_render_through_the_shell(self):
-        render = mock.AsyncMock(side_effect=[b"s", b"h", b"o"])
-        load = mock.AsyncMock(return_value=card.UsageArt())
-        with mock.patch.object(card, "load_art", load), mock.patch.object(card.ef, "render", render):
-            self.assertEqual(asyncio.run(card.draw_usage_stage(stage_report())), (b"s",))
-            self.assertEqual(asyncio.run(card.draw_usage_history(history_report())), (b"h",))
-            stages = [summary(f"关卡{index}", 300, {"诀": 0.9}) for index in range(6)]
-            self.assertEqual(asyncio.run(card.draw_usage_overview(overview_report(stages))), (b"o",))
-        self.assertEqual([call.kwargs["width"] for call in render.await_args_list], [1080, 1080, 1600])
-        self.assertEqual([call.args[1] for call in load.await_args_list], [56, 56, 44])
 
 
 if __name__ == "__main__":

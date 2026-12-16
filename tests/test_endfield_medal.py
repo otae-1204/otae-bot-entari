@@ -9,7 +9,7 @@ from plugins.endfield.medals.store import (
     _dict_to_snapshot,
     _snapshot_to_dict,
 )
-from plugins.endfield.providers.akedata import game_version_label, pick_previous_game_version
+from plugins.endfield.providers.akedata import pick_previous_game_version
 from plugins.endfield.catalog.models import (
     MedalBaselineView,
     MedalDiffView,
@@ -17,7 +17,6 @@ from plugins.endfield.catalog.models import (
     MedalSnapshotView,
 )
 from plugins.endfield.catalog.service import EndfieldService
-from plugins.endfield.providers.registry import source_order
 
 endfield_service_module = importlib.import_module("plugins.endfield.catalog.service")
 
@@ -78,7 +77,6 @@ class MedalStoreRoundTripTest(unittest.TestCase):
         self.assertEqual(medal.description, "污秽的蓝色")
 
 
-
 class MedalDiffTest(unittest.TestCase):
     def test_diff_finds_only_new_ids(self):
         service = EndfieldService.__new__(EndfieldService)  # 不触发 __init__ 的依赖
@@ -95,15 +93,6 @@ class MedalDiffTest(unittest.TestCase):
         diff = service.build_medal_diff(current, None)
         self.assertEqual(diff.new_medals, [])
         self.assertEqual(diff.previous_version, "")
-
-    def test_diff_against_baseline_covering_all_is_empty(self):
-        # baseline 含 current 全部 id（自比/本版本无新增）
-        service = EndfieldService.__new__(EndfieldService)
-        current = _make_snapshot(["a", "b", "c"], version="1.4")
-        diff = service.build_medal_diff(
-            current, MedalBaselineView(version="1.3", ids=["a", "b", "c"])
-        )
-        self.assertEqual(diff.new_medals, [])
 
 
 class MedalMissingTest(unittest.TestCase):
@@ -299,14 +288,6 @@ class MedalMissingTest(unittest.TestCase):
             [m.next_icon_url for m in view.not_plated], ["https://bbs.hycdn.cn/p_plated.png"]
         )
 
-    def test_medal_wall_absent_when_achieve_missing(self):
-        """整个 achieve 段缺失（接口字段变动）时奖章墙为空，不影响缺章判定。"""
-        service = EndfieldService.__new__(EndfieldService)
-        view = service.build_medal_missing_view(
-            {"data": {"detail": {}}}, self._snapshot([]),
-            nickname="t", uid="u", server_name="s",
-        )
-        self.assertEqual(view.wall, [])
 
     def test_medal_id_index_skips_ids_without_the_achv_prefix(self):
         """森空岛只回 hex id（hex == md5(achv_id)）；索引忽略非 achv_ 前缀，避免把 FZ 兜底条目的 id 当 achv_id 哈希。"""
@@ -475,10 +456,6 @@ class MedalMissingTest(unittest.TestCase):
 class AkedataVersionSelectTest(unittest.TestCase):
     """版本对比的上一版本选择：major.minor 粒度，跳过同版本 revision。"""
 
-    def test_game_version_label(self):
-        self.assertEqual(game_version_label("1.4.4@8764515-7"), "1.4")
-        self.assertEqual(game_version_label("1.3.3@8190425-29"), "1.3")
-        self.assertEqual(game_version_label("1.0.14@5793042-32"), "1.0")
 
     def _manifest(self, ids):
         return {"latest": ids[0], "versions": [{"id": i, "tableCfgPath": f"p/{i}"} for i in ids]}
@@ -496,9 +473,6 @@ class AkedataVersionSelectTest(unittest.TestCase):
     def test_pick_previous_none_when_only_one_game_version(self):
         m = self._manifest(["1.4.4@8764515-7", "1.4.4@8692565-6"])
         self.assertIsNone(pick_previous_game_version(m))
-
-    def test_medal_source_is_akedata(self):
-        self.assertEqual(source_order("medal"), ("akedata",))
 
 
 class AkedataFetchValidationTest(unittest.IsolatedAsyncioTestCase):

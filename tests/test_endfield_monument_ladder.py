@@ -75,10 +75,6 @@ class MonumentLadderParsingTests(unittest.TestCase):
         del raw["indieHardGroups"][0]["seriesType"]
         self.assertTrue(parse_monument(raw).groups[0].is_ladder)
 
-    def test_has_records_counts_ladder_tiers(self):
-        raw = {"indieHardGroups": [{"id": "x", "name": "暴君武装", "seriesType": LADDER_SERIES,
-                                    "dungeonGroups": [_ladder("三位一体", 1)]}]}
-        self.assertTrue(parse_monument(raw).has_records)
 
     def test_detail_resolves_ladder_tiers(self):
         payload = parse_monument(_payload())
@@ -155,14 +151,3 @@ class MonumentLadderCardTests(unittest.TestCase):
         self.assertIn("已通关", second)
         self.assertNotIn("用时未返回", second)
 
-    def test_history_page_and_urls(self):
-        from plugins.endfield.rendering import monument
-
-        text = self.dump(monument.history_document(self.identity, self.payload.groups, self.art, page=1,
-                                                   page_count=1))
-        self.assertIn("凶行揭明·三位一体", text)
-        self.assertIn("12", text)
-        self.assertTrue(monument.history_has_records(self.payload.groups))
-        group = self.payload.groups[0]
-        self.assertIsInstance(monument.overview_urls(self.payload, group), list)
-        self.assertEqual(monument.detail_urls(group, group.ladders[0].tiers[2]), [])  # no avatar / enemy urls

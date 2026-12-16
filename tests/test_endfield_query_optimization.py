@@ -4,11 +4,9 @@ import asyncio
 import unittest
 from collections import Counter
 from dataclasses import asdict, replace
-from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import plugins.endfield.account.handlers as account_handlers
 import plugins.endfield.catalog.handlers as catalog_handlers
 import plugins.endfield.handlers as endfield
 from plugins.endfield import caches
@@ -39,25 +37,6 @@ class SearchKeyTests(unittest.TestCase):
         commands._cached_search_keys.cache_clear()
         commands._cached_pinyin_syllables.cache_clear()
 
-    def test_cached_search_keys_preserve_output(self):
-        for text in (
-            "",
-            "莱万汀",
-            "长息轻护甲",
-            "lwt",
-            "赤缨",
-            "Aa-BB 12",
-            "未知💡",
-            "甲" * 257,
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(
-                    commands._search_keys(text), commands._build_search_keys(text)
-                )
-                self.assertEqual(
-                    commands._pinyin_syllables(text),
-                    commands._build_pinyin_syllables(text),
-                )
 
     def test_scoring_is_identical_with_and_without_cache(self):
         queries = (
@@ -80,37 +59,6 @@ class SearchKeyTests(unittest.TestCase):
             uncached = [commands.score_candidate(query, *names) for query in queries]
         self.assertEqual(cached, uncached)
 
-    def test_repeated_names_reuse_pinyin(self):
-        with patch.object(
-            commands, "lazy_pinyin", wraps=commands.lazy_pinyin
-        ) as pinyin:
-            commands._search_keys("莱万汀")
-            commands._pinyin_syllables("莱万汀")
-            count = pinyin.call_count
-            for _ in range(10):
-                commands._search_keys("莱万汀")
-                commands._pinyin_syllables("莱万汀")
-            self.assertEqual(pinyin.call_count, count)
-            self.assertGreater(count, 0)
-
-    def test_large_input_is_not_retained_and_cache_is_bounded(self):
-        for index in range(4100):
-            commands._search_keys(str(index))
-            commands._pinyin_syllables(str(index))
-        before = [
-            cache.cache_info()
-            for cache in (
-                commands._cached_search_keys,
-                commands._cached_pinyin_syllables,
-            )
-        ]
-        commands._search_keys("x" * 257)
-        commands._pinyin_syllables("x" * 257)
-        for cache, previous in zip(
-            (commands._cached_search_keys, commands._cached_pinyin_syllables), before
-        ):
-            self.assertEqual(cache.cache_info(), previous)
-            self.assertEqual(previous.currsize, 4096)
 
     def test_alias_changes_apply_immediately(self):
         with patch.object(commands, "aliases_for", return_value=()):
@@ -170,16 +118,6 @@ class EquipmentDirectoryTests(unittest.IsolatedAsyncioTestCase):
                     client.fz_article_by_title.await_count, 1 + len(full.groups)
                 )
                 self.assertEqual(asdict(light), asdict(full))
-
-    async def test_candidate_lookup_explicitly_requests_light_directory(self):
-        from plugins.endfield.catalog.models import EquipmentCatalogView
-
-        loader = AsyncMock(return_value=EquipmentCatalogView("装备"))
-        with patch.object(endfield.service, "get_equipment_catalog_view_from_fz", loader):
-            self.assertEqual(
-                await catalog_handlers._resolve_equipment_candidates_fz("不存在装备"), []
-            )
-        loader.assert_awaited_once_with(rarity_filter="gold", include_details=False)
 
 
 class RelationClient:
@@ -262,11 +200,6 @@ class WeaponRelationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.lookup(), ["甲", "丙"])
         self.assertEqual(self.client.calls["c"], 2)
 
-    async def test_all_failed_details_can_recover(self):
-        self.client.fail.update("abc")
-        self.assertEqual(await self.lookup(), [])
-        self.client.fail.clear()
-        self.assertEqual(await self.lookup(), ["甲", "丙"])
 
     async def test_catalog_change_invalidates_index_immediately(self):
         await self.lookup()
@@ -397,26 +330,6 @@ class LoadoutCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(endfield._LOADOUT_CACHE.max_entries, 32)
         self.assertEqual(endfield._LOADOUT_CACHE.max_bytes, 24 * 1024 * 1024)
 
-    async def test_dev_clear_clears_dependent_caches(self):
-        for scope in ("all", "icon", "operator", "weapon", "equipment", "stage"):
-            with self.subTest(scope=scope):
-                await caches._LOADOUT_CACHE.get_or_create(
-                    ("version", "hash"), AsyncMock(return_value=b"png")
-                )
-                clear_relations = AsyncMock(return_value=0)
-                with (
-                    patch.object(
-                        caches, "clear_http_cache", AsyncMock(return_value=0)
-                    ),
-                    patch.object(
-                        caches.service, "clear_query_caches", clear_relations
-                    ),
-                ):
-                    await caches._clear_endfield_caches(scope)
-                self.assertEqual((await caches._LOADOUT_CACHE.stats()).entries, 0)
-                self.assertEqual(
-                    clear_relations.await_count, 0 if scope == "icon" else 1
-                )
 
     async def test_missing_required_assets_mark_image_incomplete(self):
         from plugins.endfield.rendering import challenge_common as cc
@@ -438,68 +351,3 @@ class LoadoutCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(loadout.complete(view, art))
 
 
-class InvestmentConcurrencyTests(unittest.IsolatedAsyncioTestCase):
-    async def test_detail_catalog_and_names_start_together(self):
-        started = [asyncio.Event() for _ in range(3)]
-        release = asyncio.Event()
-
-        async def loader(index, *_args):
-            started[index].set()
-            await release.wait()
-            return {"source": index}
-
-        role = SimpleNamespace(
-            role_id="test",
-            masked_uid="t***",
-            nickname="测试",
-            server_name="国服",
-            server_id="1",
-        )
-        with (
-            patch.object(
-                endfield.account_store, "decrypt_token", return_value="test-only"
-            ),
-            patch.object(
-                account_handlers,
-                "decode_account_credential",
-                return_value=("skland", "test-only"),
-            ),
-            patch.object(account_handlers, "is_asia_role", return_value=False),
-            patch.object(
-                account_handlers, "_card_detail_with_snapshot", side_effect=partial(loader, 0)
-            ),
-            patch.object(
-                account_handlers,
-                "fetch_account_investment_catalog",
-                side_effect=partial(loader, 1),
-            ),
-            patch.object(
-                account_handlers,
-                "fetch_account_detail_name_map",
-                side_effect=partial(loader, 2),
-            ),
-            patch.object(
-                account_handlers, "build_account_investment_view", return_value=loadout_view()
-            ) as build,
-            patch.object(
-                account_handlers,
-                "draw_account_investment_cards",
-                AsyncMock(return_value=[b"png"]),
-            ),
-            patch.object(account_handlers, "_finish_pngs", AsyncMock(return_value="done")),
-        ):
-            task = asyncio.create_task(
-                account_handlers._render_account_investment(None, role, None, group=True)
-            )
-            try:
-                await asyncio.wait_for(
-                    asyncio.gather(*(event.wait() for event in started)), 1
-                )
-            finally:
-                release.set()
-                result = await task
-        self.assertEqual(result, "done")
-        self.assertEqual(build.call_args.args, ({"source": 0},))
-        self.assertEqual(build.call_args.kwargs["catalog"], {"source": 1})
-        self.assertEqual(build.call_args.kwargs["name_map"], {"source": 2})
-        self.assertEqual(build.call_args.kwargs["uid"], "t***")

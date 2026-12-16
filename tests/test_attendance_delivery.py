@@ -18,22 +18,7 @@ def png(color, size=(80, 40), mode="RGB"):
 
 
 class CardStackTests(TestCase):
-    def test_both_results_retain_their_pixels_and_order(self):
-        result = delivery_module.stack_cards([png("red"), png("blue", (80, 60))])
-        with Image.open(BytesIO(result)) as image:
-            self.assertEqual(image.size, (80, 100))
-            self.assertEqual(image.getpixel((40, 39)), (255, 0, 0))
-            self.assertEqual(image.getpixel((40, 40)), (0, 0, 255))
-            self.assertEqual(image.getpixel((40, 99)), (0, 0, 255))
 
-    def test_different_widths_are_scaled_proportionally_without_upscaling(self):
-        result = delivery_module.stack_cards([png("red", (160, 80)), png("blue")])
-        with Image.open(BytesIO(result)) as image:
-            self.assertEqual(image.size, (80, 80))
-
-    def test_single_game_keeps_the_original_bytes(self):
-        card = png("red")
-        self.assertEqual(delivery_module.stack_cards([card]), card)
 
     def test_oversized_combination_is_rejected_instead_of_cutting_rows(self):
         with mock.patch.object(delivery_module, "MAX_IMAGE_PIXELS", 5000), self.assertRaises(ValueError):

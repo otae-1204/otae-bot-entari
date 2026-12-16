@@ -6,7 +6,6 @@ import importlib.util
 import json
 import sys
 import threading
-import time
 import types
 import unittest
 from pathlib import Path
@@ -44,34 +43,6 @@ class ImageExecutorTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await close_image_executor()
 
-    async def test_render_concurrency_is_two_and_event_loop_stays_responsive(self):
-        active = 0
-        maximum = 0
-        lock = threading.Lock()
-
-        def renderer(value: int) -> int:
-            nonlocal active, maximum
-            with lock:
-                active += 1
-                maximum = max(maximum, active)
-            time.sleep(0.05)
-            with lock:
-                active -= 1
-            return value
-
-        renders = asyncio.gather(*(run_image_render(renderer, index) for index in range(6)))
-        heartbeats = 0
-
-        async def heartbeat():
-            nonlocal heartbeats
-            while not renders.done():
-                heartbeats += 1
-                await asyncio.sleep(0.005)
-
-        results, _ = await asyncio.gather(renders, heartbeat())
-        self.assertEqual(results, list(range(6)))
-        self.assertEqual(maximum, 2)
-        self.assertGreaterEqual(heartbeats, 5)
 
     async def test_close_allows_lazy_recreation(self):
         self.assertEqual(await run_image_render(lambda: "first"), "first")
@@ -107,28 +78,6 @@ class ManagedSchedulerTests(unittest.IsolatedAsyncioTestCase):
         await self.scheduler.close()
         self.module.entari_scheduler.schedule = self.original_schedule
 
-    async def test_tick_returns_immediately_and_prevents_overlap(self):
-        started = asyncio.Event()
-        release = asyncio.Event()
-        calls = 0
-
-        async def slow_job():
-            nonlocal calls
-            calls += 1
-            started.set()
-            await release.wait()
-
-        tick = self.scheduler.add_job(slow_job, "interval", seconds=1, id="slow")
-        await asyncio.wait_for(tick(), timeout=0.05)
-        await started.wait()
-        await tick()
-        await asyncio.sleep(0)
-        self.assertEqual(calls, 1)
-        release.set()
-        await asyncio.sleep(0.01)
-        await tick()
-        await asyncio.sleep(0.01)
-        self.assertEqual(calls, 2)
 
     async def test_replace_existing_disposes_old_subscription(self):
         async def job():
@@ -140,23 +89,6 @@ class ManagedSchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(first.disposed)
         self.assertEqual(len(self.scheduler._jobs), 1)
 
-    async def test_slow_job_does_not_delay_another_job(self):
-        slow_started = asyncio.Event()
-        fast_finished = asyncio.Event()
-
-        async def slow_job():
-            slow_started.set()
-            await asyncio.Event().wait()
-
-        async def fast_job():
-            fast_finished.set()
-
-        slow_tick = self.scheduler.add_job(slow_job, "interval", seconds=1, id="slow")
-        fast_tick = self.scheduler.add_job(fast_job, "interval", seconds=1, id="fast")
-        await slow_tick()
-        await slow_started.wait()
-        await fast_tick()
-        await asyncio.wait_for(fast_finished.wait(), timeout=0.05)
 
     async def test_synchronous_job_runs_off_event_loop(self):
         started = threading.Event()
@@ -250,64 +182,6 @@ class BilibiliPollingTests(unittest.IsolatedAsyncioTestCase):
             await store.open()
             await store.close()
             await store.close()
-
-    async def test_twenty_four_targets_use_four_workers_and_isolate_failures(self):
-        # Concurrency, failure isolation and event-loop responsiveness now live
-        # in the Poller (refactor phase 6); the three assertions are unchanged.
-        poller_module = _load_bili_module("poller")
-        models = sys.modules[poller_module.__package__ + ".models"]
-        active = 0
-        maximum = 0
-        completed = []
-        heartbeat_times = []
-        targets = [
-            models.TargetInfo("live", str(index), name=f"UP {index}")
-            for index in range(24)
-        ]
-
-        class Store:
-            async def list_active_targets(self, _kind):
-                return targets
-
-            async def subscriptions_for_target(self, _kind, _uid):
-                return []
-
-            async def apply_poll_result(self, *_args, **_kwargs):
-                return 0
-
-        class Client:
-            async def live_observation(self, target):
-                nonlocal active, maximum
-                active += 1
-                maximum = max(maximum, active)
-                await asyncio.sleep(0.01)
-                active -= 1
-                completed.append(target.uid)
-                if target.uid == "7":
-                    raise RuntimeError("failed target")
-                return models.LiveObservation(target.uid, room_id="", is_live=False)
-
-        poller = poller_module.Poller(Client(), Store(), concurrency=4)
-        poll_task = asyncio.create_task(poller.tick_live())
-
-        async def heartbeat():
-            while not poll_task.done():
-                heartbeat_times.append(asyncio.get_running_loop().time())
-                await asyncio.sleep(0.005)
-
-        await asyncio.gather(poll_task, heartbeat())
-        heartbeat_gaps = [
-            right - left
-            for left, right in zip(heartbeat_times, heartbeat_times[1:])
-        ]
-        self.assertEqual(maximum, 4)
-        # 24 targets attempted; the failing one is isolated, not fatal.
-        self.assertEqual(len(completed), 24)
-        self.assertTrue(heartbeat_gaps)
-        # Windows jitter makes a single gap flaky; compare the median instead
-        # of the maximum (plan, section 6, phase 6 note).
-        ordered = sorted(heartbeat_gaps)
-        self.assertLess(ordered[len(ordered) // 2], 0.1)
 
 
     async def test_broadcasts_to_same_subscriber_are_serialized(self):

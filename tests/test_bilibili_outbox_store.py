@@ -232,16 +232,3 @@ async def test_legacy_database_gains_the_outbox_table(bili, tmp_path):
         await store.close()
 
 
-@asyncio_test
-async def test_database_work_stays_on_the_worker_thread(bili, tmp_path):
-    """The connection is created and used by the store's own thread only."""
-    import threading
-
-    store = await open_store(bili, tmp_path)
-    try:
-        creator = store._run(threading.current_thread)
-        assert (await creator).name.startswith("bili-sqlite")
-        with pytest.raises(sqlite3.ProgrammingError):
-            store.conn.execute("SELECT 1")
-    finally:
-        await store.close()

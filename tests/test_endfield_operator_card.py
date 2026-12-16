@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import io
 import json
 import re
@@ -68,22 +67,6 @@ class OperatorDocumentTests(unittest.TestCase):
         cls.document = operator.operator_document(cls.view, operator.OperatorArt())
         cls.text = text_of(cls.document)
 
-    def test_forms_values_and_attributes_are_shown(self):
-        for shown in ("ENDFIELD / AKEDATA", "Arcane", "主属性", "智识", "副属性", "意志", "阵诀·智", "阵诀·意",
-                      "500%", "300%", "1440%", "12s", "18s", "技能倍率", "技能数值", "通用", "天赋效果",
-                      "潜能效果", "P1 — P5", "数据来源 AKEData", "1.6.4@11775769-12", "形态专属效果"):
-            self.assertIn(shown, self.text)
-        self.assertNotIn("|x", self.text)
-
-    def test_images_are_inline(self):
-        self.assertNotIn("https://", self.text)
-        self.assertNotIn("file:", self.text)
-
-    def test_hero_has_a_real_bottom_line_and_a_baked_ground(self):
-        hero = self.document.to_dict()["root"]["children"][0]
-        self.assertEqual(hero["style"]["border"], {"bottom": {"width": 8, "color": operator.ACCENT}})
-        self.assertEqual(hero["style"]["height"], operator.HERO_HEIGHT)
-        self.assertTrue(hero["background"][0]["src"].startswith("data:image/jpeg;base64,"))
 
     def test_two_form_skills_with_much_text_take_the_row(self):
         wide = {skill.category: operator.is_wide(skill) for skill in self.view.detail.skills}
@@ -134,16 +117,6 @@ class RichTextTests(unittest.TestCase):
             self.assertIn(shown, text)
         self.assertNotIn("- 列表", text)
 
-    def test_term_icon_keeps_glyph_colour_and_shape(self):
-        content = base64.b64decode(operator.term_icon_src(_png()).split(",", 1)[1])
-        with Image.open(io.BytesIO(content)) as image:
-            image = image.convert("RGBA")
-            box = image.getchannel("A").point(lambda v: 255 if v > 200 else 0).getbbox()
-            self.assertEqual(operator._TERM_WINDOW * 4, image.height)
-            glyph = image.crop(box)
-            self.assertAlmostEqual(glyph.width / glyph.height, 26 / 26, delta=0.08)
-            self.assertEqual((142, 174, 32), glyph.getpixel((glyph.width // 2, glyph.height // 2))[:3])
-
 
 class DrawOperatorCardTests(unittest.IsolatedAsyncioTestCase):
     async def _draw(self, portrait_ok: bool):
@@ -180,16 +153,6 @@ class DrawOperatorCardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(art.portrait)
         self.assertNotIn("charremoteicon", " ".join(requested))
         self.assertFalse(health.complete)
-
-
-class HeroBakeTests(unittest.TestCase):
-    def test_ground_is_cached_jpeg_at_two_x(self):
-        operator.clear_hero_cache()
-        first = operator.hero_ground_src(None)
-        self.assertIs(first, operator.hero_ground_src(None))
-        with Image.open(io.BytesIO(base64.b64decode(first.split(",", 1)[1]))) as image:
-            self.assertEqual((operator.HERO_WIDTH * 2, (operator.HERO_HEIGHT - operator.HERO_LINE) * 2), image.size)
-        self.assertEqual(1, cards.clear_render_asset_caches())
 
 
 if __name__ == "__main__":

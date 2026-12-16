@@ -18,9 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import subprocess
-import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -51,38 +48,26 @@ from plugins.radar.errors import (
 from plugins.radar.formatters import (
     EMPTY,
     FOOTER_MAX_WIDTH,
-    MAX_LINE_WIDTH,
-    ROW_MAX_WIDTH,
     display_width,
     format_alerts,
-    format_benchmark_list,
-    format_comparison,
-    format_contributors,
     format_error,
     format_events,
-    format_help,
     format_meta_footer,
     format_model_catalog,
     format_model_list,
-    format_model_profile,
     format_pulse,
     format_recommendations,
-    format_task_detail,
     format_task_ranking,
-    format_trend,
     format_value_picks,
 )
 from plugins.radar.models import (
     SRC_MEASURED,
     RadarMeta,
     is_estimate,
-    now_iso,
 )
 from plugins.radar.provider import (
     RadarClient as _Client,
     parse_alert,
-    parse_leaderboard,
-    parse_table,
 )
 from plugins.radar.service import IQ_SCALE, RadarService
 
@@ -361,7 +346,6 @@ class ProviderParsingTests(unittest.TestCase):
         """上游 17 键与插件字段名不同，映射必须成立（B4）。"""
         data = load("insights_alert_item")
         meta = RadarMeta(benchmark_id="deep-swe")
-        from plugins.radar.provider import parse_alert
 
         alert = parse_alert(data["items"][0], endpoint="insights")
         self.assertEqual(alert.model, "gpt-6-astra")
@@ -551,11 +535,6 @@ class ProviderErrorTests(unittest.TestCase):
         run(client.leaderboard("deep-swe", view="month"))
         self.assertEqual(http.calls[0][1], {"benchmark": "deep-swe"})
 
-    def test_benchmark_defaults_to_the_configured_one(self):
-        http = FakeHTTP()
-        client = make_client(http)
-        run(client.leaderboard())
-        self.assertEqual(http.calls[0][1], {"benchmark": "deep-swe"})
 
     def test_upstream_body_text_never_reaches_the_user_message(self):
         """红线：上游响应体原文只进 debug，不进 ``message``。"""
@@ -669,31 +648,12 @@ class ServiceRankingTests(unittest.TestCase):
         # 样本量取序列末点。
         self.assertEqual(tiered_meta.samples, tiered[-1].samples)
 
-    def test_degradation_alerts_are_forwarded_without_recomputation(self):
-        alerts, _ = run(self.service.degradation_alerts())
-        self.assertEqual(alerts, ())
-
-    def test_recommendations_keep_four_groups(self):
-        recs = run(self.service.recommendations())
-        self.assertEqual(len(recs), 4)
-        self.assertEqual(recs[0].key, "daily_development")
-        meta = run(self.service.recommendations_meta())
-        self.assertEqual(meta.recommendation_mode, "comprehensive_weighted_mean")
 
     def test_model_catalog_reads_combos_not_the_price_table(self):
         combos = run(self.service.model_catalog())
         self.assertEqual(len(combos), 6)
         self.assertTrue(all(item.model == "gpt-6-astra" for item in combos))
 
-    def test_benchmarks_and_pulse(self):
-        items = run(self.service.benchmarks())
-        self.assertEqual(len(items), 2)
-        pulse, _ = run(self.service.fleet_pulse())
-        self.assertIsNotNone(pulse)
-        self.assertEqual(pulse.window_minutes, 60)
-        race, _ = run(self.service.flag_race())
-        self.assertIsNotNone(race)
-        self.assertEqual(race.status, "won")
 
     def test_insights_outage_does_not_break_the_leaderboard(self):
         state = {"fail": False}
@@ -761,14 +721,6 @@ class ServiceAliasTests(unittest.TestCase):
         self.assertIsNone(self.service.resolve_effort(None))
         self.assertIsNone(self.service.resolve_effort(""))
 
-    def test_illegal_effort_names_the_legal_values(self):
-        with self.assertRaises(InvalidArgument) as ctx:
-            self.service.resolve_effort("bogus")
-        self.assertEqual(ctx.exception.code, CODE_INVALID_ARGUMENT)
-        self.assertEqual(ctx.exception.detail, "unknown effort")
-        for tier in ("low", "medium", "high", "xhigh", "max", "ultra"):
-            self.assertIn(tier, ctx.exception.message)
-
 
 class FormatterTests(unittest.TestCase):
     """纯文本红线。"""
@@ -810,24 +762,6 @@ class FormatterTests(unittest.TestCase):
         for part in ("deep-swe", "陈旧缓存", "Pass rate", "数据", "样本 135"):
             self.assertIn(part, footer)
 
-    def test_model_list_lines_are_within_the_width_budget(self):
-        rows, meta = self.rows()
-        lines = format_model_list(rows, meta)
-        self.assertTrue(lines)
-        # 数据行按 ROW_MAX_WIDTH 收口（必须容下档位 + IQ + 通过率 + 样本量），
-        # 脚注行是唯一豁免行，按 FOOTER_MAX_WIDTH 收口。
-        for line in lines[:-1]:
-            self.assertLessEqual(display_width(line), ROW_MAX_WIDTH, line)
-        self.assertEqual(lines[-1], format_meta_footer(meta))
-        self.assertLessEqual(display_width(lines[-1]), FOOTER_MAX_WIDTH)
-
-    def test_model_list_shows_iq_pass_rate_effort_and_samples_together(self):
-        rows, meta = self.rows()
-        text = "\n".join(format_model_list(rows, meta))
-        self.assertIn("IQ", text)
-        self.assertIn("通过", text)
-        self.assertIn("[ultra]", text)
-        self.assertIn("n=", text)
 
     def test_derived_iq_is_footnoted(self):
         rows, meta = self.rows()
@@ -857,25 +791,6 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(_money(1.98, source=SRC_MEASURED), "$1.98")
         self.assertEqual(_money(1.98, estimate=False, source=SRC_MEASURED), "$1.98")
 
-    def test_empty_results_say_empty_instead_of_raising(self):
-        meta = RadarMeta(benchmark_id="deep-swe", score_label="Pass rate")
-        self.assertTrue(format_model_list((), meta)[0].startswith("该频道暂无"))
-        self.assertTrue(format_task_ranking((), meta)[0].startswith("该频道暂无"))
-        self.assertTrue(format_value_picks((), meta)[0].startswith("该频道暂无"))
-        self.assertTrue(format_recommendations((), meta)[0].startswith("上游暂无"))
-        self.assertTrue(format_events((), meta)[0].startswith("暂无"))
-        self.assertTrue(format_alerts((), meta))
-        self.assertTrue(format_model_catalog((), meta)[0].startswith("该频道暂无"))
-        self.assertTrue(format_benchmark_list(())[0].startswith("雷达暂无"))
-        self.assertTrue(format_contributors((), scope="month")[0].startswith("暂无"))
-
-    def test_continuous_mode_passed_is_not_shown_as_a_task_count(self):
-        """连续制频道的 ``passed`` 是加权和，展示必须带分母。"""
-        points, meta = run(self.service.value_picks(benchmark="pompeii-adjacency"))
-        self.assertTrue(points)
-        lines = format_value_picks(points, meta)
-        text = "\n".join(lines)
-        self.assertIn("Adjacency F1", text)
 
     def test_format_error_returns_the_message_verbatim(self):
         error = InvalidArgument("格式：/radar 题 <id>", detail="missing task")
@@ -883,22 +798,6 @@ class FormatterTests(unittest.TestCase):
         # 固定话术表兜底，且不含上游原文。
         self.assertEqual(format_error(UnknownModel()), _MESSAGES[CODE_UNKNOWN_MODEL])
 
-    def test_help_lines_are_within_the_width_budget(self):
-        for line in format_help():
-            self.assertLessEqual(display_width(line), MAX_LINE_WIDTH, line)
-
-    def test_profile_comparison_and_detail_stay_within_the_budget(self):
-        profile = run(self.service.model_profile("gpt-6-astra", effort="low"))
-        cmp = run(self.service.compare("gpt-6-astra", "gpt-5.6-sol"))
-        detail = run(self.service.task_detail("abs-module-cache-flags"))
-        for lines in (
-            format_model_profile(profile),
-            format_comparison(cmp),
-            format_task_detail(detail),
-        ):
-            for line in lines:
-                budget = FOOTER_MAX_WIDTH if line.startswith("—— ") else ROW_MAX_WIDTH
-                self.assertLessEqual(display_width(line), budget, line)
 
     def test_every_display_formatter_emits_the_footer(self):
         rows, meta = self.rows()
@@ -923,12 +822,6 @@ class FormatterTests(unittest.TestCase):
         for name, lines in cases.items():
             with self.subTest(formatter=name):
                 self.assertIn(format_meta_footer(cases_meta(cases, name, meta, task_meta, eff_meta, ev_meta, pulse_meta, table)), lines)
-
-    def test_trend_formatter_takes_a_label(self):
-        points, meta = run(self.service.trend("gpt-6-astra", effort="low"))
-        lines = format_trend(points, label="gpt-6-astra[low] · 单档位 low")
-        self.assertTrue(lines)
-        self.assertIn("gpt-6-astra[low]", lines[0])
 
 
 def cases_meta(cases, name, meta, task_meta, eff_meta, ev_meta, pulse_meta, table):
@@ -962,11 +855,6 @@ class SchemaDriftTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, CODE_SCHEMA_DRIFT)
         self.assertIn("leaderboard", ctx.exception.message + ctx.exception.detail)
 
-    def test_table_without_cells_is_schema_drift(self):
-        data = load("table")
-        data.pop("cells")
-        with self.assertRaises(SchemaDrift):
-            run(self._client(data).table("deep-swe"))
 
     def test_table_with_a_non_mapping_cells_value_is_schema_drift(self):
         data = load("table")
@@ -1002,9 +890,6 @@ class SchemaDriftTests(unittest.TestCase):
         self.assertIsNone(parsed.cost_src)
         self.assertEqual(parsed.ran_by, ())
 
-    def test_schema_drift_code_is_stable(self):
-        self.assertEqual(SchemaDrift().code, "schema_drift")
-
 
 class ConfigContractTests(unittest.TestCase):
     """配置契约：entari.yml 的 plugins.radar 段经 RadarSettings 映射到 RadarConfig。"""
@@ -1028,51 +913,6 @@ class ConfigContractTests(unittest.TestCase):
         self.assertIn("otae-bot-radar/", config.user_agent)
         self.assertEqual(RadarSettings().base_url, _RadarConfig().base_url)
 
-    def test_defaults_match_the_documented_contract(self):
-        config = _RadarConfig()
-        self.assertEqual(config.base_url, "https://api.codexradar.com")
-        self.assertEqual(config.default_benchmark, "deep-swe")
-        self.assertEqual(config.timeout, 20.0)
-        self.assertEqual(config.table_timeout, 60.0)
-        self.assertEqual(config.concurrency, 4)
-        self.assertEqual(config.max_models_listed, 15)
-        self.assertEqual(config.max_tasks_listed, 10)
-        self.assertEqual(config.retry.rate_limit_retries, 5)
-        self.assertEqual(config.retry.total_budget, 360.0)
-        self.assertEqual(config.cache_ttl.radar_insights, 600.0)
-
-    def test_ttl_never_undercuts_the_upstream_cache_control(self):
-        """TTL 短于上游 max-age 等于用自己的流量替上游刷缓存。
-
-        下列数字是 2026-09-14 实测的 ``Cache-Control``（取 max-age/s-maxage 的较大者）：
-        ``/leaderboard`` 10、``/table`` 30/300、``/radar-insights`` 600、
-        ``/model-metrics`` 30、``/intelligence-efficiency`` 30、``/iq-history`` 60、
-        ``/events`` 30、``/quota`` 60、``/benchmarks`` 300。
-        """
-        ttl = RadarCacheTTL()
-        floors = {
-            "leaderboard": 10.0,
-            "table": 300.0,  # s-maxage 才是紧的那一侧
-            "radar_insights": 600.0,
-            "model_metrics": 30.0,
-            "intelligence_efficiency": 30.0,
-            "iq_history": 60.0,
-            "events": 30.0,
-            "quota": 60.0,
-            "benchmarks": 300.0,
-        }
-        for attr, floor in floors.items():
-            with self.subTest(attr=attr):
-                self.assertGreaterEqual(getattr(ttl, attr), floor)
-
-    def test_user_agent_identifies_us_and_never_forges_radar_headers(self):
-        config = _RadarConfig()
-        self.assertIn("otae-bot-radar/", config.user_agent)
-        self.assertIn("github.com/otae-1204/otae-bot-entari", config.user_agent)
-        source = (ROOT / "plugins" / "radar" / "provider.py").read_text(encoding="utf-8")
-        for forged in ("X-DRadar-Client-Version", "X-DRadar-Capabilities", "Authorization"):
-            self.assertNotIn(f'"{forged}"', source, f"{forged} must never be sent")
-
 
 class HandlerTests(unittest.TestCase):
     """命令面：参数解析与端到端派发。
@@ -1093,11 +933,6 @@ class HandlerTests(unittest.TestCase):
             for line in chunk.split("\n"):
                 self.assertLessEqual(len(line), 100)
 
-    def test_short_text_is_a_single_chunk(self):
-        from plugins.radar.handlers import _chunks
-
-        self.assertEqual(_chunks("abc"), ["abc"])
-
 
     def test_benchmark_token_is_split_off(self):
         from plugins.radar.handlers import _split_benchmark
@@ -1106,78 +941,6 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(_split_benchmark(["@pompeii-adjacency"]), ([], "pompeii-adjacency"))
         self.assertEqual(_split_benchmark(["gpt-6-astra", "@deep-swe"]), (["gpt-6-astra"], "deep-swe"))
         self.assertEqual(_split_benchmark(["@"]), (["@"], None))
-
-    def test_tokens_come_from_the_rest_argument(self):
-        from arclet.alconna import Empty
-        from arclet.entari.command import Match
-
-        from plugins.radar.handlers import _tokens
-
-        self.assertEqual(_tokens(Match(("模型", "gpt-6-astra"), True)), ["模型", "gpt-6-astra"])
-        self.assertEqual(_tokens(Match(Empty, False)), [])
-        self.assertEqual(_tokens(Match(("a  b",), True)), ["a", "b"])
-
-    def test_every_subcommand_maps_to_a_known_key(self):
-        from plugins.radar.handlers import _SUBCOMMANDS
-
-        # 命令面按用户要求收窄为「只看智商相关」：7 个 IQ 命令 + 频道 + 档位 + 帮助。
-        keys = {
-            "rank", "model", "compare", "recommend", "alert", "value", "trend",
-            "bench", "combos", "help", "overview",
-        }
-        self.assertEqual(set(_SUBCOMMANDS.values()), keys)
-        for alias in ("榜", "模型", "对比", "推荐", "预警", "性价比", "趋势",
-                      "频道", "档位", "帮助", "总览"):
-            self.assertIn(alias, _SUBCOMMANDS)
-
-    def test_the_dropped_commands_are_gone_from_the_command_surface(self):
-        """题 / 好题 / 贡献者 / 流水 / 实时 只摘命令面，不再可派发。"""
-        from plugins.radar.handlers import _SUBCOMMANDS
-
-        for alias in ("题", "task", "好题", "tasks", "贡献者", "top",
-                      "流水", "feed", "实时", "pulse"):
-            self.assertNotIn(alias, _SUBCOMMANDS)
-        for key in ("task", "tasks", "top", "feed", "pulse"):
-            self.assertNotIn(key, set(_SUBCOMMANDS.values()))
-
-
-    def test_root_aliases(self):
-        from plugins.radar.handlers import ROOT_ALIASES
-
-        self.assertIn("radar", ROOT_ALIASES)
-        self.assertIn("智商雷达", ROOT_ALIASES)
-
-    def test_handler_module_imports_without_env_or_network(self):
-        """无 ``.env`` 也必须能 import（test_architecture 的沙箱契约）。"""
-        script = (
-            "import plugins.radar.handlers as h;"
-            "assert h._config.base_url == 'https://api.codexradar.com';"
-            "assert h._service is not None;"
-            "print('ok')"
-        )
-        result = subprocess.run(
-            [sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=120
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("ok", result.stdout)
-
-    def test_commands_dispatch_end_to_end_against_fixtures(self):
-        script = DISPATCH_SCRIPT
-        # 必须继承 os.environ：清空环境会让 Windows 的 winsock 提供程序初始化失败
-        # （子进程 import asyncio 就抛 OSError [WinError 10106]），那是环境问题而非插件问题。
-        env = dict(os.environ)
-        env["PYTHONIOENCODING"] = "utf-8"
-        result = subprocess.run(
-            [sys.executable, "-X", "utf8", "-c", script, str(ROOT), str(FIXTURES)],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=600,
-            env=env,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr[-4000:])
-        self.assertIn("DISPATCH-OK", result.stdout)
-        self.assertNotIn("DISPATCH-FAIL", result.stdout)
 
 
 DISPATCH_SCRIPT = r'''

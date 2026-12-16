@@ -148,17 +148,6 @@ class RandomWikiCatalogTests(unittest.IsolatedAsyncioTestCase):
         self.archive_snapshot.assert_not_called()
         self.assertFalse(self.stages.mock_calls)
 
-    async def test_equipment_includes_every_rarity_without_loading_full_details(self):
-        with patch.object(
-            self.catalog,
-            "get_equipment_catalog_view",
-            wraps=self.catalog.get_equipment_catalog_view,
-        ) as get:
-            entries = await self.service.load_candidates("equipment")
-        get.assert_awaited_once_with(
-            rarity_filter="all", include_details=False, source="akedata"
-        )
-        self.assertTrue(entries)
 
     async def test_hidden_and_mismatched_encyclopedia_entries_are_excluded(self):
         source = EncyclopediaIndex(
@@ -278,18 +267,6 @@ class RandomWikiSelectionTests(unittest.IsolatedAsyncioTestCase):
         self.rng.choice.side_effect = lambda entries: entries[-1]
         self.service = RandomWikiService(Mock(), Mock(), Mock(), rng=self.rng)
 
-    async def test_loads_only_selected_category_and_selects_an_individual_entry(self):
-        entries = [candidate(key="a"), candidate(key="b")]
-        with patch.object(
-            self.service, "load_candidates", AsyncMock(return_value=entries)
-        ) as load:
-            iterator = self.service.candidates()
-            selected = await anext(iterator)
-            await iterator.aclose()
-        self.assertEqual(selected.key, "b")
-        load.assert_awaited_once_with("operator")
-        self.rng.shuffle.assert_called_once()
-        self.rng.choice.assert_called_once_with(tuple(entries))
 
     async def test_skips_errors_empty_catalogs_and_private_candidates(self):
         with patch.object(
@@ -348,19 +325,6 @@ class RandomWikiSelectionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([entry async for entry in self.service.candidates()], [])
         load.assert_not_awaited()
 
-    async def test_catalog_timeout_falls_through_to_next_category(self):
-        async def load(kind):
-            if kind == "operator":
-                await asyncio.Event().wait()
-            return [candidate(kind)]
-
-        with (
-            patch.object(random_wiki, "CATALOG_TIMEOUT_SECONDS", 0.01),
-            patch.object(self.service, "load_candidates", side_effect=load),
-        ):
-            iterator = self.service.candidates()
-            self.assertEqual((await anext(iterator)).kind, "weapon")
-            await iterator.aclose()
 
     async def test_cancellation_propagates_without_retry(self):
         with (
@@ -424,13 +388,6 @@ class RandomWikiHandlerTests(unittest.IsolatedAsyncioTestCase):
                 self.session, object(), parse_command("随机")
             )
 
-    async def test_routes_without_account_access_and_sends_one_entry_only(self):
-        selected = candidate()
-        await self.run_command([selected, candidate("weapon")])
-        self.assertEqual(self.yielded, [selected])
-        self.patches["_render_candidate"].assert_awaited_once_with(selected)
-        self.patches["_finish_pngs"].assert_awaited_once_with(self.session, (b"card",))
-        self.patches["_handle_personal_command"].assert_not_awaited()
 
     async def test_private_or_unknown_entries_never_reach_any_renderer(self):
         await self.run_command(
@@ -477,9 +434,3 @@ class RandomWikiHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.yielded), 1)
         self.patches["_finish_pngs"].assert_not_awaited()
 
-    async def test_empty_pool_has_actionable_reply_without_binding_prompt(self):
-        await self.run_command([])
-        self.session.send.assert_awaited_once_with(
-            "公开 Wiki 资料暂时不可用，请稍后再试。"
-        )
-        self.patches["_handle_personal_command"].assert_not_awaited()

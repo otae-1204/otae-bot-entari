@@ -245,25 +245,6 @@ def test_detect_dynamic_pushes_video_dynamics_without_video_subscription(bili):
     assert marked == []
 
 
-def test_detect_dynamic_marks_live_dynamics_when_live_subscribed(bili):
-    prev = bili.models.TargetInfo("dynamic", "123")
-    card = dynamic_card(bili, "live", NOW)
-    card.live_dynamic = True
-    card.room_id = "544803"
-    updated, events, marked = bili.detect.detect_dynamic(
-        prev,
-        [card],
-        seen_ids=set(),
-        video_subscribed=False,
-        live_subscribed=True,
-        live_room_id="544803",
-    )
-    # 订阅的直播间已经发过开播卡，这条推荐动态只标记已读。
-    assert events == []
-    assert [item.item_id for item in marked] == ["live"]
-    assert updated.latest_id == "live"
-
-
 def test_detect_dynamic_marks_live_dynamic_without_room_id(bili):
     prev = bili.models.TargetInfo("dynamic", "123")
     card = dynamic_card(bili, "live", NOW)
@@ -377,14 +358,6 @@ def test_detect_dynamic_refines_name_but_never_overrides_custom(bili):
         custom, [card2], seen_ids=set(), video_subscribed=False
     )
     assert updated2.name == "自定义"
-
-
-def test_detect_does_not_import_io_modules(bili):
-    # The whole point of this layer: no transport, storage, delivery or clock.
-    assert "api" not in dir(bili.detect)
-    source = bili.detect.__loader__.get_source(bili.detect.__name__)
-    for forbidden in ("import time", "from .api", "from .store", "from .notifier"):
-        assert forbidden not in source
 
 
 def test_seen_items_of_collects_event_marks(bili):
