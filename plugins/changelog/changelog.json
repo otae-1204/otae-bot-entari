@@ -1,11 +1,11 @@
 {
   "schema": 2,
-  "head": "e09b80f",
+  "head": "c61623b",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-16",
-    "commit_count": 826,
+    "commit_count": 832,
     "merge_commit_count": 49,
     "version_count": 79
   },
@@ -16,14 +16,28 @@
       "from": "2026-12-15",
       "to": "2026-12-16",
       "title": "终末地分钟级数据检测与 1.7 别名补录",
-      "summary": "终末地奖章与档案数据版本检查改为分钟级并补录 1.7 干员与武器别名，HYW 保留最后一轮专门用于整理回答，优化 8 页帮助卡指令视觉区分与官方 Bot 标注，并补充「/stats」英文指令别名。",
+      "summary": "终末地奖章与档案数据版本检查改为分钟级并补录 1.7 干员与武器别名，HYW 保留最后一轮专门用于整理回答，优化 8 页帮助卡与「/stats」别名，并清理低信号测试与开启全量并行测试。",
       "tags": [
         "终末地",
         "HYW",
         "帮助",
-        "指令统计"
+        "指令统计",
+        "测试"
       ],
       "highlights": [
+        {
+          "kind": "test",
+          "date": "2026-12-16",
+          "text": "清理低信号测试并接入 pytest-xdist 并行全量运行，同步修复 test_hyw_retry 全量必挂、消除测试访问 AKEData 联网等待，并补齐 test_seen_members 并行冷启动隔离。",
+          "commits": [
+            "6df59e5",
+            "ae95dcb",
+            "ecc6fef",
+            "e92c9d9",
+            "9c95485",
+            "c61623b"
+          ]
+        },
         {
           "kind": "fix",
           "date": "2026-12-15",
