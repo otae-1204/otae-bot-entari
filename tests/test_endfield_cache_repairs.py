@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import tempfile
-import time
 import unittest
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -383,92 +382,22 @@ class OperatorPortraitDiskAliasTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requested, [])
 
 
-class OperatorPortraitColdDownloadTests(unittest.IsolatedAsyncioTestCase):
-    """祀：新干员的立绘在哪个命名空间都没有副本，冷下载超出整卡素材预算后立绘位留空。"""
+class OperatorPortraitBudgetTests(unittest.TestCase):
+    """立绘冷下载的预算不短于整卡素材预算，整卡预算为 0（不等素材）时也不等立绘。"""
 
-    CARD_BUDGET = 0.2
     PORTRAIT_BUDGET = 1.0
 
-    async def asyncSetUp(self):
-        from otae_bot.infrastructure.http import asset_policy
-        from plugins.endfield.providers.assets import (
-            operator_portrait_urls,
-            skill_icon_urls,
-        )
-        from plugins.endfield.rendering import cards
-        from plugins.endfield.rendering.cards import OperatorView, SkillView
-
-        await http.close_http_client()
-        self.directory = tempfile.TemporaryDirectory()
-        self.disk = PublicImageDiskCache(
-            Path(self.directory.name) / "images.sqlite3", 1024 * 1024
-        )
-        self.previous_settings = asset_policy._settings
-        asset_policy.configure_asset_settings(
-            asset_policy.AssetFetchSettings(render_budget=self.CARD_BUDGET)
-        )
-        self.patchers = [
-            patch.object(http, "public_images", self.disk),
-            patch.object(http, "DEADLINE_GRACE_SECONDS", 0.05),
-            patch.object(cards, "PORTRAIT_RENDER_BUDGET_SECONDS", self.PORTRAIT_BUDGET),
-        ]
-        for patcher in self.patchers:
-            patcher.start()
-        self.portrait = operator_portrait_urls("chr_0036_jsspsi")[0]
-        self.icon = skill_icon_urls("icon_skill_jsspsi_1")[0]
-        self.view = OperatorView(
-            name="祀",
-            slug="干员/祀",
-            operator_id="chr_0036_jsspsi",
-            portrait_url=self.portrait,
-            skills=[SkillView("skill_1", "普攻", icon_id="icon_skill_jsspsi_1")],
-        )
-        self.portrait_delay: float | None = 0.5  # None：一直挂着不回
-        self.served: dict[str, float] = {}
-        self.started = 0.0
-
-        async def handle(request):
-            url = str(request.url)
-            if url == self.portrait:
-                if self.portrait_delay is None:
-                    await asyncio.Event().wait()
-                await asyncio.sleep(self.portrait_delay)
-                content = b"jsspsi-portrait"
-            else:
-                content = b"skill-icon"
-            self.served[url] = time.monotonic() - self.started
-            return httpx.Response(200, content=content, headers={"content-type": "image/png"})
-
-        http._asset_client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-
-    async def asyncTearDown(self):
-        from otae_bot.infrastructure.http import asset_policy
-
-        await http.close_http_client()
-        for patcher in reversed(self.patchers):
-            patcher.stop()
-        asset_policy.configure_asset_settings(self.previous_settings)
-        self.directory.cleanup()
-
-    async def operator_card(self):
-        from plugins.endfield.rendering import operator
-        from plugins.endfield.rendering.health import track_render_health
-
-        self.started = time.monotonic()
-        with track_render_health() as health:
-            art = await operator.load_art(self.view)
-        return art, health, time.monotonic() - self.started
-
-
-    async def test_portrait_budget_never_shorter_than_card_budget(self):
+    def test_portrait_budget_never_shorter_than_card_budget(self):
         from otae_bot.infrastructure.http import asset_policy
         from plugins.endfield.rendering import cards
 
-        for card_budget, expected in ((0.0, 0.0), (0.2, self.PORTRAIT_BUDGET), (5.0, 5.0)):
-            asset_policy.configure_asset_settings(
-                asset_policy.AssetFetchSettings(render_budget=card_budget)
-            )
-            self.assertEqual(cards._portrait_render_budget(), expected)
+        self.addCleanup(asset_policy.configure_asset_settings, asset_policy._settings)
+        with patch.object(cards, "PORTRAIT_RENDER_BUDGET_SECONDS", self.PORTRAIT_BUDGET):
+            for card_budget, expected in ((0.0, 0.0), (0.2, self.PORTRAIT_BUDGET), (5.0, 5.0)):
+                asset_policy.configure_asset_settings(
+                    asset_policy.AssetFetchSettings(render_budget=card_budget)
+                )
+                self.assertEqual(cards._portrait_render_budget(), expected)
 
 
 class DiskCacheTests(unittest.TestCase):
