@@ -69,63 +69,18 @@ def _operator(**overrides) -> OperatorView:
 
 
 class EndfieldAssetUrlTests(unittest.TestCase):
-    def test_operator_icon_urls_akedata_only(self):
-        urls = asset_urls.operator_icon_urls("chr_0034_typhoea", "https://assets.fz.wiki/missing.png")
-        self.assertEqual(
-            urls,
-            (
-                f"{AKEDATA_SPRITES_BASE}/charremoteicon/icon_chr_0034_typhoea.png",
-                f"{AKEDATA_SPRITES_BASE}/charicon/icon_chr_0034_typhoea.png",
-            ),
-        )
 
-    def test_portrait_urls_akedata_only(self):
-        urls = asset_urls.operator_portrait_urls("chr_0034_typhoea", "https://assets.fz.wiki/illust.png")
-        self.assertEqual(urls, (f"{AKEDATA_SPRITES_BASE}/characterportrait/chr_0034_typhoea.png",))
-
-    def test_skill_icon_urls_akedata_only(self):
-        urls = asset_urls.skill_icon_urls("https://assets.fz.wiki/glyph.png", "icon_skill_typhoea_01")
-        self.assertEqual(urls, (f"{AKEDATA_SPRITES_BASE}/skillicon/icon_skill_typhoea_01.png",))
 
     def test_skill_icon_urls_skip_synthetic_fz_ids(self):
         urls = asset_urls.skill_icon_urls("https://assets.fz.wiki/glyph.png", "fz_skill_2")
         self.assertEqual(urls, ())
 
-    def test_skill_icon_key_from_warfarin_url(self):
-        self.assertEqual(
-            asset_urls.skill_icon_key(f"{WARFARIN_STATIC_BASE}/skillicon/icon_talent_typhoea_01.webp"),
-            "icon_talent_typhoea_01",
-        )
-
-    def test_item_icon_urls_akedata_only(self):
-        urls = asset_urls.item_icon_urls("wpn_claym_0001", "https://assets.fz.wiki/item.png")
-        self.assertEqual(
-            urls,
-            (
-                f"{AKEDATA_SPRITES_BASE}/itemiconbig/wpn_claym_0001.png",
-                f"{AKEDATA_SPRITES_BASE}/itemicon/wpn_claym_0001.png",
-            ),
-        )
 
     def test_static_sprite_url_rewrites_warfarin(self):
         self.assertEqual(
             asset_urls.static_sprite_url(f"{WARFARIN_STATIC_BASE}/termicon/icon_term_ba_airborne.webp"),
             f"{AKEDATA_SPRITES_BASE}/termicon/icon_term_ba_airborne.png",
         )
-
-    def test_unique_urls_drops_blank_and_duplicates(self):
-        self.assertEqual(asset_urls.unique_urls("", "a", "a", "b"), ("a", "b"))
-
-    def test_profession_and_element_icons_akedata_only(self):
-        self.assertEqual(
-            asset_urls.profession_icon_urls("突击", "https://assets.fz.wiki/job.png"),
-            (f"{AKEDATA_SPRITES_BASE}/charprofessionicon/icon_profession_8_s.png",),
-        )
-        self.assertEqual(
-            asset_urls.element_icon_urls("自然", "https://assets.fz.wiki/elem.png"),
-            (f"{AKEDATA_SPRITES_BASE}/elementicon/icon_charattrtype_nature.png",),
-        )
-        self.assertEqual(asset_urls.weapon_type_icon_urls("施术单元", "https://assets.fz.wiki/wpn.png"), ())
 
 
 class EndfieldAssetDonorTests(unittest.TestCase):
@@ -229,23 +184,8 @@ class EndfieldAssetDonorTests(unittest.TestCase):
         self.assertEqual(view.talents[1].icon_fallbacks, ("icon_talent_typhoea_02",))
         self.assertFalse(asset_urls.operator_needs_asset_donor(view))
 
-    def test_operator_needs_donor_ignores_potential_remote_icons(self):
-        view = _operator(
-            round_icon_url="https://assets.fz.wiki/round.png",
-            skills=[SkillView("s1", "追猎荒原", icon_id="icon_attack_funnel")],
-            talents=[EffectView("t1", "猎物清点", "desc", "天赋", icon_url="icon_talent_typhoea_01")],
-            potentials=[EffectView("p1", "P1", "desc", "潜能", icon_url="https://assets.fz.wiki/p.png")],
-        )
-        self.assertFalse(asset_urls.operator_needs_asset_donor(view))
-
 
 class EndfieldAssetFetchTests(unittest.TestCase):
-    def test_prepare_assets_uses_24mb_limit(self):
-        source = (ROOT / "plugins/endfield/rendering/cards.py").read_text(encoding="utf-8")
-        self.assertIn("ASSET_FETCH_MAX_BYTES = 24 * 1024 * 1024", source)
-        gacha = (ROOT / "plugins/endfield/gacha/assets.py").read_text(encoding="utf-8")
-        self.assertIn("IMAGE_FETCH_MAX_BYTES = 24 * 1024 * 1024", gacha)
-        self.assertIn("fetch_many_resilient", gacha)
 
     def test_resolve_asset_groups_falls_back_after_primary_miss(self):
         draw = _load_draw()

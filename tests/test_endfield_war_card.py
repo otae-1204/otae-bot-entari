@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import json
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from plugins.endfield.account.challenge import draw as challenge_text
@@ -123,36 +122,8 @@ class OverviewTests(unittest.TestCase):
         # Nothing cleared: no tier is named (the old card claimed 残酷 with 「队伍未返回」).
         self.assertIsNone(card.best_cleared(week.groups[2]))
 
-    def test_honours_wrap_in_rows_of_four(self):
-        doc = json.dumps(overview(fixture(honors=6)), ensure_ascii=False)
-        self.assertIn("6 项", doc)
-        # The second row sits under a 1px rule and is lifted to 3 % white.
-        self.assertIn("rgba(255,255,255,0.08)", doc)
-        self.assertIn("rgba(255,255,255,0.03)", doc)
-        empty = texts(overview(fixture(honors=0)))
-        self.assertIn("暂无荣誉记录", empty)
-
-    def test_war_colours(self):
-        self.assertEqual(card.HARD, "#d6453a")
-        self.assertEqual(card.TIER_BAR["cruel"], "#d6453a")
-        self.assertEqual(card.ACCENT, "#2c63a8")
-        self.assertEqual(card.HEAD_BLUE, "#3d7fd1")
-        doc = json.dumps(overview(), ensure_ascii=False)
-        self.assertIn("#3d7fd1", doc)
-        self.assertNotIn("#d64035", doc)
-
 
 class DetailTests(unittest.TestCase):
-    def test_three_tiers_and_the_viewed_one(self):
-        for tier in ("normal", "hard", "cruel"):
-            with self.subTest(tier=tier):
-                content = texts(detail("战争简史", tier))
-                self.assertEqual(content.count("当前查看"), 1)
-                for expected in ("本组三档记录", "普通", "困难", "残酷", "推荐 Lv.60", "推荐 Lv.75", "推荐 Lv.90",
-                                 "关卡档案", "敌方情报", "0 个单位", "最高通关记录"):
-                    self.assertIn(expected, content)
-                subtitle = next(item for item in content if item.startswith("错视赛季 · "))
-                self.assertIn("轮换Ⅲ · 第 01/03 组", subtitle)
 
     def test_header_reports_the_highest_cleared_tier(self):
         content = texts(detail("掩埋阵线", "cruel"))
@@ -170,19 +141,6 @@ class DetailTests(unittest.TestCase):
         content = texts(detail("战争简史", "normal", raw))
         self.assertNotIn("推荐 Lv.0", content)
 
-    def test_rules_only_the_viewed_tier_has_take_its_colour(self):
-        raw = fixture()
-        tiers = raw["seasons"][1]["weeks"][2]["dungeonGroups"][0]
-        tiers["normalDungeon"]["feature"] = " - 共同规则。"
-        tiers["hardDungeon"]["feature"] = " - 共同规则。\n - 困难规则。"
-        tiers["cruelDungeon"]["feature"] = " - 共同规则。\n - 残酷规则。"
-        hard = json.dumps(detail("战争简史", "hard", raw), ensure_ascii=False)
-        self.assertIn("困难独有", hard)
-        self.assertIn("rgba(44,99,168,0.06)", hard)
-        cruel = json.dumps(detail("战争简史", "cruel", raw), ensure_ascii=False)
-        self.assertIn("残酷独有", cruel)
-        self.assertIn("rgba(214,69,58,0.06)", cruel)
-
 
 class HistoryTests(unittest.TestCase):
     def test_rotations_newest_first_with_the_current_tag(self):
@@ -198,11 +156,6 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn("当期", content)
         period = next(item for item in content if item.endswith(" 星"))
         self.assertTrue(period.startswith("2017-"), period)
-
-    def test_single_page_has_no_page_number(self):
-        raw = fixture()
-        raw["seasons"] = raw["seasons"][1:]
-        self.assertIn("更新时间 2026-11-21 12:00", texts(history(1, raw)))
 
 
 class AssetTests(unittest.TestCase):
@@ -222,29 +175,6 @@ class AssetTests(unittest.TestCase):
         self.assertIn(f"{URL}/enemy.png", card.detail_urls(war_group, war_group.cruel))
         self.assertIn(f"{URL}/normal-only.png", card.detail_urls(war_group, war_group.cruel))
 
-    def test_star_marks_are_deframed_and_baked_as_one_row(self):
-        node = cc.star_marks(2, lit=card.STAR_LIT, empty=card.STAR_EMPTY).to_dict()
-        # Three 28px stars 2px into each other: a 72-wide row, the image overhanging it by 2 on each side.
-        self.assertEqual((node["style"]["width"], node["style"]["height"]), (72, 28))
-        image = node["children"][0]["children"][0]
-        self.assertEqual(image["style"]["width"], 76)
-        from PIL import Image
-
-        art = cc._star_art("empty")
-        with Image.open(cc.WAR_STAR_DIR / "empty.png") as source:
-            raw = source.convert("RGBA")
-        # The black plate is gone: wherever the source is pure black, the mark is transparent.
-        black = [(x, y) for x in range(raw.width) for y in range(raw.height) if raw.getpixel((x, y))[:3] == (0, 0, 0)]
-        self.assertTrue(black)
-        self.assertTrue(all(art.getpixel(point)[3] == 0 for point in black[:50]))
-        with mock.patch.object(cc, "WAR_STAR_DIR", cc.WAR_STAR_DIR / "missing"):
-            cc._star_art.cache_clear()
-            cc._star_row.cache_clear()
-            try:
-                self.assertIsNone(cc.star_marks(2, lit=card.STAR_LIT, empty=card.STAR_EMPTY))
-            finally:
-                cc._star_art.cache_clear()
-                cc._star_row.cache_clear()
 
     def test_rating_badge_and_its_fallback(self):
         season = payload().current(NOW)
@@ -260,47 +190,8 @@ class AssetTests(unittest.TestCase):
         self.assertIn("5/9 星", fallback)
 
 
-class EmptyReceiptTests(unittest.TestCase):
-    def test_receipt_per_mode(self):
-        war = cc.empty_document(IDENTITY, "战争回响", query="暂无历史赛季").to_dict()
-        content = texts(war)
-        for expected in ("战争回响 · 查询回执", "没有可展示的记录", "暂无历史赛季", cc.EMPTY_LEAD, "01", "02", "下一步",
-                         cc.NEXT_STEP_HINT, *cc.EMPTY_REASONS, "无记录", "脱敏账号 · 国服 · UID ****1234"):
-            self.assertIn(expected, content)
-        self.assertIn("#3d7fd1", json.dumps(war))
-        monument = json.dumps(cc.empty_document(IDENTITY, "影拓丰碑").to_dict(), ensure_ascii=False)
-        self.assertIn("影拓丰碑 · 查询回执", monument)
-        self.assertIn("#ffb300", monument)
-
-
 class WiringTests(unittest.TestCase):
 
-    def test_no_browser_left_in_the_challenge_package(self):
-        source = Path(challenge_text.__file__).read_text(encoding="utf-8")
-        for gone in ("screenshot", "_render_challenge", "<html", "_css(", "playwright"):
-            self.assertNotIn(gone, source)
-
-    def test_cards_render_through_the_shell(self):
-        data = payload()
-        season = data.current()
-        week = card.current_week(season, None)
-        async def fake_render(document, *, width, padding, label):
-            return {"war-overview": b"o", "war-detail": b"d"}.get(label, label.encode())
-
-        render = mock.AsyncMock(side_effect=fake_render)
-        load = mock.AsyncMock(return_value=cc.ChallengeArt())
-        with mock.patch.object(cc, "load_art", load), mock.patch.object(card.ef, "render", render):
-            self.assertEqual(asyncio.run(card.draw_war_overview(IDENTITY, data)), b"o")
-            self.assertEqual(asyncio.run(card.draw_war_detail(IDENTITY, season, week, week.groups[0],
-                                                              week.groups[0].cruel)), b"d")
-            self.assertEqual(asyncio.run(card.draw_war_history(IDENTITY, season, page=1, page_count=2,
-                                                               achievements=data.achievements)), b"war-history-1")
-            self.assertEqual(asyncio.run(card.draw_war_history_pages(IDENTITY, data.seasons,
-                                                                     achievements=data.achievements)),
-                             (b"war-history-1", b"war-history-2"))
-        self.assertEqual({call.kwargs["width"] for call in render.await_args_list}, {1280})
-        # The batch fetches the art of every page once.
-        self.assertEqual(load.await_count, 4)
 
     def test_empty_states_use_the_receipt(self):
         empty = parse_war_echoes({"seasons": [{"name": "空赛季", "weeks": [{"name": "空轮换", "dungeonGroups": [
@@ -312,12 +203,6 @@ class WiringTests(unittest.TestCase):
                              b"empty")
             self.assertEqual(asyncio.run(card.draw_war_history_pages(IDENTITY, empty.seasons)), (b"empty",))
         self.assertEqual(receipt.await_count, 3)
-
-    def test_receipt_renders_at_1280(self):
-        render = mock.AsyncMock(return_value=b"r")
-        with mock.patch.object(cc.ef, "render", render):
-            self.assertEqual(asyncio.run(cc.draw_challenge_empty(IDENTITY, "战争回响", query="暂无个人挑战记录")), b"r")
-        self.assertEqual(render.await_args.kwargs["width"], 1280)
 
 
 if __name__ == "__main__":

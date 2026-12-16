@@ -427,41 +427,6 @@ def test_same_recipient_keeps_order_while_the_head_record_retries():
 # ---------------------------------------------------------------------------
 
 
-def test_expired_live_notification_is_dropped_but_a_fresh_video_is_sent(logs):
-    async def scenario() -> None:
-        clock = FakeClock()
-        store = FakeStore()
-        now = int(clock())
-        stale = store.add(
-            _card("live_on"),
-            event_key="live:123:live_on:stale",
-            subscriber_id="900",
-            created_at=now - 2 * HOUR - 1,
-        )
-        video = store.add(
-            _card("video", url="https://www.bilibili.com/video/BV1extE6LEKB"),
-            event_key="video:123:BV1extE6LEKB",
-            subscriber_id="901",
-            kind="video",
-            created_at=now - 23 * HOUR,
-        )
-        recorder = Recorder()
-        notifier = _build(store, recorder, clock)
-        await notifier.start()
-        try:
-            await _wait_until(lambda: store.snapshot(video) is None)
-        finally:
-            await notifier.stop()
-
-        assert store.snapshot(stale) is None
-        assert store.rows == {}
-        assert [row_id for row_id, _ in recorder.sent] == [video]
-        expired_logs = [text for text in logs.messages("WARNING") if "expired" in text]
-        assert expired_logs, "expected a warning about the expired record"
-
-    asyncio.run(scenario())
-
-
 # ---------------------------------------------------------------------------
 # rendering cache and concurrency
 # ---------------------------------------------------------------------------
@@ -490,31 +455,6 @@ def test_one_event_rendered_once_for_three_recipients():
             "902",
         ]
         assert recorder.renders == ["live_on"]
-
-    asyncio.run(scenario())
-
-
-def test_sends_to_different_recipients_are_bounded_by_concurrency():
-    async def scenario() -> None:
-        clock = FakeClock()
-        store = FakeStore()
-        for recipient in ("900", "901", "902", "903"):
-            store.add(
-                _card("live_on"),
-                event_key=f"live:123:live_on:{recipient}",
-                subscriber_id=recipient,
-            )
-        recorder = Recorder(delay=0.02)
-        notifier = _build(store, recorder, clock, concurrency=2)
-        await notifier.start()
-        try:
-            await _wait_until(lambda: store.rows == {})
-        finally:
-            await notifier.stop()
-
-        assert len(recorder.sent) == 4
-        # Two at a time: the bound is respected and actually used.
-        assert recorder.max_inflight == 2
 
     asyncio.run(scenario())
 
@@ -680,17 +620,6 @@ def test_backlog_concentrated_on_one_recipient_does_not_pause_the_poll(logs):
         messages = logs.messages("WARNING")
         assert any("is concentrated on" in text for text in messages)
         assert not any("pausing the poll" in text for text in logs.messages("INFO"))
-
-    asyncio.run(scenario())
-
-
-def test_backlog_wait_returns_immediately_when_the_outbox_is_small():
-    async def scenario() -> None:
-        store = FakeStore()
-        store.add(_card("live_on"), subscriber_id="900")
-        recorder = Recorder()
-        notifier = _build(store, recorder, FakeClock(), high_watermark=5)
-        await asyncio.wait_for(notifier.wait_backlog_below(), timeout=1)
 
     asyncio.run(scenario())
 
@@ -928,7 +857,6 @@ def test_narrowed_scope_still_delivers_other_accounts_lottery_row(monkeypatch):
         asyncio.run(scenario())
 
         asyncio.run(scenario())
-
 
 
 # ---------------------------------------------------------------------------

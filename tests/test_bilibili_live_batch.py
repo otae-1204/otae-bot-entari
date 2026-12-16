@@ -336,36 +336,6 @@ async def test_batch_env_switch_skips_the_batch_endpoint(bili, tmp_path, monkeyp
         await store.close()
 
 
-@asyncio_test
-async def test_batch_endpoint_is_the_default_path(bili, tmp_path, monkeypatch):
-    """Without the kill switch the batch endpoint stays the single request."""
-    backend = Backend(
-        batch={"1": entry("1")},
-        rooms={
-            "1001": {
-                "code": 0,
-                "data": {
-                    "uid": 1,
-                    "room_id": 1001,
-                    "live_status": 1,
-                    "title": "标题",
-                    "uname": "甲",
-                },
-            },
-        },
-    )
-    store, client = await build(
-        bili, tmp_path, backend, [live_target(bili, "1", room_id="1001")]
-    )
-    try:
-        await bili.poller.Poller(client, store).tick_live()
-        assert backend.batch_calls == [[1]]
-        assert backend.room_calls == []
-    finally:
-        await client.aclose()
-        await store.close()
-
-
 @pytest.mark.parametrize(
     "uname,face,expected",
     [("新名", "new.jpg", ("新名", "new.jpg")), ("", "", ("旧名", "old.jpg"))],

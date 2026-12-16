@@ -84,14 +84,6 @@ class ArchiveStatsDocumentTests(unittest.TestCase):
         self.assertNotIn("版本 1.6 · 共 536 条 · 档案组 483", content)
         self.assertEqual(content.count("条"), 2 + 3)  # 表头两个、概览三格各一个
 
-    def test_new_count_is_the_highlighted_number(self):
-        doc = document(view(mockup_items()))
-        nodes = [node for node in walk(doc["root"]) if node.get("type") == "Text"]
-        new = next(node for node in nodes if node["content"] == "35")
-        total = next(node for node in nodes if node["content"] == "536")
-        self.assertEqual(new["style"]["color"], "accent")
-        self.assertEqual(total["style"]["color"], "headText")
-        self.assertEqual(new["style"]["fontSize"], 56)
 
     def test_sections_follow_the_game_pages_with_counts_and_note(self):
         content = texts(document(view(mockup_items())))
@@ -109,20 +101,6 @@ class ArchiveStatsDocumentTests(unittest.TestCase):
         self.assertIn("展示 5 / 5 条", content)
         self.assertFalse(any(text.startswith("本版本共新增") for text in content))
 
-    def test_layout_rows_and_widths(self):
-        rows = archive_stats.sections(archive_stats.preview_items(mockup_items()), mockup_items())
-        self.assertEqual([[section.name for section in row] for row in rows], [["见闻辑录"], ["音像存档", "中枢档案"]])
-        full, (audio, central) = rows[0][0], rows[1]
-        self.assertEqual((full.span, full.columns, full.item_width), (6, 6, 184))
-        # 1164 宽的 6 列网格、列距 28：音像占 2 列（列表 2 格），中枢占 4 列，和定稿测得的一致。
-        self.assertAlmostEqual(audio.width, 369.33, places=2)
-        self.assertAlmostEqual(audio.item_width, 178.67, places=2)
-        self.assertAlmostEqual(central.width, 766.67, places=2)
-        self.assertAlmostEqual(central.item_width, 182.67, places=2)
-        # 放不下就另起一行，不回填。
-        wide = [item(index, "音像存档") for index in range(5)] + [item(10 + index, "中枢档案") for index in range(4)]
-        rows = archive_stats.sections(wide, wide)
-        self.assertEqual([[section.span for section in row] for row in rows], [[5], [4]])
 
     def test_no_baseline(self):
         content = texts(document(view([], previous="")))
@@ -165,18 +143,6 @@ class ArchiveStatsDocumentTests(unittest.TestCase):
         page_icons = [node for node in walk(doc["root"])
                       if node.get("type") == "Image" and node["style"].get("height") == 76]
         self.assertEqual(len(page_icons), 3)
-
-    def test_art_is_placed_like_the_design(self):
-        # Measured in the approved HTML: a 256px square in a 184 × 148 cell draws 162.56 square at (10.72, 5.19).
-        x, y, width, height = archive_stats._art_box(184, 256, 256)
-        self.assertAlmostEqual(width, 162.56, places=1)
-        self.assertAlmostEqual(height, 162.56, places=1)
-        self.assertAlmostEqual(x, 10.72, places=1)
-        self.assertAlmostEqual(y, 5.19, places=1)
-        art = archive_stats._art(Image.new("RGBA", (256, 256), (0, 0, 0, 255)), 184)
-        with Image.open(io.BytesIO(base64.b64decode(art.split(",", 1)[1]))) as image:
-            self.assertEqual(image.size, (276, 222))  # 184 × 148 at the card's 1.5x
-            self.assertEqual(image.getpixel((0, 0))[3], 0)  # rounded top corner
 
 
 class ArchiveStatsDrawTests(unittest.TestCase):

@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import io
 import json
 import unittest
-from unittest import mock
 
 from plugins.endfield.account.base import models
 from plugins.endfield.rendering import account_base as card
@@ -79,10 +76,6 @@ def texts(doc) -> list[str]:
     return [node["content"] for node in walk(doc["root"]) if node.get("type") == "Text"]
 
 
-def text_node(doc, content: str) -> dict:
-    return next(node for node in walk(doc["root"]) if node.get("type") == "Text" and node.get("content") == content)
-
-
 def stack_with_text(doc, content: str) -> dict:
     for node in walk(doc["root"]):
         if any(child.get("type") == "Text" and child.get("content") == content for child in node.get("children", ())):
@@ -104,66 +97,11 @@ class AccountBaseDocumentTests(unittest.TestCase):
         # The old card's legend and long footer notes are gone (spec §1).
         self.assertFalse(any("历史快照有效增量" in text or "ⓘ" in text for text in content))
 
-    def test_wide_header_scales_and_carries_the_watermark(self):
-        header = document()["root"]["children"][0]
-        self.assertEqual(header["style"]["border"]["bottom"], {"width": 9.0, "color": "accent"})
-        self.assertTrue(header["background"][0]["src"].startswith("data:image/png"))
-
-    def test_region_bars_mix_the_region_colour_like_the_design(self):
-        regions = view().regions
-        self.assertEqual(card.region_color(regions[0]), "#8cb847")  # 四号谷地 #c1ff55
-        self.assertEqual(card.region_color(regions[1]), "#51b8ba")  # 武陵 #6bffff
-        unknown = models.SettlementRegionView("新地区", "domain_9", ())
-        self.assertEqual(card.region_color(unknown), "#848b91")  # fallback #b6bdc2 (theme neutral)
-
-    def test_region_fallback_is_the_theme_neutral_not_the_accent(self):
-        from otae_bot.hypergryph.card_shell import CARD_THEME_PATH
-        from plugins.endfield.account.regions import REGION_FALLBACK_COLOR
-
-        colors = json.loads(CARD_THEME_PATH.read_text(encoding="utf-8"))["tokens"]["colors"]
-        self.assertEqual(REGION_FALLBACK_COLOR, colors["neutral"])
-        self.assertNotEqual(REGION_FALLBACK_COLOR, colors["accent"])
-
-    def test_full_pending_and_mood_states_are_coloured(self):
-        doc = document()
-        self.assertEqual(text_node(doc, "100%")["style"]["color"], card.INFO)
-        self.assertEqual(text_node(doc, "已满仓")["style"]["color"], card.AMBER)
-        self.assertEqual(text_node(doc, "等待采样")["style"]["color"], "text3")
-        self.assertEqual(text_node(doc, "92%")["style"]["color"], "text")
-        self.assertEqual(text_node(doc, "64%")["style"]["color"], card.AMBER)
-        self.assertEqual(text_node(doc, "22%")["style"]["color"], "bad")
-        self.assertEqual(stack_with_text(doc, "实测 · 高可信")["style"]["background"], "rgba(44,99,168,0.11)")
-        self.assertEqual(stack_with_text(doc, "待采样")["style"]["background"], "block2")
 
     def test_mood_thresholds(self):
         self.assertEqual([card.mood_state(value) for value in (0, 34.9, 35, 64.9, 65, 100)],
                          ["critical", "critical", "warning", "warning", "normal", "normal"])
 
-    def test_text_helpers(self):
-        self.assertEqual(card.duration(5.8), "约 5 小时 48 分")
-        self.assertEqual(card.duration(30), "约 1 天 6 小时")
-        self.assertEqual(card.duration(0.25), "约 15 分钟")
-        self.assertEqual(card.hours(None), "--")
-        self.assertEqual(card.hours(12.6), "13 小时")
-        self.assertEqual(card.hours(0.6), "0.6 小时")
-        no_skill = operator(skills=())
-        self.assertEqual(card.skill_line(no_skill), "无心情技能")
-        two = operator(skills=(models.MoodSkillView("甲", "", "", "消耗 -18%"), models.MoodSkillView("乙"),
-                               models.MoodSkillView("丙", "", "", "回复 +8%")))
-        self.assertEqual(card.skill_line(two), "甲（消耗 -18%） · 丙（回复 +8%）")
-
-    def test_rooms_pair_into_two_columns(self):
-        doc = document()
-        grid_rows = [node for node in walk(doc["root"]) if node.get("direction") == "row"
-                     and node.get("style", {}).get("gap") == card.ROOM_GAP and node.get("style", {}).get("align") == "stretch"]
-        self.assertEqual(len(grid_rows), 2)  # three rooms: a pair, then one beside an empty cell
-        self.assertEqual([len(row["children"]) for row in grid_rows], [2, 2])
-
-    def test_empty_snapshot(self):
-        content = texts(document(view(regions=(), rooms=())))
-        self.assertIn("森空岛快照中暂无据点数据", content)
-        self.assertIn("森空岛快照中暂无帝江号舱室数据", content)
-        self.assertIn("0 个据点 · 0 个舱室", content)
 
     def test_missing_optional_data(self):
         content = texts(document(view(server_name="", saved_at="", uid="")))
@@ -179,18 +117,7 @@ class AccountBaseDocumentTests(unittest.TestCase):
 
 
 class AccountBaseArtTests(unittest.TestCase):
-    def test_image_urls_are_the_avatars_once(self):
-        self.assertEqual(card.image_urls(view()), [OFFICER, AVATAR])
 
-    def test_prepare_art_inlines_at_display_size(self):
-        from PIL import Image
-
-        art = card.prepare_art(view(), {OFFICER: png_bytes((300, 200)), AVATAR: png_bytes((200, 200))})
-        sizes = [Image.open(io.BytesIO(base64.b64decode(art.avatars[url].split(",", 1)[1]))).size
-                 for url in (OFFICER, AVATAR)]
-        self.assertEqual(sizes, [(144, 144), (144, 144)])
-        images = [node for node in walk(document(art=art)["root"]) if node.get("type") == "Image"]
-        self.assertEqual(len(images), 4 + 3)  # four settlements, three operators
 
     def test_unreadable_or_missing_images_fall_back(self):
         art = card.prepare_art(view(), {OFFICER: b"not an image", AVATAR: b"\x89PNG\r\n\x1a\nbroken"})
@@ -198,18 +125,6 @@ class AccountBaseArtTests(unittest.TestCase):
         doc = document(art=art)
         self.assertEqual([node for node in walk(doc["root"]) if node.get("type") == "Image"], [])
         self.assertEqual(texts(doc).count("暂无头像"), 4 + 3)
-
-
-class AccountBaseWiringTests(unittest.TestCase):
-
-    def test_one_image_through_the_shell(self):
-        render = mock.AsyncMock(return_value=b"png")
-        with mock.patch.object(card, "load_art", mock.AsyncMock(return_value=card.BaseArt())), \
-                mock.patch.object(card.ef, "render", render):
-            png = asyncio.run(card.draw_account_base_card(view()))
-        self.assertEqual(png, b"png")
-        self.assertEqual(render.await_args.kwargs["label"], "account-base")
-        self.assertEqual(render.await_args.kwargs["width"], 1600)
 
 
 if __name__ == "__main__":

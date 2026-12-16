@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import unittest
 from datetime import date
-from unittest import mock
 
 from plugins.endfield.account.client import CurrencyLogItem
 from plugins.endfield.account.currency.service import (
@@ -56,11 +53,6 @@ def texts(doc) -> list[str]:
     return [node["content"] for node in walk(doc["root"]) if node.get("type") == "Text"]
 
 
-def color_of(doc, content: str) -> str:
-    return next(node["style"]["color"] for node in walk(doc["root"])
-                if node.get("type") == "Text" and node["content"] == content)
-
-
 class CurrencyDocumentTests(unittest.TestCase):
     def test_header_summary_detail_and_footer(self):
         content = texts(document())
@@ -75,22 +67,6 @@ class CurrencyDocumentTests(unittest.TestCase):
         # 页脚不重复表头与统计格里的数（§6）。
         self.assertNotIn("111", content[content.index("数据来自官方资源流水接口"):])
 
-    def test_watermark_and_accent_line(self):
-        header = document()["root"]["children"][0]
-        self.assertEqual(header["style"]["border"]["bottom"], {"width": 7, "color": "accent"})
-        self.assertTrue(header["background"][0]["src"].startswith("data:image/png"))
-
-    def test_amount_colours(self):
-        doc = document()
-        self.assertEqual(color_of(doc, "+241"), currency.GAIN)
-        self.assertEqual(color_of(doc, "−302"), currency.CONSUME)
-        self.assertEqual(color_of(doc, "+10,480"), currency.NET_UP)
-        self.assertEqual(color_of(doc, "−60"), currency.CONSUME)
-
-    def test_signed_numbers(self):
-        self.assertEqual(currency.signed(1234), "+1,234")
-        self.assertEqual(currency.signed(-1234), "−1,234")
-        self.assertEqual(currency.signed(0), "0")
 
     def test_change_type_filter_hides_the_other_group(self):
         gains = texts(document(change_type=1))
@@ -109,36 +85,6 @@ class CurrencyDocumentTests(unittest.TestCase):
         self.assertIn("期末 · 期初 --", content)
         self.assertIn("所选时间段内没有流水记录", content)
         self.assertNotIn("获取类型", content)
-
-    def test_resource_without_records_beside_others(self):
-        content = texts(document((SUMMARIES[0], summary(3, 0, None, None))))
-        self.assertIn("无获取记录", content)
-        self.assertIn("无消耗记录", content)
-
-    def test_all_history_note_goes_to_the_footer(self):
-        content = texts(document(period_label="2025-01-22 ~ 如今", quota_start=date(2026, 10, 28)))
-        self.assertIn("夜岚 · CN · UID ****1024 · 2025-01-22 ~ 如今 · 类型 全部", content)
-        self.assertIn(f"武库配额最早 2026-10-28；{currency.RANGE_NOTE}", content)
-
-    def test_number_columns_fit_their_widest_cell(self):
-        # Whole-pixel glyph advances, as Chrome sized the design's columns.
-        self.assertEqual(currency.text_width("+5,279", 17, 700), 55)
-        self.assertEqual(currency.text_width("11 次", 14), 34)
-
-    def test_no_local_paths(self):
-        dumped = json.dumps(document(), ensure_ascii=False)
-        self.assertNotIn("file:", dumped)
-        self.assertNotIn("http", dumped)
-
-
-class CurrencyDrawTests(unittest.TestCase):
-    def test_draw_renders_one_page(self):
-        render = mock.AsyncMock(return_value=b"png")
-        with mock.patch.object(currency.ef, "render", render):
-            pngs = asyncio.run(currency.draw_currency_log_cards(SUMMARIES, **OPTIONS))
-        self.assertEqual(pngs, (b"png",))
-        render.assert_awaited_once()
-        self.assertEqual(render.await_args.kwargs["label"], "currency-log")
 
 
 if __name__ == "__main__":

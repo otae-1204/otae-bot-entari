@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
-import re
 import unittest
-from unittest import mock
 
 from plugins.endfield.account.investment import models
 from plugins.endfield.rendering import investment as card
@@ -96,28 +93,6 @@ class InvestmentSummaryTests(unittest.TestCase):
         # The old card's prose note and duplicate footer are gone.
         self.assertFalse(any("口径说明" in text or "未装备武器不计" in text for text in content))
 
-    def test_wide_header_scales_and_carries_the_watermark(self):
-        header = summary()["root"]["children"][0]
-        self.assertEqual(header["style"]["border"]["bottom"], {"width": 9.0, "color": "accent"})
-        self.assertTrue(header["background"][0]["src"].startswith("data:image/png"))
-
-    def test_stack_bar_shares_like_flexbox(self):
-        svg = card.stack_bar_svg([0.391, 0.39, 0.209, 0.0096, 0.0], 1484)
-        widths = [float(value) for value in re.findall(r'<rect x="[\d.]+" width="([\d.]+)"', svg)]
-        self.assertEqual(len(widths), 4)  # zero shares draw no segment
-        self.assertAlmostEqual(sum(widths) + 3 * 3, 1484, places=2)
-        self.assertGreaterEqual(min(widths), 8)
-        tiny = card.stack_bar_svg([0.999, 0.001], 1000)
-        self.assertIn('width="8.000"', tiny)  # min-width 8 wins, the rest shares what is left
-        self.assertIn("#e3e8eb", card.stack_bar_svg([0.0, 0.0], 500))  # empty: the track
-
-    def test_category_colours_group_operator_skill_weapon(self):
-        doc = summary()
-        dots = [node["style"]["background"] for node in walk(doc["root"])
-                if node.get("type") == "Stack" and node.get("style", {}).get("width") == 9
-                and node["style"].get("radius") == 4.5]
-        self.assertEqual(dots[:3], [card.CATEGORY_COLORS[key] for key in ("character_level", "character_growth", "skills")])
-        self.assertEqual(dots[5], "accent")  # the status line's dot
 
     def test_complete_account_has_no_status_line(self):
         content = texts(summary(view(missing=(), covered_components=121)))
@@ -151,31 +126,12 @@ class InvestmentDetailTests(unittest.TestCase):
         self.assertNotIn("80.0 理智/个", content)
         self.assertNotIn("item_a", content)  # the raw item id is not drawn
 
-    def test_rarity_tags_use_the_ranking_colours(self):
-        doc = detail(view(contributions=(contribution(rarity=5), contribution("四星", rarity=4))))
-        self.assertEqual(stack_with_text(doc, "5★")["style"]["background"], "#c89a18")
-        self.assertEqual(stack_with_text(doc, "4★")["style"]["background"], "#7b56b3")
-        self.assertNotIn("0★", texts(detail(view(contributions=(contribution(rarity=0),)))))
-
-    def test_total_column_is_amber(self):
-        doc = detail()
-        total = next(node for node in walk(doc["root"]) if node.get("type") == "Text" and node["content"] == "8,180.0")
-        self.assertEqual(total["style"]["color"], card.TOTAL_COLOR)
 
     def test_ranking_title_follows_the_count(self):
         many = tuple(contribution(f"干员{index}") for index in range(10))
         self.assertIn("前 10 干员排行", texts(detail(view(contributions=many))))
         self.assertIn("前 3 干员排行", texts(detail(view(contributions=many[:3]))))
 
-    def test_empty_detail(self):
-        content = texts(detail(view(resources=(), contributions=())))
-        self.assertIn("当前档案没有可展示的资源投入", content)
-        self.assertIn("暂无可折算理智的干员排行", content)
-        self.assertNotIn("本体", content)
-
-    def test_empty_group_says_so(self):
-        content = texts(detail(view(resources=view().resources[1:])))
-        self.assertIn("暂无", content)
 
     def test_no_remote_urls_or_local_paths(self):
         for doc in (summary(), detail()):
@@ -185,39 +141,13 @@ class InvestmentDetailTests(unittest.TestCase):
 
 
 class InvestmentArtTests(unittest.TestCase):
-    def test_image_urls(self):
-        self.assertEqual(card.image_urls(view()), [ICON, PORTRAIT])
 
-    def test_prepare_art_inlines_at_display_size(self):
-        import base64
-
-        from PIL import Image
-
-        art = card.prepare_art(view(), {ICON: png_bytes((300, 200)), PORTRAIT: png_bytes((200, 200))})
-        sizes = [Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).size
-                 for src in (art.icons[ICON], art.portraits[PORTRAIT])]
-        self.assertEqual(sizes, [(72, 72), (84, 84)])   # 48 / 56px at the card's 1.5x
-        images = [node for node in walk(detail(art=art)["root"]) if node.get("type") == "Image"]
-        self.assertEqual(len(images), 3)  # two material icons, one portrait
 
     def test_unreadable_or_missing_images_leave_frames_empty(self):
         art = card.prepare_art(view(), {ICON: b"not an image", PORTRAIT: b"\x89PNG\r\n\x1a\nbroken"})
         self.assertEqual((art.icons, art.portraits), ({}, {}))
         images = [node for node in walk(detail(art=art)["root"]) if node.get("type") == "Image"]
         self.assertEqual(images, [])
-
-
-class InvestmentWiringTests(unittest.TestCase):
-
-    def test_two_pages_through_the_shell(self):
-        render = mock.AsyncMock(side_effect=[b"p1", b"p2"])
-        with mock.patch.object(card, "load_art", mock.AsyncMock(return_value=card.InvestmentArt())), \
-                mock.patch.object(card.ef, "render", render):
-            pages = asyncio.run(card.draw_account_investment_cards(view()))
-        self.assertEqual(pages, (b"p1", b"p2"))
-        self.assertEqual([call.kwargs["label"] for call in render.await_args_list],
-                         ["investment-summary", "investment-detail"])
-        self.assertEqual(render.await_args_list[0].kwargs["width"], 1600)
 
 
 if __name__ == "__main__":

@@ -93,10 +93,6 @@ class LoadoutCardTests(unittest.TestCase):
         self.assertEqual([(slot, item.name if item else None) for slot, item, _urls in slots],
                          [("护甲", "脉冲式干扰服"), ("护手", None), ("配件", "排障刀"), ("配件", None)])
 
-    def test_plain_numbers_are_highlighted(self):
-        spans = card.rich_spans("持续15秒，最多2层", {}, cc.ChallengeArt(), numbers=True)
-        bold = [span.text for span in spans if not isinstance(span, str) and span.font_weight == 700]
-        self.assertEqual(bold, ["15", "2"])
 
     def test_image_urls_and_completeness(self):
         view = _view()

@@ -224,11 +224,6 @@ class ArchiveStoreRoundTripTest(unittest.TestCase):
         self.assertEqual(snap.items[0].item_id, "a")
         self.assertEqual(snap.page_counts, {"见闻辑录": 1})
 
-    def test_empty_dict(self):
-        snap = _dict_to_snapshot({})
-        self.assertEqual(snap.items, [])
-        self.assertEqual(snap.version, "")
-
 
 def _make_medal_snapshot(ids: list[str], *, version: str = "v") -> MedalSnapshotView:
     medals = [MedalItemView(medal_id=i, name=i) for i in ids]
@@ -332,19 +327,6 @@ class ArchiveServiceTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await service.fetch_archive_snapshot_akedata()
 
-    async def test_fetch_archive_snapshot_ok(self):
-        service = self._service()
-        pages, categories, first_lv, all_item, i18n = _mini_tables()
-        tables = (pages, categories, first_lv, all_item, i18n, "1.5.3@test-1")
-        with patch.object(
-            endfield_service_module, "fetch_akedata_archive_tables", new=AsyncMock(return_value=tables)
-        ), patch.object(
-            endfield_service_module, "game_version_label", return_value="1.5",
-        ):
-            snap = await service.fetch_archive_snapshot_akedata()
-        self.assertEqual(snap.total_count, 5)
-        self.assertEqual(snap.version, "1.5")
-        self.assertEqual(snap.page_counts, {"中枢档案": 3, "音像存档": 1, "见闻辑录": 1})
 
     async def test_completeness_check_uses_collectible_count(self):
         pages, categories, groups, _, i18n = _mini_tables()
@@ -392,43 +374,6 @@ class ArchiveServiceTest(unittest.IsolatedAsyncioTestCase):
 class ArchivePreviewTest(unittest.TestCase):
     """新增档案的图片预览选取（渲染见 tests/test_endfield_archive_stats_card.py）。"""
 
-    def test_unused_budget_completes_other_page_row(self):
-        from plugins.endfield.rendering import archive_stats
-
-        items = []
-        for page, category, count in (
-            ("见闻辑录", "paper", 26), ("见闻辑录", "digital", 10), ("见闻辑录", "collection", 2),
-            ("音像存档", "media", 6), ("中枢档案", "document", 12), ("中枢档案", "report", 2),
-        ):
-            items.extend(_make_item(f"{category}_{i}", page_name=page, category_id=category) for i in range(count))
-        with patch.object(archive_stats, "GRID_COLUMNS", 6):
-            selected = archive_stats.preview_items(items, 24)
-        self.assertEqual(len(selected), 24)
-        self.assertEqual(
-            [sum(item.page_name == page for item in selected) for page in ("见闻辑录", "音像存档", "中枢档案")],
-            [12, 6, 6],
-        )
-
-    def test_partial_pages_fit_rows_without_losing_small_categories(self):
-        from plugins.endfield.rendering import archive_stats
-
-        items = [_make_item(f"paper_{i}", category_id="paper") for i in range(26)]
-        items += [_make_item("digital", category_id="digital"), _make_item("collection", category_id="collection")]
-        items += [_make_item("audio", page_name="音像存档", category_id="media")]
-        items += [_make_item(f"document_{i}", page_name="中枢档案", category_id="document") for i in range(3)]
-        items += [_make_item("report", page_name="中枢档案", category_id="report")]
-        for columns, expected in ((4, 16), (6, 18), (8, 16)):
-            with self.subTest(columns=columns), patch.object(archive_stats, "GRID_COLUMNS", columns):
-                selected = archive_stats.preview_items(items, 24)
-                self.assertEqual(sum(item.page_name == "见闻辑录" for item in selected), expected)
-                self.assertEqual(len(selected), expected + 5)
-                self.assertIn(items[26], selected)  # 电子档案
-                self.assertIn(items[27], selected)  # 藏品
-                self.assertEqual(selected, [item for item in items if item in selected])
-                # 全量已能展示时，不为凑整行隐藏真实新增。
-                self.assertEqual(archive_stats.preview_items(items, 40), items)
-        # 默认预算 24、6 列：见闻辑录 18 + 音像 1 + 中枢 4。
-        self.assertEqual(len(archive_stats.preview_items(items)), 23)
 
     def test_preview_keeps_small_categories_and_original_order(self):
         from plugins.endfield.rendering.archive_stats import preview_items

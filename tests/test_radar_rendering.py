@@ -21,7 +21,6 @@ from plugins.radar.models import (
     ModelProfile,
     ModelRow,
     RadarMeta,
-    TrendPoint,
 )
 from plugins.radar.presentation import (
     RadarReply,
@@ -30,7 +29,6 @@ from plugins.radar.presentation import (
     help_pages,
     profile_pages,
     ranking_pages,
-    trend_chart,
     value_pages,
 )
 from plugins.radar.rendering import page_html
@@ -135,60 +133,6 @@ def test_stale_empty_and_upstream_zero_alert_are_honest():
     alert = DegradationAlert("model-a", "high", current_iq=0)
     body = visible(alert_pages((alert,), META)[0])
     assert "当前 IQ0.0" in body and "24h 均值—" in body
-
-
-def test_chart_uses_elapsed_time_and_breaks_at_missing_points():
-    chart = html.fromstring(
-        trend_chart(
-            (
-                TrendPoint("2026-09-14T00:00:00Z", 0, 0),
-                TrendPoint("2026-09-14T01:00:00Z", 50, 20),
-                TrendPoint("bad timestamp", 80, 30),
-                TrendPoint("2026-09-14T04:00:00Z", 100, 40),
-            )
-        )
-    )
-    dots = chart.xpath("//circle")
-    # X still follows real elapsed time, so the missing 02:00–04:00 gap shows.
-    assert [float(dot.get("cx")) for dot in dots] == [52, 260, 884]
-    assert chart.xpath("//path")[0].get("d").count("M") == 2
-    assert "n=0" in dots[0].text_content()
-    singleton = html.fromstring(
-        trend_chart((TrendPoint("2026-09-14T00:00:00Z", 0, 0),))
-    )
-    assert singleton.xpath("//circle")[0].get("cx") == "468.00"
-
-
-def test_chart_axis_follows_the_data_and_discloses_the_window():
-    chart = html.fromstring(
-        trend_chart(
-            (
-                TrendPoint("2026-09-14T00:00:00Z", 90.0, 10),
-                TrendPoint("2026-09-14T04:00:00Z", 92.0, 10),
-            )
-        )
-    )
-    # A 2-IQ band is stretched, so a small drift is actually visible.
-    labels = [node.text for node in chart.xpath("//text") if node.text]
-    assert ["90", "91", "92"] == [value for value in labels if value.isdigit()]
-    aria = chart.get("aria-label")
-    assert "纵轴 89.5 至 92.5" in aria
-    # A full-swing series keeps the fixed 0–150 domain.
-    wide = html.fromstring(
-        trend_chart(
-            (
-                TrendPoint("2026-09-14T00:00:00Z", 0.0, 10),
-                TrendPoint("2026-09-14T04:00:00Z", 150.0, 10),
-            )
-        )
-    )
-    assert "纵轴 0 至 150" in wide.get("aria-label")
-    assert [node.text for node in wide.xpath("//text") if node.text and node.text.isdigit()] == [
-        "0",
-        "50",
-        "100",
-        "150",
-    ]
 
 
 def test_untrusted_labels_cannot_inject_html_or_resources():

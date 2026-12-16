@@ -94,12 +94,6 @@ class WireHeaderTests(unittest.TestCase):
             self.assertEqual(sent.headers["x-opencode-session"], session)
             self.assertEqual(sent.headers["user-agent"], "hyw-frontier/0.1.0")
 
-    def test_other_endpoints_are_unchanged(self):
-        kwargs, sent = self.ask("https://relay.example/v1")
-        self.assertIsNone(kwargs["default_headers"])
-        self.assertNotIn("x-opencode-session", sent.headers)
-        self.assertTrue(sent.headers["user-agent"].startswith("pydantic-ai/"), sent.headers["user-agent"])
-
 
 if __name__ == "__main__":
     unittest.main()

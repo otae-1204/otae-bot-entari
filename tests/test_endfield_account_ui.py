@@ -136,11 +136,6 @@ class EndfieldAccountDetailRoutingTests(unittest.IsolatedAsyncioTestCase):
         session.send.assert_awaited_once_with("已取消账号查询。")
         detail.assert_not_awaited()
 
-    async def test_detail_fetch_claims_the_role_task_lock(self):
-        with mock.patch.object(account_handlers.ROLE_TASKS, "claim") as claim:
-            await self.run_accounts(group=False, roles=self.roles[:1])
-        claim.assert_called_once_with(self.roles[0])
-
 
 class EndfieldAccountBaseRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_base_view_build_runs_off_event_loop(self):

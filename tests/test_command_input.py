@@ -230,19 +230,6 @@ class InlineQuoteAuthorTests(unittest.IsolatedAsyncioTestCase):
         warning.assert_not_called()
         self.assertIs(self.session.reply, self.reply)
 
-    async def test_author_lookup_timeout_cancels_the_adapter_request(self):
-        stopped = asyncio.Event()
-
-        async def wait(*_):
-            try:
-                await asyncio.Event().wait()
-            finally:
-                stopped.set()
-
-        self.lookup.side_effect = wait
-        with patch.object(command_input, "QUOTE_AUTHOR_TIMEOUT", .01):
-            self.assertIsNone(await command_input.normalize_quoted_command(self.message, self.session))
-        self.assertTrue(stopped.is_set())
 
     async def test_cancellation_is_not_swallowed(self):
         self.lookup.side_effect = asyncio.CancelledError

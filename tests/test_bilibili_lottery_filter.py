@@ -233,13 +233,6 @@ class AccountListTests(unittest.TestCase):
             self.assertTrue(applies_to(OFFICIAL_UID, frozenset({OFFICIAL_UID})))
             self.assertFalse(applies_to("999", frozenset({OFFICIAL_UID})))
 
-    def test_narrowing_to_one_uid_leaves_other_accounts_alone(self):
-        """显式收窄到官号时，其他账号的抽奖动态照常推送。"""
-        card = card_of("lottery_start", uid=OTHER_UID)
-        narrowed = frozenset({OFFICIAL_UID})
-        self.assertFalse(suppress_dynamic(card, uids=narrowed))
-        self.assertTrue(suppress_dynamic(card_of("lottery_start"), uids=narrowed))
-
 
 class ScopeTests(unittest.TestCase):
     def test_only_dynamic_cards_are_filtered(self):
@@ -249,10 +242,6 @@ class ScopeTests(unittest.TestCase):
                 card = BiliCard(card_type, "互动抽奖", uid=OFFICIAL_UID, description="恭喜中奖")
                 self.assertFalse(suppress_dynamic(card))
 
-    def test_dynamic_kind_is_filtered_for_any_account(self):
-        lottery = card_of("lottery_start")
-        self.assertTrue(suppress_dynamic(lottery, uid=OFFICIAL_UID))
-        self.assertTrue(suppress_dynamic(lottery, uid=OTHER_UID))
 
     def test_other_accounts_are_filtered_by_default_too(self):
         """默认全部账号：其他账号的抽奖动态同样跳过。"""

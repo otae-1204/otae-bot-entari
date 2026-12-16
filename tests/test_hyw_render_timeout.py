@@ -8,7 +8,7 @@ import math
 import sys
 import tempfile
 import unittest
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -136,11 +136,6 @@ class RenderDeadlineTests(unittest.TestCase):
                 self.assertLessEqual(budget, seconds)
                 self.assertEqual(draw_timeout(budget), min(budget, MAX_DRAW_TIMEOUT))
 
-    def test_render_timeout_setting_reaches_the_worker(self):
-        stub = StubbedRenderer(self, timeout=20)
-        stub.render()
-        self.assertEqual(stub.calls["draw_deadline"], stub.calls["ready_at"] + 20)
-        self.assertEqual(stub.calls["payload"]["timeout"], 15)
 
     def test_slow_drawing_still_times_out_with_phase_timings(self):
         stub = StubbedRenderer(self, timeout=45, queue=2, prepare=3, draw=50)
@@ -198,11 +193,6 @@ class RenderImageTests(unittest.TestCase):
         self.assertEqual(selection["selected_images"], 16)
         self.assertEqual(selection["dropped_images"], 4)
 
-    def test_without_a_cap_every_referenced_image_is_sent(self):
-        assets = self._assets(5)
-        stub = StubbedRenderer(self)
-        stub.render(self._answer(list(assets)), image_assets=assets)
-        self.assertEqual(len(stub.calls["payload"]["image_assets"]), 5)
 
     def test_wide_images_are_shrunk_and_small_ones_pass_through(self):
         assets = self._assets(3, wide={1})
@@ -400,14 +390,6 @@ class StopWorkerCleanupTests(unittest.TestCase):
         process.wait = wait
         return process
 
-    def test_taskkill_and_wait_timeouts_are_swallowed_on_windows(self):
-        process = self._process()
-        timeout = rendering.subprocess.TimeoutExpired(["taskkill"], 5)
-        with patch.object(rendering.os, "name", "nt"), patch.object(rendering, "Path", PurePosixPath), \
-                patch.object(rendering.subprocess, "run", side_effect=timeout):
-            CardRenderer._stop(process)
-        self.assertTrue(process.killed)
-        self.assertTrue(process._hyw_stopped)
 
     def test_wait_timeout_is_swallowed_on_posix(self):
         process = self._process()

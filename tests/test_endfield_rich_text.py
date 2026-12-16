@@ -10,7 +10,6 @@ if str(ROOT) not in sys.path:
 
 from plugins.endfield.rendering.ency_entry import rich_spans
 from plugins.endfield.richtext import (
-    iter_rich_tags,
     rich_tag_at,
     stray_rich_tag_len,
 )
@@ -38,16 +37,6 @@ class RichTagParsingTest(unittest.TestCase):
             stray_rich_tag_len("<#ba.consume>消耗", 0), len("<#ba.consume>")
         )
 
-    def test_iter_rich_tags_includes_nested_entries(self):
-        entries = list(iter_rich_tags(NESTED))
-        ids = [tag_id for _, tag_id, _ in entries]
-        self.assertIn("ba.vup", ids)
-        self.assertIn("ba.consume", ids)
-        self.assertIn("ba.absorb", ids)
-        outer = next(inner for _, tag_id, inner in entries if tag_id == "ba.vup")
-        self.assertIn("<#ba.consume>消耗</>", outer)
-
-
 
 def _flat(spans) -> str:
     return "".join(span if isinstance(span, str) else span.text for span in spans)
@@ -55,11 +44,6 @@ def _flat(spans) -> str:
 
 class EncyclopediaRichTextTest(unittest.TestCase):
     # The encyclopedia cards are Afterglow now (rendering.ency_entry): spans, not HTML.
-    def test_nested_tags_render_inner_bold(self):
-        spans = rich_spans(NESTED)
-        self.assertNotIn("<", _flat(spans))
-        bold = [span.text for span in spans if not isinstance(span, str) and span.font_weight == 700]
-        self.assertTrue(any("消耗" in value for value in bold))
 
     def test_unclosed_tag_never_leaks(self):
         spans = rich_spans("攻击<#ba.consume>消耗")

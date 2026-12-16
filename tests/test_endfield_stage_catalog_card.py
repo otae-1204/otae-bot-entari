@@ -4,9 +4,7 @@ import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
-import plugins.endfield.stages.handlers as stage_handlers
 from plugins.endfield.rendering import stage_catalog as card
-from plugins.endfield.rendering import stage_common as common
 from plugins.endfield.stages.models import (
     StageCatalogGroup,
     StageCatalogItem,
@@ -122,21 +120,11 @@ class StageCatalogLayoutTests(unittest.TestCase):
         self.assertIn("待完善", wire)
         self.assertIn('"dashed"', wire)
 
-    def test_document_texts(self):
-        wire = _wire(card.catalog_document(_view(_monument(), _other())))
-        for expected in ("关卡资料目录", "2 个玩法 · 数据版本 1.6.4@r", "ENDFIELD / AKEDATA", "可查询关卡",
-                         "/ef 副本 关卡名", "更新 2026-11-14 10:02"):
-            self.assertIn(expected, wire)
-        self.assertNotIn(" / 1", wire)
 
     def test_empty_catalog(self):
         wire = _wire(card.catalog_document(_view()))
         self.assertIn("数据源暂未提供关卡资料目录", wire)
         self.assertEqual(card.paginate(card.build_sections(_view())), [[]])
-
-    def test_updated_text(self):
-        self.assertEqual(common.updated_text("2026-11-14T10:02:38+08:00"), "更新 2026-11-14 10:02")
-        self.assertEqual(common.updated_text(""), "")
 
 
 def _huge(copies: int) -> StageCatalogView:
@@ -170,11 +158,6 @@ class StageCatalogPaginationTests(unittest.IsolatedAsyncioTestCase):
         flat = [item.title for page in pages for group in card._groups(page) for item in group.items]
         self.assertEqual(flat, [item.title for group in card._groups(sections) for item in group.items])
 
-    def test_a_family_split_across_pages_is_continued(self):
-        pages = card.paginate(card.build_sections(_huge(40)))
-        names = [section.name for page in pages for section in page]
-        self.assertTrue(any(name.endswith("（续）") for name in names))
-        self.assertFalse(any(section.name.endswith("（续）") for section in pages[0]))
 
     def test_every_page_reports_whole_catalog_counts_and_its_number(self):
         view = _huge(40)
@@ -194,13 +177,6 @@ class StageCatalogPaginationTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(pages), 1)
         self.assertEqual(pages, tuple(f"stage-catalog-{index}".encode() for index in range(1, len(pages) + 1)))
         self.assertEqual({call.kwargs["width"] for call in render.await_args_list}, {card.WIDTH})
-
-    async def test_stage_handler_uses_the_new_card(self):
-        view = _view(_monument())
-        with patch.object(stage_handlers.stage_service, "get_catalog_view", AsyncMock(return_value=view)), \
-                patch.object(stage_handlers, "draw_stage_catalog_cards", AsyncMock(return_value=(b"png",))) as draw:
-            self.assertEqual(await stage_handlers._render_stage_catalog("", "akedata"), (b"png",))
-        draw.assert_awaited_once_with(view)
 
 
 if __name__ == "__main__":

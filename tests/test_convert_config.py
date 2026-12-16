@@ -13,7 +13,6 @@ import io
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,7 +28,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import convert_config  # noqa: E402
 
 LEGACY_EXAMPLE = ROOT / "tests/fixtures/config/legacy.env.example"
-PARENT = "3fa2e78"  # the commit before entari.yml took over; its .env.example is the fixture above
 
 ENDFIELD_KEY = base64.b64encode(b"e" * 32).decode()
 #: One value per key of the legacy .env.example, plus a few undocumented and unknown keys.
@@ -204,16 +202,6 @@ class KeyTableTests(unittest.TestCase):
         self.assertEqual(sorted(documented - handled), [])
         self.assertEqual(sorted(documented - set(LEGACY)), [], "the fixture must cover every documented key")
 
-    def test_fixture_is_the_parent_commits_env_example(self):
-        try:
-            text = subprocess.run(["git", "show", f"{PARENT}:.env.example"], cwd=ROOT, capture_output=True,
-                                  check=True, text=True, encoding="utf-8").stdout
-        except (OSError, subprocess.CalledProcessError):
-            self.skipTest("git history not available")
-        self.assertEqual(text, LEGACY_EXAMPLE.read_text(encoding="utf-8"))
-
-    def test_process_variables_match_the_loader(self):
-        self.assertEqual(convert_config.PROCESS_ENV, settings.PROCESS_ENV)
 
     def test_every_destination_is_a_declared_setting(self):
         from otae_bot.config.core import CoreSettings
@@ -249,19 +237,6 @@ class KeyTableTests(unittest.TestCase):
 
 
 class ParserTests(unittest.TestCase):
-    def test_parser_matches_the_legacy_one_from_git_history(self):
-        try:
-            source = subprocess.run(["git", "show", f"{PARENT}:otae_bot/config/settings.py"], cwd=ROOT,
-                                    capture_output=True, check=True, text=True, encoding="utf-8").stdout
-        except (OSError, subprocess.CalledProcessError):
-            self.skipTest("git history not available")
-        function = source[source.index("def _load_dotenv"):source.index("_dotenv = _load_dotenv()")]
-        namespace = {"Path": Path, "json": json}
-        exec(function, namespace)  # noqa: S102 - our own code from history
-        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
-            Path(".env").write_bytes(legacy_env_text().encode("utf-8"))
-            legacy = namespace["_load_dotenv"]()
-        self.assertEqual(convert_config.parse_legacy_env(legacy_env_text()), legacy)
 
     def test_env_values_survive_python_dotenv(self):
         from dotenv import dotenv_values

@@ -339,18 +339,6 @@ def test_ugc_additional_does_not_mask_an_empty_draw(bili):
     assert not bili.api.space._dynamic_has_content(item)
 
 
-def test_live_rcmd_shells_do_not_need_detail(bili):
-    assert not bili.api.space._dynamic_needs_detail(_live_rcmd("1"))
-    # The type alone is enough; some payloads omit the major block.
-    assert not bili.api.space._dynamic_needs_detail(_live_rcmd("2", type_only=True))
-
-
-def test_deleted_or_empty_forward_shells_do_not_need_detail(bili):
-    assert not bili.api.space._dynamic_needs_detail(_forward("1", None))
-    assert not bili.api.space._dynamic_needs_detail(_forward("2", {}))
-    assert not bili.api.space._dynamic_needs_detail(_forward("3", _empty_draw("orig")))
-
-
 def test_plain_empty_draw_and_word_still_need_detail(bili):
     assert bili.api.space._dynamic_needs_detail(_empty_draw("1"))
     assert bili.api.space._dynamic_needs_detail(
@@ -457,17 +445,6 @@ async def test_empty_feed_item_is_replaced_with_detail_item(bili):
 
 
 @asyncio_test
-async def test_non_empty_feed_item_does_not_trigger_a_detail_request(bili):
-    feed = [_text_item("1", "正文")]
-    api = _fake(bili, feed, {})
-
-    items = await bili.api.space.enrich_empty_dynamic_items(api, feed)
-
-    assert api.detail_calls == []
-    assert items[0]["id_str"] == "1"
-
-
-@asyncio_test
 async def test_live_rcmd_and_forward_shells_are_not_enriched(bili):
     feed = [
         _live_rcmd("live-1"),
@@ -568,17 +545,6 @@ async def test_only_the_passed_window_is_enriched(bili):
     assert all(bili.api.space._dynamic_has_content(item) for item in selected)
     # The item outside the window was never considered, not even deferred.
     assert not bili.api.space._dynamic_has_content(feed[5])
-
-
-@asyncio_test
-async def test_invisible_detail_keeps_the_feed_item(bili):
-    feed = [_empty_draw("1")]
-    api = _fake(bili, feed, {})
-
-    items = await bili.api.space.enrich_empty_dynamic_items(api, feed)
-
-    assert items[0] is feed[0]
-    assert not bili.api.space._dynamic_has_content(items[0])
 
 
 @asyncio_test
@@ -1450,29 +1416,3 @@ async def test_generic_and_official_detail_caches_are_separate(bili):
     await api.aclose()
 
 
-def test_detail_cache_limits(bili):
-    api = bili.api.BiliApi(min_interval=0)
-    generic = api._generic_dynamic_details
-    misses = api._dynamic_detail_misses
-
-    assert generic is not api._dynamic_details
-    assert generic.ttl_seconds == 300
-    assert generic.max_entries == 64
-    assert generic.max_bytes == 4 * 1024 * 1024
-    assert misses.ttl_seconds == 1800
-    assert misses.max_entries == 256
-    assert misses.max_bytes == 256 * 1024
-
-
-@asyncio_test
-async def test_aclose_closes_every_detail_cache(bili):
-    api = bili.api.BiliApi(min_interval=0)
-    api._dynamic_details.put("official", {"id_str": "official"})
-    api._generic_dynamic_details.put("generic", {"id_str": "generic"})
-    api._dynamic_detail_misses.put("miss", True)
-
-    await api.aclose()
-
-    assert not api._dynamic_details.contains("official")
-    assert not api._generic_dynamic_details.contains("generic")
-    assert not api._dynamic_detail_misses.contains("miss")

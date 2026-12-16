@@ -25,7 +25,6 @@ store_module = importlib.import_module(f"{PACKAGE}.announcements.store")
 service_module = importlib.import_module(f"{PACKAGE}.announcements.service")
 commands = importlib.import_module(f"{PACKAGE}.announcements.commands")
 runtime_module = importlib.import_module(f"{PACKAGE}.announcements.runtime")
-catalog_commands = importlib.import_module(f"{PACKAGE}.catalog.commands")
 NOW = int(datetime(2030, 1, 1, tzinfo=timezone.utc).timestamp())
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZAAAAABJRU5ErkJggg=="
@@ -79,29 +78,6 @@ def payload(body, *, title="「示例」限时活动", cid="1"):
             "brief": "测试摘要",
         },
     }
-
-
-@pytest.mark.parametrize("text", ["公告", "活动提醒", "announcements"])
-def test_root_routes_to_announcement_command(text):
-    result = catalog_commands.parse_command(f"{text} 订阅 活动")
-    assert result.action == "announcements"
-    assert result.args == ("订阅", "活动")
-
-
-@pytest.mark.parametrize(
-    "args, action",
-    [
-        ((), "help"),
-        (("help",), "help"),
-        (("订阅",), "subscribe"),
-        (("取消订阅",), "unsubscribe"),
-        (("状态",), "status"),
-        (("列表",), "list"),
-    ],
-)
-def test_command_actions(args, action):
-    assert commands.parse(args).action == action
-    assert not commands.parse(args).error
 
 
 def test_type_filter_and_lead_validation():

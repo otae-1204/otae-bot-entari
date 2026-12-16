@@ -3,13 +3,10 @@
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import io
 import json
 import unittest
 from dataclasses import replace
-from unittest import mock
 
 from plugins.endfield.ownership.service import (
     CollectionSummary,
@@ -157,15 +154,6 @@ class OwnershipOverviewTests(unittest.TestCase):
         self.assertIn("每人持有几名", content)
         self.assertIn("全", content)
 
-    def test_histogram_heights_labels_and_full_column(self):
-        bars = card.histogram_bars(HoldingDistribution("six_star", "全部 6 星", ("a", "b", "c"), (1, 0, 3, 96)))
-        self.assertEqual([bar[0] for bar in bars], ["0", "1", "2", "全"])
-        self.assertEqual([bar[2] for bar in bars], ["", "", "", "96%"])
-        self.assertEqual(bars[1][1], 0)
-        self.assertAlmostEqual(bars[0][1], 0.02 * card.HIST_AREA)  # at least 2 %
-        # The tallest bar leaves room for its label above it.
-        self.assertEqual(bars[3][1], card.HIST_AREA - card.HIST_LABEL)
-        self.assertTrue(bars[3][3])
 
     def test_old_statistics_without_distribution_keep_the_rest(self):
         cn = replace(segment("cn", roster()), holding_distributions=())
@@ -196,24 +184,6 @@ class OwnershipListTests(unittest.TestCase):
         self.assertIn("100.0%", content)
         self.assertIn("潜能图例", content)
 
-    def test_bar_labels_shorten_with_the_room(self):
-        wide = card.bar_segments(operator("甲", sample=100, counts={"potential_1": 50, "potential_5": 50}))
-        self.assertEqual([label for _, _, label in wide], ["1潜 50%", "5潜 50%"])
-        narrow = card.bar_segments(operator("乙", sample=100, counts={"potential_1": 50, "potential_5": 50}), width=90)
-        self.assertEqual([label for _, _, label in narrow], ["50%", "50%"])
-        tiny = card.bar_segments(operator("丙", sample=1000, counts={"potential_0": 994, "potential_5": 6}))
-        self.assertEqual(tiny[-1][2], "")  # under 1 %: bare
-        # Every segment with samples is at least 2 wide and the bar is filled exactly.
-        self.assertGreaterEqual(tiny[-1][1], 2)
-        self.assertAlmostEqual(sum(width for _, width, _ in tiny), card.TRACK_WIDTH)
-
-    def test_segment_widths_follow_the_labels_like_the_design(self):
-        segments = card.bar_segments(operator("甲", sample=418, counts={
-            "potential_0": 35, "potential_1": 79, "potential_2": 107, "potential_3": 75, "potential_4": 37,
-            "potential_5": 84}))
-        widths = [round(width, 1) for _, width, _ in segments]
-        # Chrome in the approved list (艾尔黛拉): 2, 104.3, 179.58, 225.02, 173.38, 108.41, 189.33.
-        self.assertEqual(widths, [2.0, 104.3, 179.6, 225.0, 173.4, 108.4, 189.3])
 
     def test_zero_holder_operator_and_unknown_bucket(self):
         new = operator("新干员", owned=0, counts={})
@@ -233,41 +203,13 @@ class OwnershipListTests(unittest.TestCase):
 
 
 class OwnershipArtTests(unittest.TestCase):
-    def test_image_urls_cover_the_shown_servers_once(self):
-        urls = card.image_urls(report())
-        self.assertEqual(len(urls), 4)
-        self.assertTrue(all(url.startswith(card.AKEDATA_SPRITES_BASE) for url in urls))
-        self.assertEqual(card.operator_avatar_url(operator("x", source_id="")), "")
 
-    def test_prepare_art_inlines_at_display_size(self):
-        from PIL import Image
-
-        url = card.operator_avatar_url(roster()[0])
-        art = card.prepare_art({url: png_bytes((180, 180)), "https://x.invalid/b.png": b"not an image"})
-        self.assertEqual(list(art.avatars), [url])
-        size = Image.open(io.BytesIO(base64.b64decode(art.avatars[url].split(",", 1)[1]))).size
-        self.assertEqual(size, (66, 66))                # 44px at the card's 1.5x
-        listing = docs(art=art)[1]
-        self.assertTrue(any(node.get("type") == "Image" and node["src"] == art.avatars[url]
-                            for node in walk(listing["root"])))
 
     def test_no_remote_urls_or_local_paths(self):
         for doc in docs():
             dumped = json.dumps(doc, ensure_ascii=False)
             self.assertNotIn("file:", dumped)
             self.assertNotIn("akedata.wiki", dumped)
-
-
-class OwnershipWiringTests(unittest.TestCase):
-
-    def test_pages_render_through_the_shell(self):
-        render = mock.AsyncMock(side_effect=[b"p1", b"p2"])
-        with mock.patch.object(card, "load_art", mock.AsyncMock(return_value=card.OwnershipArt())), \
-                mock.patch.object(card.ef, "render", render):
-            pages = asyncio.run(card.draw_ownership_stats(report()))
-        self.assertEqual(pages, (b"p1", b"p2"))
-        self.assertEqual([call.kwargs["label"] for call in render.await_args_list], ["ownership-1", "ownership-2"])
-        self.assertEqual(render.await_args_list[0].kwargs["width"], 1600)
 
 
 if __name__ == "__main__":

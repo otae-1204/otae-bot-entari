@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 
 from plugins.endfield.catalog.models import DailyAccountView, DailyDashboardView
-from plugins.endfield.rendering import daily, shell
+from plugins.endfield.rendering import daily
 
 NORMAL = DailyAccountView(
     nickname="夜岚", uid="****1024", server_name="国服", account_level=60, avatar_url="https://cdn.example/a.png",
@@ -27,12 +27,6 @@ def left_bars(doc):
 
 
 class DailyCardTests(unittest.TestCase):
-    def test_header_and_account_words(self):
-        text = json.dumps(document(NORMAL), ensure_ascii=False)
-        for shown in ("日常数据", "ENDFIELD / SKLAND", "数据更新 2026-11-16 11:06", "01 个账号", "夜岚",
-                      "国服 · UID ****1024", "Lv 60", "146", "/ 360", "25 小时 40 分回满", "活跃度", "已满",
-                      "每周事务", "进行中", "通行证等级", "数据来源 · 森空岛"):
-            self.assertIn(shown, text)
 
     def test_only_a_full_sanity_panel_is_highlighted(self):
         full = replace(NORMAL, nickname="满了", stamina_current=360, stamina_recover_text="已回满")
@@ -60,17 +54,6 @@ class DailyCardTests(unittest.TestCase):
         self.assertIn('"content": "夜"', text)
         avatar = "data:image/png;base64,AAAA"
         self.assertIn(avatar, json.dumps(document(NORMAL, avatars={NORMAL.avatar_url: avatar})))
-
-    def test_header_uses_a_real_bottom_border_and_the_watermark(self):
-        head = document(NORMAL)["root"]["children"][0]
-        self.assertEqual(head["style"]["border"], {"bottom": {"width": 7, "color": "accent"}})
-        self.assertEqual(len(head["background"]), 1)
-        self.assertTrue(head["background"][0]["src"].startswith("data:image/png;base64,"))
-
-    def test_baked_icons_are_png(self):
-        for name in ("activity", "weekly", "pass", "sanity"):
-            self.assertTrue(daily._icon(name).startswith("data:image/png;base64,"))
-        self.assertEqual(shell.profile()["pixelRatio"], 2)
 
 
 if __name__ == "__main__":

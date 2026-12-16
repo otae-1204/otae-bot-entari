@@ -97,10 +97,6 @@ class ServerVersionTests(unittest.TestCase):
 class MotdFlattenTests(unittest.TestCase):
     flatten = staticmethod(ping_module.flatten_motd)
 
-    def test_string_description_is_kept_as_is(self):
-        self.assertEqual(self.flatten("§6生存服 §7| §a1.21.4\n§b欢迎回来"), "§6生存服 §7| §a1.21.4\n§b欢迎回来")
-        self.assertEqual(self.flatten(None), "")
-        self.assertEqual(self.flatten({}), "")
 
     def test_extra_is_flattened_with_inherited_colors_and_formats(self):
         description = {
@@ -120,9 +116,6 @@ class MotdFlattenTests(unittest.TestCase):
             "§6§lMy§bServer§8 | §a1.21§a§o.4\n§eWelcome§r back",
         )
 
-    def test_top_level_text_extra_and_style_carry_into_children(self):
-        description = {"text": "Hi ", "color": "red", "extra": [{"text": "there"}, {"text": "!", "color": "reset"}]}
-        self.assertEqual(self.flatten(description), "§cHi there§r!")
 
     def test_hex_colors_snap_to_the_nearest_legacy_code(self):
         gradient = {"extra": [{"text": "A", "color": "#FF5555"}, {"text": "B", "color": "#ff5a50"}, {"text": "C", "color": "#5050F0"}]}

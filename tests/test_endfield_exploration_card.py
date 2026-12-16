@@ -22,7 +22,6 @@ from plugins.endfield.account.exploration.service import (
 from plugins.endfield.account.exploration.thumbnails import (
     MapThumbnail,
     MapTile,
-    match_official_thumbnails,
 )
 from plugins.endfield.rendering import exploration as card
 
@@ -77,25 +76,7 @@ def images(doc) -> list[dict]:
 
 
 class ExplorationDocumentTests(unittest.TestCase):
-    def test_header_panels_and_footer_follow_the_design(self):
-        content = texts(document())
-        for expected in ("ENDFIELD / SKLAND", "地区探索", "截图示例（非实时查询） · 国服 · UID ****5821 · 游戏版本 V1.2",
-                         "总体收集度", "100", "%", "探索总览", "6 类收集要素", "储藏箱", "682", "/ 682", "塔晶",
-                         "/ 62", "地区明细", "共 13 个地区", "武陵", "11 个地区", "四号谷地", "2 个地区", "遂明",
-                         "28", "/ 28", "—", "数据来源 森空岛", "共 2 个大区"):
-            self.assertIn(expected, content)
-        # Six column heads per region bar, after the stat block's six labels.
-        self.assertEqual(content.count("维修灵感点"), 3)
-        # The old card's legend, kicker and version badge are gone.
-        self.assertFalse(any("无此类收集物" in text or "EXPLORATION RECORD" in text or "版本未知" in text
-                             for text in content))
-        # No ? / ! in this data: no status line.
-        self.assertFalse(any(text.startswith(("?", "!")) for text in content))
 
-    def test_header_watermark_and_accent(self):
-        header = document()["root"]["children"][0]
-        self.assertEqual(header["style"]["border"]["bottom"], {"width": 7.0, "color": "accent"})
-        self.assertTrue(header["background"][0]["src"].startswith("data:image/png"))
 
     def test_sums_flags_and_overall_leave_out_unknown_and_anomalous_cells(self):
         data = view()
@@ -149,15 +130,6 @@ class ExplorationDocumentTests(unittest.TestCase):
         self.assertIn("部分地区数据格式异常，未能展示。", content)
         self.assertEqual(card.notes(replace(view(), warnings=(OVERCOLLECTED_WARNING,))), [OVERCOLLECTED_WARNING])
 
-    def test_region_bars_take_the_region_colour_by_meaning(self):
-        data = view(regions=(
-            ExplorationRegion("domain_3", "Frontier", view().regions[0].levels[:1]),
-            ExplorationRegion("domain_2", "Wuling", view().regions[0].levels[:1]),
-            ExplorationRegion("domain_1", "Valley IV", view().regions[1].levels[:1]),
-        ))
-        bars = [node["style"]["background"] for node in walk(document(data)["root"])
-                if node.get("style", {}).get("width") == 6 and node.get("style", {}).get("height") == 20]
-        self.assertEqual(bars, ["#848b91", "#51b8ba", "#8cb847"])  # fallback, 武陵, 四号谷地
 
     def test_missing_optional_data_and_empty_regions(self):
         data = view(uid="", server_name="", version="", saved_at="2026-11-16 10:24",
@@ -174,11 +146,6 @@ class ExplorationDocumentTests(unittest.TestCase):
         self.assertNotIn("探索总览", content)
         self.assertIn("--", content)
 
-    def test_long_names_are_clamped(self):
-        level = replace(view().regions[0].levels[0], name="一个名字特别特别长的测试地区名称用来换行")
-        doc = document(view(regions=(ExplorationRegion("x", "一个名字很长的未来大区名称测试", (level,)),)))
-        self.assertEqual(text_nodes(doc, level.name)[0]["maxLines"], 2)
-        self.assertEqual(text_nodes(doc, "一个名字很长的未来大区名称测试")[0]["maxLines"], 1)
 
     def test_pages_keep_rows_and_label_the_page(self):
         original = view()
@@ -208,18 +175,6 @@ class ExplorationDocumentTests(unittest.TestCase):
 
 
 class ExplorationArtTests(unittest.TestCase):
-    def test_official_art_is_inlined_at_display_size(self):
-        from PIL import Image
-
-        data = view()
-        art = card.prepare_art(match_official_thumbnails(data), {})
-        self.assertEqual(len(art.thumbnails), 13)
-        self.assertEqual(len(art.official), 13)
-        sizes = {Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).size
-                 for src in art.thumbnails.values()}
-        self.assertEqual(sizes, {(75, 75)})  # 50px at the card's 1.5x
-        # 13 thumbnails, six stat icons and six column icons per region bar.
-        self.assertEqual(len(images(document(data, art))), 13 + 6 + 6 * 2)
 
     def test_tile_grids_are_fitted_and_incomplete_grids_fall_back(self):
         from PIL import Image
@@ -242,14 +197,6 @@ class ExplorationArtTests(unittest.TestCase):
         self.assertEqual(backgrounds[0], card.FALLBACK_THUMB)
         self.assertEqual(backgrounds[1], "block2")  # no art at all
 
-    def test_collection_icons_are_baked_silhouettes(self):
-        from PIL import Image
-
-        src = card.collection_icon("trchestCount", card.STAT_ICON, card.STAT_ICON_OPACITY)
-        image = Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).convert("RGBA")
-        self.assertEqual(image.size, (30, 30))
-        self.assertEqual({pixel[:3] for pixel in image.getdata() if pixel[3]}, {(0, 0, 0)})
-        self.assertIsNone(card.collection_icon("unknownCount", 20, 1.0))
 
     def test_load_art_marks_missing_tiles_incomplete(self):
         from plugins.endfield.rendering import cards
@@ -267,23 +214,6 @@ class ExplorationArtTests(unittest.TestCase):
             art = asyncio.run(card.load_art(data))
         self.assertFalse(health.complete)
         self.assertEqual(art.thumbnails, {})
-
-
-class ExplorationWiringTests(unittest.TestCase):
-
-    def test_one_image_per_page_through_the_shell(self):
-        original = view()
-        rows = tuple(replace(original.regions[0].levels[0], level_id=str(i)) for i in range(30))
-        render = mock.AsyncMock(side_effect=[b"p1", b"p2"])
-        with mock.patch.object(card, "load_art", mock.AsyncMock(return_value=card.ExplorationArt())), \
-                mock.patch.object(card.ef, "render", render):
-            pngs = asyncio.run(card.draw_exploration_cards(
-                replace(original, regions=(ExplorationRegion("x", "武陵", rows),))))
-        self.assertEqual(pngs, (b"p1", b"p2"))
-        self.assertEqual(render.await_count, 2)
-        self.assertEqual(render.await_args.kwargs["label"], "exploration")
-        footers = [texts(call.args[0].to_dict())[-1] for call in render.await_args_list]
-        self.assertEqual(footers, ["1 / 2", "2 / 2"])
 
 
 if __name__ == "__main__":

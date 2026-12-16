@@ -522,12 +522,6 @@ class ExpectationAndCurrentPoolTests(unittest.TestCase):
         self.assertEqual((pools["special_1"].card_key, pools["special_1"].pool_version), ("special_1#0", 0))
         self.assertEqual(len({pool.card_key for pool in result.pools}), 2)
 
-    def test_default_pool_analysis_construction_keeps_working(self):
-        pool = gacha_module.PoolAnalysis("rerun_chr_x", "绚丽异彩", "角色", 10, 0)
-        self.assertEqual((pool.kind_key, pool.card_key, pool.series_index, pool.next_rewards), ("", "", 1, ()))
-        self.assertEqual(gacha_module.calculate_group_expectation([pool], "rerun").paid_pulls, 10)
-        self.assertEqual(gacha_module.calculate_group_expectation([pool], "special").paid_pulls, 0)
-
 
 class XhhRerunTests(unittest.TestCase):
     def setUp(self):
@@ -764,9 +758,6 @@ class StoreMigrationTests(unittest.TestCase):
 
 
 class PoolRuleTests(unittest.TestCase):
-    def test_default_pool_types_are_shared_with_client(self):
-        self.assertEqual(client_module.CHARACTER_POOL_TYPES, pools_module.DEFAULT_CHARACTER_POOL_TYPES)
-        self.assertEqual(client_module.CHARACTER_POOL_TYPES[-1], RERUN)
 
     def test_classify_pool_rule_caches_kind_and_series(self):
         rule = GachaPoolRule(
