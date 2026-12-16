@@ -16,34 +16,35 @@
           {
             "heading": "Minecraft",
             "items": [
-              "/help mc  服务器管理与状态",
+              "/help mc  查看 MC 详细指令帮助",
               "/wiki <内容>  搜索 Minecraft 中文 Wiki",
-              "/mod <mod名>  搜索 Mcmod 模组与资料"
+              "/mod <模组名>  搜索 MC 模组资料"
             ]
           },
           {
             "heading": "Steam",
             "items": [
-              "/help steam  Steam 账号与群状态",
-              "/steaminfo  查询自己的 Steam 信息",
+              "/help steam  查看 Steam 详细指令帮助",
+              "/steaminfo  查询自己的 Steam 主页",
+              "/steamcheck  查看本群已绑定好友状态",
               "/steamgame <游戏>  查本群玩家游戏时长"
             ]
           },
           {
             "heading": "终末地",
             "items": [
-              "/help ef  查看终末地完整帮助",
+              "/help ef  查看终末地详细指令帮助",
               "/ef <关键词>  查干员、武器、装备、关卡",
-              "/ef 绑定 / 签到 / 抽卡 / 账号  数据统计",
-              "/ef 物品 / 道具 / 敌人 / 词条  百科图鉴"
+              "/ef 绑定|签到|抽卡|账号  数据统计",
+              "/ef 物品|道具|敌人|词条  百科图鉴"
             ]
           },
           {
             "heading": "明日方舟",
             "items": [
-              "/help ak  明日方舟功能与签到指南",
+              "/help ak  查看明日方舟详细指令帮助",
               "/ak 签到 [角色]  一键打卡，默认全部角色",
-              "/ak 绑定 / 账号 / 解绑  账号管理，绑定与解绑需私聊"
+              "/ak 绑定|账号|解绑  账号管理，绑定与解绑需私聊"
             ],
             "notes": [
               "若同时绑定终末地，签到任一游戏都会一并完成并合成一张图"
@@ -52,7 +53,7 @@
           {
             "heading": "AI 问答与雷达",
             "items": [
-              "/q <问题>  HYW 搜索与大模型问答",
+              "/q <问题>  联网查资料并解答，支持附图",
               "/radar  AI 智商雷达榜单与对比"
             ]
           }
@@ -61,16 +62,20 @@
           {
             "heading": "BiliBili",
             "items": [
-              "/help bili  查看 B 站订阅帮助",
-              "/bili follow <类型> <UID>  订阅动态/直播",
-              "/bili list  查看当前群订阅列表",
-              "B站/b23链接  自动生成高清预览卡片"
+              "/help bili  查看 B 站详细指令帮助",
+              {
+                "cmd": "/bili follow <类型> <UID>",
+                "desc": "订阅动态或直播",
+                "badge": "非官方Bot"
+              },
+              "/bili list  查看当前订阅列表",
+              "B 站与官方短链  自动生成高清预览卡片"
             ]
           },
           {
             "heading": "MCSM 面板",
             "items": [
-              "/help mcsm  面板与实例管理帮助",
+              "/help mcsm  查看 MCSM 详细指令帮助",
               "/mcsm list  查看群绑定的实例列表",
               "/mcsm status <别名>  查看实例运行状态"
             ]
@@ -80,18 +85,22 @@
             "items": [
               "@某人 /x  把群友叉出去",
               "/forkrank  查看群内被叉排行榜",
-              "/tibo 或 /雷达  查询 Tibo 雷达与历史",
-              "/更新日志  查看 Bot 最新版本记录",
-              "/状态  查看 Bot 运行状态",
-              "/统计 [全局] [天数]  查看指令调用统计",
-              "/功能 列表  查看与管理本群功能开关",
-              "/账号关联  私聊关联多端账号，同步绑定数据",
+              "/tibo  查询 Tibo 雷达与历史",
+              "/changelog  查看 Bot 最新版本记录",
+              "/status  查看 Bot 运行状态",
+              "/stats [全局] [天数]  查看指令调用统计",
+              "/plugin 列表  查看与管理本群功能开关",
+              {
+                "cmd": "/link",
+                "desc": "关联多端账号，同步绑定数据",
+                "badge": "仅私聊"
+              },
               "/help list  查看所有可用帮助主题"
             ]
           }
         ]
       ],
-      "footnote": "注： <> 为必填，[] 为选填"
+      "footnote": "注：<> 必填，[] 选填，| 任选其一；群聊 @ 官方机器人时可省略 /"
     },
     {
       "id": "endfield",
@@ -190,16 +199,16 @@
             "items": [
               "/ef 持有率 [群内|全局]  干员持有率",
               "/ef 影拓 使用率 [主题] [关卡]  最佳记录阵容使用率",
-              "/ef 回响 使用率 [赛季] [轮换] [关卡]  同上，战争回响",
+              "/ef 回响 使用率 [赛季] [轮换] [关卡]  同上",
               "/ef 影拓 使用率 历史|@群友  跨期总榜 / 只看某人",
               {
                 "cmd": "/ef 使用率|持有率 刷新 [群内|全局]",
-                "desc": "刷新统计",
+                "desc": "重算",
                 "badge": "管理权限"
               }
             ],
             "notes": [
-              "使用率样本不足 3 人不出排行；难度默认苦难/残酷"
+              "样本不足 3 人不出榜；默认苦难/残酷；官方按活跃统计"
             ]
           }
         ],
@@ -217,14 +226,14 @@
               "/ef 搜索 <关键词>  列出候选再选，同 /efs"
             ],
             "notes": [
-              "/ef 数据源 查看来源；末尾加 -s fz|akedata|warfarin 指定"
+              "/ef 数据源 查来源；末尾 -s fz|akedata|warfarin 指定"
             ]
           },
           {
             "heading": "关卡与配装",
             "access": "无需绑定",
             "items": [
-              "/ef 副本 [关卡名] [变体名|总览]  省略变体默认最高级",
+              "/ef 副本 [关卡名] [变体名|总览]  省略变体看最高级",
               "/ef 配装 [干员] [武器或装备…]  支持潜能/技能/锻造",
               {
                 "cmd": "/ef 速算 <等级><效果> <技艺强度>",
@@ -255,7 +264,11 @@
             "access": "个人进度需绑定",
             "items": [
               "/ef 版本日历  版本开放日程",
-              "/ef 公告 帮助  活动订阅与图片提醒",
+              {
+                "cmd": "/ef 公告 帮助",
+                "desc": "公告订阅与提醒",
+                "badge": "非官方Bot"
+              },
               "/ef 奖章  蚀刻章总数与版本新增",
               {
                 "cmd": "/ef 奖章 缺章 [账号]",
@@ -398,9 +411,9 @@
           {
             "heading": "数据来源",
             "items": [
-              "CodexRadar：动态翻译与语境",
-              "codex-reset：公开 JSON 历史核验",
-              "所有结果均附原帖和来源链接"
+              "CodexRadar  动态翻译与语境",
+              "codex-reset  公开 JSON 历史核验",
+              "所有结果均附原帖与来源链接"
             ]
           }
         ]
@@ -422,20 +435,24 @@
             "heading": "账号绑定",
             "items": [
               {
-                "cmd": "/steambind <SteamID/好友代码>",
+                "cmd": "/steambind <SteamID|好友代码>",
                 "desc": "绑定个人账号",
                 "example": "/steambind 76561198..."
               },
               "/steamunbind  解绑当前账号",
               "/steamnickname [昵称]  设置群内播报昵称"
+            ],
+            "notes": [
+              "中文别名：/绑定steam、/解绑steam、/steam昵称",
+              "个人绑定可通过私聊 /账号关联 跨平台同步"
             ]
           },
           {
             "heading": "信息查询",
             "items": [
               "/steaminfo  查询自己的 Steam 主页",
-              "/steaminfo @用户  查询群友 Steam 主页",
-              "/steaminfo <SteamID/代码>  查询指定账号"
+              "/steaminfo @群友  查询群友的 Steam 主页",
+              "/steaminfo <SteamID|好友代码>  查询指定账号"
             ]
           },
           {
@@ -443,36 +460,43 @@
             "items": [
               "/steamcheck  查看本群已绑定好友状态",
               {
-                "cmd": "/steamgame <游戏名/appid>",
-                "desc": "查群友游戏时长",
+                "cmd": "/steamgame <游戏名|AppID>",
+                "desc": "查本群游戏时长榜",
                 "example": "/steamgame 饥荒"
               }
+            ],
+            "notes": [
+              "中文别名：/steam信息、/查steam、/steam时长"
             ]
           }
         ],
         [
           {
             "heading": "播报设置",
+            "access": "非官方Bot",
             "items": [
-              "/steamenable  启用本群 Steam 游玩播报",
-              "/steamdisable  禁用本群 Steam 播报",
-              "/steamupdate [名称] [图片]  更新群播报信息"
+              "/steamenable  开启本群 Steam 游玩播报",
+              "/steamdisable  关闭本群 Steam 游玩播报",
+              "/steamupdate [群名] [配图]  更新群名片与头像"
+            ],
+            "notes": [
+              "受 QQ 官方平台限制，官方机器人不支持主动播报"
             ]
           },
           {
             "heading": "缓存管理",
             "access": "仅 SUPERUSER",
             "items": [
-              "/steamcache refresh  刷新 Steam 游戏列表",
-              "/steamcache aliaslookupambiguous  匹配缓存"
+              "/steamcache refresh  刷新游戏列表缓存",
+              "/steamcache alias|lookup|ambiguous  匹配缓存"
             ],
             "notes": [
-              "普通用户无需使用"
+              "普通用户无需使用；发送 /steamcache 查看完整用法"
             ]
           }
         ]
       ],
-      "footnote": "注： <> 为必填，[] 为选填"
+      "footnote": "注：<> 必填，[] 选填，| 任选其一"
     },
     {
       "id": "minecraft",
@@ -488,9 +512,9 @@
           {
             "heading": "服务器查询",
             "items": [
-              "/ping [名称/地址]  查询服务器状态与人数",
-              "/pinglist  查看本群已保存服务器列表",
-              "/online [服务器] [-a]  查看在线时长排行"
+              "/ping [名称|地址]  查服务器状态与人数（同 /p）",
+              "/pinglist  查本群服务器列表（同 /pl）",
+              "/online [服务器] [-a]  查在线时长排行（同 /ol）"
             ]
           },
           {
@@ -501,20 +525,27 @@
               "/addservernickname <名称> <昵称>  添加昵称",
               "/updateservername <名称> <新名称>  修改名称",
               "/updateserveraddress <名称> <新地址>  修改地址"
+            ],
+            "notes": [
+              "支持缩写：/as、/rs、/asn、/usn、/usa"
             ]
           }
         ],
         [
           {
             "heading": "状态播报",
+            "access": "非官方Bot",
             "items": [
               "/addbroadcast <名称> [地址]  加入定时播报",
               "/removebroadcast <名称>  移出播报列表",
               "/broadcastlist  查看播报列表与轮询间隔",
-              "/broadcastinterval [时间]  设置播报间隔",
-              "/broadcastinterval reset  恢复默认间隔",
-              "/updatebroadcastname <名称> <新名>  改名",
+              "/broadcastinterval [时间|reset]  设置或重置间隔",
+              "/updatebroadcastname <名称> <新名>  改名称",
               "/updatebroadcastaddress <名> <新地址>  改地址"
+            ],
+            "notes": [
+              "支持缩写：/ab、/rb、/bl、/bi、/ubn、/uba",
+              "受 QQ 官方平台限制，官方机器人不支持主动播报"
             ]
           },
           {
@@ -522,24 +553,19 @@
             "items": [
               {
                 "cmd": "/wiki <内容>",
-                "desc": "搜索中文 Wiki 词条",
+                "desc": "搜索 MC 中文 Wiki 词条",
                 "example": "/wiki 红石中继器"
               },
               {
-                "cmd": "/mod <mod名> [数量]",
-                "desc": "搜索 Mcmod 模组列表",
+                "cmd": "/mod <模组名> [数量]",
+                "desc": "搜索 MC 模组资料",
                 "example": "/mod 机械动力"
-              },
-              {
-                "cmd": "/资料 <资料名>",
-                "desc": "搜索 Mcmod 物品资料",
-                "example": "/资料 安山机壳"
               }
             ]
           }
         ]
       ],
-      "footnote": "注： <> 为必填，[] 为选填"
+      "footnote": "注：<> 必填，[] 选填，| 任选其一"
     },
     {
       "id": "bili",
@@ -555,10 +581,11 @@
         [
           {
             "heading": "订阅推送",
+            "access": "管理权限 · 非官方Bot",
             "items": [
               {
                 "cmd": "/bili follow <类型> <UID>",
-                "desc": "订阅 UP 主动态/直播",
+                "desc": "订阅 UP 主动态或直播",
                 "example": "/bili follow all 123456"
               },
               {
@@ -567,7 +594,10 @@
                 "example": "/bili follow live room:54321"
               },
               "/bili unfollow <类型> <UID|room:房号>  取消订阅",
-              "/bili list [类型]  查看当前群订阅列表"
+              "/bili list [类型]  查看当前订阅列表"
+            ],
+            "notes": [
+              "支持私聊；受平台限制，官方机器人不支持主动推送"
             ]
           },
           {
@@ -591,14 +621,15 @@
           {
             "heading": "智能链接解析",
             "items": [
-              "B站视频 / 直播 / 动态链接  自动生成预览卡片",
-              "b23.tv 短链接  自动展开并生成预览卡片",
+              "B 站视频、直播、动态链接  自动生成预览卡片",
+              "b23.tv、bili2233.cn 等官方短链  自动展开并解析",
+              "防重复解析  同会话 15 秒内相同目标只发一次",
               "以 / 开头的命令  不会触发链接解析"
             ]
           }
         ]
       ],
-      "footnote": "注： <> 为必填，[] 为选填；纯数字为UID，房间号加 room:"
+      "footnote": "注：<> 必填，[] 选填，| 任选其一；纯数字为 UID，房间号加 room:"
     },
     {
       "id": "mcsm",
@@ -613,22 +644,34 @@
         [
           {
             "heading": "面板绑定",
+            "access": "需管理权限",
             "items": [
-              "/mcsm bind <面板地址>  绑定当前群面板",
-              "私聊发送 API Key  安全完成面板认证",
+              {
+                "cmd": "/mcsm bind <面板地址>",
+                "desc": "发起私聊绑定向导",
+                "badge": "非官方Bot"
+              },
+              "私聊发送 API Key  验证并保存面板配置",
               "/mcsm unbindpanel  解绑面板并清空实例"
+            ],
+            "notes": [
+              "官方机器人无法主动私信，请改用快速绑定指令"
             ]
           },
           {
             "heading": "实例加入",
             "items": [
-              "/mcsm bind <节点ID>  私聊选择实例列表",
+              {
+                "cmd": "/mcsm bind <节点ID>",
+                "desc": "私聊勾选批量关联",
+                "badge": "非官方Bot"
+              },
               {
                 "cmd": "/mcsm bind <UUID> <别名> [节点]",
-                "desc": "快速绑定实例",
+                "desc": "直接绑定实例",
                 "example": "/mcsm bind e8f4... mc1"
               },
-              "/mcsm unbind <别名>  从本群移除实例"
+              "/mcsm unbind <别名>  从本群移除已绑定实例"
             ]
           },
           {
@@ -666,7 +709,7 @@
           }
         ]
       ],
-      "footnote": "注： <> 为必填，[] 为选填"
+      "footnote": "注：<> 必填，[] 选填，| 任选其一"
     }
   ]
 }

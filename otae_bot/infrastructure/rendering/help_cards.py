@@ -55,7 +55,8 @@ PAGES_PATH = PROJECT_ROOT / "scripts/help_pages.json"
 DIGEST_KEY = "otae-help-digest"
 # Bump when the panel below changes the output, so shipped images are reported stale.
 # 5: Afterglow render-server instead of the browser. 6: banner ornament drawn at its own size.
-TEMPLATE_VERSION = 6
+# 7: bold accent commands with em-dash separator so English descriptions never look like subcommands.
+TEMPLATE_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -284,21 +285,44 @@ def _description(item: HelpItem) -> str:
     return desc_text
 
 
+COMMAND_COLOR = "#2f4f7f"
+PIPE_COLOR = "#8da9cf"
+
+
+def _command_spans(command: str) -> list[Any]:
+    parts = [part.strip() for part in command.split("|")]
+    if len(parts) <= 1:
+        return [b.span(command, font_weight=700, color=COMMAND_COLOR)]
+    spans: list[Any] = []
+    for index, part in enumerate(parts):
+        if index:
+            spans.append(b.span(" | ", font_weight=500, color=PIPE_COLOR))
+        if part:
+            spans.append(b.span(part, font_weight=700, color=COMMAND_COLOR))
+    return spans
+
+
 def _item_nodes(item: HelpItem, theme: HelpTheme) -> list[Any]:
     description = _description(item)
     style = {"fontSize": ITEM_SIZE, "fontWeight": 500, "color": theme.body_color, "lineHeight": ap.line_height(ITEM_LINE, ITEM_SIZE)}
     if item.badge:
         line = ap.row(
-            b.text(item.command, style={**style, "color": theme.heading_color, "shrink": 0}),
+            b.text(spans=_command_spans(item.command), style={**style, "shrink": 0}),
             ap.text(item.badge, 13, color=theme.accent, line_height=18, background="#e3ecf8", radius=8, padding=[0, 6], shrink=0),
             b.text(description, style={**style, "shrink": 1, "minWidth": 0}) if description else None,
             gap=7,
         )
-    else:
+    elif description:
         line = b.text(
-            spans=[b.span(item.command, color=theme.heading_color), *([b.span("  " + description)] if description else [])],
+            spans=[
+                *_command_spans(item.command),
+                b.span(" — ", color=theme.accent_soft),
+                b.span(description, color=theme.body_color),
+            ],
             style=style,
         )
+    else:
+        line = b.text(item.command, style=style)
     nodes = [line]
     if item.example:
         nodes.append(ap.row(
