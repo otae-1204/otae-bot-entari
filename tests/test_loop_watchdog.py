@@ -2,43 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
-import time
 import unittest
-
-from loguru import logger
 
 from otae_bot.infrastructure import loop_watchdog
 
 
 class LoopWatchdogTests(unittest.IsolatedAsyncioTestCase):
-    def capture(self) -> list[tuple[str, str]]:
-        """Collect ``(level, message)`` pairs from the shared loguru logger."""
-        records: list[tuple[str, str]] = []
-
-        def sink(message):
-            records.append((message.record["level"].name, message.record["message"]))
-
-        sink_id = logger.add(sink, level="DEBUG", format="{message}")
-        self.addCleanup(logger.remove, sink_id)
-        return records
-
-    async def run_watchdog(self, records: list[tuple[str, str]], block_seconds: float, **options) -> None:
-        """Block the loop for ``block_seconds`` while a watchdog with the given options runs.
-
-        The measured lag lies between ``block_seconds - interval_seconds`` and
-        ``block_seconds``, so the thresholds below are chosen against that window.
-        """
-        task = asyncio.create_task(loop_watchdog.watch_loop(**options))
-        try:
-            await asyncio.sleep(0.03)  # let the watchdog enter its sleep
-            time.sleep(block_seconds)  # a blocking call on the event loop thread
-            await asyncio.sleep(0.03)  # let it measure the overrun and log
-        finally:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-
-
     def test_lag_levels_follow_the_configured_thresholds(self):
         level = loop_watchdog._lag_level
         self.assertIsNone(level(0.0, 0.2, 1.0))
