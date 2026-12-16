@@ -143,15 +143,17 @@ def _offline_public_sources(test: unittest.TestCase) -> dict[tuple[str, str], As
     """把夹具快照之外的公开数据源都换成“无命中”，测试全程不联网。
 
     `_SnapshotFixture` 只替换了 `repository` 的 AkeData 快照；全局检索和物品补查
-    还会回退到 FZ Wiki / Warfarin 的候选解析器，关卡目录则经 WarfarinClient 直接
-    读 AkeData 表，冷启动提示也可能探测 AKE manifest。返回 {(kind, source): mock}。
+    还会回退到 FZ Wiki / Warfarin 的候选解析器，干员、武器、装备的 AkeData 解析器
+    不走这份快照、会直接联网，关卡目录则经 WarfarinClient 直接读 AkeData 表，冷启动
+    提示也可能探测 AKE manifest。返回 {(kind, source): mock}。
     """
+    online = {("operator", "akedata"), ("weapon", "akedata"), ("equipment", "akedata")}
     mocks: dict[tuple[str, str], AsyncMock] = {}
     replaced: dict[str, dict] = {}
     for kind, resolvers in catalog_handlers.SOURCE_CANDIDATE_RESOLVERS.items():
         table = dict(resolvers)
-        for source in ("fz", "warfarin"):
-            if source in table:
+        for source in table:
+            if source in ("fz", "warfarin") or (kind, source) in online:
                 table[source] = mocks[(kind, source)] = AsyncMock(return_value=[])
         replaced[kind] = table
     for patcher in (
