@@ -32,7 +32,7 @@ PLUGIN_NAMES = {
     "status": ("运行状态", "status", "状态"),
     "steamInfo": ("Steam", "steam"),
     "tibo_radar": ("Tibo 雷达", "tibo", "雷达"),
-    "usage_stats": ("指令统计", "统计", "usage"),
+    "usage_stats": ("指令统计", "统计", "usage", "stats"),
 }
 
 

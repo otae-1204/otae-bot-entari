@@ -24,7 +24,7 @@ from otae_bot.pipeline.feature_gate import loaded_group_plugins
 from .presentation import build_card, format_text
 from .query import parse_query
 
-stats_cmd = Alconna(["指令统计", "统计"], Args["rest;?", MultiVar(AnyString)])
+stats_cmd = Alconna(["指令统计", "统计", "stats"], Args["rest;?", MultiVar(AnyString)])
 
 
 @command.on(stats_cmd)

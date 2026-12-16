@@ -237,6 +237,8 @@ async def main():
         assert len(sent) == 1 and '指令统计' in sent[0], sent
         await say('/统计 全局 30天')
         assert seen[-1] == (Scope(), 30), seen
+        await say('/stats 全局 14天')
+        assert seen[-1] == (Scope(), 14), seen
         await say('/统计', private=True)
         assert seen[-1] == (Scope(), 7), seen
         # 看不懂的参数只回提示，不查询
