@@ -2,7 +2,7 @@
 
 AKEData only changes when the game publishes a new build or hotfix; between
 those events the manifest and every table stay identical. Checking the manifest
-is cheap (a few KB, revalidated with ETag), while rebuilding a snapshot is not
+is cheap (a few KB JSON, bypassing local cache with a per-minute `?t=` query), while rebuilding a snapshot is not
 (the shared Chinese text table alone is several MB compressed). The refresher
 therefore checks the manifest with a short success cooldown, backs off on
 failures, and only downloads version tables when the revision fingerprint moves.

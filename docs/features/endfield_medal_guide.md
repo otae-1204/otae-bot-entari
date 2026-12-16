@@ -31,7 +31,7 @@
 > 取数细节见 `docs/reference/akedata_data_access_guide.md`；森空岛字段见 `docs/reference/skland_endfield_personal_api.md`。
 
 公开快照与档案共用按需刷新：查询统计或缺章时触发，启动和空闲时不轮询。
-AKEData 只在游戏发布新版本或热更时变化，检测只取最新 manifest（几 KB，支持 ETag 304），
+AKEData 只在游戏发布新版本或热更时变化，检测只取最新 manifest（几 KB JSON，按分钟带 `?t=` 绕过缓存直取），
 成功检查全机器人共享 **1 分钟**冷却，失败后从 **1 分钟**起指数退避、最长 **30 分钟**
 由查询触发重试。完整构建、热更号或发布元数据变化才拉表，不再每 6 小时强制校验大表。
 并发查询合并，检查状态落盘、重启沿用冷却；失败或表尚未就绪时保留旧快照。
