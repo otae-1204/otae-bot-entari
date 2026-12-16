@@ -103,6 +103,7 @@ def test_fallback_cards_append_one_note_to_the_last_image(command, expected, mon
     monkeypatch.setattr(ownership.account_store, "list_all_roles", lookup)
     monkeypatch.setattr(ownership.ownership_stats_service, "build_report", lambda *a, **k: object())
     monkeypatch.setattr(ownership, "render_ownership_stats", AsyncMock(return_value=b"one"))
+    monkeypatch.setattr(usage, "notice_default_ake_public", AsyncMock())
     monkeypatch.setattr(usage, "_usage_challenge_locale", AsyncMock(return_value=None))
     for build in ("build_history_report", "build_report"):
         monkeypatch.setattr(usage.usage_stats_service, build, lambda *a, **k: object())
