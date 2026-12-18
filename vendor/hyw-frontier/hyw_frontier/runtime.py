@@ -64,13 +64,14 @@ class Bridge:
 
     def __init__(self, home: Path | None = None, timeout: float = 300, cancel_event: Event | None = None,
                  *, api: str | None = None, base_url: str | None = None, api_key: str | None = None,
-                 model=None, loop=None, model_factory=None):
+                 model=None, loop=None, model_factory=None, session_id: str | None = None):
         self.home = (home or Path(os.environ.get("HYW_FRONTIER_HOME", "~/.hyw-frontier"))).expanduser().resolve()
         if timeout <= 0:
             raise FrontierError("timeout 必须大于零。")
         self.timeout = timeout
         self.cancel_event = cancel_event
         self._options = {"api": api, "base_url": base_url, "api_key": api_key}
+        self.session_id = session_id
         if model is not None and (loop is None or model_factory is not None):
             raise ValueError("A borrowed model requires its owner loop and cannot also use a factory")
         self.native_model = model
@@ -109,7 +110,8 @@ class Bridge:
             from .model_backend import ModelSession
             connection = None if self.uses_model_settings else self.credentials.connection(provider, **self._options)
             self._session = ModelSession(connection, self.timeout, self.cancel_event,
-                                         model=self.native_model, loop=self.model_loop, model_factory=self.model_factory)
+                                         model=self.native_model, loop=self.model_loop, model_factory=self.model_factory,
+                                         session_id=self.session_id)
         return self._session
 
     def call(self, request: dict, *, interactive: bool = False, on_event=None):

@@ -34,7 +34,7 @@ HELP = """HYW 搜索问答服务
 /link —— 回复某条 HYW 回答以提取对应的参考资料与网页链接
 别名：/hyw、/何意味、/qlink。
 提问与引用内容将递交至大语言模型处理，检索词由搜索引擎解析，网页抓取将请求 Jina 接口。"""
-history_store = HistoryStore()
+reply_history = HistoryStore()
 sources = SourceBook()
 _active: dict[Scope, int] = {}
 _inflight: dict[Scope, set[asyncio.Task]] = {}
@@ -297,11 +297,11 @@ async def send_text(session: Session, text: str) -> list:
     return receipts
 
 
-def _remember(scope: Scope, receipts: list, history: list[dict], listed: list[dict]):
+def _remember(scope: Scope, receipts: list, history: list[dict], listed: list[dict], *, session_id: str):
     channel, sender = channel_for(scope), scope[4]
     for receipt in receipts:
         message_id = str(receipt.id)
-        history_store.put(scope, message_id, history)
+        reply_history.put(scope, message_id, history, session_id=session_id)
         if listed:
             sources.put(channel, sender, message_id, listed)
 
@@ -383,7 +383,7 @@ async def _prepared_blocks(config: HywConfig, text: str, images: list[str]) -> l
     return blocks
 
 
-async def run_request(session: Session, config: HywConfig, scope: Scope, text: str, images: list[str], prior: list[dict], *, rich: bool = False):
+async def run_request(session: Session, config: HywConfig, scope: Scope, text: str, images: list[str], prior: list[dict], *, rich: bool = False, session_id: str | None = None):
     use_worker = config.isolate_worker and "hyw_frontier" not in sys.modules
     if not use_worker:
         try:
@@ -405,6 +405,7 @@ async def run_request(session: Session, config: HywConfig, scope: Scope, text: s
         await send_text(session, message)
 
     request_id = uuid.uuid4().hex[:8]
+    session_id = session_id or uuid.uuid4().hex
     prompt_text = "请结合下面已展开的消息回答。" if rich else (text or "")
     listed: list[dict]
     if use_worker:
@@ -426,6 +427,7 @@ async def run_request(session: Session, config: HywConfig, scope: Scope, text: s
             "render_timeout": config.render_timeout,
             "render_max_images": config.render_max_images,
             "render_max_edge": config.render_max_edge,
+            "session_id": session_id,
             "history": prior or None,
             "images": None if rich else (model_images or None),
             "message_content": message_content,
@@ -485,6 +487,7 @@ async def run_request(session: Session, config: HywConfig, scope: Scope, text: s
                     render_max_images=config.render_max_images,
                     render_max_edge=config.render_max_edge,
                     on_event=event_logger(request_id),
+                    session_id=session_id,
                     history=prior or None,
                     images=None if rich else (model_images or None),
                     message_content=message_content,
@@ -527,7 +530,7 @@ async def run_request(session: Session, config: HywConfig, scope: Scope, text: s
     if not receipts:
         body = result.display_text or result.text
         receipts = await send_text(session, f"{RENDER_FAILED}\n\n{body}" if card_failed else body)
-    _remember(scope, receipts, history, listed)
+    _remember(scope, receipts, history, listed, session_id=session_id)
 
 
 def _compose(elements) -> tuple[str, list[str], bool]:
@@ -585,7 +588,7 @@ async def handle_hyw(session: Session, result: Arparma):
         if scope in _active:
             await send_text(session, "当前仍有正在处理的问答任务，请等待完成之后再清空。")
             return
-        history_store.clear(scope)
+        reply_history.clear(scope)
         sources.clear_sender(channel_for(scope), scope[4])
         await send_text(session, "已清空你在当前会话的 HYW 对话历史与参考资料缓存。")
         return
@@ -606,9 +609,10 @@ async def handle_hyw(session: Session, result: Arparma):
             await send_text(session, "HYW 尚未配置模型密钥，请联系管理员设置 HYW_API_KEY，或将 Google 服务账号凭证放置于 HYW_CREDENTIALS_FILE 指定路径。")
         return
     prior = []
+    session_id = None
     if session.reply and session.reply.origin:
         origin = session.reply.origin
-        prior = history_store.get(scope, str(origin.id))
+        prior, session_id = reply_history.get_with_session(scope, str(origin.id))
         if not prior:
             quoted = _quoted(session, origin.id, origin.message)
             if quoted is not None:
@@ -620,7 +624,7 @@ async def handle_hyw(session: Session, result: Arparma):
                 await send_text(session, "没能读取引用的消息，请在 /q 后直接写出问题。")
                 return
     elif quote:
-        prior = history_store.get(scope, str(quote.id))
+        prior, session_id = reply_history.get_with_session(scope, str(quote.id))
         if not prior:
             quoted_text, quoted_images, quoted_rich = _quoted(session, quote.id, quote.children) or ("", [], False)
             if quoted_text or quoted_images:
@@ -635,7 +639,10 @@ async def handle_hyw(session: Session, result: Arparma):
     if task is not None:
         _inflight.setdefault(scope, set()).add(task)
     try:
-        await asyncio.wait_for(run_request(session, config, scope, text, images, prior, rich=rich), timeout=config.timeout)
+        await asyncio.wait_for(
+            run_request(session, config, scope, text, images, prior, rich=rich, session_id=session_id),
+            timeout=config.timeout,
+        )
     except HywError as error:
         await send_text(session, str(error))
     except asyncio.TimeoutError:

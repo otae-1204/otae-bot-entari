@@ -104,6 +104,7 @@ async def answer(
     api: str | None = None,
     base_url: str | None = None,
     api_key: str | None = None,
+    session_id: str | None = None,
     home: Path | None = None,
     search_provider: str = "parallel",
     search_mode: str = "turbo",
@@ -159,6 +160,7 @@ async def answer(
     The default model backend is Pydantic AI Slim; no Node/npm runtime is needed.
     Built-in DeepSeek configuration always uses Responses. Other compatible endpoints can choose `api`.
     `base_url` and `api_key` override project-local connection settings.
+    `session_id` is an opaque conversation identifier for prompt caching on Mistral.
     A native Pydantic AI `Model` instance may replace the model ID. Its provider and
     settings are authoritative; do not also pass provider/api/base_url/api_key/backend.
     `reasoning` optionally maps low, medium, and high to model effort values, with
@@ -255,6 +257,7 @@ async def answer(
         try:
             with ExitStack() as resources:
                 bridge = backend or Bridge(home, timeout, cancelled, api=api, base_url=base_url, api_key=api_key,
+                                           session_id=session_id,
                                            model=native_model, loop=loop if native_model is not None else None)
                 jina = JinaClient(bridge.home, reader_engine=reader_engine)
                 # Also covers ToolRuntime construction failure; close is idempotent.

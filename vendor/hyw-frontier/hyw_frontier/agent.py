@@ -237,6 +237,7 @@ class SearchAgent:
             (provider == "deepseek" and model in (DEFAULT_MODEL, "deepseek-v4-flash-vision-exp", "deepseek-v4.1-flash-expires-on-0910"))
             or (provider in ("google", "google-cloud", "google-vertex", "google-gla")
                 and model.removeprefix("models/") == "gemini-3.8-flash")
+            or (provider == "mistral" and model in ("mistral-5-flash", "mistral-5-nano"))
         )
         def image_count():
             return sum(block.get("type") == "image" for message in self.context["messages"]

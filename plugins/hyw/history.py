@@ -13,7 +13,7 @@ Scope = tuple[str, str, str, str, str]
 class HistoryStore:
     def __init__(self, *, ttl: float = 3600, max_entries: int = 128, max_bytes: int = 4_000_000):
         self.ttl, self.max_entries, self.max_bytes = ttl, max_entries, max_bytes
-        self._entries: OrderedDict[tuple[Scope, str], tuple[float, list[dict], int]] = OrderedDict()
+        self._entries: OrderedDict[tuple[Scope, str], tuple[float, list[dict], int, str | None]] = OrderedDict()
         self._bytes = 0
 
     def _remove(self, key):
@@ -21,16 +21,19 @@ class HistoryStore:
 
     def _prune(self):
         now = monotonic()
-        for key, (expires, _, _) in list(self._entries.items()):
-            if expires <= now:
+        for key, entry in list(self._entries.items()):
+            if entry[0] <= now:
                 self._remove(key)
 
     def get(self, scope: Scope, message_id: str) -> list[dict]:
+        return self.get_with_session(scope, message_id)[0]
+
+    def get_with_session(self, scope: Scope, message_id: str) -> tuple[list[dict], str | None]:
         self._prune()
         entry = self._entries.get((scope, message_id))
-        return deepcopy(entry[1]) if entry else []
+        return (deepcopy(entry[1]), entry[3]) if entry else ([], None)
 
-    def put(self, scope: Scope, message_id: str, history: list[dict]):
+    def put(self, scope: Scope, message_id: str, history: list[dict], *, session_id: str | None = None):
         self._prune()
         # Continuations keep text and final answers, never base64 images or tool transcripts.
         clean = []
@@ -51,7 +54,7 @@ class HistoryStore:
         key = (scope, message_id)
         if key in self._entries:
             self._remove(key)
-        self._entries[key] = (monotonic() + self.ttl, clean, size)
+        self._entries[key] = (monotonic() + self.ttl, clean, size, session_id)
         self._bytes += size
         while len(self._entries) > self.max_entries or self._bytes > self.max_bytes:
             self._remove(next(iter(self._entries)))

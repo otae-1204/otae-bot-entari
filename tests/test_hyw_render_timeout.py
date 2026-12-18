@@ -358,7 +358,7 @@ class AnswerFallbackTests(unittest.IsolatedAsyncioTestCase):
         session.send = AsyncMock(return_value=[SimpleNamespace(id="m1")])
         config = HywConfig(api_key="cfg-SECRET-API-KEY", home=tempfile.mkdtemp(prefix="hyw-home-"))
         scope = ("qq", "b", "g", "c", "u")
-        self.addCleanup(handlers.history_store.clear, scope)
+        self.addCleanup(handlers.reply_history.clear, scope)
         self.addCleanup(handlers.sources.clear_sender, handlers.channel_for(scope), scope[4])
         with patch.object(handlers, "logger") as log:
             await handlers.run_request(session, config, scope, "问题", [], [])

@@ -9,6 +9,7 @@ import asyncio
 import base64
 from contextlib import AsyncExitStack, asynccontextmanager
 import email.utils
+from functools import partial
 import json
 import logging
 import os
@@ -353,8 +354,12 @@ class ModelSession:
     """Task adapter for owned or borrowed models; borrowed clients stay on their owner loop."""
 
     def __init__(self, connection: ModelConnection | None, timeout: float, cancel_event=None,
-                 *, model=None, loop=None, model_factory=None):
+                 *, model=None, loop=None, model_factory=None, session_id: str | None = None):
         self.connection = connection
+        self.mistral_cache_key = (
+            session_id if connection and connection.api == "mistral"
+            and urlsplit(connection.base_url or "").hostname == "api.mistral.ai" else None
+        )
         self.timeout = timeout
         self.cancel_event = cancel_event
         self.loop = loop
@@ -411,6 +416,24 @@ class ModelSession:
                 self.client = await self.resources.enter_async_context(AsyncAnthropic(
                     api_key=config.api_key, base_url=config.base_url, max_retries=0, timeout=self.timeout))
                 self.model = AnthropicModel(name, provider=AnthropicProvider(anthropic_client=self.client), settings=settings)
+            elif config.api == "mistral":
+                from httpx2 import AsyncClient
+                from mistralai.client import Mistral
+                from pydantic_ai.models.mistral import MistralModel
+                from pydantic_ai.providers.mistral import MistralProvider
+                http = await self.resources.enter_async_context(AsyncClient(timeout=self.timeout))
+                self.client = await self.resources.enter_async_context(Mistral(
+                    api_key=config.api_key, async_client=http,
+                    server_url=(config.base_url or "").rstrip("/").removesuffix("/v1") or None,
+                    timeout_ms=int(self.timeout * 1000),
+                ))
+                if self.mistral_cache_key:
+                    # Pydantic AI forwards the cache key. Bind metadata on this request's SDK client.
+                    chat = self.client.chat
+                    metadata = {"call_type": "vibe", "call_source": "vibe"}
+                    chat.complete_async = partial(chat.complete_async, metadata=metadata)
+                    chat.stream_async = partial(chat.stream_async, metadata=metadata)
+                self.model = MistralModel(name, provider=MistralProvider(mistral_client=self.client), settings=settings)
             elif config.api == "google":
                 from google.genai.types import HttpRetryOptions
                 from pydantic_ai.models.google import GoogleModel
@@ -457,6 +480,8 @@ class ModelSession:
             self.api, timeout or self.timeout, request.get("reasoning"), max_output_tokens=model.settings["max_tokens"])
         if request.get("reasoning") is not None:
             settings = with_reasoning(settings, self.api, request["reasoning"])
+        if self.mistral_cache_key:
+            settings["mistral_prompt_cache_key"] = self.mistral_cache_key
         if request.get("tool_choice") == "none":
             settings = {**(settings or {}), "tool_choice": "none"}
         if self.provider == "deepseek" and self.api == "responses" and (settings or {}).get("openai_reasoning_effort") != "none":
@@ -649,6 +674,9 @@ class ModelSession:
         await self._model("catalog", resolve_capacity=False)
         if self.connection.api == "google":
             return [{"id": row.name, "name": row.display_name or row.name} async for row in await self.client.aio.models.list()]
+        if self.connection.api == "mistral":
+            page = await self.client.models.list_async()
+            return [{"id": row.id, "name": row.id} for row in page.data]
         page = await self.client.models.list()
         return [{"id": row.id, "name": getattr(row, "display_name", None) or row.id} async for row in page]
 

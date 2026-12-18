@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from otae_bot.config.model import Settings
 from otae_bot.config.model import field as setting
@@ -140,6 +141,8 @@ class HywConfig:
         auth_mode, auth_error, provider, api = "api_key", "", "openai-compatible", "chat"
         if "api.deepseek.com" in base_url and not credentials_file:
             provider, api = "deepseek", "responses"
+        elif urlsplit(base_url).hostname == "api.mistral.ai" and not credentials_file:
+            provider, api = "mistral", "mistral"
         if credentials_file:
             auth_mode, auth_error = "service_account", ""
             provider, api = "google", "google"

@@ -18,6 +18,12 @@ def _hyw(values=None, **sections):
 
 
 class ConfigTests(unittest.TestCase):
+    def test_official_mistral_uses_native_transport(self):
+        values = {"base_url": "https://api.mistral.ai/v1", "api_key": "k", "model": "mistral-5-flash"}
+        with _hyw(values):
+            config = HywConfig.from_settings()
+        self.assertEqual((config.provider, config.api, config.model), ("mistral", "mistral", "mistral-5-flash"))
+
     def test_direct_proxy_does_not_inherit_global(self):
         values = {"proxy": "direct", "search_proxy": "direct", "api_key": "k"}
         with _hyw(values), patch("plugins.hyw.config.system_proxy", return_value={"http": None, "https": "http://127.0.0.1:7890"}):
@@ -378,11 +384,14 @@ class QuoteTests(unittest.IsolatedAsyncioTestCase):
         session = self._session(quote_id="2|875241970|4000000")
         scope = handlers.scope_for(session)
         history = [{"role": "user", "content": "旧问题"}, {"role": "assistant", "content": "旧回答"}]
-        handlers.history_store.put(scope, "2|875241970|4000000", history)
-        self.addCleanup(handlers.history_store.clear, scope)
+        handlers.reply_history.put(scope, "2|875241970|4000000", history, session_id="session-for-this-quote")
+        self.addCleanup(handlers.reply_history.clear, scope)
         request, log = await self._ask(session, Text("继续"))
         self.assertEqual(request.await_args.args[3], "继续")
         self.assertEqual(request.await_args.args[5], history)
+        self.assertEqual(request.await_args.kwargs["session_id"], "session-for-this-quote")
+        self.assertEqual(handlers.reply_history.get_with_session((*scope[:-1], "another-sender"),
+                                                                 "2|875241970|4000000"), ([], None))
         log.warning.assert_not_called()
 
     async def test_link_uses_the_quote_id(self):
@@ -457,6 +466,8 @@ def _fake_frontier(answer) -> dict:
 
     package = types.ModuleType("hyw_frontier")
     package.answer = answer
+    agent = types.ModuleType("hyw_frontier.agent")
+    agent.AgentLimitError = type("AgentLimitError", (Exception,), {})
     errors = types.ModuleType("hyw_frontier.errors")
     errors.FrontierError = FrontierError
     rendering = types.ModuleType("hyw_frontier.rendering")
@@ -465,7 +476,7 @@ def _fake_frontier(answer) -> dict:
     titles.source_key = lambda url: url
     titles.source_titles = lambda messages: {}
     return {
-        "hyw_frontier": package, "hyw_frontier.errors": errors,
+        "hyw_frontier": package, "hyw_frontier.agent": agent, "hyw_frontier.errors": errors,
         "hyw_frontier.rendering": rendering, "hyw_frontier.source_titles": titles,
     }
 

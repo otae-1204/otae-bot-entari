@@ -13,6 +13,8 @@ _DEEPSEEK_LIMITS = dict.fromkeys((
 ), 384_000)
 # https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-8-flash
 _GOOGLE_LIMITS = {"gemini-3.8-flash": 65_536}
+# Published output limits in the Mistral provider catalog at https://models.dev/api.json.
+_MISTRAL_LIMITS = dict.fromkeys(("mistral-5-flash", "mistral-5-nano"), 262_144)
 _CATALOG_URL = "https://models.dev/api.json"
 _catalog: tuple[float, dict] = (0, {})
 
@@ -23,6 +25,8 @@ def known_output_limit(provider: str, model: str) -> int | None:
         return _DEEPSEEK_LIMITS.get(model)
     if provider == "google":
         return _GOOGLE_LIMITS.get(model.removeprefix("models/"))
+    if provider == "mistral":
+        return _MISTRAL_LIMITS.get(model)
     return None
 
 

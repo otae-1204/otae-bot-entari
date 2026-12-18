@@ -11,12 +11,13 @@ from urllib.parse import urlsplit
 
 from .errors import FrontierError
 
-PROVIDERS = ("deepseek", "openai", "anthropic", "google", "openai-compatible")
+PROVIDERS = ("deepseek", "openai", "anthropic", "google", "mistral", "openai-compatible")
 _DEFAULTS = {
     "deepseek": ("responses", "https://api.deepseek.com", "DEEPSEEK_API_KEY"),
     "openai": ("responses", "https://api.openai.com/v1", "OPENAI_API_KEY"),
     "anthropic": ("anthropic", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
     "google": ("google", None, "GOOGLE_API_KEY"),
+    "mistral": ("mistral", "https://api.mistral.ai", "MISTRAL_API_KEY"),
     "openai-compatible": ("chat", None, "OPENAI_COMPATIBLE_API_KEY"),
 }
 
@@ -149,11 +150,11 @@ class CredentialStore:
         config = self.model_config(provider)
         api = api if api is not None else config.get("api", default_api)
         base_url = base_url if base_url is not None else config.get("base_url", default_url)
-        if api not in ("responses", "chat", "anthropic", "google"):
+        if api not in ("responses", "chat", "anthropic", "google", "mistral"):
             raise FrontierError("不支持的模型 API 协议。")
         if provider == "deepseek" and api != "responses":
             raise FrontierError("DeepSeek 固定使用 Responses API，不回退 Chat Completions。")
-        if ((provider in ("anthropic", "google") and api != default_api)
+        if ((provider in ("anthropic", "google", "mistral") and api != default_api)
                 or (provider in ("openai", "openai-compatible") and api not in ("responses", "chat"))):
             raise FrontierError("提供商与 API 协议不匹配。")
         if base_url is not None:
