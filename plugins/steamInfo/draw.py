@@ -1,7 +1,7 @@
 import time
 import aiohttp
 import calendar
-import numpy as np
+import random
 from io import BytesIO
 from pathlib import Path
 from typing import List, Dict, Tuple
@@ -719,6 +719,8 @@ def draw_game_stats(
 
 
 def get_average_color(image: Image.Image) -> tuple[int, int, int]:
+    import numpy as np
+
     image_np = np.array(image.convert("RGB"))
     average_color = image_np.mean(axis=(0, 1)).astype(int)
     return tuple(average_color)
@@ -772,6 +774,8 @@ def recolor_image(image: Image.Image, rows: int, cols: int) -> Image.Image:
 def create_gradient_image(
     size: Tuple[int, int], color1: Tuple[int, int, int], color2: Tuple[int, int, int]
 ) -> Image.Image:
+    import numpy as np
+
     color1 = tuple(max(0, min(255, c)) for c in color1)
     color2 = tuple(max(0, min(255, c)) for c in color2)
     gradient_array = np.linspace(color1, color2, size[0])
@@ -782,6 +786,8 @@ def create_gradient_image(
 def create_vertical_gradient_rect(width, height, start_color, end_color):
     if width <= 0 or height <= 0:
         return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    import numpy as np
+
     start_color = tuple(max(0, min(255, c)) for c in start_color)
     end_color = tuple(max(0, min(255, c)) for c in end_color)
     gradient_array = np.linspace(start_color, end_color, num=height, dtype=np.uint8)
@@ -793,7 +799,7 @@ def random_color_offset(
     color: Tuple[int, int, int], offset: int
 ) -> Tuple[int, int, int]:
     return tuple(
-        min(255, max(0, c + np.random.randint(-offset, offset + 1))) for c in color
+        min(255, max(0, c + random.randint(-offset, offset))) for c in color
     )
 
 
@@ -802,6 +808,8 @@ def get_brightest_and_darkest_color(
     saturation_threshold: int = 100,
     hue_difference_threshold: int = 30,
 ) -> Tuple[Tuple[int, int, int], Tuple[int, int, int]]:
+    import numpy as np
+
     img_hsv = np.array(image.convert("HSV"))
     vivid_mask = img_hsv[..., 1] > saturation_threshold
     vivid_pixels = img_hsv[vivid_mask]

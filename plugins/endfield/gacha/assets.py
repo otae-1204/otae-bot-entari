@@ -9,8 +9,6 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Iterable
 
-import cv2
-import numpy as np
 from PIL import Image
 from loguru import logger
 
@@ -647,36 +645,159 @@ class EndfieldGachaAssetCache:
             return str(source.resolve()) if source.is_file() else source_path
 
 
-def _grey_backed_luma(image: Image.Image) -> np.ndarray:
+def _grey_backed_luma_image(image: Image.Image) -> Image.Image:
     """透明处垫中灰再转灰度：立绘是透明底，页签是满底，两边按同一底色比。"""
     rgba = image.convert("RGBA")
     backed = Image.new("RGBA", rgba.size, (200, 200, 200, 255))
     backed.alpha_composite(rgba)
-    return np.asarray(backed.convert("L"))
+    return backed.convert("L")
+
+
+def _grey_backed_luma(image: Image.Image):
+    import numpy as np
+
+    return np.asarray(_grey_backed_luma_image(image))
+
+
+def _fast_fft_len(n: int) -> int:
+    best = 1 << max(0, n - 1).bit_length()
+    p2 = 1
+    while p2 < best:
+        p3 = p2
+        while p3 < best:
+            p5 = p3
+            while p5 < best:
+                if n <= p5 < best:
+                    best = p5
+                p5 *= 5
+            p3 *= 3
+        p2 *= 2
+    return max(1, best)
+
+
+def _ncc_fft_map(np, height_h: int, width_w: int, hay_fft, sat, sat2, fh: int, fw: int, tmpl_f32):
+    th, tw = tmpl_f32.shape
+    t_zero = tmpl_f32 - tmpl_f32.mean()
+    t_energy = float(np.sum(t_zero * t_zero, dtype=np.float64))
+    if t_energy <= 1e-12:
+        return None
+    t_fft = np.fft.rfft2(t_zero, s=(fh, fw))
+    corr = np.fft.irfft2(hay_fft * np.conj(t_fft), s=(fh, fw))
+    oh, ow = height_h - th + 1, width_w - tw + 1
+    num = corr[:oh, :ow]
+    s1 = sat[th:, tw:] - sat[:-th, tw:] - sat[th:, :-tw] + sat[:-th, :-tw]
+    s2 = sat2[th:, tw:] - sat2[:-th, tw:] - sat2[th:, :-tw] + sat2[:-th, :-tw]
+    var = np.maximum(0.0, s2 - (s1 * s1) / (tw * th))
+    denom = np.sqrt(var * t_energy)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(denom > 1e-12, num / denom, -1.0)
+
+
+def _integral_pair(np, arr_f32):
+    h, w = arr_f32.shape
+    sat = np.zeros((h + 1, w + 1), dtype=np.float64)
+    sat2 = np.zeros((h + 1, w + 1), dtype=np.float64)
+    a64 = arr_f32.astype(np.float64)
+    np.cumsum(np.cumsum(a64, axis=0), axis=1, out=sat[1:, 1:])
+    np.cumsum(np.cumsum(a64 * a64, axis=0), axis=1, out=sat2[1:, 1:])
+    return sat, sat2
 
 
 def _locate_pool_tab(portrait: Image.Image, tab_path: str) -> tuple[float, float, float] | None:
-    """在缩小的立绘里多尺度匹配卡池页签；返回 (中心 x, 中心 y, 页签宽)，按立绘宽度归一化。"""
+    """在缩小的立绘里粗到细多尺度匹配卡池页签；返回 (中心 x, 中心 y, 页签宽)，按立绘宽度归一化。"""
+    import numpy as np
+
     try:
         with Image.open(tab_path) as opened:
-            tab = _grey_backed_luma(opened)
-        if tab.std() < 4:  # 纯色图在哪儿都能“匹配”
+            tab_img = _grey_backed_luma_image(opened)
+        if float(np.asarray(tab_img).std()) < 4:  # 纯色图在哪儿都能“匹配”
+            return None
+        tw0, th0 = tab_img.size
+        if tw0 <= 0 or th0 <= 0 or portrait.width <= 0 or portrait.height <= 0:
             return None
         scale = BANNER_MATCH_WIDTH / portrait.width
-        haystack = _grey_backed_luma(
+        hay_f_img = _grey_backed_luma_image(
             portrait.resize((BANNER_MATCH_WIDTH, max(1, round(portrait.height * scale))), Image.Resampling.BOX)
         )
-        best_score, best = BANNER_MATCH_MIN_SCORE, None
-        for width in range(BANNER_MATCH_WIDTH // 20, BANNER_MATCH_WIDTH // 3, 2):
-            height = round(width * tab.shape[0] / tab.shape[1])
-            if height < 8 or height > haystack.shape[0]:
+        hay_f = np.asarray(hay_f_img, dtype=np.float32)
+        hf, wf = hay_f.shape
+
+        # Stage 1: coarse multi-scale search on 1/4-scale pyramid (or 1/2 if small).
+        coarse_div = 4 if BANNER_MATCH_WIDTH >= 256 and hf >= 64 else 2
+        coarse_w = max(32, BANNER_MATCH_WIDTH // coarse_div)
+        coarse_h = max(8, round(hf * coarse_w / wf))
+        hay_c = np.asarray(hay_f_img.resize((coarse_w, coarse_h), Image.Resampling.BOX), dtype=np.float32)
+        hc, wc = hay_c.shape
+        sat_c, sat2_c = _integral_pair(np, hay_c)
+        fhc, fwc = _fast_fft_len(hc), _fast_fft_len(wc)
+        hay_c_fft = np.fft.rfft2(hay_c, s=(fhc, fwc))
+
+        candidates: list[tuple[float, int, int, int]] = []
+        min_wc = max(4, coarse_w // 20)
+        max_wc = max(min_wc + 1, coarse_w // 3 + 1)
+        scale_ratio = wf / wc
+        for w_c in range(min_wc, max_wc):
+            h_c = round(w_c * th0 / tw0)
+            if h_c < 4 or h_c > hc:
                 continue
-            template = cv2.resize(tab, (width, height), interpolation=cv2.INTER_AREA)
-            scores = np.nan_to_num(cv2.matchTemplate(haystack, template, cv2.TM_CCOEFF_NORMED), nan=-1.0)
-            _, score, _, (x, y) = cv2.minMaxLoc(scores)
-            if score > best_score:
-                best_score, best = score, (x + width / 2, y + height / 2, width)
-    except (OSError, ValueError, cv2.error):
+            tmpl = np.asarray(tab_img.resize((w_c, h_c), Image.Resampling.BOX), dtype=np.float32)
+            scores = _ncc_fft_map(np, hc, wc, hay_c_fft, sat_c, sat2_c, fhc, fwc, tmpl)
+            if scores is None:
+                continue
+            idx = int(np.argmax(scores))
+            yc, xc = divmod(idx, wc - w_c + 1)
+            sc = float(scores[yc, xc])
+            if sc > BANNER_MATCH_MIN_SCORE - 0.25:
+                candidates.append((sc, round(w_c * scale_ratio), round(xc * scale_ratio), round(yc * scale_ratio)))
+
+        if not candidates:
+            return None
+        candidates.sort(reverse=True)
+        top: list[tuple[float, int, int, int]] = []
+        for cand in candidates:
+            if all(
+                abs(cand[1] - prev[1]) >= 8 or abs(cand[2] - prev[2]) >= 16 or abs(cand[3] - prev[3]) >= 16
+                for prev in top
+            ):
+                top.append(cand)
+                if len(top) >= 3:
+                    break
+
+        # Stage 2: exact fine refinement at BANNER_MATCH_WIDTH inside tight ROIs around top peaks.
+        best_score, best = BANNER_MATCH_MIN_SCORE, None
+        min_w, max_w = BANNER_MATCH_WIDTH // 20, BANNER_MATCH_WIDTH // 3
+        for _, w0, x0, y0 in top:
+            start_w = max(min_w, w0 - 6)
+            if (start_w - min_w) % 2:
+                start_w += 1
+            for width in range(start_w, min(max_w, w0 + 7), 2):
+                height = round(width * th0 / tw0)
+                if height < 8 or height > hf:
+                    continue
+                pad = 16
+                rx0 = max(0, x0 - pad)
+                ry0 = max(0, y0 - pad)
+                rx1 = min(wf, x0 + width + pad + 4)
+                ry1 = min(hf, y0 + height + pad + 4)
+                if rx1 - rx0 < width or ry1 - ry0 < height:
+                    continue
+                roi = hay_f[ry0:ry1, rx0:rx1]
+                rh, rw = roi.shape
+                sat_r, sat2_r = _integral_pair(np, roi)
+                fhr, fwr = _fast_fft_len(rh), _fast_fft_len(rw)
+                roi_fft = np.fft.rfft2(roi, s=(fhr, fwr))
+                tmpl = np.asarray(tab_img.resize((width, height), Image.Resampling.BOX), dtype=np.float32)
+                scores = _ncc_fft_map(np, rh, rw, roi_fft, sat_r, sat2_r, fhr, fwr, tmpl)
+                if scores is None:
+                    continue
+                idx = int(np.argmax(scores))
+                dy, dx = divmod(idx, rw - width + 1)
+                score = float(scores[dy, dx])
+                if score > best_score:
+                    best_score = score
+                    x, y = rx0 + dx, ry0 + dy
+                    best = (x + width / 2, y + height / 2, width)
+    except (OSError, ValueError):
         return None
     if best is None:
         return None
