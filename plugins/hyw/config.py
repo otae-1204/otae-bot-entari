@@ -48,6 +48,14 @@ class HywSettings(Settings):
     render_max_images: int = setting(default=16, description="送进卡片渲染的配图上限，按正文引用顺序保留前 N 张")
     render_max_edge: int = setting(default=1024, description="送渲染前配图最长边像素（64–1280）")
     home: str = setting(default="data/hyw-frontier", description="hyw-frontier 的数据目录")
+    isolate_worker: bool = setting(
+        default=True,
+        description="在独立子进程中执行 HYW 问答与卡片渲染，空闲自动退出以释放约 80 MB 常驻内存；false = 进程内运行",
+    )
+    worker_idle_seconds: float = setting(
+        default=180.0,
+        description="HYW 独立工作进程连续闲置多少秒后自动退出（0 = 每次请求后立即退出）",
+    )
 
 
 def _positive(value: float, default: float) -> float:
@@ -98,6 +106,8 @@ class HywConfig:
     vertex_base_url: str = ""
     auth_error: str = ""
     home: str = "data/hyw-frontier"
+    isolate_worker: bool = True
+    worker_idle_seconds: float = 180.0
 
     @property
     def configured(self) -> bool:
@@ -177,6 +187,12 @@ class HywConfig:
             vertex_base_url=vertex_base_url,
             auth_error=auth_error,
             home=home,
+            isolate_worker=bool(settings.isolate_worker),
+            worker_idle_seconds=(
+                settings.worker_idle_seconds
+                if math.isfinite(settings.worker_idle_seconds) and settings.worker_idle_seconds >= 0
+                else cls.worker_idle_seconds
+            ),
         )
 
 

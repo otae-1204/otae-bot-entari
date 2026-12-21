@@ -211,6 +211,18 @@ def environment(name: str) -> str:
     return str(os.environ.get(name, "") or "").strip()
 
 
+def subprocess_env(overrides: Mapping[str, str | None] | None = None) -> dict[str, str]:
+    """Build a child-process environment dict with optional overrides (``None`` removes a key)."""
+    env = dict(os.environ)
+    if overrides:
+        for key, value in overrides.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = str(value)
+    return env
+
+
 def system_proxy() -> dict[str, str | None]:
     """The process-wide HTTP(S) proxy (``HTTP_PROXY`` / ``HTTPS_PROXY``)."""
     return {

@@ -172,6 +172,8 @@ plugins:
     render_max_images: 16   # 送进卡片渲染的配图上限，按正文引用顺序保留前 N 张
     render_max_edge: 1024   # 送渲染前配图最长边像素（64–1280）
     home: "data/hyw-frontier"   # hyw-frontier 的数据目录
+    isolate_worker: true   # 在独立子进程中执行 HYW 问答与卡片渲染，空闲自动退出以释放约 80 MB 常驻内存；false = 进程内运行
+    worker_idle_seconds: 180.0   # HYW 独立工作进程连续闲置多少秒后自动退出（0 = 每次请求后立即退出）
   # MCSManager 面板管理
   plugins.mcsm:
     deploy_large_package_mb: 200   # 部署时超过多少 MB 的压缩包改走大包策略（远程直链安装）

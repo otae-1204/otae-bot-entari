@@ -22,6 +22,7 @@ from otae_bot.infrastructure.http.tls import shared_ssl_context
 from otae_bot.messaging import media
 
 from .config import HywConfig, HywError
+from .worker import WorkerRemoteError, close_hyw_worker, run_isolated_answer
 from .history import HistoryStore, Scope, SourceBook
 from .messages import CARD_TAGS, QuoteUnavailable, expand_special, unread_forward
 
@@ -383,76 +384,130 @@ async def _prepared_blocks(config: HywConfig, text: str, images: list[str]) -> l
 
 
 async def run_request(session: Session, config: HywConfig, scope: Scope, text: str, images: list[str], prior: list[dict], *, rich: bool = False):
-    try:
-        from hyw_frontier import answer
-        from hyw_frontier.agent import AgentLimitError
-        from hyw_frontier.errors import FrontierError
-        from hyw_frontier.rendering import RenderError
-    except ImportError:
-        raise HywError("HYW 运行依赖缺失，请联系管理员安装 hyw-frontier 与 md2png。") from None
+    use_worker = config.isolate_worker and "hyw_frontier" not in sys.modules
+    if not use_worker:
+        try:
+            from hyw_frontier import answer
+            from hyw_frontier.agent import AgentLimitError
+            from hyw_frontier.errors import FrontierError
+            from hyw_frontier.rendering import RenderError
+        except ImportError:
+            raise HywError("HYW 运行依赖缺失，请联系管理员安装 hyw-frontier 与 md2png。") from None
     if len(text) > 32_000:
         raise HywError("提问文本与引用正文累计上限为 32000 字。")
     if not rich and len(images) > 4:
         raise HywError("单次提问最多仅支持附带 4 张图片。")
     model_images = [] if rich else await _model_images(config, images)
     message_content = await _prepared_blocks(config, text, images) if rich else None
-    previous_search_proxy = os.environ.get("DDGS_PROXY")
-    if config.search_proxy:
-        os.environ["DDGS_PROXY"] = config.search_proxy
-    elif previous_search_proxy is not None:
-        os.environ.pop("DDGS_PROXY", None)
     home = _google_home(config) if config.auth_mode == "service_account" else Path(config.home)
 
     async def send(message: str):
         await send_text(session, message)
 
     request_id = uuid.uuid4().hex[:8]
-    try:
+    prompt_text = "请结合下面已展开的消息回答。" if rich else (text or "")
+    listed: list[dict]
+    if use_worker:
+        worker_kwargs = {
+            "provider": config.provider,
+            "model": config.model,
+            "api": config.api,
+            "base_url": None if config.auth_mode == "service_account" else config.base_url,
+            "api_key": "" if config.auth_mode == "service_account" else config.api_key,
+            "home": str(home),
+            "search_provider": config.search_provider,
+            "search_mode": config.search_mode,
+            "max_tool_images": config.max_tool_images,
+            "max_reader_images": config.max_reader_images,
+            "reader_engine": config.reader_engine,
+            "reasoning_mode": config.reasoning_mode,
+            "max_rounds": config.max_rounds,
+            "timeout": config.request_timeout,
+            "render_timeout": config.render_timeout,
+            "render_max_images": config.render_max_images,
+            "render_max_edge": config.render_max_edge,
+            "history": prior or None,
+            "images": None if rich else (model_images or None),
+            "message_content": message_content,
+        }
         try:
-            result = await answer(
-                "请结合下面已展开的消息回答。" if rich else (text or ""),
+            result = await run_isolated_answer(
+                req_id=request_id,
+                prompt=prompt_text,
+                kwargs=worker_kwargs,
                 send=send,
-                provider=config.provider,
-                model=config.model,
-                api=config.api,
-                base_url=None if config.auth_mode == "service_account" else config.base_url,
-                api_key="" if config.auth_mode == "service_account" else config.api_key,
-                home=home,
-                search_provider=config.search_provider,
-                search_mode=config.search_mode,
-                max_tool_images=config.max_tool_images,
-                max_reader_images=config.max_reader_images,
-                reader_engine=config.reader_engine,
-                reasoning_mode=config.reasoning_mode,
-                max_rounds=config.max_rounds,
-                timeout=config.request_timeout,
-                render_timeout=config.render_timeout,
-                render_max_images=config.render_max_images,
-                render_max_edge=config.render_max_edge,
                 on_event=event_logger(request_id),
-                history=prior or None,
-                images=None if rich else (model_images or None),
-                message_content=message_content,
+                search_proxy=config.search_proxy,
+                secrets=_config_secrets(config),
+                idle_seconds=config.worker_idle_seconds,
             )
-        except RenderError as error:
-            # hyw-frontier now returns the text itself; this only covers a raise that still carries it.
-            logger.warning("[hyw] card render failed: req={} {}", request_id,
-                           failure_summary(error, _config_secrets(config)))
-            body = getattr(error, "display_text", "")
-            if not isinstance(body, str) or not body.strip():
-                raise HywError(f"{RENDER_FAILED}，且没能取回文字答案，请稍后重试。") from None
-            await send_text(session, f"{RENDER_FAILED}\n\n{body}")
-            return
-        except (FrontierError, AgentLimitError) as error:
-            logger.warning("[hyw] answer failed: {}", failure_summary(error, _config_secrets(config)))
-            raise HywError(str(error)) from None
-    finally:
-        if previous_search_proxy is None:
+        except WorkerRemoteError as error:
+            if error.error_kind == "import":
+                raise HywError("HYW 运行依赖缺失，请联系管理员安装 hyw-frontier 与 md2png。") from None
+            if error.error_kind == "render":
+                logger.warning("[hyw] card render failed: req={} {}", request_id, error.summary or error)
+                body = error.display_text
+                if not body.strip():
+                    raise HywError(f"{RENDER_FAILED}，且没能取回文字答案，请稍后重试。") from None
+                await send_text(session, f"{RENDER_FAILED}\n\n{body}")
+                return
+            if error.error_kind == "frontier":
+                logger.warning("[hyw] answer failed: {}", error.summary or error)
+                raise HywError(str(error)) from None
+            raise RuntimeError(error.summary or str(error)) from None
+        listed = result.listed_sources
+    else:
+        previous_search_proxy = os.environ.get("DDGS_PROXY")
+        if config.search_proxy:
+            os.environ["DDGS_PROXY"] = config.search_proxy
+        elif previous_search_proxy is not None:
             os.environ.pop("DDGS_PROXY", None)
-        else:
-            os.environ["DDGS_PROXY"] = previous_search_proxy
+        try:
+            try:
+                result = await answer(
+                    prompt_text,
+                    send=send,
+                    provider=config.provider,
+                    model=config.model,
+                    api=config.api,
+                    base_url=None if config.auth_mode == "service_account" else config.base_url,
+                    api_key="" if config.auth_mode == "service_account" else config.api_key,
+                    home=home,
+                    search_provider=config.search_provider,
+                    search_mode=config.search_mode,
+                    max_tool_images=config.max_tool_images,
+                    max_reader_images=config.max_reader_images,
+                    reader_engine=config.reader_engine,
+                    reasoning_mode=config.reasoning_mode,
+                    max_rounds=config.max_rounds,
+                    timeout=config.request_timeout,
+                    render_timeout=config.render_timeout,
+                    render_max_images=config.render_max_images,
+                    render_max_edge=config.render_max_edge,
+                    on_event=event_logger(request_id),
+                    history=prior or None,
+                    images=None if rich else (model_images or None),
+                    message_content=message_content,
+                )
+            except RenderError as error:
+                # hyw-frontier now returns the text itself; this only covers a raise that still carries it.
+                logger.warning("[hyw] card render failed: req={} {}", request_id,
+                               failure_summary(error, _config_secrets(config)))
+                body = getattr(error, "display_text", "")
+                if not isinstance(body, str) or not body.strip():
+                    raise HywError(f"{RENDER_FAILED}，且没能取回文字答案，请稍后重试。") from None
+                await send_text(session, f"{RENDER_FAILED}\n\n{body}")
+                return
+            except (FrontierError, AgentLimitError) as error:
+                logger.warning("[hyw] answer failed: {}", failure_summary(error, _config_secrets(config)))
+                raise HywError(str(error)) from None
+        finally:
+            if previous_search_proxy is None:
+                os.environ.pop("DDGS_PROXY", None)
+            else:
+                os.environ["DDGS_PROXY"] = previous_search_proxy
+        listed = _listed_sources(result)
     history = _continuable(result.messages)
-    listed = _listed_sources(result)
     receipts = []
     render_error = getattr(result, "render_error", "") or ""
     card_failed = bool(config.render and render_error)
@@ -644,6 +699,7 @@ command.on(Alconna(["link", "qlink"]))(handle_link)
 
 @listen(Cleanup)
 async def _stop_search_workers() -> None:
+    await close_hyw_worker()
     # DDGS searches run in spawned worker processes; stop them with the bot. hyw_frontier is
     # only loaded once /q ran, so do not import it here just to find no workers.
     ddgs = sys.modules.get("hyw_frontier.ddgs")
