@@ -1093,17 +1093,23 @@ def score_candidate(query: str, *values: str) -> int:
             and _ascii_name_gap_too_large(normalized_query, value)
         ):
             continue
-        best = max(best, _score_normalized_pair(normalized_query, normalized_value))
-        value_keys = _search_keys(value)
-        if normalized_query.isascii():
-            pinyin_score = _score_ascii_pinyin_pair(query_keys[0], _pinyin_syllables(value))
-            best = max(best, min(pinyin_score, 88))
-            if query_keys[1] == value_keys[1] and len(query_keys[1]) >= 2:
-                best = max(best, 88)
-        else:
-            pinyin_score = _score_pinyin_syllable_pair(query_pinyin, _pinyin_syllables(value))
-            if pinyin_score >= 82:
-                best = max(best, min(pinyin_score, 88))
+        pair_score = _score_normalized_pair(normalized_query, normalized_value)
+        if pair_score > best:
+            best = pair_score
+            if best >= 100:
+                return 100
+        if best < 88:
+            if normalized_query.isascii():
+                pinyin_score = _score_ascii_pinyin_pair(query_keys[0], _pinyin_syllables(value))
+                if pinyin_score > best:
+                    best = min(pinyin_score, 88)
+                if best < 88 and len(query_keys[1]) >= 2:
+                    if query_keys[1] == _search_keys(value)[1]:
+                        best = 88
+            else:
+                pinyin_score = _score_pinyin_syllable_pair(query_pinyin, _pinyin_syllables(value))
+                if pinyin_score >= 82:
+                    best = max(best, min(pinyin_score, 88))
     return best
 
 
@@ -1628,8 +1634,14 @@ def _split(text: str) -> list[str]:
     return [part for part in str(text or "").split() if part]
 
 
-def _normalize(text: str) -> str:
+@lru_cache(maxsize=4096)
+def _cached_normalize(text: str) -> str:
     return normalize_alias_text(text)
+
+
+def _normalize(text: str) -> str:
+    text = str(text or "")
+    return _cached_normalize(text) if len(text) <= 256 else normalize_alias_text(text)
 
 
 def _search_keys(text: str) -> tuple[str, str]:
@@ -1698,17 +1710,19 @@ def _score_ascii_pinyin_pair(query: str, value: tuple[str, ...]) -> int:
     if len(query) < 2 or not value:
         return 0
     joined_value = "".join(value)
+    if query == joined_value:
+        return 100
+    start = joined_value.find(query)
+    if start < 0:
+        return 0
     boundaries = {0}
     offset = 0
     for syllable in value:
         offset += len(syllable)
         boundaries.add(offset)
-    if query == joined_value:
-        return 100
-    start = joined_value.find(query)
+    qlen = len(query)
     while start >= 0:
-        end = start + len(query)
-        if start in boundaries and end in boundaries:
+        if start in boundaries and (start + qlen) in boundaries:
             return 92 if start == 0 else 82
         start = joined_value.find(query, start + 1)
     return 0
@@ -1735,21 +1749,32 @@ def _score_normalized_pair(query: str, value: str) -> int:
     if value in query:
         return 72
 
-    best = 0
-    if len(query) == len(value) and len(query) <= 4:
-        diff_count = sum(left != right for left, right in zip(query, value))
-        if diff_count == 1:
-            if len(query) >= 3:
-                best = max(best, 82)
+    lq = len(query)
+    lv = len(value)
+    if lq == lv and 3 <= lq <= 4:
+        if sum(left != right for left, right in zip(query, value)) == 1:
+            return 82
+
+    # Exact upper bound on SequenceMatcher.ratio() = 2 * matches / (lq + lv):
+    # if even all characters of query that exist in value cannot reach 0.66, skip SequenceMatcher.
+    total_len = lq + lv
+    if (2 * (lq if lq < lv else lv)) < 0.66 * total_len:
+        return 0
+    shared_upper = 0
+    for ch in query:
+        if ch in value:
+            shared_upper += 1
+    if (2 * shared_upper) < 0.66 * total_len:
+        return 0
 
     ratio = SequenceMatcher(None, query, value).ratio()
     if ratio >= 0.86:
-        best = max(best, 78)
-    elif ratio >= 0.76:
-        best = max(best, 72)
-    elif ratio >= 0.66:
-        best = max(best, 65)
-    return best
+        return 78
+    if ratio >= 0.76:
+        return 72
+    if ratio >= 0.66:
+        return 65
+    return 0
 
 
 def usage_subcommand_labels() -> dict[str, str]:
