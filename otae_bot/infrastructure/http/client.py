@@ -34,7 +34,7 @@ from .asset_policy import (
     rewrite_asset_url,
 )
 from . import assets
-from .json_values import freeze_json, freeze_json_object, json_memory_size, mutable_json
+from .json_values import COMPACT_JSON_THRESHOLD, compact_json_from_bytes, freeze_json, json_memory_size, mutable_json
 from .tls import shared_ssl_context
 from .disk import (
     AKEDATA_ASSET_INDEX_PATH,
@@ -108,6 +108,7 @@ class HttpResource:
     url: str
     decoded: Any = field(default=None, repr=False, compare=False)
     decoded_bytes: int = 0
+    raw_bytes: int = 0
     etag: str = ""
     modified: str = ""
     cache_control: str = ""
@@ -718,10 +719,29 @@ async def _fetch_resource(
         started = time.perf_counter()
         decoded = freeze_json(validator(resource))
         resource = replace(
-            resource, decoded=decoded, decoded_bytes=json_memory_size(decoded)
+            resource,
+            decoded=decoded,
+            decoded_bytes=json_memory_size(decoded),
+            raw_bytes=max(resource.raw_bytes, len(resource.content)),
         )
         _cache_event(key, "decode_seconds", time.perf_counter() - started)
         _cache_event(key, "decodes", 1)
+        return resource
+
+    async def validate_async(resource):
+        if validator is None:
+            return resource
+        if len(resource.content) >= 65536:
+            return await asyncio.to_thread(validate, resource)
+        return validate(resource)
+
+    def strip_json_body(resource):
+        if response_kind == "json" and resource.decoded is not None and resource.content:
+            return replace(
+                resource,
+                content=b"",
+                raw_bytes=max(resource.raw_bytes, len(resource.content)),
+            )
         return resource
 
     disk_ttl, pinned = _disk_lifetime(url, ttl_seconds)
@@ -757,15 +777,17 @@ async def _fetch_resource(
                 _cache_event(key, "disk_hits", 1)
                 if response_kind == "bytes" and len(cached.content) > ASSET_LARGE_ENTRY_BYTES:
                     _cache_event(key, "large_disk_hits", 1)
-                return validate(
-                    HttpResource(
-                        cached.content,
-                        cached.content_type,
-                        200,
-                        url,
-                        expires_at=deadline,
-                        digest=cached.digest,
-                        disk_backed=True,
+                return strip_json_body(
+                    await validate_async(
+                        HttpResource(
+                            cached.content,
+                            cached.content_type,
+                            200,
+                            url,
+                            expires_at=deadline,
+                            digest=cached.digest,
+                            disk_backed=True,
+                        )
                     )
                 )
         request_headers = dict(headers or {})
@@ -793,19 +815,21 @@ async def _fetch_resource(
                 f"[http] revalidation failed ({classify_failure(exc)[1]}); "
                 f"serving the stale disk copy namespace={namespace}"
             )
-            return validate(
-                HttpResource(
-                    cached.content,
-                    cached.content_type,
-                    200,
-                    url,
-                    expires_at=time.time() + STALE_RETRY_SECONDS,
-                    stale=True,
-                    digest=cached.digest,
-                    disk_backed=True,
+            return strip_json_body(
+                await validate_async(
+                    HttpResource(
+                        cached.content,
+                        cached.content_type,
+                        200,
+                        url,
+                        expires_at=time.time() + STALE_RETRY_SECONDS,
+                        stale=True,
+                        digest=cached.digest,
+                        disk_backed=True,
+                    )
                 )
             )
-        resource = validate(resource)  # Never persist malformed JSON.
+        resource = await validate_async(resource)  # Never persist malformed JSON.
         if eligible:
             private = resource.private_response or any(
                 flag in resource.cache_control.lower()
@@ -873,7 +897,7 @@ async def _fetch_resource(
             if resource.status_code == 304:
                 _cache_event(key, "not_modified", 1)
                 resource = replace(resource, status_code=200, revalidated=True)
-        return resource
+        return strip_json_body(resource)
 
     if ttl_seconds <= 0:
         _cache_event(key, "misses", 1)
@@ -895,7 +919,7 @@ async def _fetch_resource(
             pool.put(key, resource, ttl_seconds=ttl_seconds)
     # A permissive request may have populated the same cache key previously.
     # Reapply each caller's resource limit even on a cache hit.
-    if len(resource.content) > max_bytes:
+    if max(len(resource.content), resource.raw_bytes) > max_bytes:
         raise ValueError(f"HTTP resource exceeds {max_bytes} bytes")
     return resource
 
@@ -1289,8 +1313,11 @@ async def fetch_json(
         timeout_seconds=timeout_seconds,
         ttl_seconds=ttl_seconds,
         max_bytes=max_bytes,
-        validator=lambda response: json.loads(
-            response.content, object_hook=freeze_json_object
+        validator=lambda response: (
+            compact
+            if len(response.content) >= COMPACT_JSON_THRESHOLD
+            and (compact := compact_json_from_bytes(response.content)) is not None
+            else json.loads(response.content)
         ),
         revalidate=revalidate,
     )

@@ -63,3 +63,8 @@ backups/
 *.bak-*
 configs.legacy/
 entari.legacy.yml
+
+# ── Compiled optional native accelerators (build via scripts/build_native.py) ──
+otae_bot/infrastructure/native/*.so
+otae_bot/infrastructure/native/*.dll
+otae_bot/infrastructure/native/*.dylib
