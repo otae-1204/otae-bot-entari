@@ -7,7 +7,7 @@ from functools import lru_cache
 import re
 from typing import Iterable, Sequence
 
-from pypinyin import Style, lazy_pinyin
+from .pinyin_lite import lazy_pinyin_normal, pinyin_full_and_initials
 
 from .aliases import aliases_for, normalize_alias_text
 from ..providers.registry import normalize_source, source_labels, source_order
@@ -1647,9 +1647,8 @@ def _build_search_keys(text: str) -> tuple[str, str]:
     normalized = _normalize(text)
     if not normalized:
         return "", ""
-    full_pinyin = _normalize("".join(lazy_pinyin(str(text or ""), errors="default")))
-    initials = _normalize("".join(lazy_pinyin(str(text or ""), style=Style.FIRST_LETTER, errors="default")))
-    return full_pinyin, initials
+    raw_full, raw_initials = pinyin_full_and_initials(str(text or ""))
+    return _normalize(raw_full), _normalize(raw_initials)
 
 
 def _pinyin_syllables(text: str) -> tuple[str, ...]:
@@ -1665,7 +1664,7 @@ def _cached_pinyin_syllables(text: str) -> tuple[str, ...]:
 def _build_pinyin_syllables(text: str) -> tuple[str, ...]:
     return tuple(
         normalized
-        for part in lazy_pinyin(str(text or ""), errors="default")
+        for part in lazy_pinyin_normal(str(text or ""))
         if (normalized := _normalize(part))
     )
 
