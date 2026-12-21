@@ -274,6 +274,7 @@ def _encode(image) -> str:
     return data_uri(buffer.getvalue(), "image/webp")
 
 
+@lru_cache(maxsize=64)
 def _rounded_mask(size: tuple[int, int], radius: float, *, inset: float = 0, offset: tuple[float, float] = (0, 0),
                   box: tuple[int, int] | None = None):
     """An anti-aliased rounded-rectangle mask (4x supersampled): a ``box`` (default ``size``) rectangle at
@@ -315,6 +316,7 @@ def _potential(level: int, pixels: int):
         return _contain(_open(handle.read()), pixels, pixels)
 
 
+@lru_cache(maxsize=32)
 def _pip(level: int, size: float):
     """``.pot-pip``: the potential icon contained in ``size``, ``drop-shadow(0 1px 2px rgba(0,0,0,.85))``; at
     5 a ``radial-gradient(circle, rgba(255,205,58,.55), rgba(255,200,40,0) 65%)`` glow behind it, 4 beyond the

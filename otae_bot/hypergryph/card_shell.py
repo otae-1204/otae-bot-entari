@@ -264,6 +264,13 @@ WATERMARK_TRACKING = -1 / 24
 WATERMARK_OVERHANG = 3.5 / 96
 
 
+@lru_cache(maxsize=16)
+def _bold_font(size: int):
+    from PIL import ImageFont
+
+    return ImageFont.truetype(str(BOLD_FONT), size)
+
+
 @lru_cache(maxsize=32)
 def _watermark_png(word: str, tracking: float = WATERMARK_TRACKING) -> tuple[bytes, int]:
     """The word in HarmonyOS Sans Bold, white, 192px (96 logical at 2x), letter-spaced by ``tracking`` em,
@@ -271,7 +278,7 @@ def _watermark_png(word: str, tracking: float = WATERMARK_TRACKING) -> tuple[byt
     from PIL import Image, ImageDraw, ImageFont
 
     size = 192
-    font = ImageFont.truetype(str(BOLD_FONT), size)
+    font = _bold_font(size)
     # Each letter where the kerned run puts it, moved by the letter-spacing of the letters before it.
     starts = [font.getlength(word[:index + 1]) - font.getlength(char) + index * tracking * size
               for index, char in enumerate(word)]

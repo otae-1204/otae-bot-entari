@@ -97,6 +97,7 @@ def _net_color(value: int) -> str:
 
 
 @lru_cache(maxsize=4)
+@lru_cache(maxsize=32)
 def _font(weight: int, size: int):
     from PIL import ImageFont
 

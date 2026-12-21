@@ -487,13 +487,10 @@ def potential_star_src(level: int) -> str:
 _HERO_CACHE: OrderedDict[str, str] = OrderedDict()
 
 
-def _bake_hero(portrait: bytes | None) -> bytes:
-    """``.op-hero`` ground under its text, at 2x: ``linear-gradient(115deg, #21252a, #2a3037 56%, #1c2025)``,
-    ``radial-gradient(ellipse 52% 85% at 72% 48%, rgba(248,213,46,.12), transparent 72%)``, and the portrait
-    (``.hero-art-stage``: 920 wide at the right, the 880px image 24px past the right edge and 72px above the
-    top, ``drop-shadow(0 18px 28px rgba(0,0,0,.38))``, masked ``transparent → .85 at 20% → opaque at 38%``)."""
+@lru_cache(maxsize=1)
+def _hero_base_ground():
     import numpy as np
-    from PIL import Image, ImageFilter
+    from PIL import Image
 
     scale = 2
     width, height = HERO_WIDTH * scale, (HERO_HEIGHT - HERO_LINE) * scale
@@ -508,10 +505,36 @@ def _bake_hero(portrait: bytes | None) -> bytes:
     radius = np.sqrt(((xs - 0.72 * width) / (0.52 * width)) ** 2 + ((ys - 0.48 * height) / (0.85 * height)) ** 2)
     glow = (0.12 * np.clip(1 - radius / 0.72, 0, 1))[..., None]
     ground = ground * (1 - glow) + np.array([248, 213, 46], dtype=np.float32) * glow
-    base = Image.fromarray(np.clip(ground + 0.5, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    return Image.fromarray(np.clip(ground + 0.5, 0, 255).astype(np.uint8)).convert("RGBA")
+
+
+@lru_cache(maxsize=1)
+def _hero_stage_fade():
+    import numpy as np
+
+    scale = 2
+    width = HERO_WIDTH * scale
+    stage_left = (HERO_WIDTH - 920) * scale
+    stage = (np.arange(width, dtype=np.float32) + 0.5 - stage_left) / (920 * scale)
+    fade = np.interp(stage, (0.0, 0.2, 0.38, 1.0), (0.0, 0.85, 1.0, 1.0))
+    fade[stage < 0] = 0
+    return fade
+
+
+def _bake_hero(portrait: bytes | None) -> bytes:
+    """``.op-hero`` ground under its text, at 2x: ``linear-gradient(115deg, #21252a, #2a3037 56%, #1c2025)``,
+    ``radial-gradient(ellipse 52% 85% at 72% 48%, rgba(248,213,46,.12), transparent 72%)``, and the portrait
+    (``.hero-art-stage``: 920 wide at the right, the 880px image 24px past the right edge and 72px above the
+    top, ``drop-shadow(0 18px 28px rgba(0,0,0,.38))``, masked ``transparent → .85 at 20% → opaque at 38%``)."""
+    from PIL import Image, ImageFilter
+
+    scale = 2
+    width, height = HERO_WIDTH * scale, (HERO_HEIGHT - HERO_LINE) * scale
+    base = _hero_base_ground().copy() if portrait else _hero_base_ground()
 
     if portrait:
-        stage_left = (HERO_WIDTH - 920) * scale
+        import numpy as np
+
         size = 880 * scale
         art = _open(portrait).resize((size, size), Image.LANCZOS)
         x, y = (HERO_WIDTH + 24 - 880) * scale, -72 * scale
@@ -522,11 +545,9 @@ def _bake_hero(portrait: bytes | None) -> bytes:
         layer.putalpha(shadow_alpha)
         visible = art.crop((0, -y, min(size, width - x), min(size, height - y)))
         layer.alpha_composite(visible, (x, 0))
-        stage = (np.arange(width, dtype=np.float32) + 0.5 - stage_left) / (920 * scale)
-        fade = np.interp(stage, (0.0, 0.2, 0.38, 1.0), (0.0, 0.85, 1.0, 1.0))
-        fade[stage < 0] = 0
+        fade = _hero_stage_fade()
         alpha = np.asarray(layer.getchannel("A"), dtype=np.float32) * fade[None, :]
-        layer.putalpha(Image.fromarray(np.clip(alpha + 0.5, 0, 255).astype(np.uint8), "L"))
+        layer.putalpha(Image.fromarray(np.clip(alpha + 0.5, 0, 255).astype(np.uint8)))
         base.alpha_composite(layer)
     buffer = io.BytesIO()
     base.convert("RGB").save(buffer, format="JPEG", quality=90)

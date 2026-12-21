@@ -21,6 +21,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
@@ -63,6 +64,7 @@ BLUE = (46, 106, 220)
 SHADOW = (190, 200, 216)
 
 
+@lru_cache(maxsize=32)
 def _font(size: int, bold: bool = False, light: bool = False):
     name = "MiSans-Bold.ttf" if bold else "MiSans-Light.ttf" if light else "MiSans-Regular.ttf"
     candidates = [
@@ -137,6 +139,11 @@ def _wrap(text: str, font, max_width: int) -> list[str]:
     text = str(text or "").replace("\r", "")
     result: list[str] = []
     for raw in text.split("\n"):
+        if raw and not raw[0].isspace() and "  " not in raw and "\t" not in raw:
+            stripped = raw.rstrip()
+            if font.getlength(stripped) <= max_width:
+                result.append(stripped)
+                continue
         cur = ""
         for token in _WRAP_TOKEN.findall(raw):
             if token.isspace():
@@ -170,12 +177,14 @@ def _clip_width(text: str, font, max_width: float) -> str:
     text = str(text or "")
     if font.getlength(text) <= max_width:
         return text
-    out = ""
-    for char in text:
-        if font.getlength(out + char + "…") > max_width:
-            break
-        out += char
-    return out + "…"
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if font.getlength(text[:mid] + "…") <= max_width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + "…"
 
 
 def _format_time(value: datetime | None) -> str:
@@ -429,17 +438,25 @@ def _draw_tracked(draw: ImageDraw.ImageDraw, x: float, y: float, text: str, font
     return pos - x - tracking
 
 
-def _draw_header(draw: ImageDraw.ImageDraw, title: str, subtitle: str, page: str) -> None:
+@lru_cache(maxsize=4)
+def _header_gradient_band(width: int, band_h: int) -> Image.Image:
+    denom = max(1, band_h - 1)
+    r0, g0, b0 = NAVY
+    dr, dg, db = NAVY_SOFT[0] - r0, NAVY_SOFT[1] - g0, NAVY_SOFT[2] - b0
+    buf = bytearray(band_h * 3)
+    for y in range(band_h):
+        ratio = y / denom
+        off = y * 3
+        buf[off] = int(r0 + dr * ratio)
+        buf[off + 1] = int(g0 + dg * ratio)
+        buf[off + 2] = int(b0 + db * ratio)
+    return Image.frombytes("RGB", (1, band_h), bytes(buf)).resize((width, band_h), Image.Resampling.NEAREST)
+
+
+def _draw_header(image: Image.Image, draw: ImageDraw.ImageDraw, title: str, subtitle: str, page: str) -> None:
     band_h = HEADER_H - 26
     # Navy band with a soft vertical blend.
-    for y in range(band_h):
-        ratio = y / max(1, band_h - 1)
-        color = (
-            int(NAVY[0] + (NAVY_SOFT[0] - NAVY[0]) * ratio),
-            int(NAVY[1] + (NAVY_SOFT[1] - NAVY[1]) * ratio),
-            int(NAVY[2] + (NAVY_SOFT[2] - NAVY[2]) * ratio),
-        )
-        draw.line((0, y, CANVAS_W, y), fill=color)
+    image.paste(_header_gradient_band(CANVAS_W, band_h), (0, 0))
     _draw_scope_emblem(draw, CANVAS_W - 118, band_h // 2 + 6)
 
     header_cyan = (94, 200, 224)
@@ -615,7 +632,7 @@ def _render_card(title: str, subtitle: str, sections: list[CardSection], page: s
     image = Image.new("RGB", (CANVAS_W, height), BG)
     draw = ImageDraw.Draw(image, "RGBA")
     _draw_background(draw, height)
-    _draw_header(draw, title, subtitle, page)
+    _draw_header(image, draw, title, subtitle, page)
     y = float(HEADER_H)
     for panel in panels:
         _draw_panel(draw, PAD_X, y, CANVAS_W - PAD_X * 2, panel)

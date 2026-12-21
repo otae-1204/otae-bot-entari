@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import asyncio
 import math
 from dataclasses import dataclass
@@ -160,6 +162,7 @@ def _recess_svg(prefix: str, *, etched: bool) -> str:
     )
 
 
+@lru_cache(maxsize=1)
 def _unavailable_svg() -> str:
     """缺图的已设置槽位，叠在凹槽上：虚线轮廓（96×111 画布等比缩进格子）+「图标暂缺」。"""
     scale = min(SLOT_WIDTH / 96, SLOT_HEIGHT / 111)
@@ -171,6 +174,7 @@ def _unavailable_svg() -> str:
     )
 
 
+@lru_cache(maxsize=1)
 def _backplate_svg() -> str:
     """十个外扩 9px 的六边形合成的蜂窝背板：金属渐变，沿整体外轮廓的内阴影，再加上 1px 暗 / 1px 亮的
     上下描边（定稿 ``filter: drop-shadow(0 -1px 0 #101316) drop-shadow(0 1px 0 #ffffff38)``）。"""

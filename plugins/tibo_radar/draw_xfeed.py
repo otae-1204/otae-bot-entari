@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
@@ -86,6 +87,7 @@ TIBO_X_LOGO_PATH = Path(__file__).resolve().parents[2] / "assets" / "image" / "t
 # Fonts and shared text helpers.
 # ---------------------------------------------------------------------------
 
+@lru_cache(maxsize=32)
 def _font(size: int, bold: bool = False, light: bool = False):
     name = "MiSans-Bold.ttf" if bold else "MiSans-Light.ttf" if light else "MiSans-Regular.ttf"
     candidates = [
@@ -125,6 +127,11 @@ def _wrap(text: str, font, max_width: int) -> list[str]:
     text = str(text or "").replace("\r", "")
     result: list[str] = []
     for raw in text.split("\n"):
+        if raw and not raw[0].isspace() and "  " not in raw and "\t" not in raw:
+            stripped = raw.rstrip()
+            if font.getlength(stripped) <= max_width:
+                result.append(stripped)
+                continue
         cur = ""
         for token in _WRAP_TOKEN.findall(raw):
             if token.isspace():
@@ -167,12 +174,14 @@ def _clip_width(text: str, font, max_width: float) -> str:
     text = str(text or "")
     if font.getlength(text) <= max_width:
         return text
-    out = ""
-    for char in text:
-        if font.getlength(out + char + "…") > max_width:
-            break
-        out += char
-    return out + "…"
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if font.getlength(text[:mid] + "…") <= max_width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + "…"
 
 
 def _dtext(draw: ImageDraw.ImageDraw, pos: tuple[float, float], text: str, font, fill, anchor: str = "la") -> None:
@@ -228,6 +237,7 @@ def _fmt_full(value: datetime | None) -> str:
 # Small raster/vector helpers.
 # ---------------------------------------------------------------------------
 
+@lru_cache(maxsize=1)
 def _load_x_logo() -> Image.Image | None:
     """Load the official X logo asset bundled with the plugin."""
 
@@ -244,6 +254,7 @@ def _draw_verified(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float = 1
     draw.line((cx - r * 0.1, cy + r * 0.34, cx + r * 0.5, cy - r * 0.38), fill=(255, 255, 255, 255), width=max(2, int(r * 0.22)))
 
 
+@lru_cache(maxsize=1)
 def _load_avatar() -> Image.Image | None:
     """Load the CodexRadar-sourced Tibo portrait, with a safe fallback."""
 
@@ -372,15 +383,24 @@ def _layout_chips(items: list[str], font, max_width: float, gap: float = 10) -> 
 # Painting.
 # ---------------------------------------------------------------------------
 
-def _draw_background(draw: ImageDraw.ImageDraw, height: int) -> None:
+@lru_cache(maxsize=16)
+def _bg_gradient_strip(height: int) -> Image.Image:
+    denom = max(1, height - 1)
+    r0, g0, b0 = BG_TOP
+    dr, dg, db = BG_BOT[0] - r0, BG_BOT[1] - g0, BG_BOT[2] - b0
+    buf = bytearray(height * 3)
     for y in range(height):
-        ratio = y / max(1, height - 1)
-        color = (
-            int(BG_TOP[0] + (BG_BOT[0] - BG_TOP[0]) * ratio),
-            int(BG_TOP[1] + (BG_BOT[1] - BG_TOP[1]) * ratio),
-            int(BG_TOP[2] + (BG_BOT[2] - BG_TOP[2]) * ratio),
-        )
-        draw.line((0, y, CANVAS_W, y), fill=color)
+        ratio = y / denom
+        off = y * 3
+        buf[off] = int(r0 + dr * ratio)
+        buf[off + 1] = int(g0 + dg * ratio)
+        buf[off + 2] = int(b0 + db * ratio)
+    return Image.frombytes("RGB", (1, height), bytes(buf))
+
+
+def _draw_background(image: Image.Image) -> None:
+    w, height = image.size
+    image.paste(_bg_gradient_strip(height).resize((w, height), Image.Resampling.NEAREST), (0, 0))
 
 
 def _draw_header(
@@ -562,7 +582,7 @@ def _render_xfeed(posts: list[TiboPost], relevance_label, title: str, subtitle: 
     draw = ImageDraw.Draw(image, "RGBA")
     avatar = _load_avatar()
     x_logo = _load_x_logo()
-    _draw_background(draw, height)
+    _draw_background(image)
     _draw_header(image, draw, title, subtitle, page, x_logo)
 
     latest = max((post.source_time for post in posts if post.source_time), default=None)

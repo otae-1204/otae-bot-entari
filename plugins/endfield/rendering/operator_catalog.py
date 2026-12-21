@@ -122,6 +122,7 @@ def stars(count: int, size: int = STAR):
                     for _ in range(max(0, count))), gap=3, height=20)
 
 
+@lru_cache(maxsize=8)
 def _new_tab(k: int, size: int = 11, padding: tuple[int, int, int, int] = (2, 6, 3, 6), radius: int = 7,
              tracking: float = 0.03):
     """``.new-av-badge``: 「NEW」 ``size``/800 (Bold here) tracked ``tracking`` em, #22262a on the accent, padded

@@ -2,6 +2,7 @@ import time
 import aiohttp
 import calendar
 import random
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import List, Dict, Tuple
@@ -28,6 +29,23 @@ busy_path = steam_image_path / "busy.png"
 zzz_online_path = steam_image_path / "zzz_online.png"
 zzz_gaming_path = steam_image_path / "zzz_gaming.png"
 gaming_path = steam_image_path / "gaming.png"
+
+
+@lru_cache(maxsize=32)
+def _truetype(path: str, size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(path, size)
+
+
+@lru_cache(maxsize=16)
+def _static_image(path_str: str) -> Image.Image:
+    with Image.open(path_str) as img:
+        img.load()
+        return img.copy()
+
+
+@lru_cache(maxsize=4)
+def _parent_status_bg(path_str: str) -> Image.Image:
+    return _static_image(path_str).resize((WIDTH, 120), Image.BICUBIC)
 
 
 def check_font():
@@ -222,18 +240,18 @@ def vertically_concatenate_images(images: List[Image.Image]) -> Image.Image:
 
 
 def draw_start_gaming(avatar: Image.Image, friend_name: str, game_name: str):
-    canvas = Image.open(gaming_path)
+    canvas = _static_image(str(gaming_path)).copy()
     canvas.paste(avatar.resize((66, 66), Image.BICUBIC), (15, 20))
 
     # 绘制名称
     draw = ImageDraw.Draw(canvas)
-    draw.text((104, 14), friend_name, font=ImageFont.truetype(font_regular_path, 19), fill=hex_to_rgb("e3ffc2"))
+    draw.text((104, 14), friend_name, font=_truetype(font_regular_path, 19), fill=hex_to_rgb("e3ffc2"))
 
     # 绘制"正在玩"
-    draw.text((103, 42), "正在玩", font=ImageFont.truetype(font_regular_path, 17), fill=hex_to_rgb("969696"))
+    draw.text((103, 42), "正在玩", font=_truetype(font_regular_path, 17), fill=hex_to_rgb("969696"))
 
     # 绘制游戏名称
-    draw.text((104, 66), game_name, font=ImageFont.truetype(font_bold_path, 14), fill=hex_to_rgb("91c257"))
+    draw.text((104, 66), game_name, font=_truetype(font_bold_path, 14), fill=hex_to_rgb("91c257"))
 
     return canvas
 
@@ -243,7 +261,7 @@ def draw_parent_status(parent_avatar: Image.Image, parent_name: str) -> Image.Im
         (PARENT_AVATAR_SIZE, PARENT_AVATAR_SIZE), Image.BICUBIC
     )
 
-    canvas = Image.open(parent_status_path).resize((WIDTH, 120), Image.BICUBIC)
+    canvas = _parent_status_bg(str(parent_status_path)).copy()
 
     draw = ImageDraw.Draw(canvas)
 
@@ -255,7 +273,7 @@ def draw_parent_status(parent_avatar: Image.Image, parent_name: str) -> Image.Im
     draw.text(
         (16 + PARENT_AVATAR_SIZE + 16, avatar_height + 12),
         parent_name,
-        font=ImageFont.truetype(font_bold_path, 20),
+        font=_truetype(font_bold_path, 20),
         fill=hex_to_rgb("6dcff6"),
     )
 
@@ -263,7 +281,7 @@ def draw_parent_status(parent_avatar: Image.Image, parent_name: str) -> Image.Im
     draw.text(
         (16 + PARENT_AVATAR_SIZE + 16, avatar_height + 20 + 16),
         "在线",
-        font=ImageFont.truetype(font_light_path, 18),
+        font=_truetype(font_light_path, 18),
         fill=hex_to_rgb("4c91ac"),
     )
 
@@ -273,7 +291,7 @@ def draw_parent_status(parent_avatar: Image.Image, parent_name: str) -> Image.Im
 def draw_friends_search() -> Image.Image:
     canvas = Image.new("RGB", (WIDTH, 50), hex_to_rgb("434953"))
 
-    friends_search = Image.open(friends_search_path)
+    friends_search = _static_image(str(friends_search_path))
 
     canvas.paste(friends_search, (WIDTH - friends_search.width, 0))
 
@@ -283,7 +301,7 @@ def draw_friends_search() -> Image.Image:
         (24, 10),
         "好友",
         hex_to_rgb("b7ccd5"),
-        font=ImageFont.truetype(font_regular_path, 20),
+        font=_truetype(font_regular_path, 20),
     )
 
     return canvas
@@ -305,10 +323,10 @@ def draw_friend_status(
         canvas = draw_friend_status(friend_avatar, friend_name, status, 1)
         draw = ImageDraw.Draw(canvas)
 
-        busy = Image.open(busy_path)
+        busy = _static_image(str(busy_path))
 
         name_width = int(
-            draw.textlength(friend_name, font=ImageFont.truetype(font_bold_path, 20))
+            draw.textlength(friend_name, font=_truetype(font_bold_path, 20))
         )
 
         canvas.paste(busy, (22 + MEMBER_AVATAR_SIZE + 16 + name_width + 4, 18))
@@ -320,10 +338,10 @@ def draw_friend_status(
         canvas = draw_friend_status(friend_avatar, friend_name, status, 1)
         draw = ImageDraw.Draw(canvas)
 
-        zzz = Image.open(zzz_online_path if status == "在线" else zzz_gaming_path)
+        zzz = _static_image(str(zzz_online_path if status == "在线" else zzz_gaming_path))
 
         name_width = int(
-            draw.textlength(friend_name, font=ImageFont.truetype(font_bold_path, 20))
+            draw.textlength(friend_name, font=_truetype(font_bold_path, 20))
         )
 
         canvas.paste(zzz, (22 + MEMBER_AVATAR_SIZE + 16 + name_width + 8, 18))
@@ -344,7 +362,7 @@ def draw_friend_status(
     draw.text(
         (22 + MEMBER_AVATAR_SIZE + 18, 12),
         friend_name,
-        font=ImageFont.truetype(font_bold_path, 20),
+        font=_truetype(font_bold_path, 20),
         fill=fill[0],
     )
 
@@ -352,7 +370,7 @@ def draw_friend_status(
     draw.text(
         (22 + MEMBER_AVATAR_SIZE + 16, 36),
         status,
-        font=ImageFont.truetype(font_regular_path, 18),
+        font=_truetype(font_regular_path, 18),
         fill=fill[1],
     )
 
@@ -373,7 +391,7 @@ def draw_gaming_friends_status(data: List[Dict[str, str]]) -> Image.Image:
         (22, 22),
         "游戏中",
         hex_to_rgb("c5d6d4"),
-        font=ImageFont.truetype(font_regular_path, 22),
+        font=_truetype(font_regular_path, 22),
     )
 
     # 绘制好友头像和名称
@@ -403,7 +421,7 @@ def draw_online_friends_status(data: List[Dict[str, str]]) -> Image.Image:
         (22, 22),
         "在线好友",
         hex_to_rgb("c5d6d4"),
-        font=ImageFont.truetype(font_regular_path, 22),
+        font=_truetype(font_regular_path, 22),
     )
 
     # 绘制在线人数
@@ -411,7 +429,7 @@ def draw_online_friends_status(data: List[Dict[str, str]]) -> Image.Image:
         (115, 25),
         f"({len(data)})",
         hex_to_rgb("67665c"),
-        font=ImageFont.truetype(font_regular_path, 18),
+        font=_truetype(font_regular_path, 18),
     )
 
     # 绘制好友头像和名称
@@ -441,7 +459,7 @@ def draw_offline_friends_status(data: List[Dict[str, str]]) -> Image.Image:
         (22, 22),
         "离线",
         hex_to_rgb("c5d6d4"),
-        font=ImageFont.truetype(font_regular_path, 22),
+        font=_truetype(font_regular_path, 22),
     )
 
     # 绘制离线人数
@@ -449,7 +467,7 @@ def draw_offline_friends_status(data: List[Dict[str, str]]) -> Image.Image:
         (72, 25),
         f"({len(data)})",
         hex_to_rgb("67665c"),
-        font=ImageFont.truetype(font_regular_path, 18),
+        font=_truetype(font_regular_path, 18),
     )
 
     # 绘制好友头像和名称
@@ -555,13 +573,13 @@ def draw_game_stats(
     canvas = Image.new("RGB", (WIDTH, height), hex_to_rgb("1e2024"))
     draw = ImageDraw.Draw(canvas)
 
-    header = Image.open(parent_status_path).resize((WIDTH, 120), Image.BICUBIC)
+    header = _parent_status_bg(str(parent_status_path)).copy()
     parent_avatar = parent_avatar.resize(
         (PARENT_AVATAR_SIZE, PARENT_AVATAR_SIZE), Image.BICUBIC
     )
     header.paste(parent_avatar, (16, 32))
     header_draw = ImageDraw.Draw(header)
-    parent_font = ImageFont.truetype(font_bold_path, 20)
+    parent_font = _truetype(font_bold_path, 20)
     header_draw.text(
         (104, 34),
         _fit_text(parent_name, parent_font, 260),
@@ -571,7 +589,7 @@ def draw_game_stats(
     header_draw.text(
         (104, 64),
         "Steam 游戏统计",
-        font=ImageFont.truetype(font_light_path, 18),
+        font=_truetype(font_light_path, 18),
         fill=hex_to_rgb("4c91ac"),
     )
     canvas.paste(header, (0, 0))
@@ -582,8 +600,8 @@ def draw_game_stats(
     canvas.paste(app_icon, (22, y + 18))
     draw.rectangle((22, y + 18, 86, y + 82), outline=hex_to_rgb("434953"), width=1)
 
-    title_font = ImageFont.truetype(font_bold_path, 20)
-    appid_font = ImageFont.truetype(font_regular_path, 14)
+    title_font = _truetype(font_bold_path, 20)
+    appid_font = _truetype(font_regular_path, 14)
     draw.text(
         (104, y + 19),
         _fit_text(app_name, title_font, 260),
@@ -596,9 +614,9 @@ def draw_game_stats(
         font=appid_font,
         fill=hex_to_rgb("969696"),
     )
-    metric_font = ImageFont.truetype(font_bold_path, 14)
+    metric_font = _truetype(font_bold_path, 14)
     count_font = metric_font
-    small_metric_font = ImageFont.truetype(font_regular_path, 13)
+    small_metric_font = _truetype(font_regular_path, 13)
     metric_y = y + 88
     metric_boxes = [
         (22, 106, "公开数据", f"{total_players}/{bound_players}", hex_to_rgb("91c257")),
@@ -637,23 +655,23 @@ def draw_game_stats(
     draw.text(
         (22, y + 11),
         "群内排行",
-        font=ImageFont.truetype(font_regular_path, 20),
+        font=_truetype(font_regular_path, 20),
         fill=hex_to_rgb("b7ccd5"),
     )
     draw.text(
         (WIDTH - 112, y + 15),
         "总时长 / 近两周",
-        font=ImageFont.truetype(font_regular_path, 14),
+        font=_truetype(font_regular_path, 14),
         fill=hex_to_rgb("969696"),
     )
 
     y += ranking_header_height
-    name_font = ImageFont.truetype(font_bold_path, 18)
-    info_font = ImageFont.truetype(font_regular_path, 14)
-    time_font = ImageFont.truetype(font_bold_path, 15)
-    small_font = ImageFont.truetype(font_regular_path, 13)
-    achievement_font = ImageFont.truetype(font_regular_path, 13)
-    rank_font = ImageFont.truetype(font_bold_path, 16)
+    name_font = _truetype(font_bold_path, 18)
+    info_font = _truetype(font_regular_path, 14)
+    time_font = _truetype(font_bold_path, 15)
+    small_font = _truetype(font_regular_path, 13)
+    achievement_font = _truetype(font_regular_path, 13)
+    rank_font = _truetype(font_bold_path, 16)
 
     for index, row in enumerate(rows, start=1):
         row_bg = hex_to_rgb("202329") if index % 2 else hex_to_rgb("1b1d21")
@@ -666,7 +684,7 @@ def draw_game_stats(
             fill=hex_to_rgb("6dcef5") if index <= 3 else hex_to_rgb("67665c"),
         )
 
-        avatar = row.get("avatar") or Image.open(unknown_avatar_path)
+        avatar = row.get("avatar") or _static_image(str(unknown_avatar_path))
         avatar = avatar.resize((46, 46), Image.BICUBIC)
         canvas.paste(avatar, (42, y + (row_height - 46) // 2))
 
@@ -924,11 +942,11 @@ def draw_game_info(
     draw.text(
         (260, 10),
         game_name,
-        font=ImageFont.truetype(font_regular_path, 26),
+        font=_truetype(font_regular_path, 26),
         fill=(255, 255, 255),
     )
 
-    font = ImageFont.truetype(font_light_path, 22)
+    font = _truetype(font_light_path, 22)
     draw.text(
         (int(bg.width - font.getlength(last_play_time)) - 10, 75),
         last_play_time,
@@ -950,7 +968,7 @@ def draw_game_info(
     achievement_bg = Image.new("RGBA", (860, 64), achievement_color)
     draw_achievement = ImageDraw.Draw(achievement_bg)
 
-    font = ImageFont.truetype(font_light_path, 18)
+    font = _truetype(font_light_path, 18)
     x = 14
     draw_achievement.text(
         (x, 20),
@@ -979,7 +997,7 @@ def draw_game_info(
         x += 48 + 10
 
     if completed_achievement_number > 6:
-        font = ImageFont.truetype(font_regular_path, 22)
+        font = _truetype(font_regular_path, 22)
         display_text = f"+{completed_achievement_number - 5}"
         draw_achievement.rectangle((x, 8, x + 48, 56), fill=(34, 34, 34))
         draw_achievement.text(
@@ -1027,20 +1045,20 @@ def draw_player_status(
     draw.text(
         (280, 48),
         player_name,
-        font=ImageFont.truetype(font_light_path, 40),
+        font=_truetype(font_light_path, 40),
         fill=(255, 255, 255),
     )
     draw.text(
         (280, 100),
         f"好友代码: {player_id}",
-        font=ImageFont.truetype(font_regular_path, 19),
+        font=_truetype(font_regular_path, 19),
         fill=(191, 191, 191),
     )
 
     line_width = 0
     offset = 0
     line = ""
-    description_font = ImageFont.truetype(font_light_path, 22)
+    description_font = _truetype(font_light_path, 22)
     for idx, char in enumerate(player_description):
         line += char
         line_width += description_font.getlength(char)
@@ -1107,11 +1125,11 @@ def draw_player_status(
     draw.text(
         (34, 279),
         "最新动态",
-        font=ImageFont.truetype(font_light_path, 26),
+        font=_truetype(font_light_path, 26),
         fill=(255, 255, 255),
     )
     if player_last_two_weeks_time is not None:
-        font = ImageFont.truetype(font_light_path, 26)
+        font = _truetype(font_light_path, 26)
         width = font.getlength(player_last_two_weeks_time)
         draw.text(
             (960 - width - 34, 279),

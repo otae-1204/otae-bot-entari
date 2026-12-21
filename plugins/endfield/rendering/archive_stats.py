@@ -170,6 +170,7 @@ def _art_box(width: float, image_width: int, image_height: int) -> tuple[float, 
     return (width - drawn_width) / 2, (row - drawn_height) / 2, drawn_width, drawn_height
 
 
+@lru_cache(maxsize=16)
 def _rounded_top_mask(size: tuple[int, int], radius: int):
     """The tile's ``border-radius: 14`` + ``overflow: hidden`` at the art's top corners, anti-aliased."""
     from PIL import Image, ImageDraw

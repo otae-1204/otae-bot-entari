@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from textwrap import wrap
@@ -58,6 +59,7 @@ STATUS_COLOR = {-1: WARNING, 0: MUTED, 1: WARNING, 2: INFO, 3: SUCCESS}
 STATUS_CN = {-1: "繁忙", 0: "已停止", 1: "停止中", 2: "启动中", 3: "运行中"}
 
 
+@lru_cache(maxsize=32)
 def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
     path = Path(FONT_PATH) / "steamInfo" / name
     return ImageFont.truetype(str(path), size)
@@ -1101,16 +1103,25 @@ def _wrap_console_text(draw: ImageDraw.ImageDraw, text: object, max_px: int) -> 
         if not raw_line:
             rows.append("")
             continue
-        current = ""
-        for char in raw_line:
-            candidate = current + char
-            if current and _text_width(draw, candidate, FONT_MONO) > max_px:
-                rows.append(current)
-                current = char
-            else:
-                current = candidate
-        if current:
-            rows.append(current)
+        if _text_width(draw, raw_line, FONT_MONO) <= max_px:
+            rows.append(raw_line)
+            continue
+        pos = 0
+        n = len(raw_line)
+        while pos < n:
+            rem = raw_line[pos:]
+            if _text_width(draw, rem, FONT_MONO) <= max_px:
+                rows.append(rem)
+                break
+            lo, hi = 1, n - pos
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if _text_width(draw, raw_line[pos : pos + mid], FONT_MONO) <= max_px:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            rows.append(raw_line[pos : pos + lo])
+            pos += lo
     return rows or [""]
 
 

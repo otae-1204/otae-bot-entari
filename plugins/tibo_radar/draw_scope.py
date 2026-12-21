@@ -28,6 +28,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
@@ -80,6 +81,7 @@ _SCOPE_CX, _SCOPE_CY, _SCOPE_R = PAD_X + 96, HEADER_H // 2 + 6, 88
 # Fonts
 # ---------------------------------------------------------------------------
 
+@lru_cache(maxsize=32)
 def _font(size: int, bold: bool = False, light: bool = False):
     name = "MiSans-Bold.ttf" if bold else "MiSans-Light.ttf" if light else "MiSans-Regular.ttf"
     candidates = [
@@ -95,6 +97,7 @@ def _font(size: int, bold: bool = False, light: bool = False):
     return ImageFont.load_default()
 
 
+@lru_cache(maxsize=16)
 def _display_font(size: int):
     """Heavy display face for the masthead; falls back gracefully."""
     candidates = [
@@ -134,6 +137,11 @@ def _wrap(text: str, font, max_width: int) -> list[str]:
     text = str(text or "").replace("\r", "")
     result: list[str] = []
     for raw in text.split("\n"):
+        if raw and not raw[0].isspace() and "  " not in raw and "\t" not in raw:
+            stripped = raw.rstrip()
+            if font.getlength(stripped) <= max_width:
+                result.append(stripped)
+                continue
         cur = ""
         for token in _WRAP_TOKEN.findall(raw):
             if token.isspace():
@@ -175,12 +183,14 @@ def _clip_width(text: str, font, max_width: float) -> str:
     text = str(text or "")
     if font.getlength(text) <= max_width:
         return text
-    out = ""
-    for char in text:
-        if font.getlength(out + char + "…") > max_width:
-            break
-        out += char
-    return out + "…"
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if font.getlength(text[:mid] + "…") <= max_width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + "…"
 
 
 def _dtext(draw, pos, text: str, font, fill, anchor: str = "la") -> None:
@@ -323,33 +333,53 @@ def _measure_entry(post: TiboPost, relevance_label) -> dict:
 # Painting
 # ---------------------------------------------------------------------------
 
+@lru_cache(maxsize=16)
+def _bg_gradient_strip(height: int) -> Image.Image:
+    denom = max(1, height - 1)
+    r0, g0, b0 = BG_TOP
+    dr, dg, db = BG_BOT[0] - r0, BG_BOT[1] - g0, BG_BOT[2] - b0
+    buf = bytearray(height * 3)
+    for y in range(height):
+        ratio = y / denom
+        off = y * 3
+        buf[off] = int(r0 + dr * ratio)
+        buf[off + 1] = int(g0 + dg * ratio)
+        buf[off + 2] = int(b0 + db * ratio)
+    return Image.frombytes("RGB", (1, height), bytes(buf))
+
+
 def _draw_background(image: Image.Image) -> None:
     w, height = image.size
-    grad = Image.new("RGB", (1, height))
-    for y in range(height):
-        ratio = y / max(1, height - 1)
-        grad.putpixel((0, y), (
-            int(BG_TOP[0] + (BG_BOT[0] - BG_TOP[0]) * ratio),
-            int(BG_TOP[1] + (BG_BOT[1] - BG_TOP[1]) * ratio),
-            int(BG_TOP[2] + (BG_BOT[2] - BG_TOP[2]) * ratio),
-        ))
-    image.paste(grad.resize((w, height)), (0, 0))
-    # faint plotting-paper dots below the header
+    image.paste(_bg_gradient_strip(height).resize((w, height), Image.Resampling.NEAREST), (0, 0))
+    # faint plotting-paper dots below the header (single batched C call)
     draw = ImageDraw.Draw(image, "RGBA")
     step = 54
-    for gy in range(HEADER_H + 40, height - FOOTER_H, step):
-        for gx in range(step // 2, w, step):
-            draw.point((gx, gy), fill=(*TEAL, 22))
+    dots = [
+        (gx, gy)
+        for gy in range(HEADER_H + 40, height - FOOTER_H, step)
+        for gx in range(step // 2, w, step)
+    ]
+    if dots:
+        draw.point(dots, fill=(*TEAL, 22))
 
 
-def _draw_header(draw, title: str, subtitle: str, page: str, count, posts: list[TiboPost], kicker: str = "TIBO RADAR · SIGNAL LOG") -> None:
-    band_h = HEADER_H - 14
+@lru_cache(maxsize=4)
+def _header_gradient_band(width: int, band_h: int) -> Image.Image:
+    denom = max(1, band_h - 1)
+    r0, g0, b0 = BG_TOP
+    buf = bytearray(band_h * 3)
     for y in range(band_h):
-        ratio = y / max(1, band_h - 1)
-        dim = 1 - ratio * 0.55
-        draw.line((0, y, CANVAS_W, y), fill=(
-            int(BG_TOP[0] * dim), int(BG_TOP[1] * dim), int(BG_TOP[2] * dim),
-        ))
+        dim = 1 - (y / denom) * 0.55
+        off = y * 3
+        buf[off] = int(r0 * dim)
+        buf[off + 1] = int(g0 * dim)
+        buf[off + 2] = int(b0 * dim)
+    return Image.frombytes("RGB", (1, band_h), bytes(buf)).resize((width, band_h), Image.Resampling.NEAREST)
+
+
+def _draw_header(image: Image.Image, draw, title: str, subtitle: str, page: str, count, posts: list[TiboPost], kicker: str = "TIBO RADAR · SIGNAL LOG") -> None:
+    band_h = HEADER_H - 14
+    image.paste(_header_gradient_band(CANVAS_W, band_h), (0, 0))
 
     _draw_scope(draw, posts)
 
@@ -504,7 +534,7 @@ def _render_scope(posts: list[TiboPost], relevance_label, title: str, subtitle: 
     image = Image.new("RGB", (CANVAS_W, height), BG_TOP)
     draw = ImageDraw.Draw(image, "RGBA")
     _draw_background(image)
-    _draw_header(draw, title, subtitle, page, len(posts), posts)
+    _draw_header(image, draw, title, subtitle, page, len(posts), posts)
 
     y = float(HEADER_H + 14)
     for index, (post, meta) in enumerate(zip(posts, metas)):
@@ -926,7 +956,7 @@ def _render_card(title: str, subtitle: str, sections: list, page: str) -> bytes:
     image = Image.new("RGB", (CANVAS_W, height), BG_TOP)
     draw = ImageDraw.Draw(image, "RGBA")
     _draw_background(image)
-    _draw_header(draw, title, subtitle, page, None, [], kicker="TIBO RADAR · STATION LOG")
+    _draw_header(image, draw, title, subtitle, page, None, [], kicker="TIBO RADAR · STATION LOG")
     y = float(HEADER_H + 14)
     for panel in panels:
         _draw_panel_v3(draw, PAD_X, y, CANVAS_W - PAD_X * 2, panel)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from threading import RLock
@@ -10,7 +11,7 @@ from typing import Any, Callable, TypeVar
 
 
 T = TypeVar("T")
-IMAGE_RENDER_CONCURRENCY = 2
+IMAGE_RENDER_CONCURRENCY = min(4, max(2, os.cpu_count() or 2))
 
 _executor: ThreadPoolExecutor | None = None
 _executor_lock = RLock()

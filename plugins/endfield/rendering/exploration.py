@@ -272,6 +272,7 @@ def prepare_art(thumbnails: ThumbnailMap, contents: dict[str, bytes]) -> Explora
 
 
 @lru_cache(maxsize=16)
+@lru_cache(maxsize=64)
 def collection_icon(key: str, size: int, opacity: float) -> str | None:
     """``filter: brightness(0) saturate(100%)`` and ``opacity`` baked into the packaged icon, at ``PIXEL_RATIO``."""
     from PIL import Image

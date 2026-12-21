@@ -165,6 +165,7 @@ ADVANCE = 1.004
 
 
 @lru_cache(maxsize=64)
+@lru_cache(maxsize=32)
 def _font(size: float, bold: bool):
     from PIL import ImageFont
 
