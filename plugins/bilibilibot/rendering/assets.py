@@ -161,7 +161,7 @@ def _jpeg_uri(image: Image.Image) -> str:
 
 def _png_uri(image: Image.Image) -> str:
     buffer = BytesIO()
-    image.save(buffer, format="PNG")
+    image.save(buffer, format="PNG", compress_level=1)
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 

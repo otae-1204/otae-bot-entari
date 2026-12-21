@@ -412,7 +412,7 @@ def finalize_png(content: bytes, digest: str) -> bytes:
     with Image.open(io.BytesIO(content)) as image:
         buffer = io.BytesIO()
         # 不用 optimize=True：它只省约 6% 体积，却让每张多花近 2 秒。
-        image.convert("RGB").save(buffer, format="PNG", pnginfo=info)
+        image.convert("RGB").save(buffer, format="PNG", pnginfo=info, compress_level=3)
     return buffer.getvalue()
 
 

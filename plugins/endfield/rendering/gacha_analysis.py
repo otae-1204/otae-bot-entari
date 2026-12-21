@@ -241,7 +241,7 @@ def _contained(path: str, mtime_ns: int, size: int, width: int, height: int, rad
         mask = mask.resize((width, height), Image.LANCZOS)
         canvas.putalpha(ImageChops.multiply(canvas.getchannel("A"), mask))
     buffer = io.BytesIO()
-    canvas.save(buffer, "PNG", optimize=True)
+    canvas.save(buffer, "PNG", compress_level=1)
     return data_uri(buffer.getvalue(), "image/png")
 
 
@@ -271,7 +271,7 @@ def _portrait(path: str, mtime_ns: int, size: int, width: int, height: int) -> s
     ground = Image.new("RGBA", (width, height), (254, 254, 254, 255))
     ground.alpha_composite(layer)
     buffer = io.BytesIO()
-    ground.convert("RGB").save(buffer, "JPEG", quality=88, optimize=True)
+    ground.convert("RGB").save(buffer, "JPEG", quality=88)
     return data_uri(buffer.getvalue(), "image/jpeg")
 
 

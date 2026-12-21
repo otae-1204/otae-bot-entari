@@ -622,7 +622,7 @@ def _render_card(title: str, subtitle: str, sections: list[CardSection], page: s
         y += panel["height"] + PANEL_GAP
     _draw_footer(draw, min(y + 6, height - FOOTER_H + 6))
     output = BytesIO()
-    image.save(output, format="PNG", optimize=True)
+    image.save(output, format="PNG", compress_level=3)
     return output.getvalue()
 
 

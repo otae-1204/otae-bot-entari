@@ -67,7 +67,7 @@ def _image_segments_from_png(png: bytes, max_height: int = WIKI_IMAGE_CHUNK_HEIG
         bottom = min(top + max_height, height)
         part = image.crop((0, top, width, bottom))
         buf = BytesIO()
-        part.save(buf, format="PNG")
+        part.save(buf, format="PNG", compress_level=3)
         segments.append(png_image(buf.getvalue()))
     return segments
 

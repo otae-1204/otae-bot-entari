@@ -200,7 +200,7 @@ def contained(image, width: int, height: int) -> str:
     canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     canvas.paste(image, ((width - size[0]) // 2, (height - size[1]) // 2), image)
     buffer = io.BytesIO()
-    canvas.save(buffer, "PNG", optimize=True)
+    canvas.save(buffer, "PNG", compress_level=1)
     return data_uri(buffer.getvalue(), "image/png")
 
 

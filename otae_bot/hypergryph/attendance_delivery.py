@@ -65,7 +65,7 @@ def stack_cards(cards: Sequence[bytes]) -> bytes:
                 rgba.close()
             top += h
         output = BytesIO()
-        canvas.save(output, format="PNG")
+        canvas.save(output, format="PNG", compress_level=3)
         return output.getvalue()
 
 

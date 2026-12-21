@@ -134,7 +134,7 @@ def _fitted_icon(path: str, mtime_ns: int, size: int) -> str:
     canvas = Image.new("RGBA", (ICON_PIXELS, ICON_PIXELS), (0, 0, 0, 0))
     canvas.paste(image, ((ICON_PIXELS - image.width) // 2, (ICON_PIXELS - image.height) // 2), image)
     buffer = io.BytesIO()
-    canvas.save(buffer, "PNG", optimize=True)
+    canvas.save(buffer, "PNG", compress_level=1)
     return data_uri(buffer.getvalue(), "image/png")
 
 

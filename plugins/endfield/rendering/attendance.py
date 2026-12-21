@@ -213,7 +213,7 @@ def _fitted_icon(data_url: str) -> str:
         if side > ICON_PIXELS:
             canvas = canvas.resize((ICON_PIXELS, ICON_PIXELS), Image.LANCZOS)
         buffer = io.BytesIO()
-        canvas.save(buffer, "PNG", optimize=True)
+        canvas.save(buffer, "PNG", compress_level=1)
     except (OSError, ValueError, Image.DecompressionBombError):  # binascii.Error is a ValueError
         logger.debug("[endfield] reward icon trim skipped", exc_info=True)
         return data_url

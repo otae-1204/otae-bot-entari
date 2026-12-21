@@ -523,7 +523,7 @@ def _render_scope(posts: list[TiboPost], relevance_label, title: str, subtitle: 
 
     _draw_footer(draw, min(y + 2, height - FOOTER_H + 6))
     output = BytesIO()
-    image.save(output, format="PNG", optimize=True)
+    image.save(output, format="PNG", compress_level=3)
     return output.getvalue()
 
 
@@ -933,7 +933,7 @@ def _render_card(title: str, subtitle: str, sections: list, page: str) -> bytes:
         y += panel["height"] + ENTRY_GAP
     _draw_footer(draw, min(y + 2, height - FOOTER_H + 6))
     output = BytesIO()
-    image.save(output, format="PNG", optimize=True)
+    image.save(output, format="PNG", compress_level=3)
     return output.getvalue()
 
 

@@ -764,7 +764,7 @@ def _metric_card(
 
 def _save(img: Image.Image) -> BytesIO:
     out = BytesIO()
-    img.save(out, format="PNG")
+    img.save(out, format="PNG", compress_level=3)
     out.seek(0)
     return out
 

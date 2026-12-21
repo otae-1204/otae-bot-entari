@@ -609,7 +609,7 @@ class EndfieldGachaAssetCache:
             )
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_suffix(".png.tmp")
-            normalized.save(temporary, format="PNG", optimize=True)
+            normalized.save(temporary, format="PNG", compress_level=3)
             temporary.replace(target)
             return str(target.resolve())
         except (OSError, ValueError):
@@ -638,7 +638,7 @@ class EndfieldGachaAssetCache:
             cropped = image.crop(_character_banner_box(image.size, focus))
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_suffix(".webp.tmp")
-            cropped.save(temporary, format="WEBP", quality=90, method=6)
+            cropped.save(temporary, format="WEBP", quality=90, method=4)
             temporary.replace(target)
             return str(target.resolve())
         except (OSError, ValueError):

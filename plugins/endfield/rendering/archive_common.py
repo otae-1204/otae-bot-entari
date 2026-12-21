@@ -79,7 +79,7 @@ def decode(data_url: str):
 
 def png_uri(image) -> str:
     buffer = io.BytesIO()
-    image.save(buffer, "PNG", optimize=True)
+    image.save(buffer, "PNG", compress_level=1)
     return data_uri(buffer.getvalue(), "image/png")
 
 

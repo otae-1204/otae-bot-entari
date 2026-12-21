@@ -368,7 +368,7 @@ def blocks(text: str, context: RichContext, *, form: int | None = None, strip_fo
 
 def _png(image) -> bytes:
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG", optimize=True)
+    image.save(buffer, format="PNG", compress_level=1)
     return buffer.getvalue()
 
 
@@ -529,7 +529,7 @@ def _bake_hero(portrait: bytes | None) -> bytes:
         layer.putalpha(Image.fromarray(np.clip(alpha + 0.5, 0, 255).astype(np.uint8), "L"))
         base.alpha_composite(layer)
     buffer = io.BytesIO()
-    base.convert("RGB").save(buffer, format="JPEG", quality=90, optimize=True)
+    base.convert("RGB").save(buffer, format="JPEG", quality=90)
     return buffer.getvalue()
 
 

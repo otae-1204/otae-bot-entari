@@ -137,7 +137,7 @@ async def simplize_steam_player_data(
 
 def image_to_bytes(image: Image.Image) -> bytes:
     with BytesIO() as bio:
-        image.save(bio, format="PNG")
+        image.save(bio, format="PNG", compress_level=3)
         return bio.getvalue()
 
 

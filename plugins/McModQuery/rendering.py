@@ -338,7 +338,7 @@ def _fallback_icon_uri(light: bool, size: int = 68) -> str:
     draw.rectangle([pad, pad, px - pad, mid], fill=top)
     draw.rectangle([pad, mid, px - pad, px - pad], fill=side)
     buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
+    img.save(buf, "PNG", compress_level=1)
     return data_uri(buf.getvalue(), "image/png")
 
 
@@ -348,7 +348,7 @@ def _encode_icon(raw: bytes | None, *, size: int, light: bool) -> str:
             with Image.open(io.BytesIO(raw)) as src:
                 img = src.convert("RGBA").resize((size * PIXEL_RATIO, size * PIXEL_RATIO), Image.Resampling.LANCZOS)
                 buf = io.BytesIO()
-                img.save(buf, "PNG", optimize=True)
+                img.save(buf, "PNG", compress_level=1)
                 return data_uri(buf.getvalue(), "image/png")
         except (OSError, ValueError):
             pass
@@ -392,7 +392,7 @@ def _fade_backdrop(raw: bytes, base_hex: str, light: bool, *, width: int = CARD_
         draw.line([(0, y), (pw - 1, y)], fill=(tr, tg, tb, a))
     out = Image.alpha_composite(img, overlay).convert("RGB")
     buf = io.BytesIO()
-    out.save(buf, "JPEG", quality=92, optimize=True)
+    out.save(buf, "JPEG", quality=92)
     return data_uri(buf.getvalue(), "image/jpeg")
 
 
@@ -425,7 +425,7 @@ def _encode_thumb(raw: bytes, w: int, h: int) -> str | None:
                 cropped = src.crop((0, y0, src.width, y0 + crop_h))
             out = cropped.resize((pw, ph), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
-        out.save(buf, "JPEG", quality=90, optimize=True)
+        out.save(buf, "JPEG", quality=90)
         return data_uri(buf.getvalue(), "image/jpeg")
     except (OSError, ValueError):
         return None

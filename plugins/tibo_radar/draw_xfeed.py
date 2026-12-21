@@ -580,7 +580,7 @@ def _render_xfeed(posts: list[TiboPost], relevance_label, title: str, subtitle: 
 
     _draw_footer(draw, min(y + 4, height - FOOTER_H + 4))
     output = BytesIO()
-    image.save(output, format="PNG", optimize=True)
+    image.save(output, format="PNG", compress_level=3)
     return output.getvalue()
 
 

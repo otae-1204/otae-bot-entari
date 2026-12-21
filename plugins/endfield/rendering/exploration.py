@@ -225,7 +225,7 @@ def _decode(url: str, contents: dict[str, bytes]) -> bytes | None:
 
 def _png(image) -> str:
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG", optimize=True)
+    image.save(buffer, format="PNG", compress_level=1)
     return data_uri(buffer.getvalue(), "image/png")
 
 

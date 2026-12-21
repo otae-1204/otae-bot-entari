@@ -392,7 +392,7 @@ def wrap_lines(text: str, size: int, max_px: float, max_lines: int = 2) -> list[
 
 def _to_png_uri(img: Image.Image) -> str:
     buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
+    img.save(buf, "PNG", compress_level=1)
     return data_uri(buf.getvalue(), "image/png")
 
 
@@ -440,7 +440,7 @@ def seamless_top_panorama(biome_key: str, width: int = CARD_WIDTH, height: int =
 
     out = Image.alpha_composite(img, overlay).convert("RGB")
     buf = io.BytesIO()
-    out.save(buf, "JPEG", quality=92, optimize=True)
+    out.save(buf, "JPEG", quality=92)
     return data_uri(buf.getvalue(), "image/jpeg")
 
 

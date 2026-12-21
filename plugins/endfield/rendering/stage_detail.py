@@ -403,7 +403,7 @@ def poise_icon_src() -> str:
     black = Image.new("RGBA", image.size, (0, 0, 0, 255))
     black.putalpha(image.getchannel("A").point(lambda value: round(value * 0.62)))
     buffer = io.BytesIO()
-    black.save(buffer, format="PNG", optimize=True)
+    black.save(buffer, format="PNG", compress_level=1)
     return data_uri(buffer.getvalue(), "image/png")
 
 

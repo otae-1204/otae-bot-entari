@@ -284,7 +284,7 @@ def _watermark_png(word: str, tracking: float = WATERMARK_TRACKING) -> tuple[byt
     for start, char in zip(starts, word):
         draw.text((start - left, -top), char, font=font, fill=(255, 255, 255, 255))
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG", optimize=True)
+    image.save(buffer, format="PNG", compress_level=1)
     return buffer.getvalue(), image.width
 
 
@@ -492,7 +492,7 @@ def baked_icon_src(path: str, effect: Literal["gray-multiply", "silhouette"], ro
     if rotate:
         image = image.rotate(-rotate, resample=Image.BICUBIC, expand=True)
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG", optimize=True)
+    image.save(buffer, format="PNG", compress_level=1)
     return data_uri(buffer.getvalue(), "image/png")
 
 
