@@ -25,14 +25,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import httpx
-from afterglow_frame import (
-    AfterglowError,
-    AsyncRenderClient,
-    PageTooLargeError,
-    RenderBusyError,
-    RenderNetworkError,
-    RenderValidationError,
-)
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from afterglow_frame import AsyncRenderClient
 from loguru import logger
 
 from otae_bot.config.settings import core_settings
@@ -112,6 +108,8 @@ def _client() -> AsyncRenderClient:
         trust_env=False,
         event_hooks={"request": [_record_request_size], "response": [_record_response]},
     )
+    from afterglow_frame import AsyncRenderClient
+
     _holder = _Holder(loop, url, http, AsyncRenderClient(url, http_client=http))
     # A client left behind by a finished loop cannot be closed from this one; its sockets go with it.
     return _holder.client
@@ -131,6 +129,14 @@ async def render_png(
     Raises :class:`RenderUnavailable` when the server cannot take the render now, and
     :class:`RenderError` for a document the server refuses (a bug in the card).
     """
+    from afterglow_frame import (
+        AfterglowError,
+        PageTooLargeError,
+        RenderBusyError,
+        RenderNetworkError,
+        RenderValidationError,
+    )
+
     client = _client()
     name = label or "card"
     started = time.perf_counter()
@@ -245,6 +251,8 @@ async def probe_render_server() -> None:
     if not url:
         logger.info("[afterglow] otae.render.url is empty: the Afterglow render pipeline is off")
         return
+    from afterglow_frame import AfterglowError
+
     try:
         health = await _client().health()
     except AfterglowError as error:

@@ -35,12 +35,8 @@ from otae_bot.command_usage import describe_command
 from otae_bot.infrastructure.rendering.help_runtime import cached_help_image
 from otae_bot.infrastructure.http.assets import broker as asset_broker
 
-from .providers.warfarin import WarfarinAPIError
-from .announcements.runtime import AnnouncementRuntime
-from .account.challenge.i18n import close_challenge_locale
-from .account.client import EndfieldAPIError
-from .account.crypto import CredentialCipher, CredentialKeyError
-from .account.store import EndfieldRole
+import importlib
+
 from .catalog.commands import (
     ParsedEndfieldCommand,
     ROOT_ALIASES,
@@ -60,75 +56,127 @@ from .catalog.commands import (
     parse_shortcut_command,
     strip_message_mentions,
 )
-from .rendering.cards import draw_attendance_card
-from .account.investment.service import InvestmentDataUnavailable
-from .account.challenge.draw import ChallengeAmbiguousError, ChallengeResolutionError
-from .account.challenge.i18n import start_challenge_locale_warmup
-from .account.challenge.parsing import (
-    _difficulty_label as _challenge_difficulty_label,
-    _monument_difficulty_label as _challenge_monument_difficulty_label,
-)
-from .stages.service import StageVariantNotFound
-from .stages.fz import StageDataIncomplete
-from .gacha.service import TaskAlreadyRunning
-from .gacha.xhh import XhhAPIError
-from .catalog.models import AttendanceCardView
-from .catalog.service import format_status_quick_calc
-from .providers.registry import source_label, source_order
-from .cold_start import cold_start_command, notice_before_public_data
-from .calendar.official import OfficialCalendarDiscoveryError
 from .paths import HELP_IMAGE_PATH as ENDFIELD_HELP_IMAGE_PATH
-from .attendance import (
-    format_attendance_report,
-    sign_roles as sign_attendance_roles,
-)
-from .providers.repository import AkeDataIncomplete
-from .encyclopedia.props import PropEffectIncomplete
-from .state import (
-    account_store,
-    archive_store,
-    official_client,
-    ownership_stats_service,
-    service,
-    usage_stats_service,
-)
-from .caches import (
-    _ACCOUNT_PAGE_CACHE,
-    _CALENDAR_CACHE,
-    _CARD_CACHE,
-    _CARD_DETAIL_CACHE,
-    _CHALLENGE_DATA_CACHE,
-    _CHALLENGE_RENDER_CACHE,
-    _LOADOUT_CACHE,
-)
-from .replies import _finish_png, _finish_pngs
-from .calendar.handlers import _render_current_version_calendar
-from .catalog.handlers import (
-    _collect_candidates,
-    _handle_alias_command,
-    _handle_dev_command,
-    _handle_loadout,
-    _handle_random_wiki,
-    _item_scope_fallback,
-    _render_candidate,
-)
-from .account.binding import _handle_binding
-from .account.handlers import (
-    _background_tasks,
-    _forget_card_detail,
-    _handle_account_base,
-    _handle_account_currency,
-    _handle_account_investment,
-    _handle_accounts,
-    _handle_daily,
-    _handle_exploration,
-)
-from .gacha.handlers import _handle_gacha, _handle_gacha_export, _handle_gacha_history, _handle_gacha_import
-from .account.challenge.handlers import _handle_challenge
-from .ownership.handlers import _handle_ownership_stats
-from .usage.handlers import _handle_usage_stats
-from .medals.handlers import _handle_medal, _handle_medal_missing
-from .archives.handlers import _handle_archive, _handle_archive_progress
+
+_LAZY_IMPORTS: dict[str, tuple[str, str]] = {
+    'WarfarinAPIError': ('.providers.warfarin', 'WarfarinAPIError'),
+    'AnnouncementRuntime': ('.announcements.runtime', 'AnnouncementRuntime'),
+    'close_challenge_locale': ('.account.challenge.i18n', 'close_challenge_locale'),
+    'EndfieldAPIError': ('.account.client', 'EndfieldAPIError'),
+    'CredentialCipher': ('.account.crypto', 'CredentialCipher'),
+    'CredentialKeyError': ('.account.crypto', 'CredentialKeyError'),
+    'EndfieldRole': ('.account.store', 'EndfieldRole'),
+    'draw_attendance_card': ('.rendering.cards', 'draw_attendance_card'),
+    'InvestmentDataUnavailable': ('.account.investment.service', 'InvestmentDataUnavailable'),
+    'ChallengeAmbiguousError': ('.account.challenge.draw', 'ChallengeAmbiguousError'),
+    'ChallengeResolutionError': ('.account.challenge.draw', 'ChallengeResolutionError'),
+    'start_challenge_locale_warmup': ('.account.challenge.i18n', 'start_challenge_locale_warmup'),
+    '_challenge_difficulty_label': ('.account.challenge.parsing', '_difficulty_label'),
+    '_challenge_monument_difficulty_label': ('.account.challenge.parsing', '_monument_difficulty_label'),
+    'StageVariantNotFound': ('.stages.service', 'StageVariantNotFound'),
+    'StageDataIncomplete': ('.stages.fz', 'StageDataIncomplete'),
+    'TaskAlreadyRunning': ('.gacha.service', 'TaskAlreadyRunning'),
+    'XhhAPIError': ('.gacha.xhh', 'XhhAPIError'),
+    'AttendanceCardView': ('.catalog.models', 'AttendanceCardView'),
+    'format_status_quick_calc': ('.catalog.service', 'format_status_quick_calc'),
+    'source_label': ('.providers.registry', 'source_label'),
+    'source_order': ('.providers.registry', 'source_order'),
+    'cold_start_command': ('.cold_start', 'cold_start_command'),
+    'notice_before_public_data': ('.cold_start', 'notice_before_public_data'),
+    'OfficialCalendarDiscoveryError': ('.calendar.official', 'OfficialCalendarDiscoveryError'),
+    'format_attendance_report': ('.attendance', 'format_attendance_report'),
+    'sign_attendance_roles': ('.attendance', 'sign_roles'),
+    'AkeDataIncomplete': ('.providers.repository', 'AkeDataIncomplete'),
+    'PropEffectIncomplete': ('.encyclopedia.props', 'PropEffectIncomplete'),
+    'account_store': ('.state', 'account_store'),
+    'archive_store': ('.state', 'archive_store'),
+    'official_client': ('.state', 'official_client'),
+    'ownership_stats_service': ('.state', 'ownership_stats_service'),
+    'service': ('.state', 'service'),
+    'usage_stats_service': ('.state', 'usage_stats_service'),
+    '_ACCOUNT_PAGE_CACHE': ('.caches', '_ACCOUNT_PAGE_CACHE'),
+    '_CALENDAR_CACHE': ('.caches', '_CALENDAR_CACHE'),
+    '_CARD_CACHE': ('.caches', '_CARD_CACHE'),
+    '_CARD_DETAIL_CACHE': ('.caches', '_CARD_DETAIL_CACHE'),
+    '_CHALLENGE_DATA_CACHE': ('.caches', '_CHALLENGE_DATA_CACHE'),
+    '_CHALLENGE_RENDER_CACHE': ('.caches', '_CHALLENGE_RENDER_CACHE'),
+    '_LOADOUT_CACHE': ('.caches', '_LOADOUT_CACHE'),
+    '_finish_png': ('.replies', '_finish_png'),
+    '_finish_pngs': ('.replies', '_finish_pngs'),
+    '_render_current_version_calendar': ('.calendar.handlers', '_render_current_version_calendar'),
+    '_collect_candidates': ('.catalog.handlers', '_collect_candidates'),
+    '_handle_alias_command': ('.catalog.handlers', '_handle_alias_command'),
+    '_handle_dev_command': ('.catalog.handlers', '_handle_dev_command'),
+    '_handle_loadout': ('.catalog.handlers', '_handle_loadout'),
+    '_handle_random_wiki': ('.catalog.handlers', '_handle_random_wiki'),
+    '_item_scope_fallback': ('.catalog.handlers', '_item_scope_fallback'),
+    '_render_candidate': ('.catalog.handlers', '_render_candidate'),
+    '_handle_binding': ('.account.binding', '_handle_binding'),
+    '_background_tasks': ('.account.handlers', '_background_tasks'),
+    '_forget_card_detail': ('.account.handlers', '_forget_card_detail'),
+    '_handle_account_base': ('.account.handlers', '_handle_account_base'),
+    '_handle_account_currency': ('.account.handlers', '_handle_account_currency'),
+    '_handle_account_investment': ('.account.handlers', '_handle_account_investment'),
+    '_handle_accounts': ('.account.handlers', '_handle_accounts'),
+    '_handle_daily': ('.account.handlers', '_handle_daily'),
+    '_handle_exploration': ('.account.handlers', '_handle_exploration'),
+    '_handle_gacha': ('.gacha.handlers', '_handle_gacha'),
+    '_handle_gacha_export': ('.gacha.handlers', '_handle_gacha_export'),
+    '_handle_gacha_history': ('.gacha.handlers', '_handle_gacha_history'),
+    '_handle_gacha_import': ('.gacha.handlers', '_handle_gacha_import'),
+    '_handle_challenge': ('.account.challenge.handlers', '_handle_challenge'),
+    '_handle_ownership_stats': ('.ownership.handlers', '_handle_ownership_stats'),
+    '_handle_usage_stats': ('.usage.handlers', '_handle_usage_stats'),
+    '_handle_medal': ('.medals.handlers', '_handle_medal'),
+    '_handle_medal_missing': ('.medals.handlers', '_handle_medal_missing'),
+    '_handle_archive': ('.archives.handlers', '_handle_archive'),
+    '_handle_archive_progress': ('.archives.handlers', '_handle_archive_progress'),
+}
+
+
+class _LazyAnnouncementRuntime:
+    """Defer importing announcements.runtime (and its rendering deps) until first use."""
+
+    __slots__ = ("_instance",)
+
+    def __init__(self) -> None:
+        self._instance = None
+
+    @property
+    def initialized(self) -> bool:
+        return self._instance is not None
+
+    def _real(self):
+        if self._instance is None:
+            from .announcements.runtime import AnnouncementRuntime
+
+            self._instance = AnnouncementRuntime()
+        return self._instance
+
+    def __getattr__(self, name: str):
+        return getattr(self._real(), name)
+
+
+announcement_runtime = _LazyAnnouncementRuntime()
+
+
+def __getattr__(name: str):
+    target = _LAZY_IMPORTS.get(name)
+    if target is not None:
+        rel_mod, attr = target
+        mod = importlib.import_module(rel_mod, __package__)
+        value = getattr(mod, attr)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _ensure(*names: str) -> None:
+    g = globals()
+    for name in names:
+        if name not in g:
+            g[name] = __getattr__(name)
+
 
 
 endfield_cmd = Alconna(list(ROOT_ALIASES), Args["rest;?", MultiVar(AnyString)])
@@ -184,8 +232,10 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
         await session.send(await announcement_runtime.command(event, command.args, bot))
         return
     if command.action == "random_wiki":
+        _ensure("_handle_random_wiki")
         return await _handle_random_wiki(session)
     if command.action == "calendar":
+        _ensure("cold_start_command", "_render_current_version_calendar", "_finish_png", "OfficialCalendarDiscoveryError")
         with cold_start_command(session):
             try:
                 png = await _render_current_version_calendar()
@@ -204,32 +254,46 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
         if not dev_visible_for_user(str(event_user_id(event)), Config.SUPERUSERS):
             await session.send(format_unknown())
             return
+        _ensure("_handle_dev_command")
         await session.send(await _handle_dev_command(command))
         return
     if command.action == "alias":
         if not dev_visible_for_user(str(event_user_id(event)), Config.SUPERUSERS):
             await session.send(format_unknown())
             return
+        _ensure("_handle_alias_command")
         await session.send(await _handle_alias_command(command))
         return
     if command.action == "quick_calc":
+        _ensure("format_status_quick_calc")
         await session.send(
             format_status_quick_calc(command.status_name, command.status_level, command.arts_strength)
         )
         return
     if command.action in {"medal_view", "medal_refresh"}:
+        _ensure("_handle_medal")
         return await _handle_medal(session, command)
     if command.action in {"archive_view", "archive_refresh"}:
+        _ensure("_handle_archive")
         return await _handle_archive(session, command)
     if command.action in {"ownership_stats", "ownership_refresh"}:
+        _ensure("_handle_ownership_stats")
         return await _handle_ownership_stats(session, event, command, bot=bot)
     if command.action in {"bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
         return await _handle_personal_command(session, event, command, bot=bot)
     if command.action == "loadout":
+        _ensure("_handle_loadout")
         return await _handle_loadout(session, command)
     if command.action not in {"query", "search"}:
         await session.send(format_unknown())
         return
+    _ensure(
+        "source_label", "source_order", "archive_store", "cold_start_command",
+        "notice_before_public_data", "_collect_candidates", "_item_scope_fallback",
+        "_render_candidate", "_finish_png", "_finish_pngs", "WarfarinAPIError",
+        "AkeDataIncomplete", "PropEffectIncomplete", "StageVariantNotFound",
+        "StageDataIncomplete",
+    )
     if command.scope == "stage" and command.source and command.source != "akedata":
         await session.send(f"{source_label(command.source)} 暂不支持关卡资料，关卡数据仅支持 AkeData。")
         return
@@ -370,6 +434,27 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
 
 
 async def _handle_personal_command(session, event: Event, command: ParsedEndfieldCommand, bot=None) -> None:
+    _ensure(
+        "account_store", "CredentialCipher", "CredentialKeyError", "EndfieldAPIError",
+        "InvestmentDataUnavailable", "ChallengeAmbiguousError", "ChallengeResolutionError",
+        "_challenge_difficulty_label", "_challenge_monument_difficulty_label",
+        "TaskAlreadyRunning", "XhhAPIError", "_forget_card_detail",
+    )
+    _action_handler = {
+        "bind": "_handle_binding", "primary": "_handle_binding", "unbind": "_handle_binding",
+        "accounts": "_handle_accounts", "account_base": "_handle_account_base",
+        "account_investment": "_handle_account_investment", "currency_log": "_handle_account_currency",
+        "daily": "_handle_daily", "exploration": "_handle_exploration",
+        "gacha": "_handle_gacha", "gacha_sync": "_handle_gacha",
+        "gacha_history": "_handle_gacha_history", "gacha_import": "_handle_gacha_import",
+        "gacha_export": "_handle_gacha_export", "medal_missing": "_handle_medal_missing",
+        "archive_progress": "_handle_archive_progress", "challenge": "_handle_challenge",
+        "usage_stats": "_handle_usage_stats",
+    }.get(command.action)
+    if _action_handler:
+        _ensure(_action_handler)
+    if command.action == "challenge":
+        _ensure("_handle_usage_stats")
     private_only = {"bind", "primary", "unbind", "gacha_import"}
     if command.action in private_only and is_group(event):
         await session.send("该功能涉及个人隐私凭证或手机号，请在私聊中发起。")
@@ -561,6 +646,7 @@ async def _handle_attendance(
     *,
     bot=None,
 ) -> None:
+    _ensure("account_store", "CredentialCipher", "official_client", "sign_attendance_roles", "format_attendance_report", "AttendanceCardView")
     roles = await asyncio.to_thread(account_store.resolve_roles, qq_user_id, command.account_selector)
     if not roles:
         await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")
@@ -586,6 +672,7 @@ async def _handle_attendance(
 
 
 async def _attendance_png(view: AttendanceCardView) -> bytes | None:
+    _ensure("draw_attendance_card")
     """Render the card, or return ``None`` so the caller sends full text."""
     try:
         return await draw_attendance_card(view)
@@ -602,6 +689,7 @@ async def _attendance_png(view: AttendanceCardView) -> bytes | None:
 
 
 def _companion_roles(user_id: str) -> list[EndfieldRole]:
+    _ensure("account_store")
     """Every role this user bound, without touching credentials."""
     return account_store.list_roles(user_id)
 
@@ -612,6 +700,7 @@ async def _companion_attendance(user_id: str, *, group: bool) -> AttendanceResul
     ``group`` is part of the capability contract; this game's attendance card
     always carries masked UIDs, so there is nothing to hide or reveal here.
     """
+    _ensure("account_store", "CredentialCipher", "CredentialKeyError", "official_client", "sign_attendance_roles", "format_attendance_report", "AttendanceCardView")
     roles = await asyncio.to_thread(account_store.list_roles, user_id)
     if not roles:
         return AttendanceResult(ok=False, text="尚未绑定终末地账号，请私聊使用 /zmd 绑定。")
@@ -632,6 +721,7 @@ def _identity_summary(user_id: str) -> str:
 
 
 def _merge_identity(source: str, target: str) -> None:
+    _ensure("account_store")
     account_store.merge_user(source, target)
 
 
@@ -676,7 +766,6 @@ _asset_hotset_task: asyncio.Task | None = None
 # 启动后先让 manifest 与挑战文本预热跑一会儿，再在后台预取热集。
 ASSET_HOTSET_DELAY_SECONDS = 5.0
 
-announcement_runtime = AnnouncementRuntime()
 
 
 @on_ready
@@ -696,6 +785,7 @@ timer.add_job(
 
 @on_ready
 async def _warmup_challenge_i18n(_bot=None) -> None:
+    _ensure("start_challenge_locale_warmup")
     start_challenge_locale_warmup()
 
 
@@ -716,6 +806,7 @@ async def _warmup_asset_hotset(_bot=None) -> None:
 
 
 async def _refresh_due_ownership_snapshots() -> None:
+    _ensure("CredentialCipher", "ownership_stats_service")
     try:
         cipher = CredentialCipher.from_settings()
         await ownership_stats_service.refresh_due(cipher)
@@ -728,6 +819,7 @@ async def _refresh_due_ownership_snapshots() -> None:
 
 
 async def _refresh_ownership_catalog() -> None:
+    _ensure("ownership_stats_service")
     try:
         await ownership_stats_service.refresh_catalog()
     except Exception as exc:
@@ -767,6 +859,7 @@ timer.add_job(
 
 
 async def _refresh_due_usage_snapshots() -> None:
+    _ensure("CredentialCipher", "usage_stats_service")
     try:
         cipher = CredentialCipher.from_settings()
         await usage_stats_service.refresh_due(cipher)
@@ -789,20 +882,47 @@ timer.add_job(
 
 @listen(Cleanup)
 async def _close_ownership_startup_task() -> None:
-    await announcement_runtime.close()
+    g = globals()
+    runtime = g.get("announcement_runtime")
+    if runtime is not None and getattr(runtime, "initialized", True):
+        await runtime.close()
+    bg_tasks = g.get("_background_tasks") or ()
     startup_tasks = [
-        task for task in (_ownership_startup_task, _asset_hotset_task, *_background_tasks)
+        task for task in (_ownership_startup_task, _asset_hotset_task, *bg_tasks)
         if task is not None and not task.done()
     ]
     for task in startup_tasks:
         task.cancel()
-    await asyncio.gather(*startup_tasks, return_exceptions=True)
-    await close_challenge_locale()
-    await asyncio.gather(*(
-        cache.close() for cache in (
-            _CARD_CACHE, _LOADOUT_CACHE, _CALENDAR_CACHE,
-            _CHALLENGE_DATA_CACHE, _CHALLENGE_RENDER_CACHE, service._weapon_relations, service._ake_views,
-            _ACCOUNT_PAGE_CACHE, _CARD_DETAIL_CACHE,
+    if startup_tasks:
+        await asyncio.gather(*startup_tasks, return_exceptions=True)
+    if "close_challenge_locale" in g or f"{__package__}.account.challenge.i18n" in sys.modules:
+        _ensure("close_challenge_locale")
+        await g["close_challenge_locale"]()
+    caches_to_close = []
+    if f"{__package__}.caches" in sys.modules or any(
+        k in g
+        for k in (
+            "_CARD_CACHE", "_LOADOUT_CACHE", "_CALENDAR_CACHE",
+            "_CHALLENGE_DATA_CACHE", "_CHALLENGE_RENDER_CACHE",
+            "_ACCOUNT_PAGE_CACHE", "_CARD_DETAIL_CACHE",
         )
-    ))
-    await official_client.close()
+    ):
+        _ensure(
+            "_CARD_CACHE", "_LOADOUT_CACHE", "_CALENDAR_CACHE",
+            "_CHALLENGE_DATA_CACHE", "_CHALLENGE_RENDER_CACHE",
+            "_ACCOUNT_PAGE_CACHE", "_CARD_DETAIL_CACHE",
+        )
+        caches_to_close.extend((
+            g["_CARD_CACHE"], g["_LOADOUT_CACHE"], g["_CALENDAR_CACHE"],
+            g["_CHALLENGE_DATA_CACHE"], g["_CHALLENGE_RENDER_CACHE"],
+            g["_ACCOUNT_PAGE_CACHE"], g["_CARD_DETAIL_CACHE"],
+        ))
+    state_mod = sys.modules.get(f"{__package__}.state")
+    svc = g.get("service") or (vars(state_mod).get("service") if state_mod is not None else None)
+    if svc is not None:
+        caches_to_close.extend((svc._weapon_relations, svc._ake_views))
+    if caches_to_close:
+        await asyncio.gather(*(cache.close() for cache in caches_to_close))
+    client = g.get("official_client") or (vars(state_mod).get("official_client") if state_mod is not None else None)
+    if client is not None:
+        await client.close()

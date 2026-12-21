@@ -19,7 +19,22 @@ from pathlib import Path
 
 from loguru import logger
 
-from otae_bot.infrastructure.rendering import art_frame, help_cards
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from otae_bot.infrastructure.rendering import art_frame, help_cards
+
+
+def _art_frame():
+    from otae_bot.infrastructure.rendering import art_frame
+
+    return art_frame
+
+
+def _help_cards():
+    from otae_bot.infrastructure.rendering import help_cards
+
+    return help_cards
 from otae_bot.config.core import CoreSettings
 from otae_bot.config.root import PROJECT_ROOT
 from otae_bot.config.settings import core_settings
@@ -41,7 +56,7 @@ def find_page(
     pages: list[help_cards.HelpPage] | None = None,
 ) -> help_cards.HelpPage | None:
     """Locate a page by its id or by the stem of its shipped PNG."""
-    for page in help_cards.load_pages() if pages is None else pages:
+    for page in _help_cards().load_pages() if pages is None else pages:
         if page.id == page_id or Path(page.file).stem == page_id:
             return page
     return None
@@ -49,7 +64,7 @@ def find_page(
 
 def shipped_help_image(page_id: str) -> Path | None:
     """The pre-rendered fallback shipped in the repository, if it exists."""
-    path = help_cards.HELP_IMAGE_DIR / f"{page_id}.png"
+    path = _help_cards().HELP_IMAGE_DIR / f"{page_id}.png"
     return path if path.is_file() else None
 
 
@@ -68,16 +83,17 @@ async def cached_help_image(
     across every illustration. Falls back to the shipped PNG when the page is unknown or
     rendering fails.
     """
-    theme = theme or help_cards.HelpTheme()
+    hc = _help_cards()
+    theme = theme or hc.HelpTheme()
     fallback = shipped_help_image(page_id)
     page = find_page(page_id, pages)
     if page is None:
         return fallback
-    candidates = help_cards.ratio_candidates(page, gallery or art_frame.shared_gallery(), theme)
+    candidates = hc.ratio_candidates(page, gallery or _art_frame().shared_gallery(), theme)
     if not candidates:
         return fallback
     art = (rng or random).choice(candidates)
-    digest = help_cards.spec_digest(page, art, theme)
+    digest = hc.spec_digest(page, art, theme)
     target = cache_dir() / f"{page.id}.{art.id}.png"
     cached = _cached(target, digest)
     if cached is not None:
@@ -97,7 +113,7 @@ async def cached_help_image(
 
 def _cached(path: Path, digest: str) -> Path | None:
     """Return the cached PNG when it was rendered from the current spec."""
-    if path.is_file() and help_cards.read_digest(path) == digest:
+    if path.is_file() and _help_cards().read_digest(path) == digest:
         return path
     return None
 
@@ -129,7 +145,19 @@ async def _render(
     problems = help_cards.layout_problems(report, theme)
     if problems:
         raise ValueError("; ".join(problems))
-    return help_cards.finalize_png(png, help_cards.spec_digest(page, art, theme))
+    return help_cards.finalize_png(png, hc.spec_digest(page, art, theme))
 
 
 __all__ = ["cached_help_image", "cache_dir", "find_page", "shipped_help_image"]
+
+
+def __getattr__(name: str):
+    if name == "help_cards":
+        mod = _help_cards()
+        globals()["help_cards"] = mod
+        return mod
+    if name == "art_frame":
+        mod = _art_frame()
+        globals()["art_frame"] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
