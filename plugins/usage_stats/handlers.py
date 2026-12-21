@@ -21,14 +21,21 @@ from otae_bot.messaging import media
 from otae_bot.messaging.inbound import get_group_id, get_rest
 from otae_bot.pipeline.feature_gate import loaded_group_plugins
 
-from .presentation import build_card, format_text
-from .query import parse_query
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'build_card': ('.presentation', 'build_card'),
+    'format_text': ('.presentation', 'format_text'),
+    'parse_query': ('.query', 'parse_query'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 
 stats_cmd = Alconna(["指令统计", "统计", "stats"], Args["rest;?", MultiVar(AnyString)])
 
 
 @command.on(stats_cmd)
 async def handle_usage_stats(rest: Match[tuple[str, ...]], session: Session) -> None:
+    _ensure('build_card', 'format_text', 'parse_query')
     query = parse_query(get_rest(rest) or "", loaded_group_plugins())
     if query.error:
         await session.send(query.error)

@@ -21,13 +21,16 @@ from otae_bot.messaging.media import png
 from otae_bot.config.settings import Config
 from plugins.minecraft_plugin.config import minecraft_settings
 from plugins.minecraft_plugin.data_source import MinecraftDataManager, BroadcastManager
-from plugins.minecraft_plugin.rendering import (
-    draw_player_leaderboard,
-    draw_server_list,
-    draw_server_players,
-)
 from plugins.minecraft_plugin.broadcast import init_broadcast, broadcast
-from plugins.minecraft_plugin.ping import ping
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'draw_player_leaderboard': ('plugins.minecraft_plugin.rendering', 'draw_player_leaderboard'),
+    'draw_server_list': ('plugins.minecraft_plugin.rendering', 'draw_server_list'),
+    'draw_server_players': ('plugins.minecraft_plugin.rendering', 'draw_server_players'),
+    'ping': ('plugins.minecraft_plugin.ping', 'ping'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 
 MC_BROADCAST_INTERVAL = minecraft_settings().broadcast_interval
 
@@ -72,6 +75,7 @@ async def _get_group_name(event: Event, group_id: str, bot) -> str:
 
 
 async def _render_ping_result(info: dict) -> bytes:
+    _ensure('draw_server_list', 'draw_server_players')
     if info.get("status") == "success":
         return await draw_server_players(info)
     return await draw_server_list([info], "Ping")
@@ -144,6 +148,7 @@ online_rank = Alconna(["online", "Online", "ol", "在线", "排行榜", "rank"],
 
 @command.on(server_ping)
 async def handle_ping_command(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('draw_server_list', 'draw_server_players', 'ping')
     event = session.event
     command_args = get_rest(rest)
     group_id = _get_group_id(event)
@@ -480,6 +485,7 @@ async def handle_broadcast_interval_command(session: Session, rest: Match[tuple[
 
 @command.on(online_rank)
 async def handle_online_command(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('draw_player_leaderboard', 'ping')
     event = session.event
     """Show historical online-time leaderboard."""
     command_args = get_rest(rest)

@@ -17,10 +17,17 @@ from otae_bot.infrastructure.rendering.afterglow import RenderError, RenderUnava
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import get_rest
 
-from .catalog import load_alias_index
-from .client import ModQueryError, query_mods
-from .config import mcmod_settings
-from .rendering import format_result_text, render_mod_query_card
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'load_alias_index': ('.catalog', 'load_alias_index'),
+    'ModQueryError': ('.client', 'ModQueryError'),
+    'query_mods': ('.client', 'query_mods'),
+    'mcmod_settings': ('.config', 'mcmod_settings'),
+    'format_result_text': ('.rendering', 'format_result_text'),
+    'render_mod_query_card': ('.rendering', 'render_mod_query_card'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 
 mod = Alconna(["mod", "模组"], Args["rest;?", MultiVar(AnyString)])
 
@@ -57,6 +64,7 @@ async def _send_text(session: Session, text: str) -> None:
 
 @command.on(mod)
 async def handle_mod(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('ModQueryError', 'format_result_text', 'load_alias_index', 'mcmod_settings', 'query_mods', 'render_mod_query_card')
     raw = get_rest(rest)
     if not raw:
         await _send_text(session, USAGE_TEXT)

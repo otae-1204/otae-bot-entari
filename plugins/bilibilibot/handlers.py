@@ -20,12 +20,18 @@ from otae_bot.groups.permissions import can_manage
 from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
 
 from plugins.bilibilibot.api import BiliApi
-from plugins.bilibilibot.api.links import has_bili_link_hint
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'has_bili_link_hint': ('plugins.bilibilibot.api.links', 'has_bili_link_hint'),
+    'card_text': ('plugins.bilibilibot.rendering', 'card_text'),
+    'draw_bili_card': ('plugins.bilibilibot.rendering', 'draw_bili_card'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 from plugins.bilibilibot.config import bili_settings
 from plugins.bilibilibot.models import BiliCard
 from plugins.bilibilibot.notifier import Notifier, SenderUnavailable
 from plugins.bilibilibot.poller import Poller
-from plugins.bilibilibot.rendering import card_text, draw_bili_card
 from plugins.bilibilibot.service import BiliService, expand_kinds
 from plugins.bilibilibot.store import BiliStore
 
@@ -51,6 +57,7 @@ def _target(subscriber_type: str, subscriber_id: str) -> Target:
 
 
 async def _render(card: BiliCard) -> bytes:
+    _ensure('draw_bili_card')
     return await draw_bili_card(card)
 
 
@@ -80,6 +87,7 @@ async def _send(row, png: bytes | None) -> None:
     attempt, so switching accounts never uses up the row's retries; deliver()
     drops that group from the account's listing and lists its groups again.
     """
+    _ensure('card_text')
     try:
         bot = get_bot()
     except ExitState:
@@ -274,6 +282,7 @@ async def handle_bili(session: Session, rest: Match[tuple[str, ...]]):
 
 
 async def _has_bili_link(event: Event) -> bool:
+    _ensure('has_bili_link_hint')
     text = event_plain_text(event).strip()
     if not text or text.startswith("/"):
         return False

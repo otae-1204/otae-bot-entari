@@ -1,14 +1,41 @@
-from plugins.steamInfo.draw import (
-    check_font,
-    fetch_avatar,
-    image_to_bytes,
-    draw_player_status,
-    draw_start_gaming,
-    draw_friends_status,
-    draw_game_stats,
-    simplize_steam_player_data,
-    vertically_concatenate_images,
-)
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'check_font': ('plugins.steamInfo.draw', 'check_font'),
+    'fetch_avatar': ('plugins.steamInfo.draw', 'fetch_avatar'),
+    'image_to_bytes': ('plugins.steamInfo.draw', 'image_to_bytes'),
+    'draw_player_status': ('plugins.steamInfo.draw', 'draw_player_status'),
+    'draw_start_gaming': ('plugins.steamInfo.draw', 'draw_start_gaming'),
+    'draw_friends_status': ('plugins.steamInfo.draw', 'draw_friends_status'),
+    'draw_game_stats': ('plugins.steamInfo.draw', 'draw_game_stats'),
+    'simplize_steam_player_data': ('plugins.steamInfo.draw', 'simplize_steam_player_data'),
+    'vertically_concatenate_images': ('plugins.steamInfo.draw', 'vertically_concatenate_images'),
+    'get_steam_id': ('plugins.steamInfo.steam', 'get_steam_id'),
+    'get_steam_users_info': ('plugins.steamInfo.steam', 'get_steam_users_info'),
+    'get_user_data': ('plugins.steamInfo.steam', 'get_user_data'),
+    'find_steam_app': ('plugins.steamInfo.steam', 'find_steam_app'),
+    'append_app_ambiguous_cache': ('plugins.steamInfo.steam', 'append_app_ambiguous_cache'),
+    'delete_app_ambiguous_cache': ('plugins.steamInfo.steam', 'delete_app_ambiguous_cache'),
+    'delete_app_lookup_cache': ('plugins.steamInfo.steam', 'delete_app_lookup_cache'),
+    'delete_steam_app_alias': ('plugins.steamInfo.steam', 'delete_steam_app_alias'),
+    'find_unambiguous_steam_app': ('plugins.steamInfo.steam', 'find_unambiguous_steam_app'),
+    'get_steam_app_list': ('plugins.steamInfo.steam', 'get_steam_app_list'),
+    'get_owned_game': ('plugins.steamInfo.steam', 'get_owned_game'),
+    'fetch_app_icon': ('plugins.steamInfo.steam', 'fetch_app_icon'),
+    'get_player_achievement_summary': ('plugins.steamInfo.steam', 'get_player_achievement_summary'),
+    'is_distant_llm_game_name': ('plugins.steamInfo.steam', 'is_distant_llm_game_name'),
+    'is_steam_app_list_cache_stale': ('plugins.steamInfo.steam', 'is_steam_app_list_cache_stale'),
+    'read_all_app_ambiguous_cache': ('plugins.steamInfo.steam', 'read_all_app_ambiguous_cache'),
+    'read_all_app_lookup_cache': ('plugins.steamInfo.steam', 'read_all_app_lookup_cache'),
+    'read_app_ambiguous_cache': ('plugins.steamInfo.steam', 'read_app_ambiguous_cache'),
+    'read_steam_app_aliases': ('plugins.steamInfo.steam', 'read_steam_app_aliases'),
+    'resolve_steam_app_candidates': ('plugins.steamInfo.steam', 'resolve_steam_app_candidates'),
+    'suggest_steam_game_names': ('plugins.steamInfo.steam', 'suggest_steam_game_names'),
+    'write_app_lookup_cache': ('plugins.steamInfo.steam', 'write_app_lookup_cache'),
+    'write_steam_app_alias': ('plugins.steamInfo.steam', 'write_steam_app_alias'),
+    'STEAM_ID_OFFSET': ('plugins.steamInfo.steam', 'STEAM_ID_OFFSET'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 from plugins.steamInfo.data_source import (
     BindData,
     SteamInfoData,
@@ -16,32 +43,6 @@ from plugins.steamInfo.data_source import (
     DisableParentData,
     format_display_name,
     repair_from_project_data,
-)
-from plugins.steamInfo.steam import (
-    get_steam_id,
-    get_steam_users_info,
-    get_user_data,
-    find_steam_app,
-    append_app_ambiguous_cache,
-    delete_app_ambiguous_cache,
-    delete_app_lookup_cache,
-    delete_steam_app_alias,
-    find_unambiguous_steam_app,
-    get_steam_app_list,
-    get_owned_game,
-    fetch_app_icon,
-    get_player_achievement_summary,
-    is_distant_llm_game_name,
-    is_steam_app_list_cache_stale,
-    read_all_app_ambiguous_cache,
-    read_all_app_lookup_cache,
-    read_app_ambiguous_cache,
-    read_steam_app_aliases,
-    resolve_steam_app_candidates,
-    suggest_steam_game_names,
-    write_app_lookup_cache,
-    write_steam_app_alias,
-    STEAM_ID_OFFSET,
 )
 from plugins.steamInfo.models import PlayerSummaries, Player
 from plugins.steamInfo.config import load_config
@@ -133,7 +134,10 @@ if any(_repair_stats.values()):
     )
 
 try:
-    check_font()
+    from otae_bot.config.paths import FONT_PATH as _STEAM_FONT_PATH
+    for _font_name in ("MiSans-Regular.ttf", "MiSans-Light.ttf", "MiSans-Bold.ttf"):
+        if not Path(_STEAM_FONT_PATH, "steamInfo", _font_name).exists():
+            raise FileNotFoundError(f"Font file {_font_name} not found")
 except FileNotFoundError as e:
     logger.error(
         f"{e}, steam_info_entari 无法使用，请参考 `https://github.com/zhaomaoniu/steam-info-entari` 配置字体文件"
@@ -281,6 +285,7 @@ async def _resolve_parent_info(
 
 
 def _render_image_bytes(renderer, *args, **kwargs) -> bytes:
+    _ensure('image_to_bytes')
     return image_to_bytes(renderer(*args, **kwargs))
 
 
@@ -290,6 +295,7 @@ async def _render_image_segment(renderer, *args, **kwargs):
 
 
 def _render_start_gaming_cards(entries: list[tuple[PILImage.Image, str, str]]) -> bytes:
+    _ensure('draw_start_gaming', 'image_to_bytes', 'vertically_concatenate_images')
     images = [draw_start_gaming(avatar, name, game_name) for avatar, name, game_name in entries]
     image = vertically_concatenate_images(images) if len(images) > 1 else images[0]
     return image_to_bytes(image)
@@ -378,6 +384,7 @@ def _is_no_reply(reply: str) -> bool:
 async def _confirm_custom_game(
     session: Session, original_query: str, custom_query: str, app: Optional[dict] = None
 ) -> Optional[dict]:
+    _ensure('append_app_ambiguous_cache', 'find_steam_app')
     if app is None:
         app = await find_steam_app(
             custom_query,
@@ -412,6 +419,7 @@ async def _confirm_custom_game(
 
 
 async def _resolve_steam_game_query(session: Session, query: str) -> tuple[str, Optional[str], Optional[dict]]:
+    _ensure('append_app_ambiguous_cache', 'find_steam_app', 'find_unambiguous_steam_app', 'get_steam_app_list', 'is_distant_llm_game_name', 'is_steam_app_list_cache_stale', 'read_app_ambiguous_cache', 'resolve_steam_app_candidates', 'suggest_steam_game_names')
     started_at = time.perf_counter()
     refresh_started = False
     if _steam_api_keys() and is_steam_app_list_cache_stale(avatar_path):
@@ -642,6 +650,7 @@ def _summarize_exception(exc: Exception, limit: int = 240) -> str:
 
 async def broadcast_steam_info(parent_id: str, steam_info: PlayerSummaries) -> bool | None:
     """Return False to retry, None on suppression, True for an ordinary completed poll."""
+    _ensure('draw_friends_status', 'fetch_avatar', 'simplize_steam_player_data')
     if disable_parent_data.is_disabled(parent_id):
         return True
 
@@ -758,6 +767,7 @@ async def broadcast_steam_info(parent_id: str, steam_info: PlayerSummaries) -> b
 
 
 async def init_steam_info():
+    _ensure('get_steam_users_info')
     for parent_id in list(bind_data.content):
         steam_ids = bind_data.get_all(parent_id)
         if not steam_ids:
@@ -800,6 +810,7 @@ else:
     "interval", minutes=config.steam_request_interval / 60, id="update_steam_info"
 )
 async def update_steam_info():
+    _ensure('get_steam_users_info')
     for parent_id in list(bind_data.content):
         steam_ids = bind_data.get_all(parent_id)
         if not steam_ids:
@@ -828,6 +839,7 @@ async def help_handle(session: Session):
 
 @command.on(steam_cache)
 async def steam_cache_handle(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('delete_app_ambiguous_cache', 'delete_app_lookup_cache', 'delete_steam_app_alias', 'get_steam_app_list', 'read_all_app_ambiguous_cache', 'read_all_app_lookup_cache', 'read_steam_app_aliases', 'write_app_lookup_cache', 'write_steam_app_alias')
     event = session.event
     if not _is_superuser(event):
         await session.send("权限不足：仅机器人超级管理员可使用此命令。")
@@ -917,6 +929,7 @@ async def steam_cache_handle(session: Session, rest: Match[tuple[str, ...]]):
 
 @command.on(bind)
 async def bind_handle(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('get_steam_id')
     event = session.event
     target = await get_target(session.event, session.account)
     parent_id = _parent_id(target)
@@ -982,6 +995,7 @@ async def _personal_binding(bot: Bot, parent_id: str, raw_id: str) -> dict | Non
 
 @command.on(info)
 async def info_handle(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('STEAM_ID_OFFSET', 'draw_player_status', 'get_steam_id', 'get_user_data')
     bot = session.account
     event = session.event
     target = await get_target(session.event, session.account)
@@ -1046,6 +1060,7 @@ async def info_handle(session: Session, rest: Match[tuple[str, ...]]):
 
 @command.on(check)
 async def check_handle(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('draw_friends_status', 'get_steam_users_info', 'simplize_steam_player_data')
     bot = session.account
     target = await get_target(session.event, session.account)
     if get_rest(rest) != "":
@@ -1084,6 +1099,7 @@ async def check_handle(session: Session, rest: Match[tuple[str, ...]]):
 
 @command.on(game)
 async def game_handle(session: Session, rest: Match[tuple[str, ...]]):
+    _ensure('draw_game_stats', 'fetch_app_icon', 'fetch_avatar', 'get_owned_game', 'get_player_achievement_summary', 'get_steam_users_info', 'write_app_lookup_cache', 'write_steam_app_alias')
     bot = session.account
     event = session.event
     target = await get_target(session.event, session.account)

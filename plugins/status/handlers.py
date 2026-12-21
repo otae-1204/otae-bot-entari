@@ -18,8 +18,14 @@ from otae_bot.infrastructure.rendering.art_card import render_card
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import get_group_id
 
-from .collect import collect
-from .presentation import build_card, format_text
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'collect': ('.collect', 'collect'),
+    'build_card': ('.presentation', 'build_card'),
+    'format_text': ('.presentation', 'format_text'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 
 status_cmd = Alconna(["status", "状态"], Args["rest;?", MultiVar(AnyString)])
 
@@ -30,6 +36,7 @@ def wants_detail(event) -> bool:
 
 @command.on(status_cmd)
 async def handle_status(session: Session) -> None:
+    _ensure('build_card', 'collect', 'format_text')
     detail = wants_detail(session.event)
     snapshot = await collect(detail=detail)
     try:

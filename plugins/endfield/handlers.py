@@ -57,6 +57,7 @@ from .catalog.commands import (
     strip_message_mentions,
 )
 from .paths import HELP_IMAGE_PATH as ENDFIELD_HELP_IMAGE_PATH
+from . import state as _state  # noqa: F401
 
 _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     'WarfarinAPIError': ('.providers.warfarin', 'WarfarinAPIError'),

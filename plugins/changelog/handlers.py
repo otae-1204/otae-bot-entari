@@ -26,8 +26,14 @@ from otae_bot.infrastructure.changelog import Changelog, ChangelogDataError, Rel
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import get_rest
 
-from . import formatters, presentation as views
-from .rendering import render_page
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'formatters': ('.formatters', ''),
+    'views': ('.presentation', ''),
+    'render_page': ('.rendering', 'render_page'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 
 #: 单段回复上限（与 radar / hyw 一致）。
 CHUNK_SIZE = 2000
@@ -73,6 +79,7 @@ def _chunks(text: str, size: int = CHUNK_SIZE) -> list[str]:
 
 async def _reply(session: Session, reply: list[str]) -> None:
     """Fall back to the full text only before the first image has gone out."""
+    _ensure('render_page', 'views')
     if isinstance(reply, views.ChangelogReply) and reply.pages:
         try:
             images = [await render_page(page) for page in reply.pages]
@@ -95,6 +102,7 @@ def _release_number(changelog: Changelog, release: Release) -> int:
 
 
 def _detail(changelog: Changelog, release: Release) -> views.ChangelogReply:
+    _ensure('formatters', 'views')
     number = _release_number(changelog, release)
     lines = formatters.format_release(release, number=number, total=len(changelog.releases))
     pages = views.release_pages(release, number=number, total=len(changelog.releases))
@@ -102,12 +110,14 @@ def _detail(changelog: Changelog, release: Release) -> views.ChangelogReply:
 
 
 def _index(changelog: Changelog, page: int) -> views.ChangelogReply:
+    _ensure('formatters', 'views')
     lines = formatters.format_index(changelog, page=page, page_size=PAGE_SIZE)
     pages = views.index_pages(changelog, page=page, page_size=PAGE_SIZE)
     return views.ChangelogReply(lines, pages)
 
 
 def _search(changelog: Changelog, query: str) -> views.ChangelogReply:
+    _ensure('formatters', 'views')
     results = changelog.search(query)
     # 唯一命中且不是序号时，直接给详情比给列表更有用。
     if len(results) == 1 and not query.strip().isdigit():
@@ -120,6 +130,7 @@ def _search(changelog: Changelog, query: str) -> views.ChangelogReply:
 @command.on(changelog_cmd)
 async def handle_changelog(rest: Match[tuple[str, ...]], session: Session) -> None:
     """``/更新日志`` 总入口：默认给最新版本。"""
+    _ensure('formatters', 'views')
     try:
         changelog = load_changelog()
     except ChangelogDataError as error:

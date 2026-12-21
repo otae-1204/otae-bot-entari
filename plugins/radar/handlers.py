@@ -37,26 +37,30 @@ from nepattern import AnyString
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import get_rest
 
-from . import presentation as views
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'views': ('.presentation', ''),
+    'format_alerts': ('.formatters', 'format_alerts'),
+    'format_benchmark_list': ('.formatters', 'format_benchmark_list'),
+    'format_comparison': ('.formatters', 'format_comparison'),
+    'format_error': ('.formatters', 'format_error'),
+    'format_help': ('.formatters', 'format_help'),
+    'format_meta_footer': ('.formatters', 'format_meta_footer'),
+    'format_model_catalog': ('.formatters', 'format_model_catalog'),
+    'format_model_list': ('.formatters', 'format_model_list'),
+    'format_model_profile': ('.formatters', 'format_model_profile'),
+    'format_recommendations': ('.formatters', 'format_recommendations'),
+    'format_trend': ('.formatters', 'format_trend'),
+    'format_value_picks': ('.formatters', 'format_value_picks'),
+    'matrix_pages': ('.matrix', 'matrix_pages'),
+    'matrix_text': ('.matrix', 'matrix_text'),
+    'render_page': ('.rendering', 'render_page'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 from .config import RadarConfig
 from .errors import InvalidArgument, RadarError
-from .formatters import (
-    format_alerts,
-    format_benchmark_list,
-    format_comparison,
-    format_error,
-    format_help,
-    format_meta_footer,
-    format_model_catalog,
-    format_model_list,
-    format_model_profile,
-    format_recommendations,
-    format_trend,
-    format_value_picks,
-)
-from .matrix import matrix_pages, matrix_text
 from .provider import RadarClient
-from .rendering import render_page
 from .service import RadarService
 
 #: 单段回复上限（与 hyw 一致：上游客户端对超长消息不友好）。
@@ -127,6 +131,7 @@ def _chunks(text: str, size: int = CHUNK_SIZE) -> list[str]:
 
 async def _reply(session: Session, lines: list[str]) -> None:
     """Fall back to the full text only before the first image has gone out."""
+    _ensure('render_page', 'views')
     if isinstance(lines, views.RadarReply) and lines.pages:
         try:
             images = [await render_page(page) for page in lines.pages]
@@ -146,6 +151,7 @@ async def _reply(session: Session, lines: list[str]) -> None:
 
 async def _run(session: Session, coro, *, timeout: float) -> None:
     """统一执行外壳：并发闸门 → 超时 → 错误转文案 → 分段发送。"""
+    _ensure('format_error')
     key = "radar"
     if sum(_active.values()) >= max(1, _config.concurrency):
         # _dispatch() is constructed by the caller before admission.
@@ -198,6 +204,7 @@ radar_command = Alconna(list(ROOT_ALIASES), Args["rest;?", MultiVar(AnyString)])
 @command.on(radar_command)
 async def handle_radar(rest: Match[tuple[str, ...]], session: Session) -> None:
     """``/radar`` 总入口：按第一个词分派。"""
+    _ensure('format_error')
     tokens = _tokens(rest)
     if not tokens:
         await _run(session, _dispatch("overview", []), timeout=max(30.0, _config.timeout * 1.5))
@@ -213,6 +220,7 @@ async def handle_radar(rest: Match[tuple[str, ...]], session: Session) -> None:
 
 async def _dispatch(key: str, args: list[str]) -> list[str]:
     """把子命令翻译成 service 调用 + formatter。"""
+    _ensure('format_alerts', 'format_benchmark_list', 'format_comparison', 'format_help', 'format_meta_footer', 'format_model_catalog', 'format_model_list', 'format_model_profile', 'format_recommendations', 'format_trend', 'format_value_picks', 'matrix_pages', 'matrix_text', 'views')
     args, benchmark = _split_benchmark(args)
 
     if key == "overview":

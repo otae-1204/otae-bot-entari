@@ -51,7 +51,15 @@ from otae_bot.hypergryph.captcha import (
 from otae_bot.infrastructure.http.tls import ashared_ssl_context
 from otae_bot.infrastructure.rendering.help_runtime import cached_help_image
 
-from .attendance import sign_roles
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'sign_roles': ('.attendance', 'sign_roles'),
+    'ArknightsCipher': ('.crypto', 'ArknightsCipher'),
+    'CredentialKeyError': ('.crypto', 'CredentialKeyError'),
+    'draw_attendance_card': ('.rendering.cards', 'draw_attendance_card'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 from .client import ArknightsAPIError, ArknightsClient, HypergryphCaptchaRequired, extract_account_token
 from .commands import (
     ACCOUNT_ALIASES,
@@ -74,9 +82,7 @@ from .commands import (
     parse_command,
     requires_private_chat,
 )
-from .crypto import ArknightsCipher, CredentialKeyError
 from .models import AttendanceCardView, format_attendance_report
-from .rendering.cards import draw_attendance_card
 from .store import ArknightsStore
 
 CANCEL_WORDS = {"取消", "cancel", "q", "quit"}
@@ -163,6 +169,7 @@ async def handle_arknights(session: Session, rest: Match[tuple[str, ...]]) -> No
 
 
 async def _dispatch(session: Session, command) -> None:
+    _ensure('CredentialKeyError')
     event = session.event
     try:
         if command.error:
@@ -229,6 +236,7 @@ async def _send_arknights_help(session: Session) -> None:
 
 async def _handle_bind(session: Session, user_id: str) -> None:
     # Resolve the key before prompting: a missing key must not start a dialog.
+    _ensure('ArknightsCipher')
     cipher = ArknightsCipher.from_settings()
     method = await _prompt_text(session, BIND_METHOD_PROMPT, timeout=90)
     if method is None:
@@ -397,6 +405,7 @@ async def _handle_unbind(session: Session, user_id: str, selector: str, *, revea
 
 
 async def _handle_attendance(session: Session, user_id: str, selector: str) -> None:
+    _ensure('ArknightsCipher', 'sign_roles')
     event = session.event
     bot = session.account
     group = is_group(event)
@@ -430,6 +439,7 @@ async def _handle_attendance(session: Session, user_id: str, selector: str) -> N
 
 async def _attendance_png(view: AttendanceCardView) -> bytes | None:
     """Render the card, or return ``None`` so the caller sends full text."""
+    _ensure('draw_attendance_card')
     try:
         return await draw_attendance_card(view)
     except ExitState:
@@ -451,6 +461,7 @@ def _companion_roles(user_id: str) -> list:
 
 async def _companion_attendance(user_id: str, *, group: bool) -> AttendanceResult:
     """Sign every bound Arknights role after ``/ef 签到`` signed Endfield."""
+    _ensure('ArknightsCipher', 'CredentialKeyError', 'sign_roles')
     store = await asyncio.to_thread(_store_instance)
     roles = await asyncio.to_thread(store.list_roles, user_id)
     if not roles:

@@ -38,65 +38,64 @@ from otae_bot.config.settings import Config as GlobalConfig
 from plugins.mcsm.client import MCSMClient, OPERATION_NAMES, STATUS_MAP, STATUS_EMOJI
 from plugins.mcsm.config import mcsm_settings
 from plugins.mcsm.client import redact_sensitive_text as redact_mcsm_sensitive_text
-from plugins.mcsm.deploy import (
-    DeployOptions,
-    apply_auto_port_alias,
-    apply_archive_start_fallback,
-    choose_deploy_port,
-    daemon_id,
-    daemon_name,
-    detect_archive_start_command,
-    detect_deploy_start_command,
-    diagnose_deploy_failure,
-    EULA_REMEDIATION_TEXT,
-    extract_frp_candidate_ports,
-    extract_created_instance_uuid,
-    find_instance_toml_paths,
-    find_daemon,
-    find_images,
-    image_display_name,
-    is_frp_instance,
-    is_extract_gateway_timeout_error,
-    is_permission_repair_instance,
-    is_upload_permission_error,
-    java_runtime_image_labels,
-    log_looks_suspicious,
-    needs_eula_remediation,
-    option_lines,
-    parse_deploy_args,
-    parse_selection_index,
-    remediation_summary,
-    running_instance_host_ports,
-    choose_default_java_images,
-    redact_sensitive_text,
-    wait_for_deploy_start_command,
-)
-from plugins.mcsm.qflash import (
-    QFlashArchive,
-    QFlashError,
-    download_qflash_archive,
-    is_qflash_url,
-    preflight_qflash_archive,
-    qflash_archive_label,
-    qflash_download_url_candidates,
-    qflash_download_url,
-    refresh_qflash_archive,
-    resolve_qflash_archives,
-    safe_archive_filename,
-)
-from plugins.mcsm.draw import (
-    draw_admin_list,
-    draw_bind_result,
-    draw_console_output,
-    draw_error,
-    draw_notice,
-    draw_panel_overview,
-    draw_status,
-    extract_command_output,
-    merge_status_detail,
-    render_console_text,
-    status_summary,
-)
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'DeployOptions': ('plugins.mcsm.deploy', 'DeployOptions'),
+    'apply_auto_port_alias': ('plugins.mcsm.deploy', 'apply_auto_port_alias'),
+    'apply_archive_start_fallback': ('plugins.mcsm.deploy', 'apply_archive_start_fallback'),
+    'choose_deploy_port': ('plugins.mcsm.deploy', 'choose_deploy_port'),
+    'daemon_id': ('plugins.mcsm.deploy', 'daemon_id'),
+    'daemon_name': ('plugins.mcsm.deploy', 'daemon_name'),
+    'detect_archive_start_command': ('plugins.mcsm.deploy', 'detect_archive_start_command'),
+    'detect_deploy_start_command': ('plugins.mcsm.deploy', 'detect_deploy_start_command'),
+    'diagnose_deploy_failure': ('plugins.mcsm.deploy', 'diagnose_deploy_failure'),
+    'EULA_REMEDIATION_TEXT': ('plugins.mcsm.deploy', 'EULA_REMEDIATION_TEXT'),
+    'extract_frp_candidate_ports': ('plugins.mcsm.deploy', 'extract_frp_candidate_ports'),
+    'extract_created_instance_uuid': ('plugins.mcsm.deploy', 'extract_created_instance_uuid'),
+    'find_instance_toml_paths': ('plugins.mcsm.deploy', 'find_instance_toml_paths'),
+    'find_daemon': ('plugins.mcsm.deploy', 'find_daemon'),
+    'find_images': ('plugins.mcsm.deploy', 'find_images'),
+    'image_display_name': ('plugins.mcsm.deploy', 'image_display_name'),
+    'is_frp_instance': ('plugins.mcsm.deploy', 'is_frp_instance'),
+    'is_extract_gateway_timeout_error': ('plugins.mcsm.deploy', 'is_extract_gateway_timeout_error'),
+    'is_permission_repair_instance': ('plugins.mcsm.deploy', 'is_permission_repair_instance'),
+    'is_upload_permission_error': ('plugins.mcsm.deploy', 'is_upload_permission_error'),
+    'java_runtime_image_labels': ('plugins.mcsm.deploy', 'java_runtime_image_labels'),
+    'log_looks_suspicious': ('plugins.mcsm.deploy', 'log_looks_suspicious'),
+    'needs_eula_remediation': ('plugins.mcsm.deploy', 'needs_eula_remediation'),
+    'option_lines': ('plugins.mcsm.deploy', 'option_lines'),
+    'parse_deploy_args': ('plugins.mcsm.deploy', 'parse_deploy_args'),
+    'parse_selection_index': ('plugins.mcsm.deploy', 'parse_selection_index'),
+    'remediation_summary': ('plugins.mcsm.deploy', 'remediation_summary'),
+    'running_instance_host_ports': ('plugins.mcsm.deploy', 'running_instance_host_ports'),
+    'choose_default_java_images': ('plugins.mcsm.deploy', 'choose_default_java_images'),
+    'redact_sensitive_text': ('plugins.mcsm.deploy', 'redact_sensitive_text'),
+    'wait_for_deploy_start_command': ('plugins.mcsm.deploy', 'wait_for_deploy_start_command'),
+    'QFlashArchive': ('plugins.mcsm.qflash', 'QFlashArchive'),
+    'QFlashError': ('plugins.mcsm.qflash', 'QFlashError'),
+    'download_qflash_archive': ('plugins.mcsm.qflash', 'download_qflash_archive'),
+    'is_qflash_url': ('plugins.mcsm.qflash', 'is_qflash_url'),
+    'preflight_qflash_archive': ('plugins.mcsm.qflash', 'preflight_qflash_archive'),
+    'qflash_archive_label': ('plugins.mcsm.qflash', 'qflash_archive_label'),
+    'qflash_download_url_candidates': ('plugins.mcsm.qflash', 'qflash_download_url_candidates'),
+    'qflash_download_url': ('plugins.mcsm.qflash', 'qflash_download_url'),
+    'refresh_qflash_archive': ('plugins.mcsm.qflash', 'refresh_qflash_archive'),
+    'resolve_qflash_archives': ('plugins.mcsm.qflash', 'resolve_qflash_archives'),
+    'safe_archive_filename': ('plugins.mcsm.qflash', 'safe_archive_filename'),
+    'draw_admin_list': ('plugins.mcsm.draw', 'draw_admin_list'),
+    'draw_bind_result': ('plugins.mcsm.draw', 'draw_bind_result'),
+    'draw_console_output': ('plugins.mcsm.draw', 'draw_console_output'),
+    'draw_error': ('plugins.mcsm.draw', 'draw_error'),
+    'draw_notice': ('plugins.mcsm.draw', 'draw_notice'),
+    'draw_panel_overview': ('plugins.mcsm.draw', 'draw_panel_overview'),
+    'draw_status': ('plugins.mcsm.draw', 'draw_status'),
+    'extract_command_output': ('plugins.mcsm.draw', 'extract_command_output'),
+    'merge_status_detail': ('plugins.mcsm.draw', 'merge_status_detail'),
+    'render_console_text': ('plugins.mcsm.draw', 'render_console_text'),
+    'status_summary': ('plugins.mcsm.draw', 'status_summary'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 from plugins.mcsm.store import MCSMStore
 
 # 持久化存储
@@ -220,6 +219,7 @@ async def _send_private(bot: Bot, user_id: str, message: MessageChain) -> None:
 
 
 async def _finish_notice(session: Session, title: str, lines: List[str] | tuple[str, ...], level: str = "info") -> None:
+    _ensure('draw_notice')
     fallback = title
     if lines:
         fallback += "\n" + "\n".join(lines)
@@ -227,6 +227,7 @@ async def _finish_notice(session: Session, title: str, lines: List[str] | tuple[
 
 
 async def _finish_error(session: Session, message: str) -> None:
+    _ensure('draw_error')
     await _finish_image_or_text(session, draw_error, message, message)
 
 
@@ -236,6 +237,7 @@ async def _finish_dm_notice(
     lines: List[str] | tuple[str, ...],
     level: str = "info",
 ) -> None:
+    _ensure('draw_notice')
     try:
         output = await run_image_render(draw_notice, title, lines, level=level)
         await session.send(MessageChain([png(output.getvalue())]))
@@ -425,6 +427,7 @@ def _split_command_text(text: str) -> list[str]:
 
 
 async def _prompt_select(session: Session, title: str, items: list[Any], label_func) -> Any | None:
+    _ensure('option_lines', 'parse_selection_index')
     lines = [title, *option_lines(items, label_func), "请发送对应序号选择，发送 cancel 取消。"]
     answer = await prompt(session, "\n".join(lines), timeout=60)
     plain = answer.extract_plain_text() if hasattr(answer, "extract_plain_text") else str(answer or "")
@@ -437,6 +440,7 @@ async def _prompt_select(session: Session, title: str, items: list[Any], label_f
 
 
 async def _resolve_deploy_download(session: Session, options: DeployOptions, summary: dict[str, Any]) -> tuple[str, str, QFlashArchive | None]:
+    _ensure('DeployOptions', 'QFlashArchive', 'QFlashError', 'is_qflash_url', 'preflight_qflash_archive', 'qflash_archive_label', 'qflash_download_url', 'resolve_qflash_archives')
     if not is_qflash_url(options.url):
         summary["package"] = "direct URL"
         return options.url, "server package", None
@@ -464,16 +468,19 @@ def _large_package_threshold_bytes() -> int:
 
 
 def _is_large_qflash_archive(item: QFlashArchive | None) -> bool:
+    _ensure('QFlashArchive')
     return bool(item and int(item.size or 0) >= _large_package_threshold_bytes())
 
 
 async def _refresh_qflash_download(source_url: str, selected: QFlashArchive, summary: dict[str, Any]) -> QFlashArchive:
+    _ensure('QFlashArchive', 'refresh_qflash_archive')
     fresh = await refresh_qflash_archive(source_url, selected)
     summary["qflash_refresh_count"] = int(summary.get("qflash_refresh_count") or 0) + 1
     return fresh
 
 
 def _daemon_label(daemon: dict) -> str:
+    _ensure('daemon_id', 'daemon_name', 'java_runtime_image_labels')
     images = daemon.get("_dockerImages") or []
     image_preview = ", ".join(java_runtime_image_labels(images))
     suffix = f" | JDK/JRE: {image_preview or '无'}"
@@ -481,6 +488,7 @@ def _daemon_label(daemon: dict) -> str:
 
 
 async def _select_deploy_daemon(session: Session, client: MCSMClient, options: DeployOptions) -> dict | None:
+    _ensure('DeployOptions', 'find_daemon')
     daemons = await client.list_supported_docker_daemons()
     if not daemons:
         await _finish_notice(
@@ -510,6 +518,7 @@ async def _select_deploy_daemon(session: Session, client: MCSMClient, options: D
 
 
 async def _select_deploy_image(session: Session, client: MCSMClient, daemon: dict, options: DeployOptions) -> dict | None:
+    _ensure('DeployOptions', 'choose_default_java_images', 'daemon_id', 'find_images', 'image_display_name')
     did = daemon_id(daemon)
     images = list(daemon.get("_dockerImages") or [])
     if not images:
@@ -538,10 +547,12 @@ async def _select_deploy_image(session: Session, client: MCSMClient, daemon: dic
 
 
 async def _toml_paths_for_instance(client: MCSMClient, uuid: str, daemon_id_value: str) -> list[str]:
+    _ensure('find_instance_toml_paths')
     return await find_instance_toml_paths(client, uuid, daemon_id_value)
 
 
 async def _frp_candidate_ports_for_instance(client: MCSMClient, uuid: str, daemon_id_value: str) -> tuple[set[int], list[str]]:
+    _ensure('extract_frp_candidate_ports')
     ports: set[int] = set()
     targets = await _toml_paths_for_instance(client, uuid, daemon_id_value)
     for target in targets:
@@ -555,6 +566,7 @@ async def _frp_candidate_ports_for_instance(client: MCSMClient, uuid: str, daemo
 
 
 async def _auto_deploy_port(client: MCSMClient, daemon_id_value: str) -> tuple[int, str]:
+    _ensure('choose_deploy_port', 'is_frp_instance', 'running_instance_host_ports')
     instances = await client.get_daemon_instances(daemon_id_value)
     frp_instances = [
         inst for inst in instances
@@ -608,6 +620,7 @@ async def _finish_deploy_failure(
     summary: dict[str, Any],
     log_text: str = "",
 ) -> None:
+    _ensure('diagnose_deploy_failure', 'redact_sensitive_text')
     lines = [
         f"阶段: {stage}",
         f"错误: {redact_sensitive_text(error)}",
@@ -656,6 +669,7 @@ async def _auto_remediate_deploy_start(
     summary: dict[str, Any],
 ) -> tuple[bool, str, list[str]]:
     """Apply deterministic automatic repairs after a new Minecraft instance starts."""
+    _ensure('EULA_REMEDIATION_TEXT', 'needs_eula_remediation', 'remediation_summary')
     actions: list[str] = []
     if not needs_eula_remediation(start_error, log_text):
         return False, log_text, actions
@@ -698,6 +712,7 @@ async def _retry_upload_after_permission_repair(
     local_file: Path,
     summary: dict[str, Any],
 ) -> str:
+    _ensure('is_permission_repair_instance', 'remediation_summary')
     try:
         instances = await client.get_daemon_instances(daemon_id_value)
     except Exception as exc:
@@ -745,6 +760,7 @@ async def _retry_remote_install_after_upload_failure(
     qflash_source_url: str = "",
     qflash_archive: QFlashArchive | None = None,
 ) -> None:
+    _ensure('QFlashArchive', 'qflash_download_url_candidates')
     summary["remote_install_retry_status"] = "上传失败后尝试 daemon 远程下载直链安装"
     install_urls = [install_url]
     if qflash_source_url and qflash_archive is not None:
@@ -796,6 +812,7 @@ async def _retry_large_qflash_remote_install(
     summary: dict[str, Any],
     first_error: Exception,
 ) -> tuple[bool, str, QFlashArchive]:
+    _ensure('QFlashArchive', 'qflash_download_url', 'qflash_download_url_candidates')
     if not _is_large_qflash_archive(selected):
         return False, qflash_download_url(selected), selected
 
@@ -859,6 +876,7 @@ async def _cleanup_failed_deploy_instance(
 
 
 async def _cmd_deploy(session: Session, group_id: str, user_id: str, args_text: str) -> None:
+    _ensure('apply_archive_start_fallback', 'apply_auto_port_alias', 'daemon_id', 'daemon_name', 'detect_archive_start_command', 'detect_deploy_start_command', 'diagnose_deploy_failure', 'download_qflash_archive', 'extract_created_instance_uuid', 'image_display_name', 'is_extract_gateway_timeout_error', 'is_upload_permission_error', 'log_looks_suspicious', 'needs_eula_remediation', 'parse_deploy_args', 'remediation_summary', 'safe_archive_filename', 'wait_for_deploy_start_command')
     bot = session.account
     event = session.event
     permission_error = await _require_group_manager(bot, event, group_id, user_id)
@@ -1289,6 +1307,7 @@ async def handle_dm_binding(session: Session):
 
 
 async def _handle_dm_bind(session: Session, scope: _BindScope, pending: _PendingBinding):
+    _ensure('daemon_id')
     event = session.event
     text = event_plain_text(event).strip()
     if text in ("取消", "cancel", "Cancel", "q", "Q"):
@@ -1617,6 +1636,7 @@ def _candidate_line(index: int, inst: dict) -> str:
 
 
 async def _cmd_bind_node_private(session: Session, group_id: str, user_id: str, daemon_arg: str):
+    _ensure('daemon_id', 'daemon_name')
     bot = session.account
     client = get_client(group_id)
     if not client:
@@ -1708,6 +1728,7 @@ async def _cmd_bind_instance(
     session: Session, group_id: str, user_id: str, parts: List[str],
 ):
     """绑定实例别名: /mcsm bind <uuid> <别名> [节点ID]。"""
+    _ensure('daemon_id', 'draw_bind_result')
     bot = session.account
     event = session.event
     perm_err = await _require_group_manager(bot, event, group_id, user_id)
@@ -1857,6 +1878,7 @@ async def _cmd_list(
     show_all: bool = False,
 ):
     """列出本群已绑定实例状态。"""
+    _ensure('daemon_id', 'draw_panel_overview')
     bot = session.account
     event = session.event
     if not _store.has_panel(group_id):
@@ -1969,6 +1991,7 @@ async def _cmd_list(
 
 async def _cmd_status(session: Session, group_id: str, alias: str):
     """查询实例详情。"""
+    _ensure('draw_status', 'merge_status_detail', 'status_summary')
     bot = session.account
     event = session.event
     instances = _store.get_group_instances(group_id)
@@ -2083,6 +2106,7 @@ async def _cmd_instance_action(
     action: str, alias: str, extra: str = "",
 ):
     """通用实例操作。"""
+    _ensure('daemon_id', 'draw_console_output', 'extract_command_output', 'render_console_text')
     bot = session.account
     event = session.event
     op_name = OPERATION_NAMES.get(action, action)
@@ -2222,6 +2246,7 @@ def _parse_log_args(parts: List[str]) -> tuple[str, Optional[int], Optional[str]
 
 async def _cmd_log(session: Session, group_id: str, user_id: str, alias: str, *, log_limit: Optional[int] = LOG_DEFAULT_ENTRIES):
     """查看实例控制台日志。"""
+    _ensure('draw_console_output', 'render_console_text')
     bot = session.account
     event = session.event
     if not alias:
@@ -2317,6 +2342,7 @@ async def _cmd_admin(
     session: Session, group_id: str, user_id: str, parts: List[str],
 ):
     """Manage per-group MCSM administrators."""
+    _ensure('draw_admin_list')
     bot = session.account
     event = session.event
     admin_parts = parts[1:]

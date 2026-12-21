@@ -60,6 +60,10 @@ _ids = count()
 
 
 def plugin(name):
+    if name not in plugin_service.plugins:
+        import importlib
+        mod = importlib.import_module(name)
+        return plugin_service.plugins[name].module if name in plugin_service.plugins else mod
     return plugin_service.plugins[name].module
 
 

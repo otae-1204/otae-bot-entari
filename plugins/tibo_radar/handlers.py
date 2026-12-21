@@ -25,9 +25,19 @@ from otae_bot.delivery import DeliverySuppressed, Target, resolve_account, subsc
 
 from plugins.tibo_radar.client import TiboRadarClient
 from plugins.tibo_radar.config import tibo_radar_settings
-from plugins.tibo_radar.delivery import deliver_page
-from plugins.tibo_radar.draw_scope import AMBER, CYAN, GREEN, CardSection, event_sections, render_card
-from plugins.tibo_radar.draw_xfeed import render_xfeed
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'deliver_page': ('plugins.tibo_radar.delivery', 'deliver_page'),
+    'AMBER': ('plugins.tibo_radar.draw_scope', 'AMBER'),
+    'CYAN': ('plugins.tibo_radar.draw_scope', 'CYAN'),
+    'GREEN': ('plugins.tibo_radar.draw_scope', 'GREEN'),
+    'CardSection': ('plugins.tibo_radar.draw_scope', 'CardSection'),
+    'event_sections': ('plugins.tibo_radar.draw_scope', 'event_sections'),
+    'render_card': ('plugins.tibo_radar.draw_scope', 'render_card'),
+    'render_xfeed': ('plugins.tibo_radar.draw_xfeed', 'render_xfeed'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 from plugins.tibo_radar.models import EVENT_CONFIRMED, ResetEvent, TiboPost
 from plugins.tibo_radar.service import TiboRadarService
 from plugins.tibo_radar.store import TiboStore
@@ -140,6 +150,7 @@ async def _notify_subscriptions(bot: Bot, *, initialize_baselines: bool = True) 
 async def _deliver_subscriptions(bot: Bot, *, initialize_baselines: bool) -> None:
     """Deliver posts after each group's persisted cursor in X-style cards."""
 
+    _ensure('deliver_page', 'render_xfeed')
     subscriptions = await asyncio.to_thread(store.subscriptions)
     if not subscriptions:
         return
@@ -249,6 +260,7 @@ def _feed_section_lines(posts: Iterable[TiboPost]) -> list[str]:
 
 
 def _overview_sections() -> tuple[list[CardSection], list[str]]:
+    _ensure('AMBER', 'CYAN', 'CardSection', 'GREEN')
     status = service.status()
     latest = service.latest_confirmed()
     stats = service.stats()
@@ -286,6 +298,7 @@ def _overview_sections() -> tuple[list[CardSection], list[str]]:
 
 
 async def _send_card(session: Session, title: str, subtitle: str, sections: list[CardSection], links: list[str], *, page: str = ""):
+    _ensure('CardSection', 'render_card')
     png = await render_card(title, subtitle, sections, page=page)
     segments = [png_image(png)]
     deduped = list(dict.fromkeys(link for link in links if link))
@@ -326,6 +339,7 @@ tibo_cmd = Alconna(["tibo", "雷达"], Args["rest;?", MultiVar(AnyString)])
 
 @command.on(tibo_cmd)
 async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
+    _ensure('AMBER', 'CYAN', 'CardSection', 'GREEN', 'event_sections', 'render_xfeed')
     event = session.event
     bot = session.account
     parts = [part for part in get_rest(rest).split() if part]

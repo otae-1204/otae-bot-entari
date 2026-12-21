@@ -21,7 +21,13 @@ from .api import BiliAPIError, BiliApi
 from .config import bili_settings
 from .models import BiliCard, KIND_DYNAMIC, KIND_LIVE, KIND_VIDEO, SUPPORTED_KINDS, TargetInfo
 from .refs import parse_target_ref
-from .rendering import card_text, draw_bili_card
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+
+_LAZY_IMPORTS = {
+    'card_text': ('.rendering', 'card_text'),
+    'draw_bili_card': ('.rendering', 'draw_bili_card'),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 from .store import BiliStore
 
 DEFAULT_PREVIEW_DEDUP_SECONDS = 15.0
@@ -353,6 +359,7 @@ class BiliService:
 
     async def card_to_segment(self, card: BiliCard):
         """The card as an image; plain text when the render-server cannot draw it."""
+        _ensure('card_text', 'draw_bili_card')
         try:
             return png(await draw_bili_card(card))
         except RenderError as exc:
