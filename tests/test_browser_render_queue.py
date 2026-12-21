@@ -246,3 +246,45 @@ class HostSettingsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IdleBrowserReclaimTests(unittest.IsolatedAsyncioTestCase):
+    async def test_idle_browser_is_reclaimed_and_relaunched_on_next_request(self):
+        recorder = Recorder()
+        harness = await FakeBrowserHarness(self, concurrency=2, screenshot=recorder.screenshot).start()
+        with settings.override({"otae": {"browser": {"concurrency": 2, "idle_seconds": 0.08}}}):
+            await browser.close_browser()
+            await browser.screenshot_web_element("file:///first.html")
+            self.assertEqual(len(harness.browsers), 1)
+            self.assertTrue(harness.browsers[0].connected)
+            self.assertEqual(harness.host.pool.held(), 1)
+
+            # Wait past idle_seconds -> browser, contexts, and playwright driver are all reclaimed
+            await asyncio.sleep(0.22)
+            self.assertFalse(harness.browsers[0].connected)
+            self.assertTrue(harness.playwrights[0].stopped)
+            self.assertTrue(harness.contexts[0].closed)
+            self.assertEqual(harness.host.pool.held(), 0)
+
+            # Next render seamlessly launches a fresh browser without error
+            out = await browser.screenshot_web_element("file:///second.html")
+            self.assertEqual(out, b"file:///second.html")
+            self.assertEqual(len(harness.browsers), 2)
+            self.assertTrue(harness.browsers[1].connected)
+
+    async def test_activity_resets_idle_reclaim_timer(self):
+        recorder = Recorder()
+        harness = await FakeBrowserHarness(self, concurrency=1, screenshot=recorder.screenshot).start()
+        with settings.override({"otae": {"browser": {"concurrency": 1, "idle_seconds": 0.14}}}):
+            await browser.close_browser()
+            await browser.screenshot_web_element("file:///a.html")
+            await asyncio.sleep(0.07)
+            await browser.screenshot_web_element("file:///b.html")
+            await asyncio.sleep(0.08)
+            # Still alive because second call reset the 0.14s idle timer
+            self.assertEqual(len(harness.browsers), 1)
+            self.assertTrue(harness.browsers[0].connected)
+            # After full idle window, reclaimed cleanly
+            await asyncio.sleep(0.14)
+            self.assertFalse(harness.browsers[0].connected)
+            self.assertTrue(harness.playwrights[0].stopped)

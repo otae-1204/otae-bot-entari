@@ -83,6 +83,16 @@ def _render_concurrency(configured: int | None = None) -> int:
     return max(1, min(MAX_RENDER_CONCURRENCY, int(value)))
 
 
+def _browser_idle_seconds(configured: float | None = None) -> float:
+    """``otae.browser.idle_seconds`` clamped to >= 0 (0 disables auto-reclaim)."""
+    value = core_settings().browser.idle_seconds if configured is None else configured
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return 180.0
+    return seconds if seconds > 0 and seconds == seconds and seconds != float("inf") else 0.0
+
+
 def _playwright_proxy_conf():
     proxy = system_proxy()
     if proxy.get("http"):
@@ -235,8 +245,9 @@ async def _start_playwright():
 class _BrowserHost:
     """The browser thread: its loop owns Playwright, the render queue and the context pool."""
 
-    def __init__(self, concurrency: int):
+    def __init__(self, concurrency: int, idle_seconds: float = 0.0):
         self.concurrency = concurrency
+        self.idle_seconds = max(0.0, float(idle_seconds))
         self.closing = False
         self.queue = _RenderQueue(concurrency)
         self.pool = _ContextPool(concurrency)
@@ -245,10 +256,42 @@ class _BrowserHost:
         self._browser = None
         self._browser_lock = asyncio.Lock()
         self._jobs: set[asyncio.Task] = set()
+        self._idle_handle: asyncio.TimerHandle | None = None
+        self._reclaim_task: asyncio.Task | None = None
         self._ready = threading.Event()
         self.thread = threading.Thread(target=self._serve, name="playwright", daemon=True)
         self.thread.start()
         self._ready.wait()
+
+    def _cancel_idle_timer(self) -> None:
+        handle, self._idle_handle = self._idle_handle, None
+        if handle is not None:
+            handle.cancel()
+
+    def _arm_idle_timer(self) -> None:
+        self._cancel_idle_timer()
+        if self.closing or self._jobs or self.idle_seconds <= 0:
+            return
+        if self._browser is None and self._playwright is None:
+            return
+        self._idle_handle = self.loop.call_later(self.idle_seconds, self._on_idle_timeout)
+
+    def _on_idle_timeout(self) -> None:
+        self._idle_handle = None
+        if self.closing or self._jobs or (self._browser is None and self._playwright is None):
+            return
+        if self._reclaim_task is None or self._reclaim_task.done():
+            self._reclaim_task = self.loop.create_task(self._reclaim_idle_browser())
+
+    async def _reclaim_idle_browser(self) -> None:
+        async with self._browser_lock:
+            if self.closing or self._jobs:
+                return
+            if self._browser is None and self._playwright is None:
+                return
+            await self.pool.drop_all(close=True)
+            await self._stop_playwright()
+            logger.info(f"[browser] idle for {self.idle_seconds:.0f}s; closed browser to release memory")
 
     def alive(self) -> bool:
         return self.thread.is_alive() and not self.loop.is_closed() and not self.closing
@@ -277,6 +320,7 @@ class _BrowserHost:
         if self.closing:
             raise RuntimeError("browser is closing")
         task = asyncio.current_task()
+        self._cancel_idle_timer()
         self._jobs.add(task)
         try:
             await self.queue.acquire(priority)
@@ -292,6 +336,7 @@ class _BrowserHost:
             raise
         finally:
             self._jobs.discard(task)
+            self._arm_idle_timer()
 
     async def _run_in_context(self, job, device_scale_factor: float):
         browser = await self._ensure_browser()
@@ -340,6 +385,12 @@ class _BrowserHost:
 
     async def shutdown(self, wait_seconds: float) -> None:
         self.closing = True
+        self._cancel_idle_timer()
+        reclaim = self._reclaim_task
+        if reclaim is not None and not reclaim.done():
+            reclaim.cancel()
+            with suppress(BaseException):
+                await reclaim
         jobs = [task for task in self._jobs if not task.done()]
         if jobs:
             _done, pending = await asyncio.wait(jobs, timeout=wait_seconds)
@@ -364,7 +415,7 @@ def _ensure_host() -> _BrowserHost:
     global _host
     with _host_lock:
         if _host is None or not _host.alive():
-            _host = _BrowserHost(_render_concurrency())
+            _host = _BrowserHost(_render_concurrency(), idle_seconds=_browser_idle_seconds())
         return _host
 
 

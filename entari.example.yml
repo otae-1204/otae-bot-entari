@@ -82,6 +82,7 @@ otae:
   # 出图用的共享浏览器
   browser:
     concurrency: 3   # 同一浏览器同时渲染几张图（1–4；每多一张约多占 150–300 MB 内存）
+    idle_seconds: 180.0   # 共享浏览器连续闲置多少秒后自动关闭以释放内存（0 = 不自动关闭）
   # 出图服务（Afterglow Frame render-server，独立常驻进程），见 docs/operations/render_server.md
   render:
     url: "http://127.0.0.1:41770"   # render-server 地址；留空 = 不用新出图管线。Windows 上端口避开 49152–65535

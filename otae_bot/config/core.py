@@ -62,6 +62,7 @@ class BrowserSettings(Settings):
     """出图用的共享浏览器"""
 
     concurrency: int = field(default=3, description="同一浏览器同时渲染几张图（1–4；每多一张约多占 150–300 MB 内存）")
+    idle_seconds: float = field(default=180.0, description="共享浏览器连续闲置多少秒后自动关闭以释放内存（0 = 不自动关闭）")
 
 
 class RenderSettings(Settings):
