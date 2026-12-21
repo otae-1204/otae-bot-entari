@@ -50,19 +50,34 @@ def _model_icon(icon: str) -> str:
 
 
 CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'"
+_LOCAL_FONT_CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src file: data:; img-src data:; base-uri 'none'; form-action 'none'"
 
 
-def _font_face(path: Path, weight: int) -> str:
-    data = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f'@font-face{{font-family:RadarSans;src:url(data:font/ttf;base64,{data}) format("truetype");font-weight:{weight};font-display:block}}'
+def _font_face(path: Path, weight: int, *, inline: bool = True) -> str:
+    if inline:
+        data = base64.b64encode(path.read_bytes()).decode("ascii")
+        src = f"data:font/ttf;base64,{data}"
+    else:
+        src = path.resolve().as_uri()
+    return f'@font-face{{font-family:RadarSans;src:url("{src}") format("truetype");font-weight:{weight};font-display:block}}'
 
 
 @lru_cache(maxsize=1)
-def _styles() -> str:
+def _card_css() -> str:
+    return (ASSETS / "card.css").read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=1)
+def _matrix_css() -> str:
+    return (ASSETS / "matrix.css").read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=2)
+def _styles(inline_fonts: bool = True) -> str:
     return (
-        _font_face(FONT, 400)
-        + _font_face(FONT.with_name("MiSans-Bold.ttf"), 700)
-        + (ASSETS / "card.css").read_text(encoding="utf-8")
+        _font_face(FONT, 400, inline=inline_fonts)
+        + _font_face(FONT.with_name("MiSans-Bold.ttf"), 700, inline=inline_fonts)
+        + _card_css()
     )
 
 
@@ -77,9 +92,10 @@ def _masthead(page: RadarPage) -> str:
     )
 
 
-def page_html(page: RadarPage, *, preview: bool = False) -> str:
+def page_html(page: RadarPage, *, preview: bool = False, inline_fonts: bool | None = None) -> str:
+    use_inline = preview if inline_fonts is None else inline_fonts
     if page.layout == "matrix":
-        return _matrix_html(page, preview=preview)
+        return _matrix_html(page, preview=preview, inline_fonts=use_inline)
     meta = page.meta
     context = footer = ""
     if meta:
@@ -125,7 +141,7 @@ def page_html(page: RadarPage, *, preview: bool = False) -> str:
     )
     return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="{CSP}"><title>{text(page.title)} · AI 智商雷达</title><style>{_styles()}</style></head>
+<meta http-equiv="Content-Security-Policy" content="{CSP if use_inline else _LOCAL_FONT_CSP}"><title>{text(page.title)} · AI 智商雷达</title><style>{_styles(use_inline)}</style></head>
 <body><main class="radar-card">{preview_label}
 {_masthead(page)}
 {context}<article>{page.body}</article>
@@ -135,7 +151,7 @@ def page_html(page: RadarPage, *, preview: bool = False) -> str:
 </main></body></html>'''
 
 
-def _matrix_html(page: RadarPage, *, preview: bool = False) -> str:
+def _matrix_html(page: RadarPage, *, preview: bool = False, inline_fonts: bool = False) -> str:
     meta = page.meta
     source_time = stamp(meta.source_updated_at if meta else None)
     preview_note = " · 预览快照" if preview else ""
@@ -144,14 +160,14 @@ def _matrix_html(page: RadarPage, *, preview: bool = False) -> str:
         if meta and meta.stale
         else ""
     )
-    styles = _styles() + (ASSETS / "matrix.css").read_text(encoding="utf-8")
+    styles = _styles(inline_fonts) + _matrix_css()
     body = re.sub(
         r'data-model-icon="([a-z]+)"',
         lambda match: f'{match[0]} src="{_model_icon(match[1])}"',
         page.body,
     )
     return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="{CSP}"><title>AI 智商雷达 · 模型档位总览</title><style>{styles}</style></head>
+<meta http-equiv="Content-Security-Policy" content="{CSP if inline_fonts else _LOCAL_FONT_CSP}"><title>AI 智商雷达 · 模型档位总览</title><style>{styles}</style></head>
 <body><main class="radar-card radar-matrix"><header class="matrix-header">
 {_masthead(page)}<p class="matrix-headnote">快照 {text(source_time)}{preview_note}</p></header>
 {status}{body}
@@ -161,7 +177,7 @@ def _matrix_html(page: RadarPage, *, preview: bool = False) -> str:
 
 
 async def render_page(page: RadarPage) -> bytes:
-    path = await write_temp_html(page_html(page))
+    path = await write_temp_html(page_html(page, inline_fonts=False))
     matrix = page.layout == "matrix"
     # The CSS budget is in layout pixels; the rasteriser multiplies it by
     # DEVICE_SCALE_FACTOR, so the device-pixel ceiling has to be divided back out.

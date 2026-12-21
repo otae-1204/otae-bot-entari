@@ -706,11 +706,25 @@ async def _settle_page_resources(
     )
 
 
+_CHROMIUM_LEAN_ARGS = (
+    "--disable-dev-shm-usage",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-sync",
+    "--no-first-run",
+    "--mute-audio",
+    "--disable-default-apps",
+    "--disable-breakpad",
+    "--metrics-recording-only",
+)
+
+
 def _launch_candidates(proxy_conf) -> list[dict]:
     """Launch options in order: Playwright's pinned Chromium, then system Chrome / Edge."""
     candidates = []
     for channel in (None, "chrome", "msedge"):
-        kwargs = {"headless": True}
+        kwargs = {"headless": True, "args": list(_CHROMIUM_LEAN_ARGS)}
         if channel:
             kwargs["channel"] = channel
         if proxy_conf:

@@ -1005,7 +1005,7 @@ def optimize_png_container(content: bytes) -> bytes:
         output.extend(struct.pack(">I", len(payload)))
         output.extend(chunk_type)
         output.extend(payload)
-        output.extend(struct.pack(">I", zlib.crc32(chunk_type + payload) & 0xFFFFFFFF))
+        output.extend(struct.pack(">I", zlib.crc32(payload, zlib.crc32(chunk_type)) & 0xFFFFFFFF))
     optimized = bytes(output)
     if perf_counter() - started > 0.05 or len(optimized) >= len(content):
         return content
