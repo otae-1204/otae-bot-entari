@@ -24,13 +24,35 @@ def current_link(account, user_id: str) -> Link:
     return Link(key, account_profile(account).name or key.platform)
 
 
+def _cached_identity(key: IdentityKey) -> str | None:
+    return store.resolve_cached(key)
+
+
+def _cached_identities(platform: str, scope_id: str, ids: list[str]) -> set[str] | None:
+    result: set[str] = set()
+    for uid in ids:
+        cached = store.resolve_cached(IdentityKey(platform, scope_id, uid))
+        if cached is None:
+            return None
+        result.add(cached)
+    return result
+
+
 async def resolve_user_id(account, user_id: str) -> str:
-    return await asyncio.to_thread(store.resolve, identity_key(account, user_id))
+    key = identity_key(account, user_id)
+    cached = _cached_identity(key)
+    if cached is not None:
+        return cached
+    return await asyncio.to_thread(store.resolve, key)
 
 
 async def resolve_user_ids(account, user_ids: Iterable[str]) -> set[str]:
     platform, scope_id, _ = identity_key(account, "")
-    return await asyncio.to_thread(store.resolve_many, platform, scope_id, user_ids)
+    ids = list(dict.fromkeys(user_ids))
+    cached = _cached_identities(platform, scope_id, ids)
+    if cached is not None:
+        return cached
+    return await asyncio.to_thread(store.resolve_many, platform, scope_id, ids)
 
 
 async def close_identity() -> None:

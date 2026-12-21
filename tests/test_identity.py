@@ -219,3 +219,34 @@ with settings.override({'otae': {'accounts': [{'id': 'qq:second', 'user_id_scope
 print('ALL-OK')
 """, timeout=45)
     assert result.returncode == 0 and "ALL-OK" in result.stdout, (result.stdout + result.stderr)[-2400:]
+
+
+def test_identity_resolve_cache_invalidates_on_confirm_unlink_and_close(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from otae_bot import identity as ident
+    from otae_bot.identity.registry import IdentityRegistry
+
+    st = ident.IdentityStore(tmp_path / "id.db", participants=IdentityRegistry())
+    monkeypatch.setattr(ident, "store", st)
+    bot = SimpleNamespace(platform="chat", self_id="b1")
+    try:
+        async def run():
+            assert await ident.resolve_user_id(bot, "alias") == "alias"
+            assert st.resolve_cached(ident.identity_key(bot, "alias")) == "alias"
+            issuer = ident.Link(ident.IdentityKey("other", "", "primary"), "main")
+            alias = ident.current_link(bot, "alias")
+            st.confirm(st.preview(alias, st.generate(issuer)))
+            assert st.resolve_cached(ident.identity_key(bot, "alias")) is None
+            assert await ident.resolve_user_id(bot, "alias") == "primary"
+            assert await ident.resolve_user_ids(bot, ["alias", "other_u"]) == {"primary", "other_u"}
+            assert st.resolve_cached(ident.identity_key(bot, "alias")) == "primary"
+            st.unlink(alias)
+            assert st.resolve_cached(ident.identity_key(bot, "alias")) is None
+            assert await ident.resolve_user_id(bot, "alias") == "alias"
+            st.close()
+            assert st.resolve_cached(ident.identity_key(bot, "alias")) is None
+
+        asyncio.run(run())
+    finally:
+        st.close()

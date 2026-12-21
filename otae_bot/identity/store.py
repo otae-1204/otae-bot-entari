@@ -72,6 +72,7 @@ class IdentityStore:
         self.clock = clock
         self._lock = threading.RLock()
         self._db: sqlite3.Connection | None = None
+        self._cache: dict[IdentityKey, str] = {}
 
     def _connection(self) -> sqlite3.Connection:
         if self._db is not None:
@@ -79,6 +80,10 @@ class IdentityStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(self.path, check_same_thread=False)
         db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=NORMAL")
+        db.execute("PRAGMA busy_timeout=5000")
+        db.execute("PRAGMA temp_store=MEMORY")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS identity_links(
                 platform TEXT NOT NULL, scope_id TEXT NOT NULL, external_id TEXT NOT NULL,
@@ -103,9 +108,19 @@ class IdentityStore:
 
     def close(self) -> None:
         with self._lock:
+            self._cache = {}
             if self._db is not None:
                 self._db.close()
                 self._db = None
+
+    def resolve_cached(self, key: IdentityKey) -> str | None:
+        return self._cache.get(key)
+
+    def _cache_put(self, key: IdentityKey, canonical: str) -> None:
+        if len(self._cache) >= 16_384:
+            self._cache = {key: canonical}
+        else:
+            self._cache[key] = canonical
 
     @staticmethod
     def _lookup(db: sqlite3.Connection, key: IdentityKey) -> str:
@@ -115,22 +130,43 @@ class IdentityStore:
         return row[0] if row else key.external_id
 
     def resolve(self, key: IdentityKey) -> str:
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
         with self._lock:
-            return self._lookup(self._connection(), key)
+            cached = self._cache.get(key)
+            if cached is not None:
+                return cached
+            canonical = self._lookup(self._connection(), key)
+            self._cache_put(key, canonical)
+            return canonical
 
     def resolve_many(self, platform: str, scope_id: str, users: Iterable[str]) -> set[str]:
         ids = list(dict.fromkeys(users))
-        result = set()
+        result: set[str] = set()
+        missing: list[str] = []
+        cache = self._cache
+        for uid in ids:
+            cached = cache.get(IdentityKey(platform, scope_id, uid))
+            if cached is not None:
+                result.add(cached)
+            else:
+                missing.append(uid)
+        if not missing:
+            return result
         with self._lock:
             db = self._connection()
-            for start in range(0, len(ids), 500):
-                batch = ids[start:start + 500]
+            for start in range(0, len(missing), 500):
+                batch = missing[start:start + 500]
                 placeholders = ",".join("?" for _ in batch)
                 mapped = dict(db.execute(
                     f"SELECT external_id, canonical_id FROM identity_links WHERE platform=? "
                     f"AND scope_id=? AND external_id IN ({placeholders})", (platform, scope_id, *batch)
                 ))
-                result.update(mapped.get(uid, uid) for uid in batch)
+                for uid in batch:
+                    canonical = mapped.get(uid, uid)
+                    self._cache_put(IdentityKey(platform, scope_id, uid), canonical)
+                    result.add(canonical)
         return result
 
     def _identity(self, db: sqlite3.Connection, current: Link) -> Identity:
@@ -233,6 +269,7 @@ class IdentityStore:
                         (*primary.key, target, primary.label, now),
                     )
                 db.execute("DELETE FROM link_codes WHERE canonical_id IN (?,?)", (source, target))
+            self._cache = {}
 
     def unlink(self, current: Link, number: int | None = None) -> Link:
         with self._lock, self._connection() as db:
@@ -252,4 +289,5 @@ class IdentityStore:
             if len(identity.aliases) == 1:
                 db.execute("DELETE FROM identity_links WHERE canonical_id=?", (identity.canonical_id,))
             db.execute("DELETE FROM link_codes WHERE canonical_id=?", (identity.canonical_id,))
+            self._cache = {}
             return removed

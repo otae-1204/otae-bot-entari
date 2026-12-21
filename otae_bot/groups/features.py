@@ -124,8 +124,8 @@ class GroupFeatureStore:
         if scope is None or not plugin or plugin in PROTECTED_PLUGINS:
             return True
         with self._lock:
-            disabled = self._load().get(scope.key, set())
-            return plugin not in disabled
+            disabled = self._load().get(scope.key)
+            return not disabled or plugin not in disabled
 
     def set_enabled(self, scope: GroupScope, plugin: str, enabled: bool) -> bool:
         if plugin in PROTECTED_PLUGINS or not plugin:

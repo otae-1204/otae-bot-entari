@@ -108,6 +108,9 @@ def _payload_hash(provider: str, source: str, project_id: str, segments: list[st
     return f"{provider}:{source}:{project_id}:{body_hash}", body_hash
 
 
+_INITIALIZED_TRANSLATION_DBS: set[Path] = set()
+
+
 class TranslationCache:
     """按内容哈希索引的有界 SQLite LRU 翻译缓存（同步方法由调用方经 to_thread 运行）。"""
 
@@ -117,21 +120,27 @@ class TranslationCache:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        resolved = self.db_path.resolve()
         conn = sqlite3.connect(str(self.db_path), timeout=5.0)
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS translations (
-                cache_key TEXT PRIMARY KEY,
-                provider TEXT NOT NULL,
-                source TEXT NOT NULL,
-                project_id TEXT NOT NULL,
-                body_hash TEXT NOT NULL,
-                translated_json TEXT NOT NULL,
-                accessed_at REAL NOT NULL
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        if resolved not in _INITIALIZED_TRANSLATION_DBS or not self.db_path.is_file():
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS translations (
+                    cache_key TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    project_id TEXT NOT NULL,
+                    body_hash TEXT NOT NULL,
+                    translated_json TEXT NOT NULL,
+                    accessed_at REAL NOT NULL
+                )
+                """
             )
-            """
-        )
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_translations_accessed ON translations(accessed_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_translations_accessed ON translations(accessed_at)")
+            _INITIALIZED_TRANSLATION_DBS.add(resolved)
         return conn
 
     def get(self, cache_key: str) -> list[str] | None:

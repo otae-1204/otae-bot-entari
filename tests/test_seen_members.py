@@ -166,3 +166,33 @@ def test_refresh_uses_only_observed_members_and_never_falls_back_on_timeout(comm
         refresh.assert_awaited_once()
 
     asyncio.run(run())
+
+
+def test_record_group_member_deduplicates_in_memory_and_clears_on_close(tmp_path, monkeypatch):
+    members = seen.SeenMemberStore(tmp_path / "seen.db")
+    monkeypatch.setattr(seen, "seen_members", members)
+    bot = SimpleNamespace(platform="chat", self_id="bot")
+    event = SimpleNamespace(user=SimpleNamespace(id="u1"), guild=SimpleNamespace(id="g1"))
+    calls: list[tuple] = []
+    real_to_thread = asyncio.to_thread
+
+    async def counting_to_thread(fn, *args, **kwargs):
+        calls.append(args)
+        return await real_to_thread(fn, *args, **kwargs)
+
+    monkeypatch.setattr(seen.asyncio, "to_thread", counting_to_thread)
+    try:
+        async def run():
+            await seen.record_group_member(bot, event)
+            await seen.record_group_member(bot, event)
+            await seen.record_group_member(bot, event)
+            assert len(calls) == 1
+            assert members.has_recorded("chat", "", "g1", "u1")
+            members.close()
+            assert not members.has_recorded("chat", "", "g1", "u1")
+            await seen.record_group_member(bot, event)
+            assert len(calls) == 2
+
+        asyncio.run(run())
+    finally:
+        members.close()

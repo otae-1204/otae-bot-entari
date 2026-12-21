@@ -17,16 +17,24 @@ from otae_bot.identity import identity_key, resolve_user_ids
 from otae_bot.messaging.inbound import event_user_id, get_group_id
 
 
+_MAX_SEEN_CACHE = 65_536
+
+
 class SeenMemberStore:
     def __init__(self, path: Path = Path("data/groups/seen_members.sqlite3")):
         self.path = path
         self._lock = threading.Lock()
         self._db: sqlite3.Connection | None = None
+        self._seen: set[tuple[str, str, str, str]] = set()
 
     def _connection(self) -> sqlite3.Connection:
         if self._db is None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(self.path, check_same_thread=False)
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
+            db.execute("PRAGMA busy_timeout=5000")
+            db.execute("PRAGMA temp_store=MEMORY")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS seen_members(
                     platform TEXT NOT NULL, scope_id TEXT NOT NULL,
@@ -37,10 +45,22 @@ class SeenMemberStore:
             self._db = db
         return self._db
 
+    def has_recorded(self, platform: str, scope_id: str, group_id: str, user_id: str) -> bool:
+        return (platform, scope_id, group_id, user_id) in self._seen
+
     def record(self, platform: str, scope_id: str, group_id: str, user_id: str) -> None:
-        with self._lock, self._connection() as db:
-            db.execute("INSERT OR IGNORE INTO seen_members VALUES(?,?,?,?)",
-                       (platform, scope_id, group_id, user_id))
+        entry = (platform, scope_id, group_id, user_id)
+        if entry in self._seen:
+            return
+        with self._lock:
+            if entry in self._seen:
+                return
+            with self._connection() as db:
+                db.execute("INSERT OR IGNORE INTO seen_members VALUES(?,?,?,?)", entry)
+            if len(self._seen) >= _MAX_SEEN_CACHE:
+                self._seen = {entry}
+            else:
+                self._seen.add(entry)
 
     def members(self, platform: str, scope_id: str, group_id: str) -> set[str]:
         with self._lock:
@@ -52,6 +72,7 @@ class SeenMemberStore:
 
     def close(self) -> None:
         with self._lock:
+            self._seen = set()
             if self._db is not None:
                 self._db.close()
                 self._db = None
@@ -66,6 +87,8 @@ async def record_group_member(account: Account, event: MessageCreatedEvent) -> N
     if not group_id or not user_id or user_id == account_id(account):
         return
     key = identity_key(account, user_id)
+    if seen_members.has_recorded(key.platform, key.scope_id, group_id, user_id):
+        return
     try:
         await asyncio.to_thread(seen_members.record, key.platform, key.scope_id, group_id, user_id)
     except (sqlite3.Error, OSError) as exc:

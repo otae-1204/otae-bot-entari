@@ -75,6 +75,8 @@ class BiliStore:
         # WAL keeps readers from blocking the writer; NORMAL is safe under WAL.
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("PRAGMA temp_store=MEMORY")
         self.conn = conn
         self._init_schema_sync()
         self._migrate_legacy_if_needed_sync()

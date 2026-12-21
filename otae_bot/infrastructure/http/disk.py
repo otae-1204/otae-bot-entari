@@ -237,6 +237,8 @@ class PublicImageDiskCache:
         connection.execute("PRAGMA auto_vacuum=FULL")
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA synchronous=NORMAL")
+        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute("PRAGMA temp_store=MEMORY")
         connection.execute("PRAGMA wal_autocheckpoint=128")
         connection.execute("PRAGMA journal_size_limit=4194304")
         connection.execute("""CREATE TABLE IF NOT EXISTS public_images_v1 (
@@ -254,6 +256,8 @@ class PublicImageDiskCache:
             with self._lock:
                 self._connect()  # creates or upgrades the schema first
             self._reader = sqlite3.connect(self.path, check_same_thread=False)
+            self._reader.execute("PRAGMA busy_timeout=5000")
+            self._reader.execute("PRAGMA temp_store=MEMORY")
         return self._reader
 
     def _prepare_schema(self, connection):
