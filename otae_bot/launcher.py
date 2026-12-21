@@ -25,8 +25,20 @@ def accept_console_ctrl_c() -> None:
     ctypes.WinDLL("kernel32").SetConsoleCtrlHandler(None, False)
 
 
+def install_fast_event_loop() -> None:
+    """Use uvloop on POSIX when installed for lower event-loop overhead."""
+    if sys.platform == "win32":
+        return
+    try:
+        import uvloop
+    except ImportError:
+        return
+    uvloop.install()
+
+
 def run() -> int:
     accept_console_ctrl_c()
+    install_fast_event_loop()
     try:
         load_config()
     except ConfigFileMissing:
