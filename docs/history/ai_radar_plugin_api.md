@@ -1,4 +1,4 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [AI 智商雷达](../features/radar.md)。状态更正：文中「只定义契约，不含实现」已过时，接口已实现于 `plugins/radar/`。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [AI 智商雷达](../features/radar.md)。状态更正：文中“只定义契约，不含实现”已过时，接口已实现于 `plugins/radar/`。
 
 # AI 智商雷达插件 · 插件侧接口契约
 
@@ -12,7 +12,7 @@
 
 - 全部 IO 为 **async**（走共享 httpx 客户端）。
 - 全部返回值为**只读数据模型**或**纯文本片段**；插件不返回图片、不返回 HTML。
-- `effort` 省略时表示「该模型的全部档位」，比较类接口**必须**要求显式档位或自动取最高档并标注。
+- `effort` 省略时表示“该模型的全部档位”，比较类接口**必须**要求显式档位或自动取最高档并标注。
 - 所有接口返回的模型都带一个 `meta: RadarMeta`，承载口径与数据时间。
 
 ### 0.1 `RadarMeta`（每个结果必带）
@@ -89,7 +89,7 @@ class RadarCacheTTL:
 ### 1.1 User-Agent 与合规自律
 
 - 使用**自有标识 UA**（如 `otae-bot-radar/<version> (+https://github.com/otae-1204/otae-bot-entari)`），便于上游识别与联系。
-- **不伪造 `X-DRadar-Client-Version` / `X-DRadar-Capabilities` / `Authorization`**：伪装成官方客户端既不诚实也无必要（公开读端点免鉴权）。
+- **不伪造 `X-DRadar-Client-Version` / `X-DRadar-Capabilities` / `Authorization`**，因为伪装成官方客户端既不诚实也无必要（公开读端点免鉴权）。
 - 不做高频轮询、不在无人使用时后台定时拉取、不代跑题、不写任何数据（见 framework §1.2 与 open_items A1）。
 
 ### 1.2 环境变量（写入 `.env.example` 的 `RADAR_*` 组）
@@ -120,13 +120,13 @@ class RadarQueryError(RadarError): ...     # 参数/语义问题（本地可判�
 
 | `code` | 触发 | 用户话术要点 |
 | --- | --- | --- |
-| `upstream_unavailable` | 5xx / 超时 / 连接失败 | 「雷达数据源暂时不可用，稍后重试」+ 是否有陈旧缓存 |
+| `upstream_unavailable` | 5xx / 超时 / 连接失败 | “雷达数据源暂时不可用，稍后重试”+ 是否有陈旧缓存 |
 | `unknown_benchmark` | 上游 404 未知 benchmark | 列出可用 id |
-| `unknown_model` | 本地别名解析失败 / 上游 `points: []` | 「没有该模型档位的实测数据」+ 候选列表 |
+| `unknown_model` | 本地别名解析失败 / 上游 `points: []` | “没有该模型档位的实测数据”+ 候选列表 |
 | `invalid_argument` | 本地校验失败（effort 非法、n 越界） | 指出合法取值 |
 | `payload_too_large` | `/table` 超限/超时 | 提示改用轻量端点 |
-| `schema_drift` | 必需字段缺失（上游演进） | 「数据源结构变化，请反馈」+ 记录原始键名 |
-| `rate_limited` | 429 且重试耗尽 | 「数据源限流，请稍后再试」+ 尊重 `Retry-After`（**不**向用户暴露上游原文） |
+| `schema_drift` | 必需字段缺失（上游演进） | “数据源结构变化，请反馈”+ 记录原始键名 |
+| `rate_limited` | 429 且重试耗尽 | “数据源限流，请稍后再试”+ 尊重 `Retry-After`（**不**向用户暴露上游原文） |
 | `private_path_refused` | 代码误触 `/api/private/*` | 属实现缺陷，直接抛（不应在正常路径出现） |
 
 **规则**：上游响应体原文**不得**进入 `message`；只记入 debug 日志（脱敏）。
@@ -298,7 +298,7 @@ class FlagRace:
     winning_task_id: str | None; winning_model: str | None; winning_effort: str | None
 ```
 
-**注意**：`models.py` 里**没有** `Cell.cost` 的裸 float 语义——一律包成 `cost` + `cost_src` 两个字段，强制调用方处理「估算 vs 实测」。
+**注意**：`models.py` 里**没有** `Cell.cost` 的裸 float 语义——一律包成 `cost` + `cost_src` 两个字段，强制调用方处理“估算 vs 实测”。
 
 ---
 
@@ -352,13 +352,13 @@ class RadarClient:
 | `suggest(...)` | `GET /api/v1/suggest?n=&benchmark=&harness=&replace_unstarted=` | `suggest:{b}:{n}:{h}:{r}` |
 | `tasks(b)` | 从 `table(b)` 的 `tasks` 取（**不单独发请求**） | 复用 `table:{b}` |
 
-> `tasks()` 复用 `/table` 缓存：`/table` 虽大，但 300s TTL + 磁盘缓存后，「按题查询」与「题目清单」共用一份数据，避免两次 8.6MB。
+> `tasks()` 复用 `/table` 缓存：`/table` 虽大，但 300s TTL + 磁盘缓存后，“按题查询”与“题目清单”共用一份数据，避免两次 8.6MB。
 
 ### 4.2 归一化规则（provider 内）
 
 1. `benchmark` 缺省 → `config.default_benchmark`。
 2. 上游 404 → `RadarQueryError(code="unknown_benchmark")`。
-3. 上游 422 → `RadarError(code="invalid_argument")`（本地应已拦下，此路为兜底）。
+3. 上游 422 → `RadarError(code="invalid_argument")`（本地应已先行拦截，此处作为回退保护）。
 4. 未知 model 的 `points: []` → **不报错**，返回空元组，由 service 层转成 `unknown_model` 话术。
 5. `ran_by` 的 `login`/`nickname` → 统一 `display_name`（`login` 优先）。
 6. `cells` 从 dict 解析键 → `CellState`（拆出 `task_id`/`model`/`effort`）。
@@ -440,14 +440,14 @@ class RadarService:
 
 | 规则 | 说明 |
 | --- | --- |
-| **IQ 换算只在 service 层** | `iq = pass_rate * 100 * 1.5`；若上游 `/radar-insights` 已有 `iq`，**优先用上游值**，本地换算只作为缺失兜底并标注 `iq_derived=True`。 |
+| **IQ 换算只在 service 层** | `iq = pass_rate * 100 * 1.5`；若上游 `/radar-insights` 已有 `iq`，**优先用上游值**，本地换算只作为缺失回退并标注 `iq_derived=True`。 |
 | **排序必须稳定** | `by="iq"` 时以 `iq` 降序、`samples` 降序、`model` 升序三级排序，避免同分抖动。 |
-| **档位默认策略** | `effort=None` 时，`top_models` 返回**每个模型的最高档**（`ultra > max > xhigh > high > medium > low`）并在输出标注「已取各模型最高档」；`model_profile` 返回**全部档位**。 |
-| **别名解析** | 别名表只做「口语 → 上游 id」映射，且必须容忍大小写/空格/连字符差异（`gpt-6 astra` / `gpt6astra` → `gpt-6-astra`）。匹配不唯一时报候选，**不做猜测性选取**。 |
+| **档位默认策略** | `effort=None` 时，`top_models` 返回**每个模型的最高档**（`ultra > max > xhigh > high > medium > low`）并在输出标注“已取各模型最高档”；`model_profile` 返回**全部档位**。 |
+| **别名解析** | 别名表只做“口语 → 上游 id”映射，且必须容忍大小写/空格/连字符差异（`gpt-6 astra` / `gpt6astra` → `gpt-6-astra`）。匹配不唯一时报候选，**不做猜测性选取**。 |
 | **`stale` 传播** | 任一数据来自陈旧缓存，最终 `meta.stale=True` 且 formatter 必须显示。 |
 | **不跨 benchmark 混合** | `top_models` 只在单一 benchmark 内排序；`comprehensive`（综合 IQ）必须走 `/radar-insights` 并标注 `recommendation_mode`。 |
 | **DeepSeek 预警豁免** | `degradation_alerts()` 直接转发上游结果，**不本地重算**，尤其不对 DeepSeek 系列补算。 |
-| **空数据语义** | 空元组 + 对应 `meta`，由 formatter 输出「无数据」，**不抛异常**。 |
+| **空数据语义** | 空元组 + 对应 `meta`，由 formatter 输出“无数据”，**不抛异常**。 |
 
 ### 5.2 派生结构
 
@@ -514,7 +514,7 @@ def format_error(error: RadarError) -> str
 
 3. 成本数字格式：`$1.98`（两位小数）；`src != measured` 时前缀 `~`（如 `~$0.82 估算`）。
 4. 缺失值统一 `—`，**不用 0 代替**。
-5. 不含 Markdown 表格（群聊等宽不成立），用「名次. 模型[档位] IQ 98.5 · 通过 68.2% · n=135 · $1.98」这类单行结构。
+5. 不含 Markdown 表格（群聊等宽不成立），用“名次. 模型[档位] IQ 98.5 · 通过 68.2% · n=135 · $1.98”这类单行结构。
 
 ---
 
@@ -540,14 +540,14 @@ def format_error(error: RadarError) -> str
 | `/radar 频道` | `/radar bench` | 无 | `benchmarks` |
 | `/radar 档位 [频道]` | `/radar combos` | 可选 benchmark | `model_catalog` |
 
-> **实现注记（2026-09-14，用户要求）**：上表是设计阶段的完整命令面；实现时命令面**收窄为「只看智商相关」**，只保留 10 个——榜 / 模型 / 对比 / 推荐 / 预警 / 性价比 / 趋势 + 频道 / 档位 / 帮助。
-> 被摘掉的 5 个（题 / 好题 / 贡献者 / 流水 / 实时）**只摘命令面**：`service.py` / `provider.py` / `formatters.py` 里的对应能力（`task_detail` / `task_ranking` / `top_contributors` / `recent_events` / `fleet_pulse` / `flag_race` / `who_solved`）**原样保留**，供前端经 `RadarService` 取数。
-> 另：根命令别名实现为 `/radar`、`/智商雷达`（`/雷达` 归 `tibo_radar`，见 `otae_bot/group_features.py`）。差异明细见 `docs/ai_radar_frontend_api.md` §19。
+> **实现注记（2026-09-14，用户要求）**：上表是设计阶段的完整命令面；实现时命令面**收窄为“只看智商相关”**，只保留 10 个——榜 / 模型 / 对比 / 推荐 / 预警 / 性价比 / 趋势 + 频道 / 档位 / 帮助。
+> 被移除的 5 个（题 / 好题 / 贡献者 / 流水 / 实时）**仅从命令面移除**，`service.py` / `provider.py` / `formatters.py` 里的对应能力（`task_detail` / `task_ranking` / `top_contributors` / `recent_events` / `fleet_pulse` / `flag_race` / `who_solved`）**原样保留**，供前端经 `RadarService` 取数。
+> 此外，根命令别名实现为 `/radar`、`/智商雷达`（`/雷达` 归 `tibo_radar`，见 `otae_bot/group_features.py`）。差异明细见 `docs/ai_radar_frontend_api.md` §19。
 
 **handler 职责边界**：
 
-- 只做：参数解析 → 调用 service → `formatters` → `session.send` 分段（≤2000 字/段，与 hyw 一致）。
-- 全局并发闸门（`config.concurrency`，超出回「雷达当前较忙」）。
+- 仅负责参数解析 → 调用 service → `formatters` → `session.send` 分段（≤2000 字/段，与 hyw 一致）。
+- 设置全局并发闸门（`config.concurrency`，超出时回复“雷达当前较忙”）。
 - 单命令总超时（建议 30s，`/table` 类放宽到 60s）。
 - **不缓存结果**（缓存已在 provider 层）。
 - **不注册任何定时推送**（本阶段无订阅/推送需求；若要加，属新阶段）。
@@ -558,7 +558,7 @@ def format_error(error: RadarError) -> str
 
 ### 8.1 依赖
 
-- 仅用仓库已有：`httpx`（经共享客户端）、`arclet.alconna`、`arclet.entari`、`loguru`。
+- 仅使用仓库已有依赖：`httpx`（经共享客户端）、`arclet.alconna`、`arclet.entari`、`loguru`。
 - **不新增第三方依赖**（不需要 pandas/matplotlib/任何图表库 —— 本阶段无渲染）。
 
 ### 8.2 测试（`tests/test_radar.py`，标准库 unittest）
@@ -571,12 +571,12 @@ def format_error(error: RadarError) -> str
 | `ServiceAliasTests` | `gpt6astra` / `gpt-6 astra` / `GPT-6-Astra` 归一到 `gpt-6-astra`；歧义报候选不猜 |
 | `FormatterTests` | 脚注必含口径与数据时间；缺失值输出 `—`；估算成本带 `~`；每行宽度上限 |
 | `HandlerTests` | 假 Session 驱动命令；并发闸门；分段 ≤2000 字 |
-| `SchemaDriftTests` | 夹具删掉一个必需键 → 抛 `schema_drift` 而非 `KeyError` |
+| `SchemaDriftTests` | 夹具删除一个必需键 → 抛 `schema_drift` 而非 `KeyError` |
 
-**夹具要求**：必须来自真实响应（可用 `%TEMP%\radar\deep_*.json` 里的实测样本裁剪），且**脱敏**——上游 payload 含 GitHub 用户名与头像 URL，夹具里应替换为合成值（沿用本仓库既有约定：夹具不留真实身份材料）。
+**夹具要求**：必须来自真实响应（可用 `%TEMP%\radar\deep_*.json` 里的实测样本裁剪），且**脱敏**——上游 payload 含 GitHub 用户名与头像 URL，夹具里应替换为合成值（沿用本仓库夹具不留真实身份材料的既有约定）。
 
 ### 8.3 实现时不得破坏的既有约束
 
 - 不改 `otae_bot/infrastructure/http/client.py` 的公共签名（只新增 `namespace="radar"` 用法）。
 - 不改 `plugins/hyw`、`plugins/endfield` 任何文件。
-- `.env.example` 新增 `RADAR_*` 键后，`tests/test_hyw_evidence.py` 的「`.env.example` 覆盖 config 读取的全部变量」断言模式（正则 `^((?:HYW|GOOGLE)_[A-Z0-9_]+)=`）**不覆盖 `RADAR_`**，不会误伤；但若未来扩展该测试，应同步把 `RADAR_` 纳入。
+- `.env.example` 新增 `RADAR_*` 键后，`tests/test_hyw_evidence.py` 的“`.env.example` 覆盖 config 读取的全部变量”断言模式（正则 `^((?:HYW|GOOGLE)_[A-Z0-9_]+)=`）**不覆盖 `RADAR_`**，不会误伤；但若未来扩展该测试，应同步把 `RADAR_` 纳入。

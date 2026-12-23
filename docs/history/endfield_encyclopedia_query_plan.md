@@ -1,4 +1,4 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [终末地](../features/endfield.md)。状态更正：文中「未实现」已过时，图鉴已实现于 `plugins/endfield/encyclopedia/`。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [终末地](../features/endfield.md)。状态更正：文中“未实现”已过时，图鉴已实现于 `plugins/endfield/encyclopedia/`。
 
 # 终末地图鉴查询方案（物品 / 道具 / 敌人 / 词条 / 档案条目）
 
@@ -15,18 +15,18 @@ v1 把 §4.1 探针要回答的问题当成已知结论写进了 §6。v2 先做
 | # | 位置 | v1 | v2 | 依据 |
 | --- | --- | --- | --- | --- |
 | 1 | §2 §6.4 §10 | 词条卡带等级表、公式、源石技艺强度代入；第 3 期与速算对账 | 全部撤掉。词条卡只出说明、样式、关联词条、来源技能 | `HyperlinkTextTable` 无 Buff 引用；64 条 `ba.*` 说明无 `{key}`；`SkillPatchTable` 509 行无 `buffId`、无 `ba.` 引用；`BuffData` 无描述模板 |
-| 2 | §2 §3 §6.2 | 「食物」是一种实体，有独立子集与目录 | 实体改为「道具」= `UseItemTable` ∪ `EquipItemTable`；食物只是别名 | 101 个物品类型无一含食、料理、饮、菜；炝炒时蔬与柑实冲剂同属「战术物品」，镇痛药膏属「消耗品」 |
-| 3 | §4 §6.1 | 物品目录按 `showingType` 汇总；用 id 前缀排除专属卡 | 索引与目录按 `type` 分组，只收白名单类型；排除按 `type` 做 | 2829 条中 1833 条 `showingType = 0`；`item_equip_` 前缀 281 条对「装备」类型 273 条 |
+| 2 | §2 §3 §6.2 | “食物”是一种实体，有独立子集与目录 | 实体改为“道具”= `UseItemTable` ∪ `EquipItemTable`；食物只是别名 | 101 个物品类型无一含食、料理、饮、菜；炝炒时蔬与柑实冲剂同属“战术物品”，镇痛药膏属“消耗品” |
+| 3 | §4 §6.1 | 物品目录按 `showingType` 汇总；用 id 前缀排除专属卡 | 索引与目录按 `type` 分组，只收白名单类型；排除按 `type` 做 | 2829 条中 1833 条 `showingType = 0`；`item_equip_` 前缀 281 条对“装备”类型 273 条 |
 | 4 | §3.1 | 种类同时命中时按八级优先级取胜 | 不加优先级。一个实体只进一种索引；真正同分仍走编号列表 | `_collect_candidates` 合并后只按分数排（`handlers.py:3207`），`choose_candidate` 无种类平局规则（`catalog/commands.py:753`）；加优先级会改现有干员/武器同分行为 |
 | 5 | §4 §6.3 | 敌人目录按 `tags` 分组；模板 84、实例 359 | 按 `displayType` 分组；模板 92、实例 381；补 `distributionIds` | 抽样 `tags` 为空；`displayType` 全有值，分布 0:44 / 1:20 / 3:12 / 2:10 / 4:6 |
-| 6 | §6.4 | 词条目录按 `TERM_SUFFIXES` 后缀分组；同名多条走多候选 | 按表自带 `richTextId` 分组；定主条目规则处理「法术异常 - X」与「干员受到X」 | 64 条无重名；`richTextId` 分布 key 21 / phy 8 / cryst 8 / fire 7 / natur 7 / pulse 7 / poise 1 |
+| 6 | §6.4 | 词条目录按 `TERM_SUFFIXES` 后缀分组；同名多条走多候选 | 按表自带 `richTextId` 分组；定主条目规则处理“法术异常 - X”与“干员受到X” | 64 条无重名；`richTextId` 分布 key 21 / phy 8 / cryst 8 / fire 7 / natur 7 / pulse 7 / poise 1 |
 | 7 | §6.1 | 获取途径只在 rewardId、配方、商店有引用时填 | 直接读 `ItemTable.obtainWayIds` / `noObtainWayHint` | 1874 条非空，293 个不同途径 id |
 | 8 | §4 | 表清单无 `EquipItemTable` | 补上；冷却、装填、施放时间只能从它来 | 50 行，与 `UseItemTable` 的 50 条战术物品一一对应 |
-| 9 | §3.2 §5 | 「回复该类资料只提供 AkeData」 | 明确在 handler 里显式判断并列入接入点 | 今天不支持的来源取不到 resolver 直接返回空（`handlers.py:2161`），用户只看到「没有找到」 |
+| 9 | §3.2 §5 | “回复该类资料只提供 AkeData” | 明确在 handler 里显式判断并列入接入点 | 今天不支持的来源取不到 resolver 直接返回空（`handlers.py:2161`），用户只看到“没有找到” |
 | 10 | §7 | 别名 kind 扩展为五种 | 写明 `SUPPORTED_KINDS`、`alias_data.json` 结构与 `/ef 别名 添加` 的范围词 | `catalog/aliases.py:9` 只有三种 |
-| 11 | §7 | 索引按「AkeData `latest` 版本号」失效 | 按 `AkeSnapshot.revision`（`version\|sharedRevision`）失效 | `providers/repository.py:43`；成品缓存已用它 |
+| 11 | §7 | 索引按“AkeData `latest` 版本号”失效 | 按 `AkeSnapshot.revision`（`version\|sharedRevision`）失效 | `providers/repository.py:43`；成品缓存已用它 |
 | 12 | §4.1 §11 | 探针另写脚本；夹具从零做 | 扩 `scripts/inspect_endfield_akedata.py` 的 `--tables`；复用 `tests/fixtures/endfield_akedata_1_5_3.json` | 该脚本已拉 ItemTable / Hyperlink / RichText / SkillPatch；夹具已含这四张表子集 |
-| 13 | §3.1 §5 | 档案分流只提「档案」「档案库」；取表放在 `service.py` | 覆盖 `ARCHIVE_ALIASES` 全部五个词；照关卡模块拆出 `akedata.py` | `catalog/commands.py:59`；`stages/akedata.py` 的分工 |
+| 13 | §3.1 §5 | 档案分流只提“档案”“档案库”；取表放在 `service.py` | 覆盖 `ARCHIVE_ALIASES` 全部五个词；照关卡模块拆出 `akedata.py` | `catalog/commands.py:59`；`stages/akedata.py` 的分工 |
 
 ---
 
@@ -36,9 +36,9 @@ v1 把 §4.1 探针要回答的问题当成已知结论写进了 §6。v2 先做
 | --- | --- | --- |
 | 干员 / 武器 / 装备详情与目录 | AkeData 优先，缺字段时干员与武器可回退 FZ / Warfarin | 保持原命令、原数据源顺序 |
 | 关卡 | 只走 AkeData；敌人只作为关卡卡上的一行 | 保持。敌人单独成查询后，关卡卡继续用自己的视图 |
-| 奖章、档案收集 | `/ef 奖章`、`/ef 档案` 是全库统计、版本新增、个人进度 | 统计命令保持。本方案只补「按名字打开一条档案」 |
+| 奖章、档案收集 | `/ef 奖章`、`/ef 档案` 是全库统计、版本新增、个人进度 | 统计命令保持。本方案只补“按名字打开一条档案” |
 | 技能里的彩色词 | `HyperlinkTextTable` + `RichTextStyleTable` 只负责颜色和图标 | 词条查询复用这套样式，**不补数值**（见 §6.4） |
-| 速算 | `/ef 速算 2腐蚀 200`，倍率写死在 `LOADOUT_STATUS_LEVELS`（导电、腐蚀、碎甲） | **不动**。词条表里没有数值，无从对账 |
+| 速算 | `/ef 速算 2腐蚀 200`，倍率硬编码在 `LOADOUT_STATUS_LEVELS`（导电、腐蚀、碎甲） | **不动**。词条表里没有数值，无从对账 |
 | 关卡的 Buff 读取 | `stages/akedata.py:297` 按 `public/Json/BuffData/<buffId>.json` 取 Buff，`_buff_modifiers` 把 blackboard 盖到 `attributeModifier` | 道具效果复用这套读取，不复制第二套 |
 
 干员卡、武器卡已经把技能 blackboard 代进描述，未解出的 `{参数}` 会拒绝出卡，而不是编一个数。道具效果沿用这条规则。
@@ -57,11 +57,11 @@ v1 把 §4.1 探针要回答的问题当成已知结论写进了 §6。v2 先做
 | 词条 | 战斗术语 | `HyperlinkTextTable` 里一条 `ba.*`（64 条） | 按 `richTextId` 词族分组的目录 |
 | 档案 | 档案条目 | 现有档案快照里的一条 `nar_*` | 仍是现在的收集统计卡 |
 
-**「食物」不是实体。** 数据里没有食物类型：料理（炝炒时蔬、手撕虫肉）、药剂（简易镇痛药膏、正本补元汤剂）、冲剂（柑实冲剂）同在「战术物品」与「消耗品」两个类型里，没有字段能区分。用户打「食物」「料理」时按「道具」范围查。
+**“食物”不是实体。** 数据里没有食物类型：料理（炝炒时蔬、手撕虫肉）、药剂（简易镇痛药膏、正本补元汤剂）、冲剂（柑实冲剂）同在“战术物品”与“消耗品”两个类型里，没有字段能区分。用户输入“食物”“料理”时按“道具”范围查询。
 
 道具是物品的子集。一个 id 只进一种索引：在 `UseItemTable` 里的进道具索引，不再进物品索引。
 
-「等」里仓库已经有数据、但本方案不做的：设施、任务、商店、活动、教程。它们继续留在后续，不进第一期命令。
+“等”字范围内仓库已有数据、但本方案不做的：设施、任务、商店、活动、教程。它们继续留在后续，不进第一期命令。
 
 ---
 
@@ -90,7 +90,7 @@ v1 把 §4.1 探针要回答的问题当成已知结论写进了 §6。v2 先做
 | 道具 | `prop` | 道具、食物、料理、药剂 | prop、props、food |
 | 敌人 | `enemy` | 敌人、怪物 | enemy、enemies |
 | 词条 | `term` | 词条、术语 | term、terms |
-| 档案条目 | `archive_entry` | 仍用「档案」，见 §3.1 | 不用 `archive`，已被 `CHALLENGE_HISTORY_ALIASES` 占用 |
+| 档案条目 | `archive_entry` | 仍用“档案”，见 §3.1 | 不用 `archive`，已被 `CHALLENGE_HISTORY_ALIASES` 占用 |
 
 不新增 `/efitem` 这类根快捷命令。干员、武器、装备的快捷键是历史入口，图鉴五种不再复制一套。
 
@@ -110,17 +110,17 @@ v1 把 §4.1 探针要回答的问题当成已知结论写进了 §6。v2 先做
 
 **候选与种类的关系（v2 改）。** 不加跨种类优先级。做法：
 
-- 每个实体只进一种索引，种类在 `classify.py` 里定死：在 `UseItemTable` 的是 `prop`；装备、武器、蚀刻章不进图鉴索引；其余白名单类型是 `item`。
+- 每个实体只进一种索引，种类在 `classify.py` 中固定：在 `UseItemTable` 的是 `prop`；装备、武器、蚀刻章不进图鉴索引；其余白名单类型是 `item`。
 - `/ef <关键词>` 的全局候选把五种加进去，仍走 `_collect_candidates` → `_dedupe_candidates` → `choose_candidate`：门槛 65，明显命中 70，与次名差距小于 8 则出编号列表。这三个常量在 `catalog/commands.py:111-113`，不改。
 - 真正同名同分（例如某道具与某干员同名）仍出编号列表，和今天干员与武器同分时一样。
 
-`/ef 物品 <装备名或武器名>`：物品索引里没有这些 id，所以先在物品索引里查不到；handler 再用 `equipment`、`weapon` 两种 kind 补查一次，命中即走原卡，标题仍写实际种类。蚀刻章没有单条查询命令，提示「奖章请用 /ef 奖章」。
+`/ef 物品 <装备名或武器名>`：物品索引里没有这些 id，所以先在物品索引里查不到；handler 再用 `equipment`、`weapon` 两种 kind 补查一次，命中即走原卡，标题仍写实际种类。蚀刻章没有单条查询命令，提示“奖章请用 /ef 奖章”。
 
 ### 3.2 数据源参数
 
 这五种只读 AkeData。`providers/registry.py` 的 `DATA_SOURCES` 给 `akedata` 加上 `item`、`prop`、`enemy`、`term`、`archive_entry`，FZ 与 Warfarin 不加。
 
-用户写 `--source fz` 或 `--source warfarin` 时回复「该类资料只提供 AkeData」。**这一句要在 handler 里显式做**：今天不支持的来源在 `_resolve_candidates_from_sources` 里取不到 resolver，直接返回空列表（`handlers.py:2151-2177`），用户看到的是「没有找到」。规则：范围是这五种之一、且 `command.source` 不在 `source_order(kind)` 里，在调用 `_collect_candidates` 之前拒绝。范围是 `all` 时沿用今天的做法，不支持该来源的 kind 静默跳过。
+用户写 `--source fz` 或 `--source warfarin` 时回复“该类资料只提供 AkeData”。**这一句要在 handler 里显式做**：今天不支持的来源在 `_resolve_candidates_from_sources` 里取不到 resolver，直接返回空列表（`handlers.py:2151-2177`），用户看到的是“没有找到”。规则：范围是这五种之一、且 `command.source` 不在 `source_order(kind)` 里，在调用 `_collect_candidates` 之前拒绝。范围是 `all` 时沿用今天的做法，不支持该来源的 kind 静默跳过。
 
 `/ef 数据源` 的说明里加一行。
 
@@ -149,7 +149,7 @@ https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/
 
 `ItemTable` 2829 条的 `type` 前十二：装备 6（273）、材料 8（264）、装备制造模板 47（258）、蚀刻章 100（226）、基质 19（201）、配方解锁 39（135）、任务物品 13（126）、type 76（100）、type 12（95）、武器 5（79）、type 73（60）、type 72（60）。
 
-`showingType` 只有 11 个值有名字：矿物 1、植物 2、产物 4、可用道具 5、护手 8、护甲 9、配件 10、采集材料 15、培养素材 16、生产工具 17、随身装置 18。**1833 条的 `showingType` 为 0**，它们的类型前十是装备制造模板、蚀刻章、基质、任务物品、干员留影、STA协议模板、武器、沉积具象物、系统蓝图、头像。按 `showingType` 汇总会把 65% 的条目放进「无」，所以目录改按 `type`。
+`showingType` 只有 11 个值有名字：矿物 1、植物 2、产物 4、可用道具 5、护手 8、护甲 9、配件 10、采集材料 15、培养素材 16、生产工具 17、随身装置 18。**1833 条的 `showingType` 为 0**，它们的类型前十是装备制造模板、蚀刻章、基质、任务物品、干员留影、STA协议模板、武器、沉积具象物、系统蓝图、头像。按 `showingType` 汇总会把 65% 的条目放进“无”，所以目录改按 `type`。
 
 物品索引只收 `ITEM_TYPE_WHITELIST` 内的类型。初版白名单（探针最终确认 id）：
 
@@ -183,7 +183,7 @@ https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/
 
 结论：**词条数值没有数据路径。** v1 的等级表、公式、源石技艺强度代入、与 `LOADOUT_STATUS_LEVELS` 对账全部撤掉。唯一未验证的线索是 `BuffData.applyTags` 是否含 `ba.*` id，列入 §4.5 的后续探针，不进任何一期。
 
-名字形如「法术异常 - 燃烧」「干员受到燃烧」「灼热增幅」「灼热脆弱」「法术附着 - 灼热」「法术爆发 - 灼热」，64 条无重名。`richTextId` 分布：`ba.key` 21、`ba.phy` 8、`ba.cryst` 8、`ba.fire` 7、`ba.natur` 7、`ba.pulse` 7、`ba.poise` 1、空 5。说明里的标记有 `<@id>` 91 处、`<#id>` 102 处两种；`rendering/cards.py:3509` 现在只认 `<#`。
+名字形如“法术异常 - 燃烧”“干员受到燃烧”“灼热增幅”“灼热脆弱”“法术附着 - 灼热”“法术爆发 - 灼热”，64 条无重名。`richTextId` 分布：`ba.key` 21、`ba.phy` 8、`ba.cryst` 8、`ba.fire` 7、`ba.natur` 7、`ba.pulse` 7、`ba.poise` 1、空 5。说明里的标记有 `<@id>` 91 处、`<#id>` 102 处两种；`rendering/cards.py:3509` 现在只认 `<#`。
 
 ### 4.4 敌人的分类事实（v2 实测）
 
@@ -196,7 +196,7 @@ https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/
 v2 探针已回答 v1 §4.1 的第 1、2、3、4 问，第 5 问（`PrtsAllItem` 有无正文）由 `docs/endfield_archive_guide.md` 与 `catalog/models.py:508` 的注释回答：没有正文。剩余问题：
 
 1. `ItemTypeTable` 全部 101 个 id → 中文名对照，落成 `classify.py` 的白名单常量；确认 type 76 / 12 / 73 / 72 的名字。
-2. `displayType` 0–4 的含义。站点 `v3-table-data.js` 或 `EnemyTemplateDisplayInfoTable` 的同目录枚举表里找；找不到就按数值分组并用「类型 N」做组名。
+2. `displayType` 0–4 的含义。站点 `v3-table-data.js` 或 `EnemyTemplateDisplayInfoTable` 的同目录枚举表里找；找不到就按数值分组并用“类型 N”做组名。
 3. `obtainWayIds` 的名字表。`ItemObtainWayTable` 等六个猜测名均 404，从 `v3-table-data.js` 反查。找不到时途径只显示条数，不显示 id。
 4. `distributionIds` 的名字表，同上。
 5. `iconPath` `TermIcon/x` → `sprites/termicon/x.png` 的映射，抽三条实际请求确认。
@@ -258,9 +258,9 @@ ItemView
   source_version, source_name = AkeData
 ```
 
-目录项只留名字、稀有度、类型、图标。`/ef 物品` 不带名字时出 `ItemCatalogView`：白名单内每个 `type` 一行，写数量。用户点名类型时出该类型的图标页，分页对齐档案预览的 `ARCHIVE_PAGE_BUDGETS` 思路（每页有明确截断，写「已展示 / 总数」）。
+目录项只留名字、稀有度、类型、图标。`/ef 物品` 不带名字时出 `ItemCatalogView`：白名单内每个 `type` 一行，写数量。用户点名类型时出该类型的图标页，分页对齐档案预览的 `ARCHIVE_PAGE_BUDGETS` 思路（每页有明确截断，写“已展示 / 总数”）。
 
-获取途径直接读 `ItemTable.obtainWayIds`（1874 条非空，293 个不同 id，最多的是 `item_obtain_explore` 308、`item_obtain_equip` 273、`item_obtain_monster_common` 204），不再扫 rewardId、配方和商店。`noObtainWayHint` 是游戏自己的「暂无获取途径」文案，有就原样显示。两者都没有时不出「获取方式未知」占位。
+获取途径直接读 `ItemTable.obtainWayIds`（1874 条非空，293 个不同 id，最多的是 `item_obtain_explore` 308、`item_obtain_equip` 273、`item_obtain_monster_common` 204），不再扫 rewardId、配方和商店。`noObtainWayHint` 是游戏自己的“暂无获取途径”文案，有就原样显示。两者都没有时不出“获取方式未知”占位。
 
 ### 6.2 道具
 
@@ -278,7 +278,7 @@ PropView
 
 `/ef 道具` 的目录按 `type` 分：战术物品、消耗品、探测器、其他。`/ef 物品 <道具名>` 命中道具索引时出道具卡，不退回普通物品卡。
 
-效果句的数字只来自同一条 `useActions[].buffBBData.blackboard`。`{key:0%}` 乘 100 加 `%`，`{key:0}` 取整，与干员技能「倍率」行一致。代入后仍有花括号时这张卡失败，提示「道具效果数值未收录」，不发半张图。
+效果句的数字只来自同一条 `useActions[].buffBBData.blackboard`。`{key:0%}` 乘 100 加 `%`，`{key:0}` 取整，与干员技能“倍率”行一致。代入后仍有花括号时这张卡失败，提示“道具效果数值未收录”，不发半张图。
 
 ### 6.3 敌人
 
@@ -294,7 +294,7 @@ EnemyView
   variants[]         # 同模板实例：enemyId、isDangerous、attrTemplateId
 ```
 
-抗性来自 `EnemyAttributeTemplateTable`，经**实例**的 `attrTemplateId` 关联，与 `stages/akedata.py:738-760` 一致。同模板下所有实例指向同一个属性模板时在卡上显示一组；不一致时省略抗性区块，并在形态列表里标出「N 种属性模板」。关联不上时名字和能力说明仍可出卡。
+抗性来自 `EnemyAttributeTemplateTable`，经**实例**的 `attrTemplateId` 关联，与 `stages/akedata.py:738-760` 一致。同模板下所有实例指向同一个属性模板时在卡上显示一组；不一致时省略抗性区块，并在形态列表里标出“N 种属性模板”。关联不上时名字和能力说明仍可出卡。
 
 不写推荐队伍、弱点攻略、掉落期望。那些不是这几张表里的字段。
 
@@ -314,9 +314,9 @@ TermView
   sources[]          # 引用该词的技能：干员或武器名 + 技能名，只列名字
 ```
 
-**主条目规则。** 64 条无重名，但 `/ef 词条 燃烧` 会子串命中「法术异常 - 燃烧」和「干员受到燃烧」两条。规则：名字含「 - 」的（法术异常 / 物理异常 / 法术附着 / 法术爆发 系列）为主条目；「干员受到X」为从条目，在主条目卡的 `related[]` 里列出，不单独参与无范围的全局候选。用户明确打全名仍能查到从条目。
+**主条目规则。** 64 条无重名，但 `/ef 词条 燃烧` 会子串命中“法术异常 - 燃烧”和“干员受到燃烧”两条。规则：名字含“ - ”的（法术异常 / 物理异常 / 法术附着 / 法术爆发 系列）为主条目；“干员受到X”为从条目，在主条目卡的 `related[]` 里列出，不单独参与无范围的全局候选。用户明确输入全名仍能查到从条目。
 
-**分组。** 目录按 `richTextId` 分组，组名用 `RichTextStyleTable` 里能取到的族名（灼热 / 物理 / 寒冷 / 自然 / 电磁 / 关键词 / 失衡），空 `richTextId` 的 5 条进「其他」。不再用 `TERM_SUFFIXES` 猜分组。
+**分组。** 目录按 `richTextId` 分组，组名用 `RichTextStyleTable` 里能取到的族名（灼热 / 物理 / 寒冷 / 自然 / 电磁 / 关键词 / 失衡），空 `richTextId` 的 5 条进“其他”。不再用 `TERM_SUFFIXES` 猜分组。
 
 **标记。** `<@id>` 与 `<#id>` 都要认；`related[]` 两种都收；着色沿用 `FALLBACK_TERM_STYLES` 与 `RichTextStyleTable`。
 
@@ -352,7 +352,7 @@ kind, entity_id, display_name, extra_names[], search_text
 
 成品图沿用 `_CARD_CACHE`：键仍是 `CardCacheKey` 七元组（渲染版本、kind、来源、实体 key、revision、mode、variant），道具的 `buff_ids` 不进键，它由 revision 决定。缺图标时可以出卡（`rendering/health.py` 记录 missing，走 `_IncompletePages`，不写缓存）；缺数值时不出卡。
 
-物品目录因为条数多，缓存的是「type + 页码」而不是单件。单件详情另缓存。
+物品目录因为条数多，缓存的是“type + 页码”而不是单件。单件详情另缓存。
 
 ---
 
@@ -379,13 +379,13 @@ kind, entity_id, display_name, extra_names[], search_text
 
 | 情况 | 回复 |
 | --- | --- |
-| 范围内无命中 | 「没有找到这个物品 / 道具 / 敌人 / 词条 / 档案」 |
+| 范围内无命中 | “没有找到这个物品 / 道具 / 敌人 / 词条 / 档案” |
 | `/ef 物品` 未命中但装备 / 武器命中 | 直接出原卡，标题写实际种类 |
-| `/ef 物品` 命中蚀刻章类 | 「奖章请用 /ef 奖章」 |
+| `/ef 物品` 命中蚀刻章类 | “奖章请用 /ef 奖章” |
 | 多个接近 | 编号列表，沿用现在的候选格式 |
-| 指定了 FZ 或 Warfarin | 「该类资料只提供 AkeData」（handler 显式判断，见 §3.2） |
-| 表在、字段解不出 | 「道具效果数值未收录」，不发图 |
-| AkeData 超时或表缺 | 「资料暂时不可用」。日志记来源、表名、异常类型，不记整段 JSON |
+| 指定了 FZ 或 Warfarin | “该类资料只提供 AkeData”（handler 显式判断，见 §3.2） |
+| 表在、字段解不出 | “道具效果数值未收录”，不发图 |
+| AkeData 超时或表缺 | “资料暂时不可用”。日志记来源、表名、异常类型，不记整段 JSON |
 | `/ef 档案 刷新` 等旧子命令 | 行为与文案保持现状 |
 
 ---
@@ -413,14 +413,14 @@ kind, entity_id, display_name, extra_names[], search_text
 无网络。夹具优先复用 `tests/fixtures/endfield_akedata_1_5_3.json`（已含 `HyperlinkTextTable` 107 条、`RichTextStyleTable` 96 条、`ItemTable` 33 条、`SkillPatchTable` 66 条、I18n 3011 条子集），探针再补 `ItemTypeTable`、`UseItemTable`、`EquipItemTable` 和敌人四张表的小子集。不在测试里请求 `data.akedata.wiki`。
 
 - 命令：`/ef 物品 源石`、`/ef 道具`、`/ef 食物 炝炒时蔬` 等价于道具范围、`/ef 词条 燃烧`、`/ef 档案 刷新` 仍是刷新、`/ef 档案 某个名字` 与 `/ef 报告 某个名字` 都是条目。
-- `--source`：`/ef 道具 xx --source fz` 回复「该类资料只提供 AkeData」，不是「没有找到」；`/ef xx --source fz` 无范围时行为不变。
+- `--source`：`/ef 道具 xx --source fz` 回复“该类资料只提供 AkeData”，不是“没有找到”；`/ef xx --source fz` 无范围时行为不变。
 - 分类：装备、武器、蚀刻章按 `type` 排除；`item_equip_` 前缀但类型不是 6 的条目不被误排；白名单外的类型不进索引也不进目录。
 - 道具：在 `UseItemTable` 的 id 只出现在道具索引，不出现在物品索引；`/ef 物品 <道具名>` 出道具卡。
 - 候选：道具与干员同名同分时出编号列表；`choose_candidate` 与 `_dedupe_candidates` 不改。
 - 道具效果：`{triggerheal2:0%}` 得到百分数字符串，`{triggerheal:0}` 保持整数；缺 blackboard key 的夹具必须失败，输出里不能出现猜出来的数。
 - 道具：`EquipItemTable` 里的 50 条有冷却与装填，其余 35 条没有这几个字段也能出卡。
-- 词条：`<@ba.x>` 与 `<#ba.x>` 都进 `related[]`；「燃烧」命中主条目「法术异常 - 燃烧」，「干员受到燃烧」出现在关联里；全名查询能打开从条目；卡片上没有任何等级或倍率。
-- 词条：`richTextId` 为空的条目进「其他」组。
+- 词条：`<@ba.x>` 与 `<#ba.x>` 都进 `related[]`；“燃烧”命中主条目“法术异常 - 燃烧”，“干员受到燃烧”出现在关联里；全名查询能打开从条目；卡片上没有任何等级或倍率。
+- 词条：`richTextId` 为空的条目进“其他”组。
 - 敌人：381 个实例收成 92 个模板上的形态列表；同模板多属性模板时抗性区块省略；`common_ability` 这类无名能力仍能列出说明。
 - 档案：条目视图只含快照已有字段。
 - 索引：`sharedRevision` 变化而版本号不变时索引重建。
@@ -437,7 +437,7 @@ kind, entity_id, display_name, extra_names[], search_text
 - 不在物品卡上写掉落关卡；获取途径只显示 `obtainWayIds` 能翻译出的名字。
 - 不加跨种类的候选优先级，不改 `choose_candidate`、`_dedupe_candidates` 和三个分数常量。
 - 不新增插件，不改森空岛个人接口。
-- 不在本方案落地时顺手重写干员卡或配装卡。
+- 不在本方案落地时一并重写干员卡或配装卡。
 
 ---
 
@@ -450,8 +450,8 @@ kind, entity_id, display_name, extra_names[], search_text
 ```
 
 数据源：AkeData `latest = 1.5.3@10024360-6`，`tableCfgPath = public/1.5.3/10024360-6/TableCfg`。
-`--tables` 默认串在 v2 §4.5 的八张表之外再加 `DistributionInfoTable`：报告要回答「`distributionIds` 的表名」，
-那张表不在本地就只能留空，白丢一个能翻译区域名的表。报告仍然零请求，缺表直接返回非零。
+`--tables` 默认串在 v2 §4.5 的八张表之外再加 `DistributionInfoTable`：报告要回答“`distributionIds` 的表名”，
+那张表不在本地就只能留空，遗漏一张能翻译区域名的表。报告仍然零请求，缺表直接返回非零。
 
 ### B.1 `ItemTypeTable` 全部 id → 中文名
 
@@ -662,9 +662,9 @@ EnemyTable 不同 attrTemplateId 个数=115
 EnemyTagTable 形态= EnemyTagTable
 ```
 
-- `DISPLAY_TYPE_NAMES` 留空：同目录里没有任何表带 `displayType` 字段，枚举名对不上；全文只用「类型{n}」这一种兜底（§2.1、§5）。
-- `DISTRIBUTION_TABLE = "DistributionInfoTable"`（30 行，字段 `distributionId` / `areaName` / `jumpId`）。`areaName` 是 i18n 引用，经 `localize` 得到「北部禁区」这类区域名。
-- `EnemyTable.attrTemplateId` 为空的行数 = 0，381 个实例指向 115 个不同属性模板。§5 的「`attrTemplateId or template_id`」回退在 1.5.3 上用不到，夹具仍按 §2.2 覆盖一条空值。
+- `DISPLAY_TYPE_NAMES` 留空：同目录里没有任何表带 `displayType` 字段，枚举名对不上；全文统一使用“类型{n}”作为回退名称（§2.1、§5）。
+- `DISTRIBUTION_TABLE = "DistributionInfoTable"`（30 行，字段 `distributionId` / `areaName` / `jumpId`）。`areaName` 是 i18n 引用，经 `localize` 得到“北部禁区”这类区域名。
+- `EnemyTable.attrTemplateId` 为空的行数 = 0，381 个实例指向 115 个不同属性模板。§5 的“`attrTemplateId or template_id`”回退在 1.5.3 上用不到，夹具仍按 §2.2 覆盖一条空值。
 - `EnemyTagTable` 在本地（5 行：`tag_boss` / `tag_elite` / `tag_melee` / `tag_normal` / `tag_shooter`），但模板的 `tags` 抽样为空，本期不用。
 
 ### B.5 道具效果：逐 action 口径会不会误杀
@@ -694,7 +694,7 @@ EquipItemTable rows=50（冷却 / 施放 / 装填只在这张表）
 读数：
 
 - 没有任何一条 action 的 blackboard 能单独填满全部 key 的条数 = **17 / 73**。
-- 其中「单 action 不行、并集可以」的条数 = **0** → §4.3 第 4 条与 §10 那条条件不成立，**不做并集**。
+- 其中“单 action 不行、并集可以”的条数 = **0** → §4.3 第 4 条与 §10 那条条件不成立，**不做并集**。
 - 跨 action 同 key 异值的条数 = **9**。
 
 17 条的落空原因（`--report` 已把它打进输出，供后人复现）：
@@ -705,16 +705,16 @@ EquipItemTable rows=50（冷却 / 施放 / 装填只在这张表）
 | 算式 | 4 | key 是 `1-value`、`-buff_common_def_buff_potion_3\\value` 这类算式 |
 | 缺 key | 4 | 整句的 key 分散在多条 action，没有一条能独自填满（正文本身就跨 buff） |
 
-**这是对 §4.3 第 1、2 步的一次口径修订，写在附录里，不在实现里偷偷做。** 依据是 §2.1 要求
-「确认 §4.3 逐 action 口径是否会误杀」，实测答案是会：`item_agrange_1_moss_2_lbmob_1_1` 只有一条 action，
+**这是对 §4.3 第 1、2 步的一次口径修订，写在附录里，不在实现里隐式处理。** 依据是 §2.1 要求
+“确认 §4.3 逐 action 口径是否会误杀”，实测答案是会：`item_agrange_1_moss_2_lbmob_1_1` 只有一条 action，
 blackboard 就是 `value` 与 `duration`，句子写的是 `{buff_common_def_buff_potion_1\\value:0%}`，
 字面口径把它判成缺 key。修订内容只有一条：
 
 > key 的字面量先规范化：`<buffId>\\<key>` 且 `buffId` **等于本条 action 自己的 `buffId`** 时，按 `<key>` 查找。
 > 仍然只在这一条 action 的 blackboard 里查，仍然不合并 action、不用并集、不跨 action 找 key。
-> 规范化后仍填不满 → `PropEffectIncomplete`（算式那 4 条与跨 buff 那 4 条照旧失败，卡上写「道具效果数值未收录」）。
+> 规范化后仍填不满 → `PropEffectIncomplete`（算式那 4 条与跨 buff 那 4 条照旧失败，卡上写“道具效果数值未收录”）。
 
-不做的：不把算式代入（`1-value` 这类要算术求值，超出本期口径，与 §10「不把多个 action 的 blackboard 合成一张表」同一类克制），
+不做的：不把算式代入（`1-value` 这类要算术求值，超出本期口径，与 §10“不把多个 action 的 blackboard 合成一张表”同一类克制），
 不下载 `BuffData`。
 
 ### B.6 其他

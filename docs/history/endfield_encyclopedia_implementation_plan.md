@@ -1,4 +1,4 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [终末地](../features/endfield.md)。状态更正：文中「未开工」已过时，图鉴已实现于 `plugins/endfield/encyclopedia/`；原文件名 `endfield_encyclopedia_implementation_grok.md`。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [终末地](../features/endfield.md)。状态更正：文中“未开工”已过时，图鉴已实现于 `plugins/endfield/encyclopedia/`；原文件名 `endfield_encyclopedia_implementation_grok.md`。
 
 # 终末地图鉴查询实现计划（修订）
 
@@ -8,7 +8,7 @@
 
 和 v2 探针清单不一致的地方，以本文为准：
 
-- 获取途径用 `SystemJumpTable`。`catalog/akedata.py` 的装备详情已经用 `obtainWayIds` 取这张表的 `desc`。不再反查站点 JS，也不做「只显示条数」的降级。
+- 获取途径用 `SystemJumpTable`。`catalog/akedata.py` 的装备详情已经用 `obtainWayIds` 取这张表的 `desc`。不再反查站点 JS，也不做“只显示条数”的降级。
 - 词条图标用 `static_sprite_url`。`TermIcon/x` 会落到 `sprites/termicon/x.png`。不再为这个路径打三次 GET。
 - 词条族名不从 `RichTextStyleTable` 读。那张表只有颜色。族名写在 `classify.py`。
 
@@ -22,8 +22,8 @@
 2. **空查询。** 干员、武器、装备、关卡之外，物品、道具、敌人、词条也把空查询改成 `__all__`。`archive_entry` 不加：没名字的档案已经在个人解析里变成统计卡。
 3. **别名。** `aliases.py` 保持叶子模块，不 import 图鉴。`add_alias(..., lookup=None)`。`lookup` 是同步的 `Callable[[str], tuple[str, ...]]`，返回精确正式名。`_handle_alias_command` 改为 `async`：五个新 kind 先 `async with query_snapshot()`，`await get_index(snapshot, kind)`，再把 `index.exact_names` 传进去。干员、武器、装备不传 `lookup`，仍只认文件。`tests/test_endfield.py` 里那处源码断言要改成含 `await _handle_alias_command(command)`。`alias_data.json` 的 `version` 升到 2 只是标记，没有任何代码读它，不要用它做迁移分支。
 4. **道具数字。** 只读 `UseItemTable` 上的 blackboard，不下载 `BuffData`。缺 key 不得走 `_substitute_fz_placeholders` / `_format_fz_template`（缺值会变成 `--`）。key 已经确定是数字之后，可以调用 `_format_template_value`，不必复制百分号规则。
-5. **词条主从在进 `choose_candidate` 之前完成。** 名字以「干员受到」开头的不进候选，除非规范化后等于全名。从条目全名不写入主条目的 `extra_names`。`related` 不能只靠正文标记：夹具里 `ba.burning` 的标记没有 `ba.burningonchar`。用 §6 的 companion 规则把从条目挂到主卡上。
-6. **物品补查只在范围是物品、且物品候选为空时做，做在 `choose_candidate` 之前。** 已有模糊的物品候选时不补查，避免装备结果把「三个接近的物品」冲掉。编排在 `handlers._item_scope_fallback`，不在 `encyclopedia/service.py`。service 不 import `handlers`。
+5. **词条主从在进 `choose_candidate` 之前完成。** 名字以“干员受到”开头的不进候选，除非规范化后等于全名。从条目全名不写入主条目的 `extra_names`。`related` 不能只靠正文标记：夹具里 `ba.burning` 的标记没有 `ba.burningonchar`。用 §6 的 companion 规则把从条目挂到主卡上。
+6. **物品补查只在范围是物品、且物品候选为空时做，做在 `choose_candidate` 之前。** 已有模糊的物品候选时不补查，避免装备结果把“三个接近的物品”冲掉。编排在 `handlers._item_scope_fallback`，不在 `encyclopedia/service.py`。service 不 import `handlers`。
 
 `encyclopedia/models.py` 只放 dataclass，满足 `tests/test_architecture.py` 对 `models.py` 的 import 禁令。
 
@@ -59,7 +59,7 @@ python -m unittest tests.test_endfield_encyclopedia tests.test_endfield tests.te
 | --- | --- |
 | `ItemTypeTable` 全部 id → 中文名，含 type 76 / 12 / 73 / 72 | `ITEM_TYPE_WHITELIST` 与排除类型 |
 | 矿物、植物、产物、采集材料、培养素材、生产工具、随身装置各自落到哪些 `type` | 白名单里由展示类型反推的那部分 |
-| `displayType` 0–4 能否在同目录枚举表对上名字 | `DISPLAY_TYPE_NAMES`。对不上就用 `类型{n}`，全文只用这一种兜底 |
+| `displayType` 0–4 能否在同目录枚举表对上名字 | `DISPLAY_TYPE_NAMES`。对不上就用 `类型{n}`，全文只用这一种回退写法 |
 | `distributionIds` 的表名 | `DISTRIBUTION_TABLE`。没有就留空字符串 |
 | 85 条道具里，没有任何一条 action 的 blackboard 能单独填满 `itemUseDesc` 全部 key 的条数；以及跨 action 同 key 异值的条数 | 确认 §4.3 的逐 action 规则是否会误杀 |
 | `EnemyTable.attrTemplateId` 为空的行数 | 确认 §5 的回退会用到多少 |
@@ -68,7 +68,7 @@ python -m unittest tests.test_endfield_encyclopedia tests.test_endfield tests.te
 
 `BuffData.applyTags` 是否含 `ba.*` 仍只记一行，不进任何一期。
 
-附录未写进 v2 方案之前，不写 `items.py`、`props.py`、`draw.py`。`classify.py` 的白名单在附录之后填，不在第 0 期用猜测 id 先写死。
+附录未写进 v2 方案之前，不写 `items.py`、`props.py`、`draw.py`。`classify.py` 的白名单在附录之后填，不在第 0 期用猜测 id 先硬编码。
 
 夹具补进 `tests/fixtures/endfield_akedata_1_5_3.json`，已有的 Hyperlink、RichText、Item、SkillPatch、I18n、`SystemJumpTable` 保留。新增子集至少包括：白名单类型、装备 6、武器 5、蚀刻章 100、一条白名单外类型、一条带百分号和整数占位符的战术物品、一条缺 key 的道具、一条不在 `EquipItemTable` 的消耗品、与战术物品同 id 的装备行、一个敌人模板加两个同属性实例和一个第二属性模板、一条无名能力。`SystemJumpTable` 里要有 `item_obtain_equip`，供翻译测试。
 
@@ -119,7 +119,7 @@ PROP_BUCKETS = {48: "战术物品", 52: "消耗品", 55: "探测器"}
 
 `kind_for_item(type_id, item_id, use_item_ids)`：在 `UseItemTable` 的是 `prop`；排除类型返回 `None`；白名单返回 `item`；其余 `None`。道具优先，战术物品不进物品索引。
 
-`prop_bucket(type_id)`：不在 `PROP_BUCKETS` 的（通行证申请、月卡兑换凭证、ID信息更新卡）归「其他」。
+`prop_bucket(type_id)`：不在 `PROP_BUCKETS` 的（通行证申请、月卡兑换凭证、ID信息更新卡）归“其他”。
 
 `redirect` 只存蚀刻章的规范化名字。武器和装备不进这张表，补查直接跑现有 resolver。
 
@@ -129,7 +129,7 @@ PROP_BUCKETS = {48: "战术物品", 52: "消耗品", 55: "探测器"}
 
 图标：`item_icon_urls(item_id, sprite_png("itemiconbig", icon_id))`。`primary` 是 URL。裸 `iconId` 传进去不会被当成 AkeData 图。
 
-获取途径：`OBTAIN_WAY_TABLE = "SystemJumpTable"`，对每个 `obtainWayIds` 取 `desc` 再 `localize`，与装备详情同一条路径。缺 id 的跳过，不写「未知途径」。`noObtainWayHint` 有译文才放上。
+获取途径：`OBTAIN_WAY_TABLE = "SystemJumpTable"`，对每个 `obtainWayIds` 取 `desc` 再 `localize`，与装备详情同一条路径。缺 id 的跳过，不写“未知途径”。`noObtainWayHint` 有译文才放上。
 
 `distributionIds` 的表名在附录确认前，`translate_ids` 对空表名直接返回 `[]`。可选表请求失败时，按 `(snapshot.revision, 表名)` 记入图鉴模块内的负缓存。不改 `AkeSnapshot.table`：那个方法不记失败，但装备等现有调用依赖它每次真的去取。
 
@@ -147,7 +147,7 @@ PROP_BUCKETS = {48: "战术物品", 52: "消耗品", 55: "探测器"}
 4. 没有任何 action 能填满 → `PropEffectIncomplete`。不把多个 action 合成一张表。
 5. 成功的句子保留 `<@…>` 与 `<#…>`。
 
-第 0 期若打出「没有任何单个 action 能填满、但并集可以」的条数大于 0，先改附录再改这个函数，不要在实现时悄悄改成并集。
+第 0 期若测出“没有任何单个 action 能填满、但并集可以”的条数大于 0，先改附录再改这个函数，不要在实现时悄悄改成并集。
 
 `duration == 0` 存 `None`。没有 `EquipItemTable` 行时，冷却、施放、装填、回复都是 `None`，卡仍出。
 
@@ -180,7 +180,7 @@ PROP_BUCKETS = {48: "战术物品", 52: "消耗品", 55: "探测器"}
 `ITEM_ALIASES = {"物品", "材料", "item", "items"}`  
 `PROP_ALIASES = {"道具", "食物", "料理", "药剂", "prop", "props", "food"}`
 
-`parse_command` 与 `_parse_optional_scope` 都认识它们。`SCOPE_LABELS` 增加 `item`、`item_catalog`、`prop`、`prop_catalog`。`format_not_found` 对这四个 scope 写出「物品」或「道具」。
+`parse_command` 与 `_parse_optional_scope` 都认识它们。`SCOPE_LABELS` 增加 `item`、`item_catalog`、`prop`、`prop_catalog`。`format_not_found` 对这四个 scope 写出“物品”或“道具”。
 
 `format_candidates` 的非交互尾句除干员、武器、装备外，加上已经上线的图鉴范围词。不要在第 1 期写上还没做的敌人、词条。
 
@@ -197,7 +197,7 @@ def add_alias(kind, canonical_name, alias, *, lookup=None) -> tuple[str, bool]:
     ...
 ```
 
-新五种：文件里已有正式名则照旧追加。没有时调用 `lookup`。返回一条正式名就创建列表。返回多条就 `ValueError`，提示用全名。`lookup` 为 `None` 或返回空，文案仍是「别名库中不存在正式名称：…」。
+新五种：文件里已有正式名则照旧追加。没有时调用 `lookup`。返回一条正式名就创建列表。返回多条就 `ValueError`，提示用全名。`lookup` 为 `None` 或返回空，文案仍是“别名库中不存在正式名称：…”。
 
 `alias_data.json` 增加五个空对象。`_alias_data` 对缺键当空字典。
 
@@ -205,7 +205,7 @@ def add_alias(kind, canonical_name, alias, *, lookup=None) -> tuple[str, bool]:
 
 `CONTENT_RESOLVERS` 增加 `item`、`prop`。不要放 `item_catalog`：`scope=all` 会遍历这个字典的键。
 
-`SOURCE_CANDIDATE_RESOLVERS` 只登记 `akedata`。lambda 是单参 `lambda query:`。`handlers.py` 里只有 `equipment` 会把 `rarity` 传进 resolver，照抄那一行会在调用时多一个参数。
+`SOURCE_CANDIDATE_RESOLVERS` 只登记 `akedata`。lambda 是单参 `lambda query:`。`handlers.py` 里只有 `equipment` 会把 `rarity` 传进 resolver，直接复制那一行会在调用时多一个参数。
 
 resolver 自己 `async with query_snapshot()`，再 `get_index` + `candidates`。
 
@@ -228,25 +228,25 @@ if command.scope in ENCYCLOPEDIA_SCOPES and command.source and command.source no
 4. 否则 `medal_redirect` 为真时返回 `"medal"`。
 5. 否则空列表。
 
-返回列表就交给原来的 `choose_candidate`。返回 `"medal"` 则「奖章请用 /ef 奖章」。
+返回列表就交给原来的 `choose_candidate`。返回 `"medal"` 则回复“奖章请用 /ef 奖章”。
 
 **异常怎么到用户：**
 
-`_resolve_candidates_from_sources` 把 `AkeDataIncomplete` 和 `WarfarinAPIError` 放进同一个错误列表，循环继续，后面的源仍能兜底。某个 resolver **返回了列表**（包括空列表）算成功。全部尝试都抛了、没有任何一次成功返回，才把最后一个错误抛出去。这样干员在 AkeData 失败、FZ 正常返回空列表时，仍然是「未找到」，不会变成「资料暂时不可用」。图鉴只有 akedata 一个 resolver，它抛 `AkeDataIncomplete` 时没有下一次成功返回，错误会抛出。
+`_resolve_candidates_from_sources` 把 `AkeDataIncomplete` 和 `WarfarinAPIError` 放进同一个错误列表，循环继续，后面的源仍能回退。某个 resolver **返回了列表**（包括空列表）算成功。全部尝试都抛了、没有任何一次成功返回，才把最后一个错误抛出去。这样干员在 AkeData 失败、FZ 正常返回空列表时，仍然是“未找到”，不会变成“资料暂时不可用”。图鉴只有 akedata 一个 resolver，它抛 `AkeDataIncomplete` 时没有下一次成功返回，错误会抛出。
 
 `_collect_candidates` 对 `AkeDataIncomplete` 与 `WarfarinAPIError` 同样收集，没有任何候选时把该错误抛出。不要让它掉进现有的 `logger.warning` 后当成空列表。
 
 `_handle_command` 在关卡那对 `except` 旁边增加：
 
-- `PropEffectIncomplete` → 「道具效果数值未收录」
-- `AkeDataIncomplete` → 「资料暂时不可用」
+- `PropEffectIncomplete` → “道具效果数值未收录”
+- `AkeDataIncomplete` → “资料暂时不可用”
 
 日志只记 kind、表名、异常类型。
 
 **渲染：** 抽出两个集合。
 
-- `_AKE_SNAPSHOT_KINDS`：今天包在 `query_snapshot(candidate.revision)` 里的干员、武器、装备及其目录，加上新的 `item`、`prop`、`item_catalog`、`prop_catalog`。
-- `_FZ_WHOLE_VIEW_FALLBACK_KINDS`：只保留现在会整卡回退 FZ 的那些。新 kind 不进去。
+- `_AKE_SNAPSHOT_KINDS` 包含今天包在 `query_snapshot(candidate.revision)` 里的干员、武器、装备及其目录，加上新的 `item`、`prop`、`item_catalog`、`prop_catalog`。
+- `_FZ_WHOLE_VIEW_FALLBACK_KINDS` 只保留现在会整卡回退 FZ 的那些。新 kind 不进去。
 
 `PropEffectIncomplete` 是 `ValueError`。若新 kind 留在回退集合里，`_render_candidate` 会把它当成 AkeData 不完整并再去调 FZ。新 kind 只进第一个集合，这个 `ValueError` 原样抛到上面的 `except`。
 
@@ -267,7 +267,7 @@ if command.scope in ENCYCLOPEDIA_SCOPES and command.source and command.source no
 `tests/test_endfield_encyclopedia.py`。夹具按 §1 的 snapshot 方式注入。
 
 - `食物 炝炒时蔬` 的 scope 是 `prop`
-- `道具 xx --source fz` 得到「该类资料只提供 AkeData」；无范围的 `--source fz` 不进这句
+- `道具 xx --source fz` 得到“该类资料只提供 AkeData”；无范围的 `--source fz` 不进这句
 - type 6、5、100 不在物品或道具条目里
 - `item_equip_` 前缀但 type 在白名单内的行仍在物品索引
 - `UseItemTable` 的 id 只在道具索引；`/ef 物品` 的补查在物品候选为空时能选出它
@@ -282,7 +282,7 @@ if command.scope in ENCYCLOPEDIA_SCOPES and command.source and command.source no
 - 同一 version、不同 `shared_revision` 时 `get_index` 各建一次；只请求 `item` 时不读 `SkillPatchTable`
 - `add_alias("prop", 正式名, "炒菜", lookup=...)` 写入临时文件；lookup 空则失败；lookup 返回两个名字则失败
 - 渲染四种卡。缺图标不写缓存
-- `format_help()` 含新用法；`format_candidates` 尾句含「物品」或「道具」
+- `format_help()` 含新用法；`format_candidates` 尾句含“物品”或“道具”
 
 ---
 
@@ -290,7 +290,7 @@ if command.scope in ENCYCLOPEDIA_SCOPES and command.source and command.source no
 
 `load_enemy_templates(snapshot)` 读四张表。搜索单位是展示模板。`EnemyTable` 里相同 `templateId` 的行收成 `variants`。
 
-抗性 id：`attrTemplateId or template_id`，与 `stages/akedata.py` 里组关卡敌人的那一行相同。空的 `attrTemplateId` 不算第二种模板。去重后恰好一个 id，且属性表有这一行，才填五系。零个或多个时 `resistances` 为空，卡上写「N 种属性模板」。
+抗性 id：`attrTemplateId or template_id`，与 `stages/akedata.py` 里组关卡敌人的那一行相同。空的 `attrTemplateId` 不算第二种模板。去重后恰好一个 id，且属性表有这一行，才填五系。零个或多个时 `resistances` 为空，卡上写“N 种属性模板”。
 
 颜色与 `_enemy_resistances` 一致，视图里存不带 `#` 的 `888888`、`FF623D`、`FFC000`、`21C6D0`、`9EDC23`。`draw.py` 输出时再加 `#`。常量写在 `enemies.py`，不 import 关卡模块的私有函数。
 
@@ -310,7 +310,7 @@ if command.scope in ENCYCLOPEDIA_SCOPES and command.source and command.source no
 
 ## 6. 第 3 期：词条
 
-`term_listed(name)`：以「干员受到」开头则为假。
+`term_listed(name)`：以“干员受到”开头则为假。
 
 `TERM_FAMILY_NAMES`：
 
@@ -336,11 +336,11 @@ if command.scope in ENCYCLOPEDIA_SCOPES and command.source and command.source no
 
 主条目的 `related` = 正文里 `<@id>`、`<#id>` 指向的其他 `ba.*`，再追加 companion。companion 不在正文里也要出现。测试断言 `ba.burning` 的 `related` 含 `ba.burningonchar`。
 
-`summary` 用 `_clean_fz_rich_text` 的顺序：先保住 `<@>`、`<#>`、`</>`，再删掉其余 `<…>`，最后去掉这三种标记得到纯文本。`<image="BuffIcon/…" …>` 不进入卡片。本期不探 buff 图标。
+`summary` 用 `_clean_fz_rich_text` 的顺序：先保留 `<@>`、`<#>`、`</>`，再删除其余 `<…>`，最后去掉这三种标记得到纯文本。`<image="BuffIcon/…" …>` 不进入卡片。本期不探 buff 图标。
 
 图标：`static_sprite_url(iconPath)`。
 
-来源在 `build_view` 里算，不在 `get_index` 里算。扫描对象是 localize 之后的干员技能描述和武器技能描述。原始 `SkillPatchTable` 里没有 `ba.` 只说明标签在文本 id 后面。每条最多 12 个「名字 + 技能名」，其余写剩余条数。扫完为空则不画来源区块，卡仍然成功。成品图缓存按 revision 失效，来源不另做一份索引缓存。
+来源在 `build_view` 里算，不在 `get_index` 里算。扫描对象是 localize 之后的干员技能描述和武器技能描述。原始 `SkillPatchTable` 里没有 `ba.` 只说明标签在文本 id 后面。每条最多 12 个“名字 + 技能名”，其余写剩余条数。扫完为空则不画来源区块，卡仍然成功。成品图缓存按 revision 失效，来源不另做一份索引缓存。
 
 候选：`listed=False` 除非 `normalize_alias_text(query)` 等于全名。精确命中从条目时只返回那一条，分数 100。
 
@@ -363,7 +363,7 @@ if command.scope in ENCYCLOPEDIA_SCOPES and command.source and command.source no
 
 `archives.entry_view(snapshot_view, item_id)` 只拷贝快照已有字段：id、名字、页签、分类、组名、图标、版本。没有描述，没有获取条件。
 
-handler：`load_current_view()` 为 `None` 时，**显式范围**回复「档案资料尚未就绪，先发送 /ef 档案 刷新」。`scope=all` 时这个 resolver 返回 `[]`，不抛、不打 warning。不使用 `DataUnavailable` 表示缺快照。
+handler：`load_current_view()` 为 `None` 时，**显式范围**回复“档案资料尚未就绪，先发送 /ef 档案 刷新”。`scope=all` 时这个 resolver 返回 `[]`，不抛、不打 warning。不使用 `DataUnavailable` 表示缺快照。
 
 搜索字段是条目名和组名。组名放在 `extra_names`。
 
@@ -408,7 +408,7 @@ handler：`load_current_view()` 为 `None` 时，**显式范围**回复「档案
 | 显式档案范围且快照为 `None` | 先发送 /ef 档案 刷新 |
 | `scope=all` 且档案快照为 `None` | 该 kind 不参与，无提示 |
 | 该 kind 的源全部失败，抛出 `AkeDataIncomplete` | 资料暂时不可用 |
-| 前一个源失败、后一个源返回了空列表 | 未找到。这是干员 FZ 兜底仍要保持的行为 |
+| 前一个源失败、后一个源返回了空列表 | 未找到。这是干员 FZ 回退仍要保持的行为 |
 
 渲染只在 `build_view` 成功之后调用。
 

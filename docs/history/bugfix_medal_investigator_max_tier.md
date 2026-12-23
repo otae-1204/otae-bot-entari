@@ -1,17 +1,17 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [蚀刻章模块](../features/endfield_medal_guide.md)。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [蚀刻章模块](../features/endfield_medal_guide.md)。
 
 # 谷地调查者奖章 档位判定偏差：原因分析（森空岛 level 偏移）
 
 > 涉及模块：F2 个人缺章（蚀刻章缺章卡）
 > 涉事奖章：**谷地调查者奖章**（`achv_adv_tundra_documents`）
-> 发现 / 定位：2026-07-29（玩家「大妖精Yousei」实测）→ 2026-07-30 定性
+> 发现 / 定位：2026-07-29（玩家“大妖精Yousei”实测）→ 2026-07-30 定性
 > **结论：AKEData 数据正确（该章 2→3 升级，max=3）。bug 在森空岛侧——其 `level` 字段对 `initLevel>1` 的章存在偏移，实际档位 = `skland level + initLevel - 1`。`谷地调查者奖章` 是全游戏唯一一枚从 2 级升到 3 级的奖章（`initLevel=2`），故只有它会触发这个偏移问题。**
 
 ---
 
 ## 0. 一句话
 
-原代码把森空岛 `level` 直接拿来和 AKEData `max_level` 比（判「未升满」）、并按 `level` 给等级横条分档。但 `谷地调查者奖章` 的森空岛 `level` 是偏移过的（银=1、金=2），导致：① 把**已升满的金色章误判成未升满**；② 等级横条**计数偏 1**（58/54/24 而非 57/55/24）。
+原代码把森空岛 `level` 直接与 AKEData `max_level` 比较（判定“未升满”），并按 `level` 给等级横条分档。但 `谷地调查者奖章` 的森空岛 `level` 存在偏移（银=1、金=2），导致：① 把**已升满的金色章误判成未升满**；② 等级横条**计数偏 1**（58/54/24 而非 57/55/24）。
 
 ---
 
@@ -25,7 +25,7 @@
 | 2 档（银） | 54 | **55** |
 | 1 档（灰） | 24 | 24 |
 
-- 「未升满」列表里出现了 `谷地调查者奖章`（森空岛 `level=2`），但游戏里它是**金色、已升满**。
+- “未升满”列表里出现了 `谷地调查者奖章`（森空岛 `level=2`），但游戏里它是**金色、已升满**。
 
 ---
 
@@ -33,9 +33,9 @@
 
 森空岛 `level` 字段从 1 开始计：
 
-- `initLevel=1` 的章（绝大多数）：`level` 就是实际档位（1=灰、2=银、3=金）。
-- `initLevel=2` 的章：`level` 比实际档位**小 1**。**实际档位 = `level + initLevel - 1`**。
-  - `谷地调查者奖章`（`initLevel=2`）：银色（实际 2）记 `level=1`；金色（实际 3）记 `level=2`。
+- 对于 `initLevel=1` 的章（绝大多数），`level` 就是实际档位（1=灰、2=银、3=金）。
+- 对于 `initLevel=2` 的章，`level` 比实际档位**小 1**。**实际档位 = `level + initLevel - 1`**。
+  - 例如 `谷地调查者奖章`（`initLevel=2`）在银色（实际 2）时记为 `level=1`；在金色（实际 3）时记为 `level=2`。
 
 两个独立 live 样本佐证（不同账号）：
 
@@ -48,12 +48,12 @@
 
 ## 3. 为什么全游戏只有这一枚出问题
 
-`谷地调查者奖章` 是**全游戏唯一一枚「从 2 级升到 3 级」的奖章**（`initLevel=2` 且可升到 3）。其余可升级章只有两种：
+`谷地调查者奖章` 是**全游戏唯一一枚“从 2 级升到 3 级”的奖章**（`initLevel=2` 且可升到 3）。其余可升级章只有两种：
 
-- `1→2`（如锚定谷地奖章）：`initLevel=1`，无偏移。
-- `1→2→3`（如谷地调度专家奖章、潜能解放奖章）：`initLevel=1`，无偏移。
+- `1→2` 类型（如锚定谷地奖章）的 `initLevel=1`，无偏移。
+- `1→2→3` 类型（如谷地调度专家奖章、潜能解放奖章）的 `initLevel=1`，无偏移。
 
-所以只有这枚 `initLevel=2` 的 2→3 章会因为「`level` 偏移」被误判。AKEData 侧 `levelInfos` / `max_level` 全部正确，无需改动。
+所以只有这枚 `initLevel=2` 的 2→3 章会因为“`level` 偏移”被误判。AKEData 侧 `levelInfos` / `max_level` 全部正确，无需改动。
 
 ---
 
@@ -251,10 +251,10 @@ AKEData：
 
 `build_medal_missing_view` 直接用森空岛 `info.level` 与 `medal.max_level` 比较、并按 `info.level` 给等级横条分档，**未对 `initLevel>1` 的章做偏移校正**。`谷地调查者奖章`（`initLevel=2`、升满金色、`level=2`）因此：
 
-1. `level(2) < max_level(3)` → 误判「未升满」（实际 real=3=max，已升满）；
+1. `level(2) < max_level(3)` → 误判“未升满”（实际 real=3=max，已升满）；
 2. 按 `level=2` 计入银档 → 银档多 1、金档少 1（58/54 而非 57/55）。
 
-> 旧交接 `docs/handoff_akedata_migration.md` §2.2 据 AKEData `levelInfos` 断定该章「max=3、确实未升满」——max=3 正确，但「未升满」是拿偏移过的 `level=2` 误判，实际已升满。
+> 旧交接 `docs/handoff_akedata_migration.md` §2.2 据 AKEData `levelInfos` 断定该章“max=3、确实未升满”——max=3 正确，但“未升满”是依据偏移过的 `level=2` 误判，实际已升满。
 
 ---
 
@@ -262,10 +262,10 @@ AKEData：
 
 引入实际档位校正：`real_level = info.level + (info.init_level - 1)`（`init_level>0` 时；否则不偏移）。
 
-- `plugins/endfield/catalog/models.py` · `MedalProgressView`：保留 `init_level`（`achievementData.initLevel`）。
-- `plugins/endfield/catalog/service.py` · `_parse_player_medal_progress`：记录 `init_level`。
-- `plugins/endfield/catalog/service.py` · `build_medal_missing_view`：等级横条按 `real_level` 分档；未升满判定改 `real_level < medal.max_level`。
-- `plugins/endfield/rendering/cards.py` · `draw_medal_missing_card`：页脚「元数据：FZ Wiki」→「AKEData（游戏客户端 TableCfg）」。
+- `plugins/endfield/catalog/models.py` 中的 `MedalProgressView` 保留 `init_level`（`achievementData.initLevel`）。
+- `plugins/endfield/catalog/service.py` 中的 `_parse_player_medal_progress` 记录 `init_level`。
+- `plugins/endfield/catalog/service.py` 中的 `build_medal_missing_view` 将等级横条改为按 `real_level` 分档；未升满判定改为 `real_level < medal.max_level`。
+- `plugins/endfield/rendering/cards.py` 中的 `draw_medal_missing_card` 将页脚“元数据：FZ Wiki”更新为“AKEData（游戏客户端 TableCfg）”。
 
 **验证**（大妖精Yousei）：等级分布 `{3:57, 2:55, 1:24}`；未升满只剩 `潜能解放奖章`（`谷地调查者奖章` 移出）；`pytest tests/test_endfield_medal.py` → **18 passed**（含回归用例 `test_init_level_offset_for_2_to_3_medal`，以 G=谷地调查者型 / H=潜能解放型 验证偏移校正）。
 
@@ -274,5 +274,5 @@ AKEData：
 ## 7. 备注
 
 - **AKEData 全程正确**，F1 统计卡 / 全量快照无需改动（`max_level=3` 即该章真实最高档，图标 `_lv03.png` 亦正确）。
-- 本次仅 F2 个人缺章需要 `level` 偏移校正；F2 已通用兜住「任何 `initLevel>1` 的可升级章」。
+- 本次仅 F2 个人缺章需要 `level` 偏移校正；F2 已通用覆盖“任何 `initLevel>1` 的可升级章”。
 - 调查过程中的两个 live 样本（大妖精金色 `level=2`、信翼银色 `level=1`）是定性偏移规律的关键证据。

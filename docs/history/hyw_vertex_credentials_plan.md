@@ -1,4 +1,4 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [HYW 搜索问答](../features/hyw_plugin.md)。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [HYW 搜索问答](../features/hyw_plugin.md)。
 
 # HYW 插件兼容 Google 服务账号凭据 —— 修改方案（v2，已实施）
 
@@ -15,19 +15,19 @@
 > 实测多次为 `ConnectTimeout`，经 `http://127.0.0.1:7890` 可达；而 OpenAI 中转站
 > `llm.hyw.mom` 恰好相反——只有直连可达，经该代理会 `ConnectTimeout`。
 > 因此**服务账号模式需要把 `HYW_PROXY` 指向能访问 Google 的代理**，
-> 沿用现有 `HYW_PROXY=direct` 会在换 token 时超时（§3.1 的「只加一行即可」在直连可用时成立，
+> 沿用现有 `HYW_PROXY=direct` 会在换 token 时超时（§3.1 的“只加一行即可”在直连可用时成立，
 > 本机当前不成立）。另外仓库 `.env` 里的 `HTTPS_PROXY=https://127.0.0.1:7890`
 > 用了 `https://` 前缀，httpx 会对代理本身发起 TLS 握手，表现为 `tls_handshake` 失败，
 > 应写成 `http://`。搜索同理：`HYW_SEARCH_PROXY` 也要指向该代理（直连 DDG 超时）。
 >
 > **实施中发现的安全回归（已修复，见 §11）**：新增的 access token 与 RSA 私钥一度
-> 经 entari 的 loguru `diagnose=True` 泄漏进日志，已用 `Secret` 包装 + 「危险操作放进
-> 吞异常的独立函数」重构修掉，8 条失败路径复验均无泄漏。
+> 经 entari 的 loguru `diagnose=True` 泄漏进日志，已通过 `Secret` 包装与“将高风险操作封装进
+> 捕获异常的独立函数”重构修复，8 条失败路径复验均无泄漏。
 
-目标：让 `plugins/hyw` 除了现有的「静态 API Key + OpenAI 兼容中转」之外，也能直接使用
+目标：让 `plugins/hyw` 除了现有的“静态 API Key + OpenAI 兼容中转”之外，也能直接使用
 用户提供的 Google Cloud 服务账号密钥 JSON，走 Vertex AI 的 OpenAI 兼容端点。
 
-本文描述方案与验证依据。文中「已实测」均指本机只读探针
+本文描述方案与验证依据。文中“已实测”均指本机只读探针
 （`%TEMP%\hyw_sa_probe*.py`，仅用仓库已有的 pycryptodome，未新增依赖）。
 
 ---
@@ -68,7 +68,7 @@ POST https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global
 | token 请求体编码 | 必须表单编码（`data=dict` 或显式 `application/x-www-form-urlencoded`）。`content=str`/`content=bytes` → 400 `Invalid JSON payload received` |
 | 视觉输入 | 内联 data-URI（JPEG）可用并答对颜色；**远程 http(s) 图片 URL 被拒**（400 `Cannot fetch content from the provided URL`） |
 | `max_tokens` | 上限为 65537（不含），4096 正常；999999 → 400 |
-| 空正文风险 | `max_tokens` 过小时 200 但 `choices[0].message.content` 缺失（推理 token 吃光预算）——解析必须容错 |
+| 空正文风险 | `max_tokens` 过小时 200 但 `choices[0].message.content` 缺失（推理 token 耗尽预算）——解析必须容错 |
 | 延迟参考 | `google/gemini-2.5-flash` 短答约 5s，`google/gemini-3.8-flash` 约 8–16s（均含数百~上千 reasoning token） |
 | 本项目 XML 协议 | `google/gemini-3.8-flash` 能按 170 行系统提示词输出 `<final_response>`（实测遵循） |
 
@@ -93,11 +93,11 @@ POST https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global
 
 差距共 4 处：
 
-1. **鉴权**：无法从服务账号 JSON 派生短期 Bearer token（需要签名 + 交换 + 缓存 + 过期刷新）。
-2. **端点**：Vertex 的地址形态是 `/v1/projects/{project}/locations/{location}/endpoints/openapi/chat/completions`，
-   不能由「根地址 + `/chat/completions`」拼出。
-3. **模型名**：Vertex 要求 `publisher/model` 形式，而 `HYW_MODEL=gemini-3.8-flash` 无前缀。
-4. **错误语义**：Google 的 400/401/403/404 与现有「鉴权失败 / 请求过于频繁 / 其他失败」三类话术不对应，
+1. 现有**鉴权**逻辑无法从服务账号 JSON 派生短期 Bearer token（需要签名 + 交换 + 缓存 + 过期刷新）。
+2. Vertex 的请求**端点**地址形态是 `/v1/projects/{project}/locations/{location}/endpoints/openapi/chat/completions`，
+   不能由“根地址 + `/chat/completions`”拼出。
+3. Vertex 要求**模型名**采用 `publisher/model` 形式，而 `HYW_MODEL=gemini-3.8-flash` 无前缀。
+4. Google 返回的 400/401/403/404 **错误语义**与现有“鉴权失败 / 请求过于频繁 / 其他失败”三类话术不对应，
    管理员看不出是私钥问题、项目权限问题还是模型名问题。
 
 已确认**不存在**的隐患：`plugins/hyw` 全仓库无任何 `googleapis`/`service_account` 处理代码，
@@ -107,7 +107,7 @@ POST https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global
 
 ## 3. 方案总览
 
-**在现有 `api_key` 模式旁边新增一条「服务账号凭据」模式，二者互斥且自动选择，默认行为不变。**
+**在现有 `api_key` 模式旁边新增一条“服务账号凭据”模式，二者互斥且自动选择，默认行为不变。**
 
 ```
 HywConfig.from_env()
@@ -129,10 +129,10 @@ HywConfig.from_env()
 `HYW_CONFIG_SOURCE=hyw`、`HYW_API_KEY` 已设、`HYW_BASE_URL=https://llm.hyw.mom/v1`、
 `HYW_MODEL=gemini-3.8-flash`、`HYW_PROXY=direct`（另有全局 `HTTP_PROXY`/`HTTPS_PROXY`）。
 
-这意味着：**如果按「显式 `HYW_BASE_URL` 优先」的朴素规则实现，用户只加一行
+这意味着：**如果按“显式 `HYW_BASE_URL` 优先”的朴素规则实现，用户只加一行
 `HYW_CREDENTIALS_FILE=...` 打开凭据模式时，`base_url` 会继续指向 `llm.hyw.mom/v1`**，
 于是拿服务账号令牌去请求一个 OpenAI 中转，表现为难排查的 401/403，而不是
-「配置生效了但地址不对」这种一眼可见的失败。因此必须把优先级写死：
+“配置生效了但地址不对”这种一眼可见的失败。因此必须固定优先级规则：
 
 | 情形 | 判定 |
 | --- | --- |
@@ -143,17 +143,17 @@ HywConfig.from_env()
 
 `HYW_MODEL` 沿用（`gemini-3.8-flash` 在 SA 模式下自动补成 `google/gemini-3.8-flash`，
 实测可用），因此**用户迁移只需新增一行 `HYW_CREDENTIALS_FILE`，其余键保持原样**；
-若要回退，删掉这一行即回到现状中转，`HYW_API_KEY` 无需改动。
+若要回退，删除这一行即回到现状中转，`HYW_API_KEY` 无需改动。
 
 推荐的两步上线顺序（实施阶段执行）：
 1. 先只加 `HYW_CREDENTIALS_FILE`，在聊天里跑一次 `/q`，看日志
    `[hyw] request routes: model=... auth=service_account` 与卡片是否正常；
-2. 确认无误后再决定是否把 `HYW_BASE_URL` 从 `.env` 里清掉（清掉更不易误读，但非必需）。
+2. 确认无误后再决定是否将 `HYW_BASE_URL` 从 `.env` 中移除（移除后更不易误读，但非必需）。
 
-**实施补充**：本机实测「只加一行」不足够——`googleapis.com` 直连不通、
+**实施补充**：本机实测“只加一行”不足够——`googleapis.com` 直连不通、
 需经代理，而现有 `.env` 是 `HYW_PROXY=direct`。所以服务账号模式还要同时把
 `HYW_PROXY` 指向能访问 Google 的代理（如 `http://127.0.0.1:7890`），
-否则第一步就会以 `ConnectTimeout / timeout` 失败。详见文首「实施状态」。
+否则第一步就会以 `ConnectTimeout / timeout` 失败。详见文首“实施状态”。
 
 ---
 
@@ -210,7 +210,7 @@ class TokenProvider:
   （`otae_bot/config/settings.py` 的 `.env` 加载器只读 cwd 下的 `.env`，即从仓库根启动，
   因此 `.env` 里写 `data/hyw-sa.json` 会落在 `C:\Code\qqbot\bot-entari\data\hyw-sa.json`）；
   解析后立即 `Path(...).is_file()` 检查，不存在则 `auth_mode=none` 并在日志给出**绝对路径**，
-  避免「文件明明在，却说不存在」的 cwd 误判。`data/` 已被 `.gitignore` 忽略（第 24 行），
+  避免“文件明明在，却说不存在”的 cwd 误判。`data/` 已被 `.gitignore` 忽略（第 24 行），
   文档推荐放这里，避免密钥进 Git。
 - `base_url`：`service_account` 模式按 §3.1 的优先级——**忽略** `HYW_BASE_URL`，
   优先 `HYW_VERTEX_BASE_URL`（测试/私有端点用），否则推导为
@@ -220,7 +220,7 @@ class TokenProvider:
 - `model` 规范化：无 `/` 时自动补 `google/`（`gemini-3.8-flash` → `google/gemini-3.8-flash`），
   显式带前缀时原样保留。
 - `from_env()` 现在会在凭据文件存在但不可解析时**不抛异常**，只把 `auth_mode` 置为 `none` 并记录原因，
-  由调用点给出聊天提示（保持「未配置密钥也能加载插件」的既有行为）。
+  由调用点给出聊天提示（保持“未配置密钥也能加载插件”的既有行为）。
 
 ### 4.3 `plugins/hyw/agent.py`
 
@@ -235,11 +235,11 @@ headers = {"Authorization": f"Bearer {token}"}
 - 非 200 分支扩展：解析 Google 的 JSON 错误体，**只取 `error.status`/`code` 与固定话术**，
   不回显 `error.message`（可能含项目号等，但主要是保持不泄露上游正文的既有原则）。
 - 响应解析容错：`choices[0].message.content` 缺失或非字符串时，给出
-  「模型返回了空内容，请重试或更换模型」而不是 `KeyError`/`IndexError`（实测小 `max_tokens` 会命中）。
+  “模型返回了空内容，请重试或更换模型”而不是 `KeyError`/`IndexError`（实测小 `max_tokens` 会命中）。
 
 ### 4.4 `plugins/hyw/handlers.py`
 
-- 「未配置密钥」分支改为按 `auth_mode` 分流：
+- “未配置密钥”分支改为按 `auth_mode` 分流：
   - `none`：提示填写 `HYW_API_KEY`，**或**把服务账号 JSON 放到 `HYW_CREDENTIALS_FILE` 指向的路径。
   - `service_account`：`model_content()` 里的远程图片下载保持不变（Vertex 拒绝远程 URL，必须内联）。
 - `run_request()` 无需结构性改动；`ask()` 签名不变。
@@ -287,9 +287,9 @@ HYW_VERTEX_BASE_URL=
 HYW_MODEL=gemini-3.8-flash
 ```
 
-`docs/hyw_plugin.md` 增加「使用 Google 服务账号凭据」一节：原理（JWT→token→Bearer）、
+`docs/hyw_plugin.md` 增加“使用 Google 服务账号凭据”一节：原理（JWT→token→Bearer）、
 配置项、区域与模型名规则、常见 400/401/403/404 的排查表、密钥轮换（换 JSON 自动失效缓存）、
-以及「凭据文件权限与不要提交」的提醒。
+以及“凭据文件权限与不要提交”的提醒。
 
 ### 4.7 `requirements.txt` / `pyproject.toml`
 
@@ -300,36 +300,36 @@ HYW_MODEL=gemini-3.8-flash
 
 ## 5. 测试计划（`tests/test_hyw.py` 新增，沿用 unittest + MockTransport 风格）
 
-1. **JWT 正确性**：`build_assertion()` 产物用 `RSA.import_key(private_key).publickey()` 验签，
+1. 在**JWT 正确性**测试中，`build_assertion()` 产物用 `RSA.import_key(private_key).publickey()` 验签，
    断言 header 的 `alg/kid`、claims 的 `iss/aud/scope/iat/exp`。
-2. **token 交换请求形态**：MockTransport 断言 `Content-Type: application/x-www-form-urlencoded`、
+2. 在**token 交换请求形态**测试中，MockTransport 断言 `Content-Type: application/x-www-form-urlencoded`、
    `grant_type` 正确、**不带 Authorization 头**、body 里含 assertion。
-3. **缓存与刷新**：同一凭据连续两次 `bearer()` 只发一次 token 请求；
+3. 在**缓存与刷新**测试中，同一凭据连续两次 `bearer()` 只发一次 token 请求；
    把 `now` 推到剩余寿命 < `refresh_margin` 时再次刷新；`expires_in` 缺失时用保守默认值。
-4. **并发去重**：`asyncio.gather` 4 个并发请求只发 1 次 token 交换（对应现有全局并发 4）。
-5. **错误映射**：对 4 种 400 `invalid_grant`、401、403、404、`Malformed publisher model`
+4. 在**并发去重**测试中，`asyncio.gather` 4 个并发请求只发 1 次 token 交换（对应现有全局并发 4）。
+5. 在**错误映射**测试中，对 4 种 400 `invalid_grant`、401、403、404、`Malformed publisher model`
    逐一断言 `code` 与话术，且 `str(error)`、`repr(config)`、日志参数中**不含**私钥片段与 `client_email`。
-6. **凭据文件异常**：路径不存在 / 非法 JSON / 缺字段 / `private_key` 非 PEM → `HywError`，
+6. 在**凭据文件异常**测试中，路径不存在 / 非法 JSON / 缺字段 / `private_key` 非 PEM 均抛出 `HywError`，
    文案固定、不回显内容；`~` 展开与相对路径按 cwd 解析（`monkeypatch.chdir` 断言绝对路径）。
-7. **配置推导与优先级**（对应 §3.1，回归重点）：
+7. **配置推导与优先级**（对应 §3.1，回归重点）覆盖以下情形：
    - `HYW_CREDENTIALS_FILE` 存在且 `HYW_BASE_URL=https://llm.hyw.mom/v1` 同时设置时，
      `base_url` **必须**是 Vertex 地址（不是 `llm.hyw.mom`），`auth_mode=service_account`；
    - 显式 `HYW_VERTEX_BASE_URL` 时以它为准；
    - 无 `HYW_CREDENTIALS_FILE`、有 `HYW_API_KEY` 时 `base_url` 逐字沿用 `HYW_BASE_URL`（现状回归）；
    - `HYW_MODEL=gemini-3.8-flash` → `google/gemini-3.8-flash`；`google/xxx` 原样保留；
      两者都不设时 `auth_mode=none`。
-8. **响应容错**：`choices[0].message` 无 `content` → `HywError`（而非崩溃）。
-9. **回归**：现有测试保持通过。改造前基线（只读实测）：`python -m unittest tests.test_hyw` 共 47 个测试，
+8. 在**响应容错**测试中，`choices[0].message` 无 `content` 时抛出 `HywError`（而非崩溃）。
+9. **回归**验证现有测试保持通过。改造前基线（只读实测）运行 `python -m unittest tests.test_hyw` 共 47 个测试，
    其中 46 个通过、1 个稳定失败（`test_same_user_parallel_answers_keep_their_own_replies_and_history`，
    2s `wait_for` 超时，根因见 §6.3，属传输层建链耗时而非本次改造引入）。
    改造后：**71 个测试全通过（`OK`，退出码 0，约 4.3s）**——新增的服务账号/错误映射/令牌缓存/
    模型调用四组测试全部通过，§6.3 的 `SSLContext` 复用修复同时把那个既有失败转为通过。
-10. **凭据不出现在 repr**：`Secret("sa-token")` 的 `repr` 为 `<hidden>`，
+10. 在**凭据不出现在 repr** 测试中，`Secret("sa-token")` 的 `repr` 为 `<hidden>`，
     `bearer_headers()`/`form_data()` 的 `repr` 不含明文，`repr(ServiceAccount)` 不含
     `PRIVATE KEY` 与 `private_key_id`。
-11. **签名失败不泄漏私钥**：patch `pkcs1_15.new` 抛错后抛出的 `HywError` 文案固定、
+11. 在**签名失败不泄漏私钥**测试中，patch `pkcs1_15.new` 抛错后抛出的 `HywError` 文案固定、
     不含 `PRIVATE KEY`，且 `__cause__ is None`（异常链不把私钥对象带进 traceback）。
-12. **api_key 模式对拍**：把 git HEAD 的 `plugins/hyw` 物化到临时目录，用同一个 mock transport
+12. 在**api_key 模式对拍**测试中，把 git HEAD 的 `plugins/hyw` 物化到临时目录，用同一个 mock transport
     分别驱动新旧代码，逐字段比较线上请求（method/URL/headers/JSON body）与返回结果——
     success / 401 / 403 / 429 / 500 / empty-choices / 非 JSON 响应 **全部一致**，
     `Authorization` 仍逐字为 `Bearer <api_key>`；唯一差异是刻意改动的空内容文案
@@ -350,11 +350,11 @@ HYW_MODEL=gemini-3.8-flash
    **后续复测该现象已消失**（DNS 恢复为真实公网 IP：`lite.duckduckgo.com → 108.160.167.158`、
    `example.com → 104.20.23.154`、`googleapis.com → 142.251.34.196` 等），
    但同一台机器上搜索仍因**直连超时**失败、经 `http://127.0.0.1:7890` 才成功——
-   即当前症状的成因已从「护栏拒绝」变成「出口网络不可达」。方案未改护栏。
-2. **模型请求路径不受护栏影响**：token 交换与 Vertex 调用不走 `validate_url`。
-   注意此处原结论「直连 200」在本机当前网络已不成立（直连 `ConnectTimeout`，
-   需经代理），详见文首「实施中发现的新约束」。
-3. **每次请求重建 httpx 传输层，单次约 1 秒（已实测，与本次改造同路径）**：
+   即当前症状的成因已从“护栏拒绝”变成“出口网络不可达”。方案未改护栏。
+2. **模型请求路径不受护栏影响**，token 交换与 Vertex 调用不走 `validate_url`。
+   注意此处原结论“直连 200”在本机当前网络已不成立（直连 `ConnectTimeout`，
+   需经代理），详见文首“实施中发现的新约束”。
+3. **每次请求重建 httpx 传输层耗时约 1 秒（已实测，与本次改造同路径）**，
    `handlers.run_request` 每个请求都新建 `httpx.AsyncHTTPTransport`，而 httpx 在 `verify=True`
    时用 certifi 证书包构建 TLS 上下文（`certifi/cacert.pem`，236095 字节），实测单次
    `load_verify_locations(certifi)` 约 0.96s，而裸 `ssl.create_default_context()`（本机
@@ -378,7 +378,7 @@ HYW_MODEL=gemini-3.8-flash
 - 不引入 `google-auth`/`cryptography`/`PyJWT`，不改 `requirements.txt`。
 - 不改 XML 工具协议、`assets/system_prompt.txt`、卡片渲染、历史与并发策略。
 - 不删除现有中转（`HYW_BASE_URL=https://llm.hyw.mom/v1`）路径，保留可回退。
-- 不支持「远程图片 URL 交给 Vertex 自己抓」（实测 400），维持本地下载 + 内联 base64。
+- 不支持“远程图片 URL 交给 Vertex 自己抓”（实测 400），维持本地下载 + 内联 base64。
 - 不做多凭据轮换、配额统计、按用户计费等上游 `costs.py` 类能力。
 
 ---
@@ -390,9 +390,9 @@ HYW_MODEL=gemini-3.8-flash
 - 令牌只在其寿命剩余 < 5 分钟时重新交换；4 路并发只交换一次。
 - 私钥错误、项目无权限、模型名缺前缀、区域不支持四类故障，聊天里给的是可操作的中文提示，
   且不含上游正文与凭据。
-- `HYW_API_KEY` 模式（现有部署）行为与文案零变化，现有测试全绿。
+- `HYW_API_KEY` 模式（现有部署）行为与文案零变化，现有测试全部通过。
 - 仅新增 `HYW_CREDENTIALS_FILE` 时（`.env` 里 `HYW_BASE_URL` 仍指向 `llm.hyw.mom/v1`），
-  实际请求**必须**打到 `aiplatform.googleapis.com`（§3.1 的优先级规则），不得把 SA 令牌发给中转；
+  实际请求**必须**发往 `aiplatform.googleapis.com`（§3.1 的优先级规则），不得把 SA 令牌发给中转；
   显式 `HYW_VERTEX_BASE_URL` 时以其为准。
 - `docs/hyw_plugin.md`、`.env.example` 覆盖新配置，读者可照文档完成接入。
 
@@ -414,13 +414,13 @@ HYW_MODEL=gemini-3.8-flash
   `google/gemini-2.5-pro`、`google/gemini-3.8-flash` 在 global 均可用，其余模型未逐一验证）。
 - 1×1 像素等极小图会被 Vertex 拒绝（400 `Provided image is not valid`）；
   插件现有管线会统一转 JPEG q85，正常情况下不会命中。
-- `client_email`/`private_key_id` 是否属于「可记录」信息按团队口径定；本方案默认不记录。
-- **网络可达性随部署网络变化**：实测本机 `googleapis.com` 直连不通、需代理，
+- `client_email`/`private_key_id` 是否属于“可记录”信息按团队口径定；本方案默认不记录。
+- **网络可达性随部署网络变化**，实测本机 `googleapis.com` 直连不通、需代理，
   而 `llm.hyw.mom` 只有直连可达。切到服务账号模式时 `HYW_PROXY` 需一并调整；
   该结论只对本机当前网络成立，部署环境需各自验证。
 - 服务账号模式的搜索/图片链路未变，仍受 §6.1 的 fake-ip DNS 问题影响。
-- **该服务账号项目存在真实配额限制**：2026-09-11 实测一次全链路请求拿到 `HTTP 429`，
-  插件按 `quota` 话术提示「模型请求过于频繁或额度不足，请稍后重试。」。
+- **该服务账号项目存在真实配额限制**，2026-09-11 实测一次全链路请求收到 `HTTP 429`，
+  插件按 `quota` 话术提示“模型请求过于频繁或额度不足，请稍后重试。”
   这是上游配额状态而非代码缺陷，本次**未**实现重试/退避。
 
 ---
@@ -438,8 +438,8 @@ HYW_MODEL=gemini-3.8-flash
 | 模型自动补前缀 → `google/gemini-3.8-flash` | OK |
 | `base_url` = `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi` | OK |
 | 中转 `HYW_BASE_URL` 被忽略（URL 里无 `llm.hyw.mom`） | OK |
-| 纯文本 `/q` 返回回答 | OK（「你好呀，我是たえ……」） |
-| 带图 `/q` 返回回答且认对颜色 | OK（回复「红色」） |
+| 纯文本 `/q` 返回回答 | OK（“你好呀，我是たえ……”） |
+| 带图 `/q` 返回回答且认对颜色 | OK（回复“红色”） |
 | 坏模型名 → 404 `sa_model` 话术 | OK |
 | 错误文案不含项目号 | OK |
 | 日志不含私钥 / access token / `client_email` | OK |
@@ -458,7 +458,7 @@ HYW_MODEL=gemini-3.8-flash
 **问题**：entari 把 loguru 的 handler 显式配置为 `diagnose=True`
 （`arclet/entari/logger.py` 默认 stdout handler，`apply_log_save` 的文件 handler 亦然），
 并把 `sys.excepthook` 接到 loguru。`diagnose=True` 会**渲染 traceback 每一帧抛错行上被引用变量的值**——
-实测：普通局部变量、属性、关键字参数、f-string、字典字面量、以及「先赋值再调用」全部会泄漏。
+实测：普通局部变量、属性、关键字参数、f-string、字典字面量、以及“先赋值再调用”全部会泄漏。
 
 这导致本次新增的两个秘密进入日志：
 1. `agent.py` 里 `return await _request(client, config, messages, token)` 这一行的 `token` 局部
@@ -473,7 +473,7 @@ HYW_MODEL=gemini-3.8-flash
 1. `Secret` 持有类 + 打码 `__repr__` 的 dict 子类（`_MaskedHeaders` / `_MaskedForm`）：
    `repr(Secret("…")) == "<hidden>"`，`bearer_headers()` / `form_data()` 的 `repr` 也不含明文。
    `TokenProvider` 缓存 `Secret`，`bearer_for()` 在 api_key 模式也包成 `Secret`。
-2. **把危险操作放进会吞掉异常的独立函数**：`_sign(account, signing_input) -> bytes | None`
+2. **将高风险操作封装进捕获异常的独立函数** `_sign(account, signing_input) -> bytes | None`：
    捕获全部异常（含 `RSA.import_key`）并返回 `None`，它自己的帧永不进入 traceback；
    `build_assertion` 随后在**只引用 `account`（repr 已打码）与 `signing_input` 的干净行**上抛错。
    实测证明只写 `raise … from None` **不够**：调用方的帧仍被记录、其行上的 `key` 照样被渲染
@@ -488,5 +488,5 @@ sign-failure、bad-json、bad-pem、api_key-429——哨兵（token / assertion 
 对应的回归测试是 `test_secrets_never_appear_in_repr` 与
 `test_signing_failure_is_chat_safe_and_keeps_key_out_of_the_frame`。
 
-**一般化结论（后续写任何涉及秘密的代码都适用）**：秘密值不能以「可能抛错的那一行上被引用的名字」
+**一般化结论（后续写任何涉及秘密的代码都适用）**：秘密值不能以“可能抛错的那一行上被引用的名字”
 形式存在；要么包装成 repr 安全的对象，要么让抛错发生在只引用安全名字的行上。

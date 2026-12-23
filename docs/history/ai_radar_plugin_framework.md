@@ -1,4 +1,4 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [AI 智商雷达](../features/radar.md)。状态更正：文中「设计稿（未实现）」已过时，框架已实现于 `plugins/radar/`。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [AI 智商雷达](../features/radar.md)。状态更正：文中“设计稿（未实现）”已过时，框架已实现于 `plugins/radar/`。
 
 # AI 智商雷达插件 · 基础框架设计
 
@@ -12,13 +12,13 @@
 
 ### 1.1 做什么
 
-把「众测雷达」公开的 AI 编程模型实测数据接进 bot-entari，让群聊里可以问：
+把“众测雷达”公开的 AI 编程模型实测数据接入 bot-entari，支持群聊查询以下问题：
 
 - 现在哪个模型最聪明 / 性价比最高 / 最快
 - 某个模型（含推理档位）的 IQ、通过率、样本量、耗时、API 等价成本
-- 某模型最近有没有「降智」（趋势、降智预警）
+- 某模型最近有没有“降智”（趋势、降智预警）
 - 两个模型档位对比
-- 某道题有哪些模型过了
+- 某道题有哪些模型通过
 
 ### 1.2 不做什么（硬约束）
 
@@ -31,9 +31,9 @@
 
 ### 1.3 命名
 
-- 插件目录：`plugins/radar/`
-- 包名 / 命令根别名：`radar`、`智商雷达`、`ai雷达`
-- 上游产品名：众测雷达 / DRadar（`site_name` 字段实测为 `"DRadar"`）
+- 插件目录为 `plugins/radar/`。
+- 包名与命令根别名为 `radar`、`智商雷达`、`ai雷达`。
+- 上游产品名为众测雷达 / DRadar（`site_name` 字段实测为 `"DRadar"`）。
 
 ---
 
@@ -58,7 +58,7 @@ plugins/radar/
 | `provider` | HTTP GET、超时、缓存、错误码归一、payload → `models` | 业务筛选、文案拼接 |
 | `models` | 只读数据模型 + 单位/口径字段 | 出网、读环境变量 |
 | `service` | 查询语义（谁最聪明/最便宜）、对比、排序、缺失值处理 | 出网、直接拼回复文案 |
-| `formatters` | 文本片段、表格对齐、数字格式化（含「样本不足」标记） | 网络、文件 IO、渲染成图片 |
+| `formatters` | 文本片段、表格对齐、数字格式化（含“样本不足”标记） | 网络、文件 IO、渲染成图片 |
 | `handlers` | 命令别名、参数校验、并发闸门、回复分段 | 直接调 `provider`、内联 HTTP |
 
 ### 2.2 与既有基础设施的复用
@@ -66,7 +66,7 @@ plugins/radar/
 | 复用对象 | 路径 | 用法 |
 | --- | --- | --- |
 | 共享 HTTP 客户端 + TTL + 磁盘缓存 | `otae_bot/infrastructure/http/client.py` | `fetch_json(url, namespace=...)`；新增 `radar` 命名空间，走 API 池 |
-| 命令注册 | `otae_bot/adapters/entari` 的 `on_alconna` | 与 `plugins/endfield/handlers.py` 同款 |
+| 命令注册 | `otae_bot/adapters/entari` 的 `on_alconna` | 与 `plugins/endfield/handlers.py` 一致 |
 | 配置读取 | `otae_bot/config/settings.py` 的 `_env` | 注意：`.env` 加载器会把数字字符串 `json.loads` 成 int/float，数值配置必须用 `_env(name, None)` + `is None` 判空（见 `plugins/hyw/config.py` 的 `_env_int/_env_float`） |
 | 并发闸门 | `plugins/hyw/handlers.py` 的全局并发上限写法 | 雷达查询同样设上限（建议 4），避免上游被群聊打爆 |
 
@@ -87,14 +87,14 @@ plugins/radar/
 | 轻 | `/iq-history` | 1.30MB | 历史趋势曲线（124 条 series） |
 | 重 | `/table` | 8.6MB / 3.7MB | 格子级：某题谁过了、题目难度、认领状态 |
 
-**默认路径**：`/leaderboard` + `/radar-insights` + `/intelligence-efficiency` 三者已覆盖 90% 查询且合计 < 1.7MB；`/table` 仅在「按题查」「查某题难度」时按需拉取并长缓存。
+**默认路径**：`/leaderboard` + `/radar-insights` + `/intelligence-efficiency` 三者已覆盖 90% 查询且合计 < 1.7MB；`/table` 仅在“按题查”“查某题难度”时按需拉取并长缓存。
 
 ### 3.1 只走 A 面：为什么不用网站侧 `codexradar.com/api/*`
 
 上游有**两套 host 的公开 JSON 面**（详见 [`ai_radar_interface.md`](../reference/ai_radar_interface.md) §1.2）：A 面 `api.codexradar.com/api/v1/*`（有 OpenAPI、58 路径）与 B 面 `codexradar.com/api/*`（无 OpenAPI）。本插件**主路径只走 A 面**，理由：
 
 1. **A 面有契约**（`/openapi.json`），B 面是站点前端自用面、无任何契约承诺，字段可随前端改版静默变更。
-2. **A 面覆盖本插件全部查询需求**：B 面实测的 `radar-insights` / `intelligence-efficiency-metrics` 与 A 面**同源同键**（仅缓存时差），不构成新增能力。
+2. **A 面覆盖本插件全部查询需求**，B 面实测的 `radar-insights` / `intelligence-efficiency-metrics` 与 A 面**同源同键**（仅缓存时差），不构成新增能力。
 3. **两套面 = 两套缓存/限流行为**，混用会让 TTL 与退避策略失效。
 
 **B 面唯一值得留意的是两个 A 面没有的端点**，但**都不进默认拉取集**：
@@ -102,7 +102,7 @@ plugins/radar/
 | 端点 | 内容 | 为何不默认用 |
 | --- | --- | --- |
 | `/api/model-ratings?view=public` | 33 模型近 24h 评分 `{id,label,group,average,count}` | `average` 与 IQ **量纲不同**，混用会误导；且无契约 |
-| `/api/subscriber-count` | 订阅数 `{count}` | 与「智商雷达」核心问题无关 |
+| `/api/subscriber-count` | 订阅数 `{count}` | 与“智商雷达”核心问题无关 |
 
 若将来确要用，必须：① 在 formatter 里**显式标注来源为网站侧面**；② 解析容忍缺字段；③ **绝不与 IQ 同图或换算**。
 
@@ -117,12 +117,12 @@ plugins/radar/
 
 完整签名见 [`ai_radar_plugin_api.md`](ai_radar_plugin_api.md)。语义要点：
 
-1. **IQ 与通过率同源**：`iq ≈ pass_rate × 100 × 1.5`（0–150 分）。service 层必须同时给出两者与**样本量**，缺一不可——上游方法论页明确要求「同时查看样本量和趋势」。
-2. **「最近 3 次有效运行、任务等权」** 是主榜口径（`mode=equal_latest_3` / `rolling_window=3`）；`/intelligence-efficiency` 用同一口径，`/model-metrics` 用 `latest_valid_per_task`（**口径不同，不可混用**，字段里 `mode` 必须透传给用户）。
-3. **跨 benchmark 不可比**：`deep-swe`（通过率）与 `pompeii-adjacency`（Macro-F1）分数尺度不同，service 层禁止把两者混成一个总榜；`/radar-insights` 的 `comprehensive_points` 是上游自己做的加权（`recommendation_mode=comprehensive_weighted_mean`），插件只转发、不自造。
-4. **缺失即缺失**：上游明确「证据不足就显示缺失，不用回退值制造确定性」。service 层对 `null` / 空数组一律返回「无数据」而不是 0 或默认值。
-5. **档位是身份的一半**：`(model, effort)` 才是可比的键，`effort ∈ {low, medium, high, xhigh, max, ultra}`（各模型支持的档位不同，见数据字典）。
-6. **旧模型对照**：`gpt-5.5` 仅 `high/xhigh` 两档，是站点刻意的「上一代对照」。
+1. **IQ 与通过率同源**，满足 `iq ≈ pass_rate × 100 × 1.5`（0–150 分）。service 层必须同时给出两者与**样本量**，缺一不可——上游方法论页明确要求“同时查看样本量和趋势”。
+2. **“最近 3 次有效运行、任务等权”**是主榜口径（`mode=equal_latest_3` / `rolling_window=3`）；`/intelligence-efficiency` 用同一口径，`/model-metrics` 用 `latest_valid_per_task`（**口径不同，不可混用**，字段里 `mode` 必须透传给用户）。
+3. **跨 benchmark 不可比**，`deep-swe`（通过率）与 `pompeii-adjacency`（Macro-F1）分数尺度不同，service 层禁止把两者混成一个总榜；`/radar-insights` 的 `comprehensive_points` 是上游自己做的加权（`recommendation_mode=comprehensive_weighted_mean`），插件只转发、不自造。
+4. **缺失值须按缺失展示**，上游明确说明“证据不足就显示缺失，不用回退值制造确定性”。service 层对 `null` / 空数组一律返回“无数据”而不是 0 或默认值。
+5. **推理档位构成身份的一半**，`(model, effort)` 才是可比的键，`effort ∈ {low, medium, high, xhigh, max, ultra}`（各模型支持的档位不同，见数据字典）。
+6. **旧模型对照项** `gpt-5.5` 仅 `high/xhigh` 两档，是站点刻意的“上一代对照”。
 
 ---
 
@@ -133,8 +133,8 @@ plugins/radar/
 | 上游 5xx / 网络失败 | 归一为 `RadarError(code=upstream_unavailable)`；有陈旧缓存则回陈旧数据并标注 `stale=true` + 缓存时间 |
 | 未知 benchmark | 上游 404 `{"detail":"'unknown benchmark: xxx'"}` → `RadarError(code=unknown_benchmark)`，文案提示可用 id |
 | 参数类型错 | 上游 422 FastAPI 校验体 → 插件侧在发请求前就本地校验，不该把 422 暴露给用户 |
-| 查询无命中（未知 model） | 上游 200 + `points: []` → 返回「无该模型档位的实测数据」，不报错 |
-| 数据陈旧 | 用 `source_updated_at` / `baseline_generated_at` / `pedal_speed.window_minutes` 判断并在输出里附「数据时间」 |
+| 查询无命中（未知 model） | 上游 200 + `points: []` → 返回“无该模型档位的实测数据”，不报错 |
+| 数据陈旧 | 用 `source_updated_at` / `baseline_generated_at` / `pedal_speed.window_minutes` 判断并在输出里附“数据时间” |
 
 **不要**把上游响应体原文回显给用户（可能含内部标识）；只回结构化错误码 + 固定话术。
 
@@ -150,13 +150,13 @@ plugins/radar/
 | P3 | `/radar-insights`（推荐 + 降智预警）、`/intelligence-efficiency`（性价比）、对比命令 | 口径字段透传正确 |
 | P4 | `/table` 按题查询、`/iq-history` 趋势 | 大 payload 的缓存与截断策略验证 |
 
-**风险点（P1 前需确认）**：见 [`ai_radar_open_items.md`](ai_radar_open_items.md) —— 尤其是「上游是否允许第三方长期只读消费」与「生产限流策略」两项均**未验证**。
+**风险点（P1 前需确认）**：见 [`ai_radar_open_items.md`](ai_radar_open_items.md) —— 尤其是“上游是否允许第三方长期只读消费”与“生产限流策略”两项均**未验证**。
 
 ---
 
 ## 7. 设计取舍记录
 
-1. **只读、不做跑题侧**：跑题侧要 OAuth、设备指纹、本地容器与上传，成本远超收益，且会把插件变成「代刷分工具」，风险不对称。
-2. **不缓存到插件私有格式**：直接用共享 HTTP 层的 JSON 缓存（内存 + sqlite 磁盘），避免自造第二份 schema。
-3. **不做图片渲染**：用户明确要求不做前端；文本片段足以表达榜单，且规避了 `screenshot_web_element` 的 Playwright 依赖与 ~1s SSL/浏览器开销。
-4. **不内置模型别名硬编码表**：站点前端 `radar-report.js` 里只有 5 个模型的展示常量（颜色/orb），而后端有 19 个模型、67 个档位——**以后端 `combos` 为准**，别名表只做「用户口语 → 上游 id」的模糊匹配，缺失就列出候选。
+1. **保持只读且不做跑题侧**，因为跑题侧需要 OAuth、设备指纹、本地容器与上传，成本远超收益，且会把插件变成“代刷分工具”，风险不对称。
+2. **不缓存到插件私有格式**，而是直接使用共享 HTTP 层的 JSON 缓存（内存 + sqlite 磁盘），避免自造第二份 schema。
+3. **本阶段不做图片渲染**，因用户明确要求不做前端；文本片段足以表达榜单，且规避了 `screenshot_web_element` 的 Playwright 依赖与 ~1s SSL/浏览器开销。
+4. **不内置模型别名硬编码表**，因为站点前端 `radar-report.js` 里只有 5 个模型的展示常量（颜色/orb），而后端有 19 个模型、67 个档位——插件**以后端 `combos` 为准**，别名表只做“用户口语 → 上游 id”的模糊匹配，缺失时列出候选。

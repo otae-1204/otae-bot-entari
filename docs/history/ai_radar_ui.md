@@ -1,4 +1,4 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [模型档位矩阵](../features/ai_radar_matrix_ui.md)。已被模型档位矩阵取代。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [模型档位矩阵](../features/ai_radar_matrix_ui.md)。已被模型档位矩阵取代。
 
 # AI 智商雷达 · 卡片前端与数据选择
 
@@ -72,10 +72,10 @@ Windows 使用 `.venv\Scripts\python.exe`。与项目其他 HTML 卡片一样，
 
 ## 哪些数据暂不突出
 
-- **token、缓存命中率、平均 agent 步数**：适合解释运行机制，但不能直接代表能力或费用；`model-metrics` 与主榜窗口也不同，首版不再增加一组容易混淆的指标。
-- **提交吞吐、贡献者、积分、认领、判分流水**：不是当前命令面“只看智商相关”的重点，继续沿用服务已有能力，卡片不新增入口。
-- **预警高点、严重度**：部分字段语义未验证，不据此制作风险等级或猜测阈值。
-- **自行计算涨跌幅、趋势平滑、综合评分或置信等级**：当前接口没有充分定义，不添加会制造确定性的推导。
+- **token、缓存命中率、平均 agent 步数**适合解释运行机制，但不能直接代表能力或费用；`model-metrics` 与主榜窗口也不同，首版不再增加一组容易混淆的指标。
+- **提交吞吐、贡献者、积分、认领、判分流水**不是当前命令面“只看智商相关”的重点，继续沿用服务已有能力，卡片不新增入口。
+- **预警高点、严重度**的部分字段语义未验证，不据此制作风险等级或猜测阈值。
+- **自行计算涨跌幅、趋势平滑、综合评分或置信等级**在当前接口中没有充分定义，不添加会制造确定性的推导。
 
 ## 已知数据边界
 
@@ -89,12 +89,12 @@ Windows 使用 `.venv\Scripts\python.exe`。与项目其他 HTML 卡片一样，
 
 ## 文件与验证
 
-- `plugins/radar/presentation.py`：纯函数视图、数据映射、SVG 图表、分页和数据选择解释。
-- `plugins/radar/assets/card.css`：共用桌面 / 手机样式，无第三方 CSS / JS 依赖。
-- `plugins/radar/rendering.py`：内嵌本地 MiSans 字体、CSP、共享浏览器截图与临时文件清理。
-- `plugins/radar/handlers.py`：接入图片回复，保留文本回退；并发闸门与超时覆盖查询、渲染和发送。
-- `scripts/preview_ai_radar.py`：离线预览、图集和浏览器布局检查。
-- `tests/test_radar_rendering.py`：混合 IQ 来源、连续制得分、缺失与 0、档位对齐、分页、时间坐标、注入、发送回退、取消、并发与真实 PNG 渲染。
+- `plugins/radar/presentation.py` 负责纯函数视图、数据映射、SVG 图表、分页和数据选择解释。
+- `plugins/radar/assets/card.css` 定义共用桌面 / 手机样式，无第三方 CSS / JS 依赖。
+- `plugins/radar/rendering.py` 负责内嵌本地 MiSans 字体、CSP、共享浏览器截图与临时文件清理。
+- `plugins/radar/handlers.py` 接入图片回复，保留文本回退；并发闸门与超时覆盖查询、渲染和发送。
+- `scripts/preview_ai_radar.py` 提供离线预览、图集和浏览器布局检查。
+- `tests/test_radar_rendering.py` 覆盖混合 IQ 来源、连续制得分、缺失与 0、档位对齐、分页、时间坐标、注入、发送回退、取消、并发与真实 PNG 渲染。
 
 ```bash
 .venv/bin/pytest tests/test_radar.py tests/test_radar_rendering.py tests/test_architecture.py -q

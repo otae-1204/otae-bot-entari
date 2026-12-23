@@ -1,9 +1,9 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [帮助图片生成框架](../development/help_cards.md)。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [帮助图片生成框架](../development/help_cards.md)。
 
 # 合并 PR #7：接收签到卡片，帮助卡片改用新框架
 
 [PR #7](https://github.com/otae-1204/otae-bot-entari/pull/7)（`fix(endfield): 优化帮助与签到卡片并补全签到奖励名称`）
-包含两件互不相关的改动。本文档说明怎样合并它：签到部分原样接收，帮助部分由
+包含两件互不相关的改动。本文档说明合并方式：签到部分原样接收，帮助部分由
 [帮助图片生成框架](../development/help_cards.md) 替代。合并后 GitHub 会把 PR #7 标记为已合并，作者署名保留。
 
 ## PR #7 的内容
@@ -32,10 +32,10 @@ PR 基于 `53a80e9`，只有两个提交，边界清楚：
 PR #7 整理的终末地帮助内容（按账号 / 资料分区、权限标签、分区备注）已经移植到
 `scripts/help_pages.json` 的 `endfield` 页，并做了以下调整，合并后请作者确认：
 
-- 说明文字缩短为一行左右的短句，和其他帮助页的风格保持一致；去掉了“例：/ef 佩丽卡”这类示例。
+- 说明文字缩短为一行左右的短句，和其他帮助页的风格保持一致；删除了“例：/ef 佩丽卡”这类示例。
 - `/ef 添加账号` 单独列一行并标“仅私聊”；`/ef 装备 主力量 副敏捷` 移到“资料检索”。
 - “群内统计”放在左栏末尾，以平衡两栏高度。
-- 新增“图鉴与档案”分区（物品、道具、敌人、词条、档案条目），这是 PR #7 之后本地新加的命令。
+- 新增“图鉴与档案”分区（物品、道具、敌人、词条、档案条目），这是 PR #7 之后本地新增的命令。
 - 标题沿用“终末地功能说明”；`/ef 与 /zmd 等价` 作为副标题。
 
 ## 前置条件
@@ -47,9 +47,9 @@ PR #7 整理的终末地帮助内容（按账号 / 资料分区、权限标签�
    - `plugins/help_plugin/handlers.py`、`plugins/endfield/handlers.py`（`_finish_endfield_help` 改为随机挑图）
    - `tests/test_help_cards.py`、`tests/test_endfield.py`
    - `docs/help_cards.md`、本文档
-2. 工作区里不能有 PR #7 会碰到的未提交改动，尤其是 `plugins/endfield/account/client.py`、
+2. 工作区中不能存在 PR #7 涉及的未提交改动，尤其是 `plugins/endfield/account/client.py`、
    `plugins/endfield/rendering/cards.py`、`tests/test_endfield_account.py`，否则 `git merge` 会拒绝执行。
-   先提交或 `git stash`。
+   合并前请先提交或执行 `git stash`。
 3. 本地未提交的 `scripts/render_endfield_help.py` 已删除（它是新框架之前的过渡版本）。
 
 ## 合并步骤

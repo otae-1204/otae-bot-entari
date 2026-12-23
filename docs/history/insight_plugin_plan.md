@@ -1,4 +1,4 @@
-> 历史记录：内容、路径与写法以当时为准；现状见 [运行状态与指令统计](../features/status_and_usage_stats.md)。状态更正：未按本方案实现 `plugins/insight/`，已被 `plugins/usage_stats/` 与 `otae_bot/command_usage/` 取代。
+> 历史记录：本文保留当时的内容、数据与路径，文字表述已按现行规范修订；现状见 [运行状态与指令统计](../features/status_and_usage_stats.md)。状态更正：未按本方案实现 `plugins/insight/`，已被 `plugins/usage_stats/` 与 `otae_bot/command_usage/` 取代。
 
 # `/统计` 命令使用统计插件方案（plugins/insight）
 
@@ -34,10 +34,10 @@
 
 | 事件 | 实测行为 | 是否可用 |
 | --- | --- | --- |
-| `CommandReceive`（before_parse） | 每个 trie 前缀命中的候选各触发一次；是「**尝试解析**」信号 | 用于 `unparsed` 补录 |
+| `CommandReceive`（before_parse） | 每个 trie 前缀命中的候选各触发一次；是“**尝试解析**”信号 | 用于 `unparsed` 补录 |
 | `CommandParse`（after_parse） | 解析完成后触发，带 `result: Arparma` | **主采集点** |
 | `CommandExecute` | 由 `command.execute()` 程序化发布；**入站消息从不触发** | **不可用** |
-| `CommandOutput` | 仅「未匹配但有帮助文本」分支发布，是 `CommandParse(matched=False)` 的子集 | 冗余，不用 |
+| `CommandOutput` | 仅“未匹配但有帮助文本”分支发布，是 `CommandParse(matched=False)` 的子集 | 冗余，不用 |
 
 `CommandParse` 触发时的实测分布：
 
@@ -49,7 +49,7 @@
 | `/e` / `/b` / `/steam` / `/资料` | **0 次** | — | 不执行（head 不匹配） |
 | `/mod`（缺必填参数） | **0 次**，只有 `CommandReceive` | — | 不执行（静默失败） |
 
-**关键推论**：仓库内 `grep "Assign("` 无任何命中，即不存在 propagator 否决路径；因此 `matched=True` ⇒ handler 必然执行，`CommandParse` 是「已执行」的可靠信号。
+**关键推论**：仓库内 `grep "Assign("` 无任何命中，即不存在 propagator 否决路径；因此 `matched=True` ⇒ handler 必然执行，`CommandParse` 是“已执行”的可靠信号。
 
 ### 1.3 命令 → 插件归属
 
@@ -94,7 +94,7 @@ async def on_receive(session: Session, command: Alconna, message: MessageChain) 
 
 | `outcome` | 触发条件 | 含义 |
 | --- | --- | --- |
-| `executed` | `CommandParse` 且 `matched=True` | 真正执行 —— **使用频率 / 日活主口径** |
+| `executed` | `CommandParse` 且 `matched=True` | 真正执行，作为**使用频率 / 日活主口径** |
 | `help` | `CommandParse` 且 `matched=False` | 看了帮助或用例（`--help`、缺参带提示） |
 | `unparsed` | 只有 `CommandReceive`，无对应 `CommandParse` | 尝试了但没解析出来（如 `/资料`、`/mod` 缺参） |
 
@@ -102,7 +102,7 @@ async def on_receive(session: Session, command: Alconna, message: MessageChain) 
 
 ### 2.1 `unparsed` 噪音控制
 
-`CommandReceive` 对每个前缀候选各触发一次，例如 `/peek add` 会同时触发 `ping` 与 `peek` 两个候选的 RECV。为避免把「同一条消息」记成多次未解析：
+`CommandReceive` 对每个前缀候选各触发一次，例如 `/peek add` 会同时触发 `ping` 与 `peek` 两个候选的 RECV。为避免把“同一条消息”记成多次未解析：
 
 > **仅当该消息只有 1 个 RECV 候选、且整条消息没有任何 `CommandParse` 时**，才记 `unparsed`；否则丢弃。
 
@@ -119,7 +119,7 @@ async def on_receive(session: Session, command: Alconna, message: MessageChain) 
 **不硬补，如实暴露。**
 
 - `/统计` 系列输出**固定带一行脚注**：`※ 仅统计生效范围内的调用；群内被关闭的插件不计入。`
-- 补偿方案（**v1 不做**，列入 v1.1）：在 `MessageCreatedEvent` 层做「影子匹配」——用 `_commands.trie` 自行匹配文本，再结合 `feature_store.is_enabled(scope, plugin)` 判定「本会执行但被禁」。代价是重复解析、前缀碰撞、与框架语义可能漂移。
+- 补偿方案（**v1 不做**，列入 v1.1）是在 `MessageCreatedEvent` 层做“影子匹配”——使用 `_commands.trie` 自行匹配文本，再结合 `feature_store.is_enabled(scope, plugin)` 判定“本会执行但被禁”。代价是重复解析、前缀碰撞、与框架语义可能漂移。
 
 理由：命令口径已由用户选定；影子层会引入第二套解析真相，风险高于收益。先把已知缺口写进输出，比给出一个来源可疑的补数更诚实。
 
@@ -208,9 +208,9 @@ CREATE TABLE IF NOT EXISTS user_profile (
   async def on_receive(session: Session, command: Alconna, message: MessageChain) -> None
   ```
 
-- **不阻塞主流程**：事件回调只写内存 `deque`；`timer.add_job(flush, "interval", seconds=30, id="insight_flush", replace_existing=True, misfire_grace_time=...)` 批量落库，`@listen(Cleanup)` 时补一次 flush。定时任务在 `handlers.py` 注册（对齐 `plugins/bilibilibot/handlers.py:163` 的写法，规避 `_plugin_module` 的 scope 归属问题）。
-- **异常隔离**：采集与 flush 全程 `try/except` + `logger`，**绝不影响命令处理**。
-- **归属缓存**：启动时遍历 `_commands.subscribers` 建 `command_path → plugin` 表；未知命令（第三方后续加载）回退 `plugin=''`，在 `/统计 插件` 中显示为「未归属」。
+- 为**不阻塞主流程**，事件回调只写内存 `deque`；`timer.add_job(flush, "interval", seconds=30, id="insight_flush", replace_existing=True, misfire_grace_time=...)` 批量落库，`@listen(Cleanup)` 时补一次 flush。定时任务在 `handlers.py` 注册（对齐 `plugins/bilibilibot/handlers.py:163` 的写法，规避 `_plugin_module` 的 scope 归属问题）。
+- 采集与 flush 全程通过 `try/except` + `logger` 实现**异常隔离**，**绝不影响命令处理**。
+- **归属缓存**在启动时遍历 `_commands.subscribers` 建 `command_path → plugin` 表；未知命令（第三方后续加载）回退 `plugin=''`，在 `/统计 插件` 中显示为“未归属”。
 
 ---
 
@@ -224,7 +224,7 @@ CREATE TABLE IF NOT EXISTS user_profile (
 | `/统计 命令 [n]` | 命令榜 Top N（默认 15）：次数 / 去重用户 / 占比 |
 | `/统计 用户` | 总用户数（`user_profile`）、今日活跃、近 7 日活跃 |
 | `/统计 日活 [n天]` | 近 N 天（默认 14）每日活跃用户数 + 命令数 |
-| `/统计 插件` | 按插件聚合；含「未归属」 |
+| `/统计 插件` | 按插件聚合；含“未归属” |
 | `/统计 群 [n]` | 群活跃榜 Top N |
 | `/统计 导出 [天]` | 导出 CSV 至 `data/insight/exports/`，返回路径 |
 
@@ -239,7 +239,7 @@ CREATE TABLE IF NOT EXISTS user_profile (
 
 - 明细 `command_usage` 保留 **180 天**；每日定时任务清理，**只删明细**。
 - `user_profile` 永久保留 → 总用户数不受清理影响。
-- **不预建 rollup 表**：49 条命令、按 1 万条/日估算，180 天约 180 万行，SQLite + 上述索引足够。数据量超预期时再加 `daily_rollup`。
+- **不预建 rollup 表**，49 条命令按 1 万条/日估算，180 天约 180 万行，SQLite + 上述索引足够。数据量超预期时再加 `daily_rollup`。
 
 ---
 
@@ -260,7 +260,7 @@ PROTECTED_PLUGINS = {"group_manager", "request_handler", "insight"}
 
 ### 9.1 文案需同步改写
 
-`plugins/group_manager/handlers.py` 有两处硬编码文案，加入 insight 后**不再准确**（当前只提「群管理和全局请求处理」）：
+`plugins/group_manager/handlers.py` 有两处硬编码文案，加入 insight 后**不再准确**（当前只提“群管理和全局请求处理”）：
 
 - `L57`（`/功能 列表` 页脚）
 - `L70`（拒绝关闭时的回复）
@@ -273,15 +273,15 @@ PROTECTED_PLUGINS = {"group_manager", "request_handler", "insight"}
 
 **保持与现有先例一致：不加入 `PLUGIN_NAMES`。**
 
-理由：`PROTECTED_PLUGINS` 的两个现有成员 `group_manager`、`request_handler` **都不在** `PLUGIN_NAMES` 中——受保护插件本就不作为「可切换插件」对外宣传。
+理由：`PROTECTED_PLUGINS` 的两个现有成员 `group_manager`、`request_handler` **都不在** `PLUGIN_NAMES` 中——受保护插件本就不作为“可切换插件”对外宣传。
 
-后果：`/功能 关闭 insight` 走 `resolve_plugin` 返回 `None`，报「未找到该插件」而非「不支持群开关」。二者都不允许关闭，语义可接受。
+后果：`/功能 关闭 insight` 走 `resolve_plugin` 返回 `None`，报“未找到该插件”而非“不支持群开关”。二者都不允许关闭，语义可接受。
 
 ### 9.3 豁免的实际效果
 
 - 采集器在**所有群持续运行**，数据连续；
 - `/功能 关闭 统计` 明确报错，而非假装成功；
-- **代价**：群管理员无法单独关闭该插件。考虑到 insight 只**读**命令、仅在 SuperUser 主动查询时发言，不干扰群内使用，代价可接受。
+- 该方案的**代价**是群管理员无法单独关闭该插件。考虑到 insight 只**读**命令、仅在 SuperUser 主动查询时发言，不干扰群内使用，代价可接受。
 
 ### 9.4 豁免**不能**修复盲区
 
@@ -303,16 +303,16 @@ PROTECTED_PLUGINS = {"group_manager", "request_handler", "insight"}
 
 ## 10. 测试计划（`tests/test_insight.py`）
 
-- **归属映射**：49/49 命令均能解析出 plugin（`AlconnaSuppiler` + `plugin_key` 契约测试）。
-- **三态判定**：`/q 你好` → `executed`；`/mod --help` → `help`；`/资料` → `unparsed`；`/e` → 零记录。
-- **去重**：同一 `message_id` 重复发布只落一行。
-- **别名还原**：`/ef` → `alias_used='ef'`；`/终末地` → `'终末地'`。
-- **噪音控制**：`/peek add` 不产生 `unparsed` 行。
-- **口径正确性**：日活 / 总用户数在跨日、跨群、私聊下正确；私聊 `scope_kind='private'`。
-- **保留清理**：180 天前明细被删、`user_profile` 保留。
-- **异常隔离**：store 抛错时命令仍正常返回。
-- **豁免生效**：`set_enabled(scope, 'insight', False)` 抛 `ValueError`；`install_group_feature_gates()` 不给 insight 挂 gate。
-- **盲区固定**：`feature_store.set_enabled(scope, 'hyw', False)` 后 `/q` 不落库 —— **把已知行为写成断言**，防止将来误以为是 bug。
+- **归属映射**测试验证 49/49 命令均能解析出 plugin（`AlconnaSuppiler` + `plugin_key` 契约测试）。
+- **三态判定**测试验证 `/q 你好` 记为 `executed`、`/mod --help` 记为 `help`、`/资料` 记为 `unparsed`、`/e` 产生零记录。
+- **去重**测试验证同一 `message_id` 重复发布只落一行。
+- **别名还原**测试验证 `/ef` 还原为 `alias_used='ef'`，`/终末地` 还原为 `'终末地'`。
+- **噪音控制**测试验证 `/peek add` 不产生 `unparsed` 行。
+- **口径正确性**测试验证日活与总用户数在跨日、跨群、私聊下正确，且私聊记录 `scope_kind='private'`。
+- **保留清理**测试验证 180 天前明细被删、`user_profile` 保留。
+- **异常隔离**测试验证 store 抛错时命令仍正常返回。
+- **豁免生效**测试验证 `set_enabled(scope, 'insight', False)` 抛 `ValueError`，且 `install_group_feature_gates()` 不给 insight 挂 gate。
+- **盲区固定**测试验证 `feature_store.set_enabled(scope, 'hyw', False)` 后 `/q` 不落库，**将已知行为写成断言**，防止将来误以为是 bug。
 
 ---
 
@@ -321,10 +321,10 @@ PROTECTED_PLUGINS = {"group_manager", "request_handler", "insight"}
 | 风险 | 说明 | 处置 |
 | --- | --- | --- |
 | 群开关盲区 | 被禁插件不计入，数字系统性偏低 | 输出常驻脚注；v1.1 可选影子层 |
-| `unparsed` 归属歧义 | 前缀碰撞导致重复记录 | 「单候选」规则 + 开关 |
+| `unparsed` 归属歧义 | 前缀碰撞导致重复记录 | “单候选”规则 + 开关 |
 | 影响主流程 | 写库异常 / 延迟 | 内存缓冲 + 定时 flush + try/except |
 | 别名还原偏差 | 重叠前缀 | 取最长匹配；仅展示字段 |
-| 上游字段变更 | entari 升级 | 全部 `getattr` 兜底，缺字段降级跳过 |
+| 上游字段变更 | entari 升级 | 全部通过 `getattr` 安全读取，缺字段降级跳过 |
 | 存储增长 | 明细累积 | 180 天清理 + `user_profile` 保活 |
 
 ---
