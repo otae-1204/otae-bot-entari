@@ -15,22 +15,22 @@
 
 ## 字段解释
 
-- `batch_id`：同一批筛选、目录错误、熔断和完成日志的关联 ID。
-- `trigger`：`scheduled`、`binding`、`manual-global` 或 `manual-group`。
-- `input_bindings`：输入绑定行数；可能包含重复绑定。
-- `unique_roles`：按 `(server_id, role_id)` 去重后的游戏角色数。
-- `eligible`：当前应刷新总数。
-- `queued`：本批进入固定 worker 队列的数量。
-- `retry_deferred`：仍处于角色级失败退避的数量。
-- `limit_deferred`：超过本批上限、留到后续轮次的数量。
-- `requested`：本批调用角色档案请求的次数；回退第二份绑定凭据时可能增加。
-- `skipped`：同角色任务占用或熔断后未执行的入队角色。
-- `catalog_status`：`updated`、`unchanged`、`failed` 或 `not_checked`。
-- `cache_hits`：直接复用有效社区签名上下文的次数。
-- `singleflight_reuses`：并发失效时等待另一协程换新后复用的次数。
-- `exchange_attempts/succeeded/failed`：实际换取社区签名上下文的批次计数。
-- `circuit_rejections`：共享冷却已打开，因此没有再次请求换凭据接口的次数。
-- `issues`：匿名分类及数量，例如 `api:获取社区凭据:405:3`、`role-busy:2`。
+- `batch_id` 为同一批筛选、目录错误、熔断和完成日志的关联 ID。
+- `trigger` 取值为 `scheduled`、`binding`、`manual-global` 或 `manual-group`。
+- `input_bindings` 为输入绑定行数，可能包含重复绑定。
+- `unique_roles` 为按 `(server_id, role_id)` 去重后的游戏角色数。
+- `eligible` 为当前应刷新总数。
+- `queued` 为本批进入固定 worker 队列的数量。
+- `retry_deferred` 为仍处于角色级失败退避的数量。
+- `limit_deferred` 为超过本批上限、留待后续轮次的数量。
+- `requested` 为本批调用角色档案请求的次数，回退第二份绑定凭据时可能增加。
+- `skipped` 为同角色任务占用或熔断后未执行的入队角色数。
+- `catalog_status` 取值为 `updated`、`unchanged`、`failed` 或 `not_checked`。
+- `cache_hits` 为直接复用有效社区签名上下文的次数。
+- `singleflight_reuses` 为并发失效时等待另一协程换新后复用的次数。
+- `exchange_attempts/succeeded/failed` 为实际换取社区签名上下文的批次计数。
+- `circuit_rejections` 为共享冷却已打开、未再次请求换凭据接口的次数。
+- `issues` 为匿名分类及数量，例如 `api:获取社区凭据:405:3`、`role-busy:2`。
 
 ## 目录和数据库日志
 
@@ -51,20 +51,20 @@
 [endfield-community] exchange circuit recovered previous_operation=获取社区凭据 previous_code=405
 ```
 
-- `exchange circuit opened`：换凭据公共入口已冷却，缓存仍可继续使用。
-- `refresh circuit opened`：当前持有率批次停止消费剩余队列，旧快照不会被删除。
-- `exchange circuit recovered`：冷却结束后首次成功换取社区上下文。
+- `exchange circuit opened` 表示换凭据公共入口已进入冷却，缓存仍可继续使用。
+- `refresh circuit opened` 表示当前持有率批次停止消费剩余队列，旧快照不会被删除。
+- `exchange circuit recovered` 表示冷却结束后首次成功换取社区上下文。
 
 ## 常见判断
 
-- `cache_hits` 高且 `exchange_attempts` 低：缓存工作正常。
-- `exchange_failed > 0` 且出现 `405/429/5xx`：官方接口或风控问题，先看冷却秒数，不要立即反复强刷。
-- `circuit_rejections` 高：请求被本地保护挡住，并非每次都实际打到官方。
-- `retry_deferred` 高：大量角色处于失败退避；结合 `issues` 判断凭据过期还是官方异常。
-- `limit_deferred` 逐轮下降：积压正在按每批 20 个正常消化。
-- `role-busy` 偶发：签到、账号查询或其他角色任务撞车，下个 10 分钟轮次会补刷。
-- `catalog_status=failed`：目录检查失败；已有目录和 48 小时内旧快照仍保留，但应检查 AKEData 网络。
-- `lock_wait_seconds` 长：手动、绑定或定时批次发生重叠，后到批次正在等待并会重新筛选。
+- `cache_hits` 高且 `exchange_attempts` 低，表明缓存工作正常。
+- `exchange_failed > 0` 且出现 `405/429/5xx`，多为官方接口或风控问题，应先查看冷却秒数，不要立即反复强刷。
+- `circuit_rejections` 高，表明请求已被本地保护拦截，并非每次都实际请求官方接口。
+- `retry_deferred` 高，表明大量角色处于失败退避，可结合 `issues` 判断凭据过期还是官方异常。
+- `limit_deferred` 逐轮下降，表明积压正在按每批 20 个正常消化。
+- `role-busy` 偶发，表明与签到、账号查询或其他角色任务冲突，下个 10 分钟轮次会补刷。
+- `catalog_status=failed` 表示目录检查失败；已有目录和 48 小时内旧快照仍保留，但应检查 AKEData 网络。
+- `lock_wait_seconds` 较长，表明手动、绑定或定时批次发生重叠，后到批次正在等待并会重新筛选。
 
 排查时可从日志文件中过滤：
 

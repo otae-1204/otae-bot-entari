@@ -1,10 +1,10 @@
 # Tibo 雷达（plugins/tibo_radar）
 
-采集 codexradar.com 与 codex-reset.com 的公开数据，跟踪 Codex 额度重置事件和 Tibo 在 X 上的相关动态，提供查询卡片和群订阅推送。
+本插件采集 codexradar.com 与 codex-reset.com 的公开数据，跟踪 Codex 额度重置事件和 Tibo 在 X 上的相关动态，提供查询卡片和群订阅推送。
 
 ## 指令
 
-根指令 `/tibo`，别名 `/雷达`。子命令另有英文别名（括号内）。
+根指令为 `/tibo`，别名为 `/雷达`。子命令另有括号内所示的英文别名。
 
 | 指令 | 说明 | 渲染 | 场景 / 权限 |
 |---|---|---|---|
@@ -18,11 +18,11 @@
 | `/tibo 订阅状态`（`订阅 状态` `subscription` `substatus` `subscriptions`） | 本群订阅、最近推送时间、投递方式、连续失败次数 | — | 仅群聊 |
 | `/tibo 帮助`（`help` `?`） | 文字帮助 | — | 群聊、私聊 |
 
-图片卡片后附「来源链接」文字。查询类指令只读本地缓存，不触发采集。
+图片卡片后附“来源链接”文字。查询类指令只读本地缓存，不触发采集。
 
 ## 配置
 
-`entari.yml` 的 `plugins: plugins.tibo_radar:` 段（`plugins/tibo_radar/config.py`），全部可留空，无密钥。
+配置位于 `entari.yml` 的 `plugins: plugins.tibo_radar:` 段（对应 `plugins/tibo_radar/config.py`），全部字段均可留空，无需密钥。
 
 | 键 | 默认 | 说明 |
 |---|---|---|
@@ -39,22 +39,22 @@
 
 ## 数据
 
-`data/tibo_radar/tibo_radar.db`（SQLite）：动态、重置事件、来源状态、群订阅（推送游标、绑定账号、失败次数与退避）。
+`data/tibo_radar/tibo_radar.db`（SQLite）保存动态、重置事件、来源状态与群订阅（推送游标、绑定账号、失败次数与退避）。
 
 ## 推送与定时任务
 
 - 定时任务 `tibo_radar_refresh` 每 `refresh_minutes` 分钟采集一次；首个账号就绪时先采集一次。采集失败不影响已入库动态的重试推送。
-- 每次采集后按群检查订阅，把游标之后的新帖按每页 3 条渲染为 X 动态卡（`render_xfeed`）推送；单次最多 `min(subscription_batch, 3 × subscription_max_pages)` 条。
+- 每次采集后按群检查订阅，将游标之后的新帖按每页 3 条渲染为 X 动态卡（`render_xfeed`）推送；单次最多推送 `min(subscription_batch, 3 × subscription_max_pages)` 条。
 - 新开启的订阅先在下一次成功采集时建立基线，不补发历史动态。
 - 发送经 `plugins/tibo_radar/delivery.py` 的 `deliver_page` 调用 `otae_bot.delivery.deliver`，显式指定账号：
-  - 订阅时记录收到 `/tibo 订阅` 的账号，之后固定由它推送；该账号不在线时本群推送暂缓，不换账号。
-  - 未绑定账号的订阅用 `otae_bot.delivery.resolve_account` 选择：优先本轮的账号（需在该群群列表中），否则选另一个在线且在该群的账号；都没有则跳过本轮。成功推送后绑定该账号。
-- 图片渲染或发送失败时降级为纯文本摘要；文本也失败或没有消息回执时不推进游标，记录失败并退避重试。
+  - 订阅时记录接收 `/tibo 订阅` 的账号，此后固定由该账号推送；该账号离线时本群推送暂缓，不切换账号。
+  - 未绑定账号的订阅通过 `otae_bot.delivery.resolve_account` 选择发送账号，优先选用本轮账号（须在该群群列表中），否则选用另一个在线且在该群的账号；均无可用账号则跳过本轮。成功推送后绑定该账号。
+- 图片渲染或发送失败时降级为纯文本摘要；纯文本发送失败或未收到消息回执时不推进游标，记录失败并退避重试。
 
 ## 详细文档
 
-- [tibo_radar_x_usage.md](tibo_radar_x_usage.md)：draw_xfeed / draw_scope 渲染器与预览脚本
-- [tibo_radar_draw_v2_usage.md](tibo_radar_draw_v2_usage.md)：备用浅色渲染器 draw_v2（未接入）
+- [tibo_radar_x_usage.md](tibo_radar_x_usage.md) 说明 draw_xfeed / draw_scope 渲染器与预览脚本。
+- [tibo_radar_draw_v2_usage.md](tibo_radar_draw_v2_usage.md) 说明未接入的备用浅色渲染器 draw_v2。
 
 ## 已知问题
 

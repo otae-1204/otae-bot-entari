@@ -12,7 +12,7 @@
 
 ## 原生 Satori：`basic.network`
 
-每条是一个 WebSocket 连接，一个连接可以带多个账号（对端在同一端点暴露几个登录，就只需一条）。
+每条配置对应一个 WebSocket 连接，单个连接可承载多个账号（对端在同一端点暴露多个登录时，只需配置一条）。
 
 ```yaml
 basic:
@@ -30,9 +30,9 @@ basic:
       token: "${{ env.SATORI_TOKEN_2 :- }}"
 ```
 
-- `secure: true` 时用 `wss://` / `https://`，默认 `false`（satori-python `WebsocketsInfo`）。Ir 面板必须开（现场记录）。
-- 同一台机器上的多个 LLBot 实例各用自己的 Satori 端口。
-- 只用进程内适配器时把 `network` 改成 `[]`。
+- `secure: true` 时使用 `wss://` / `https://`，默认为 `false`（satori-python `WebsocketsInfo`）。连接 Ir 面板时必须开启（现场记录）。
+- 同一台机器上的多个 LLBot 实例各自使用独立的 Satori 端口。
+- 仅使用进程内适配器时，将 `network` 设为 `[]`。
 
 ## OneBot 11 边界：`plugins.server`
 
@@ -46,36 +46,36 @@ plugins:
         access_token: "${{ env.ONEBOT_TOKEN_2 :- }}"
 ```
 
-- 每个 LLBot 实例一条。`$path` 可省略，默认 `otae_bot.boundary.onebot11:OneBotBoundaryAdapter`。
-- 由 bot 进程内的 entari-plugin-server 以 direct-adapter 模式加载（`otae_bot/application.py`、`otae_bot/boundary/__init__.py`）。bot 主动连 `endpoint`，即 LLBot 一侧是服务端。
-- 声明了 `plugins.server` 但插件加载失败时，bot 直接报错退出（`RuntimeError`），不会无声地少一个账号。
+- 每个 LLBot 实例配置一条。`$path` 可省略，默认为 `otae_bot.boundary.onebot11:OneBotBoundaryAdapter`。
+- 该配置由 bot 进程内的 entari-plugin-server 以 direct-adapter 模式加载（`otae_bot/application.py`、`otae_bot/boundary/__init__.py`）。bot 主动连接 `endpoint`，即 LLBot 一侧作为服务端。
+- 声明了 `plugins.server` 但插件加载失败时，bot 直接报错退出（`RuntimeError`），避免静默缺失账号。
 
-LLBot 每个实例要开的（LLBot 侧的配置项名称来自现场，代码里核对不到）：
+每个 LLBot 实例需开启以下配置（LLBot 侧的配置项名称来自现场，代码中无法核对）：
 
-- OneBot 11 的正向 WebSocket 服务（LLBot 的 `ob11` 连接里 `type: ws` 的一项），启用；
-- 监听 `127.0.0.1`，每个实例一个不同端口，与 `endpoint` 一致；
-- 设令牌，写进 `.env` 的 `ONEBOT_TOKEN_n`。
+- 启用 OneBot 11 正向 WebSocket 服务（LLBot 的 `ob11` 连接中 `type: ws` 的一项）；
+- 监听 `127.0.0.1`，每个实例使用不同端口，与 `endpoint` 保持一致；
+- 设置令牌，并写入 `.env` 的 `ONEBOT_TOKEN_n`。
 
 ### 进程内服务的监听地址
 
-entari-plugin-server 一定会起一个 uvicorn 服务，bot 自己不连它。边界层强制：
+entari-plugin-server 启动时会创建一个 uvicorn 服务，bot 自身不连接该服务。边界层强制执行以下设置：
 
-- `host: 127.0.0.1`，令牌每次启动随机生成，access log 关闭；
-- Linux 上改为 unix socket `.runtime/satori-server/satori.sock`（目录权限 0700），不占 TCP 端口；
-- Windows 上监听 TCP `127.0.0.1:5140`（entari-plugin-server 的默认端口；现场实测同此）。端口被占用时可在 `plugins.server` 下写 `port:` 改（未实测）。该服务的 HTTP 接口不校验令牌，只靠回环地址隔离。
+- 绑定 `host: 127.0.0.1`，每次启动随机生成令牌，并关闭 access log；
+- Linux 上改用 unix socket `.runtime/satori-server/satori.sock`（目录权限 0700），不占用 TCP 端口；
+- Windows 上监听 TCP `127.0.0.1:5140`（entari-plugin-server 的默认端口；现场实测同此）。端口被占用时可在 `plugins.server` 下填写 `port:` 修改（未实测）。该服务的 HTTP 接口不校验令牌，仅靠回环地址隔离。
 
 ### 相关设置
 
-- `otae.media.shared_filesystem`：LLBot 与 bot 在同一台机器、同一用户运行时设 `true`，图片以 `file://` 路径交给 LLBot，省去 base64。默认 `false`。
-  **LLBot 以无头协议运行（`llbot.js --protocol=linux`）时不要开**：2026-11-14 线上实测，LLBot 8.3.2 收到 `file://` 图片后不再回应任何请求（图发不出、账号注册不上），只能重启该 LLBot 实例恢复。
-- `otae.media.webp_above_kb`：超过该大小的 PNG 发送前转无损 WebP，默认 `0`（关闭）。2026-11-16 在测试群实测：经 LLBot 无头协议（`--protocol=linux`）发出的 WebP 图，LLBot 返回成功，但 QQ 里只显示一条空消息（同批的 PNG 正常），所以接 LLBot 无头协议时不要开。
+- `otae.media.shared_filesystem` 在 LLBot 与 bot 运行于同一台机器、同一用户下时可设为 `true`，使图片以 `file://` 路径传给 LLBot，省去 base64 编码；默认为 `false`。
+  **LLBot 以无头协议运行（`llbot.js --protocol=linux`）时不要开启**。2026-11-14 线上实测表明，LLBot 8.3.2 收到 `file://` 图片后不再响应任何请求（图片无法发出、账号无法注册），只能重启该 LLBot 实例恢复。
+- `otae.media.webp_above_kb` 控制超过该大小的 PNG 在发送前转为无损 WebP，默认为 `0`（关闭）。2026-11-16 测试群实测表明，经 LLBot 无头协议（`--protocol=linux`）发出的 WebP 图片在 LLBot 侧返回成功，但 QQ 客户端仅显示一条空消息（同批 PNG 正常），因此接入 LLBot 无头协议时不要开启。
 
 ### LLBot 无头模式的发送确认
 
-LLBot 8.3.2 无头协议发群消息时，先发送（PbSendMsg），成功后再等 QQ 把这条消息推回给自己（最多 10 秒）以取得准确的消息序号。推回常常收不到，LLBot 便在消息**已经送达**后报 `retcode 1200 waitForSelfEcho timeout`（2026-11-14：bot-1 无头约 28% 的发送如此，有头时为 0）。
+LLBot 8.3.2 无头协议发送群消息时，先执行发送（PbSendMsg），成功后等待 QQ 将该消息推回自身（最多 10 秒）以获取准确的消息序号。由于推回经常收不到，LLBot 会在消息**已经送达**后返回 `retcode 1200 waitForSelfEcho timeout`（2026-11-14 统计：bot-1 无头模式约 28% 的发送出现此情况，有头模式为 0）。
 
-- bot 一侧：OneBot 边界把发送类动作的这种失败、以及 60 秒无回应，按「已发送、消息 ID 为空」处理，不再报错，调用方因此不会重发（`otae_bot/boundary/onebot11.py` 的 `call_api`）。
-- LLBot 一侧：`scripts/ops/patch_llbot_echo.py` 让回显超时直接用 LLBot 自带的兜底结果，并把等待缩短到 3 秒。先停该 LLBot 实例再打补丁，再启动；LLBot 每次升级会覆盖 `llbot.js`，要重新打。原文件留在同目录 `llbot.js.bak-echo`。
+- 在 bot 一侧，OneBot 边界将发送类动作的此类失败以及 60 秒无响应按“已发送、消息 ID 为空”处理，不再报错，调用方因此不会重发（`otae_bot/boundary/onebot11.py` 的 `call_api`）。
+- 在 LLBot 一侧，`scripts/ops/patch_llbot_echo.py` 使回显超时直接使用 LLBot 自带的回退结果，并将等待时间缩短到 3 秒。操作时先停止该 LLBot 实例，应用补丁后再启动；LLBot 每次升级都会覆盖 `llbot.js`，需重新应用补丁。原文件保留在同目录 `llbot.js.bak-echo`。
 
 ## QQ 官方机器人（WebSocket）
 
@@ -126,7 +126,7 @@ plugins:
 
 ### 关联个人账号
 
-1. 在一端私聊发送 `/账号关联`，5 分钟内到另一端私聊发送 `/账号关联 <口令>`。核对双方的脱敏摘要及合并方向，回复「确认」或「取消」。连续输错 5 次后等待 5 分钟再试。
+1. 在一端私聊发送 `/账号关联`，5 分钟内到另一端私聊发送 `/账号关联 <口令>`。核对双方的脱敏摘要及合并方向，回复“确认”或“取消”。连续输错 5 次后等待 5 分钟再试。
 2. 发送 `/账号关联 状态` 查看主账号和关联编号。副账号发送 `/账号关联 解除` 可自行解除，主账号发送 `/账号关联 解除 <序号>` 可解除指定账号。已合并的数据保留在主端，解除关联不会拆分数据。
 3. 关联范围包括终末地、明日方舟和 Steam 个人绑定。Steam 个人查询优先使用当前群绑定，跨群复用不把该用户加入本群播报名单。超管、群管理、peek 和 MCSM 权限按原始账号配置。
 
@@ -138,6 +138,6 @@ plugins:
 
 ## 账号与发送
 
-- 每个在线账号按（平台，账号 ID）登记（`otae_bot/accounts/runtime.py`），上线后取一次 `guild.list` 记下它在哪些群，15 分钟内复用，发送失败后再刷新；不支持 `guild.list` 的账号（返回未找到/未实现）记一次信息后不再重复查询。
-- 指令回复走收到消息的那个账号。
-- 主动消息（推送、定时）走 `otae_bot.delivery.deliver`：群消息选一个 `guild.list` 里有该群的在线账号（订阅记录的账号在群里时优先）；报「不在群」类错误时把该群从这个账号的列表里去掉并刷新。私聊优先记录的账号，其次同平台最近上线的账号，平台未知时依次尝试所有在线账号。在 `otae.accounts` 里将 `proactive` 设为 `false` 的账号（如 QQ 官方机器人）不参与主动推送：有别的选择就换账号，只有它时按「已抑制」返回，不报错、不重试。
+- 每个在线账号按（平台，账号 ID）登记（`otae_bot/accounts/runtime.py`），上线后调用一次 `guild.list` 记录所在群列表，15 分钟内复用，发送失败后再刷新；不支持 `guild.list` 的账号（返回未找到或未实现）记录一次日志后不再重复查询。
+- 指令回复通过收到消息的账号发出。
+- 主动消息（推送、定时）经 `otae_bot.delivery.deliver` 投递：群消息选取一个 `guild.list` 中包含该群的在线账号（订阅记录的账号在群内时优先）；返回“不在群”类错误时将该群从该账号的列表中移除并刷新。私聊优先使用记录的账号，其次使用同平台最近上线的账号，平台未知时依次尝试所有在线账号。在 `otae.accounts` 中将 `proactive` 设为 `false` 的账号（如 QQ 官方机器人）不参与主动推送：存在其他可选账号时切换账号，仅剩该账号时按“已抑制”返回，不报错、不重试。

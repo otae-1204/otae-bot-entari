@@ -13,7 +13,7 @@ Git 检出时可能转换换行符，跨平台校验时需留意这一差异。
 
 它是面向独立发行插件的通用资料，不是本项目的开发规范。其中的依赖示例为
 `arclet-entari>=0.18.0`；本项目在 `pyproject.toml` 固定 **0.19.4**，涉及 API 时以已安装版本为准。
-本项目怎样写插件见 [新增插件](../development/adding_a_plugin.md)；功能仍放在 `plugins/<目录名>/`，
+本项目如何编写插件见 [新增插件](../development/adding_a_plugin.md)；功能仍放在 `plugins/<目录名>/`，
 连接配置在 `entari.yml` 的 `basic.network`（或 `plugins.server`），见
 [连接方式](../operations/connections.md)。
 

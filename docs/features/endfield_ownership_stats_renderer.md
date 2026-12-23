@@ -77,7 +77,7 @@ await render_ownership_stats(report)
 | `operators` | `tuple[OperatorOwnership, ...]` | 已按默认规则排序的全目录干员统计 |
 | `professions` | `tuple[CollectionSummary, ...]` | 按职业汇总的平均收集率 |
 | `rarities` | `tuple[CollectionSummary, ...]` | 按稀有度汇总的平均收集率 |
-| `holding_distributions` | `tuple[HoldingDistribution, ...]` | 6 星收集分布（「全部 6 星」「非常驻 6 星」）；目录里没有该组干员时不出现。较早构造的段没有这一项，默认空元组 |
+| `holding_distributions` | `tuple[HoldingDistribution, ...]` | 6 星收集分布（“全部 6 星”“非常驻 6 星”）；目录里没有该组干员时不出现。较早构造的段没有这一项，默认空元组 |
 
 样本按 `(server_id, role_id)` 去重。一个游戏角色即使被多个 QQ 重复绑定，也只计一个样本。`all`、`cn`、`asia` 各自使用自己的 `valid_sample_count` 作为分母。
 
@@ -117,8 +117,8 @@ await render_ownership_stats(report)
 
 每个桶还有：
 
-- `count: int`：桶内样本数；
-- `rate: float | None`：`count / valid_sample_count`，空样本时为 `None`。
+- `count: int` 表示桶内样本数；
+- `rate: float | None` 为 `count / valid_sample_count`，空样本时为 `None`。
 
 八个桶的 `count` 之和始终等于该统计段的 `valid_sample_count`。所有桶都以全部有效样本为分母，不以“已拥有该干员的人数”为分母。
 
@@ -135,7 +135,7 @@ await render_ownership_stats(report)
 
 ### `HoldingDistribution`
 
-「每人持有几名」：与段内其他字段出自同一批有效样本，只有计数，没有样本级列表。
+该结构统计“每人持有几名”，与段内其他字段出自同一批有效样本，只有计数，没有样本级列表。
 
 | 字段 | 类型 | 语义 |
 | --- | --- | --- |
@@ -146,9 +146,9 @@ await render_ownership_stats(report)
 
 另有派生属性 `operator_count`、`sample_count`、`full_count`（全收集人数，即 `holders[-1]`）与 `full_rate`（空样本时为 `None`）。
 
-每个样本只按自己所在服已有的干员计数：总计段里，国服角色持有国服全部 6 星即算全收集（亚服独有的观测干员不算它缺的），记在「组内人数 − 缺少人数」一格，所以最后一格始终表示全收集。
+每个样本只按所属区服已有的干员计数：在总计段中，国服角色持有国服全部 6 星即算全收集（亚服独有的观测干员不计入缺失），记在“组内人数 − 缺少人数”一格，因此最后一格始终表示全收集。
 
-分组口径在 `service.py`：6 星且不是管理员（男女两条独立条目开局必得）的干员计入「全部 6 星」；其中不在常驻名单 `PERMANENT_SIX_STAR_NAMES` 里的计入「非常驻 6 星」。游戏新增常驻 6 星时需同步维护该名单。
+分组口径定义在 `service.py`：6 星且非管理员（男女两条独立条目开局必得）的干员计入“全部 6 星”；其中不在常驻名单 `PERMANENT_SIX_STAR_NAMES` 内的干员计入“非常驻 6 星”。游戏新增常驻 6 星时需同步维护该名单。
 
 ### `OwnershipRefreshResult`
 
@@ -196,7 +196,7 @@ await render_ownership_stats(report)
 
 - `valid_sample_count == 0` 时，所有比例字段都是 `None`，不是 `0.0`。
 - 新干员即使无人持有，仍会出现在 `operators`；只要分母非零，其持有率为 `0.0`。
-- 目录未收录但在亚服快照中出现的干员，会作为观测干员补入，名称、职业或稀有度可能是兜底值。
+- 目录未收录但在亚服快照中出现的干员，会作为观测干员补入，名称、职业或稀有度可能为回退默认值。
 - 群成员列表获取失败时，命令直接失败，不会回退到全局报告。
 - 展示层不应根据 `excluded_sample_count` 猜测或展示任何个人身份。
 

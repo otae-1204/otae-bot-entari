@@ -38,10 +38,10 @@ dotnet run --project $endfieldCli -c Release -- -g $game -t blc-all -o $meta
 dotnet run --project $endfieldCli -c Release -- -g $game -t manifest-assets-yaml -o "$meta\bundle_manifest_assets.yaml"
 ```
 
-后续脚本使用：
+后续脚本读取以下索引文件：
 
-- `$meta\blc_groups\Bundle.json` 和 `InitBundle.json`：Bundle 在 `.chk` 中的位置、长度、校验值和解密参数。
-- `$meta\bundle_manifest_assets.csv`：语义资源路径到 Bundle 文件名的映射。
+- `$meta\blc_groups\Bundle.json` 和 `InitBundle.json` 记录 Bundle 在 `.chk` 中的位置、长度、校验值和解密参数。
+- `$meta\bundle_manifest_assets.csv` 记录语义资源路径到 Bundle 文件名的映射。
 
 ## 3. 只提取目标 UI Bundle
 
@@ -68,7 +68,7 @@ python scripts/endfield/extract_endfield_ui_bundles.py `
   --pattern 'business_card'
 ```
 
-要提取完整 UI icon 集（包括名称中带 `icon` 的全部纹理、全局 `btn_*`/`mark_*`/`logo_*`/`badge_*`/`symbol_*` 等图标式命名，以及好友名片、主线和 HUD 中使用 `deco_*` 命名的纹理），使用：
+要提取完整 UI icon 集（包括名称中带 `icon` 的全部纹理、全局 `btn_*`/`mark_*`/`logo_*`/`badge_*`/`symbol_*` 等图标式命名，以及好友名片、主线和 HUD 中使用 `deco_*` 命名的纹理），执行以下命令：
 
 ```powershell
 python scripts/endfield/extract_endfield_ui_bundles.py `

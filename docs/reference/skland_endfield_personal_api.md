@@ -1,8 +1,8 @@
-# 森空岛「明日方舟：终末地」个人数据接口
+# 森空岛“明日方舟：终末地”个人数据接口
 
-> 初次逆向与本机复现：2026-07-11；合约记录详情补充实测：2026-07-15；战争回响与 `dId` 复查：2026-08-19
+> 初次逆向与本机复现：2026-07-11；合约记录详情补充实测：2026-07-15；战争回响与 `dId` 复查：2026-08-19。
 >
-> 森空岛 App：初次 `1.57.0`；本次 MuMu 实测 `com.hypergryph.skland` `1.62.0`（`versionCode=106200040`）
+> 森空岛 App：初次 `1.57.0`；本次 MuMu 实测 `com.hypergryph.skland` `1.62.0`（`versionCode=106200040`）。
 >
 > 结论：验证码登录、OAuth 授权、`cred` 换取、签名刷新、角色绑定、个人详情、战争回响、危机合约与影拓丰碑查询均已有 `code: 0` 实测。
 
@@ -506,7 +506,7 @@ enemies[]
 
 `bestRecord` 当前实测字段为 `chars[]/ts/passTs`。`chars[]` 含 `charId/level/potentialLevel/avatarUrl/property/rarity/evolvePhase`；`enemies[]` 含 `id/name/desc/level/imageUrl/ability`。`achieves[]` 当前实测字段为 `name/star/firstPassTs`。
 
-`card/detail` 在 `data.detail.warEchoes` 只给首页摘要（当前为 `seasons[]/activity`）；完整轮换、三档关卡、最佳队伍与荣誉必须查询独立 `card/war-echoes`，不要从摘要推断。
+`card/detail` 在 `data.detail.warEchoes` 只提供首页摘要（当前为 `seasons[]/activity`）；完整轮换、三档关卡、最佳队伍与荣誉必须查询独立 `card/war-echoes`，不要从摘要推断。
 
 ## 9. Bot 接入流程
 
@@ -515,9 +515,9 @@ enemies[]
 1. 管理员通过验证码登录一次，安全保存 `cred`，并在该凭据要求设备绑定时一并保存匹配的 `dId`。
 2. Bot 每次查询前调用 `/web/v1/auth/refresh`；需要 `dId` 时同步发送。
 3. 保存 `signToken`、`clientTime`、`serverTime` 到内存。
-4. 调 `/api/v1/game/player/binding` 解析 `roleId/serverId`，并设置短期缓存。
+4. 调用 `/api/v1/game/player/binding` 解析 `roleId/serverId`，并设置短期缓存。
 5. 按最终 URL 的 query 顺序生成签名。
-6. 调 `/api/v1/game/endfield/card/detail`；需要战争回响详情时再调 `/api/v1/game/endfield/card/war-echoes`。
+6. 调用 `/api/v1/game/endfield/card/detail`；需要战争回响详情时再调用 `/api/v1/game/endfield/card/war-echoes`。
 7. 将 `data.detail` 转为 Bot 内部模型，不把整个原响应直接发送到群聊。
 
 建议错误处理：

@@ -45,7 +45,7 @@ GET https://api.warfarin.wiki/v1/cn/search?q=陈
 
 插件用途：
 
-- 用户输入模糊名称时先走搜索接口。
+- 用户输入模糊名称时先调用搜索接口。
 - 根据 `type + slug` 路由到具体详情接口。
 - `snippet` 可用于搜索结果预览。
 
@@ -149,7 +149,7 @@ https://assets.warfarin.wiki
 
 1. `client.py` 封装 HTTP 请求、超时、重试和 User-Agent。
 2. `service.py` 封装搜索、分类列表、详情查询和字段整理。
-3. `store.py` 做缓存，缓存键建议为 `warfarin:{lang}:{category}:{slug}`。
+3. `store.py` 负责缓存，缓存键建议为 `warfarin:{lang}:{category}:{slug}`。
 4. 缓存版本使用 `meta.version`，当前为 `1.3`。
 5. 命令入口优先支持搜索式查询，例如“终末地 陈千语”、“终末地 武器 典范”。
 6. 图片渲染只消费整理后的 ViewModel，不直接依赖原始 API 字段。
@@ -174,6 +174,6 @@ https://assets.warfarin.wiki
 
 - 这是非官方同人站 API，路径和字段可能变化。
 - 需要设置合理超时，避免机器人命令阻塞。
-- 需要做本地缓存，减少对源站压力。
+- 需要建立本地缓存，减轻源站压力。
 - 不应收录或传播站点声明中排除的 NDA/泄露内容。
 - 输出中应标注数据来源为 Warfarin Wiki。

@@ -17,10 +17,10 @@
 | 官方客户端 `codex-radar/dradar` | **权威（客户端侧行为）** | v0.5.200 源码已读（`src/dradar/api_client.py`）：请求头、超时、429/`Retry-After` 策略、端点全集 |
 | **网站侧 API `codexradar.com/api/*`** | 参考（**无 OpenAPI 契约**） | 与 `api.codexradar.com` 是**两套面**，见 §1.2 |
 
-**关键坑（必读）**：
+**关键注意事项（必读）**：
 
 - `spec` 中 `securitySchemes = null`、`servers = null` → 鉴权与 base URL 不在 spec 里。
-- `spec` 中**所有 200 响应都是 `{}`**（无响应模型）→ 不要指望从 spec 生成客户端类型。
+- `spec` 中**所有 200 响应都是 `{}`**（无响应模型）→ 不能从 spec 直接生成客户端类型。
 - `cells` 在 `/table` 里是 **dict**（键为 `<task_id>|<model>|<effort>`），不是数组。
 - `harness` 枚举在两个 schema 里**不一致**：`/suggest` 用 `grok`，`ClaimBatchPayload` 用 `grok-build`。
 
@@ -88,11 +88,11 @@ B 面实测端点：
 
 `OPTIONS` 预检 200：`allow-methods: GET, POST`，`allow-headers: Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-DRadar-Capabilities`，`max-age: 600`。**无 `Access-Control-Allow-Credentials`** → 浏览器端不能带 cookie，只能用 Bearer。
 
-> 插件（服务端 Python）不受 CORS 约束；此节记录只为说明「上游把浏览器消费方限定在自家域」，第三方长期消费的许可状态见 [开放问题](../history/ai_radar_open_items.md)。
+> 插件（服务端 Python）不受 CORS 约束；此节记录只为说明“上游把浏览器消费方限定在自家域”，第三方长期消费的许可状态见 [开放问题](../history/ai_radar_open_items.md)。
 
 ### 1.4 缓存
 
-> **实测教训（写文档/实现时必读）**：首轮探测时 `/intelligence-efficiency?benchmark=pompeii-adjacency` 与 `/iq-history?benchmark=pompeii-adjacency` 都返回了与 `deep-swe` **长度完全相同**的响应，据此一度误判「`benchmark` 参数被忽略」。复测（含 60s 后的重新请求）证明**参数生效**：pompeii 的 efficiency 是 19679B / 40 个 point，iq-history 是 733600B / 76 条 series。首轮的相同长度是 **Cloudflare 缓存**造成的（`s-maxage` 命中）。→ **对拍上游时必须带 cache-buster 或等待 TTL 过期，否则会把缓存命中误读成「参数无效」。**
+> **实测教训（写文档/实现时必读）**：首轮探测时 `/intelligence-efficiency?benchmark=pompeii-adjacency` 与 `/iq-history?benchmark=pompeii-adjacency` 都返回了与 `deep-swe` **长度完全相同**的响应，据此一度误判“`benchmark` 参数被忽略”。复测（含 60s 后的重新请求）证明**参数生效**：pompeii 的 efficiency 是 19679B / 40 个 point，iq-history 是 733600B / 76 条 series。首轮的相同长度是 **Cloudflare 缓存**造成的（`s-maxage` 命中）。→ **对拍上游时必须带 cache-buster 或等待 TTL 过期，否则会把缓存命中误读成“参数无效”。**
 
 | 端点 | `Cache-Control` | ETag | 实测 `cf-cache-status` |
 | --- | --- | --- | --- |
@@ -110,7 +110,7 @@ B 面实测端点：
 
 ### 1.5 限流与重试策略
 
-**匿名只读路径实测**：15 次连打 `/api/v1/benchmarks` 全部 200、耗时 2.87s，响应中无任何 `rate`/`retry` 相关头。**这不等于官方允许高频消费**——服务端未公开匿名配额，且官方客户端文档记录过真实的 429 事件。
+**匿名只读路径实测**：15 次连续请求 `/api/v1/benchmarks` 全部 200、耗时 2.87s，响应中无任何 `rate`/`retry` 相关头。**这不等于官方允许高频消费**——服务端未公开匿名配额，且官方客户端文档记录过真实的 429 事件。
 
 **官方客户端策略（权威参照，来自 `codex-radar/dradar` v0.5.200 `src/dradar/api_client.py`）**——插件不要自己发明退避参数，直接对齐下表：
 
@@ -119,7 +119,7 @@ B 面实测端点：
 | 429 最大重试次数 | `_RATE_LIMIT_RETRIES = 5`（最多 6 次尝试） |
 | `Retry-After` 解析 | 解析为 float；解析失败则用默认值 |
 | `Retry-After` 取值域 | **clamp 到 `[1.0, 60.0]` 秒** |
-| 退避等待 | `clamp(retry_after) + uniform(0, min(1.0, retry_after * 0.1))`（抖动防「多 worker 同时唤醒再造 429 羊群」） |
+| 退避等待 | `clamp(retry_after) + uniform(0, min(1.0, retry_after * 0.1))`（抖动防止“多 worker 同时唤醒再造 429 羊群”） |
 | 503 `deployment_maintenance` | **不 clamp**（维护栅栏是服务端承诺），由 360s 总重试预算裁决 |
 | 请求超时 | `httpx.Timeout(30.0, write=None, read=120.0)`；遥测 POST 单独 3s |
 | 连接级重试 | `httpx.HTTPTransport(retries=2)`，仅重试**连接建立**失败（不重发已发出请求）；**检测到代理时禁用** |
@@ -128,7 +128,7 @@ B 面实测端点：
 
 - 上游确有 429，但只读 GET 是**幂等**的，重试无副作用——可安全对齐上表。
 - 我们的端点体积差异极大（`/table` 8.6MB vs `/benchmarks` 几 KB），**读超时应按端点分级**，不能统一用 120s。
-- 退避必须带抖动；**不要**在 429 时立刻重打。
+- 退避必须带抖动；**不要**在 429 时立即重发请求。
 - 代理场景下（本机 `HTTP_PROXY` 常开）不要用连接级重试，避免代理层重复建连。
 
 ---
@@ -241,7 +241,7 @@ B 面实测端点：
 
 样例（榜首）：`{"nickname":"ymcui","submissions":1772,"graded":1745,"points":64813.1,"points_by_harness":{"codex":59132.4,"other":5680.7},"tokens":33983024324,"folded_usd":17762.97,"deepseek_api_usd":91.32,"deepseek_api_runs":195,"usd":17854.29,"rank_change_24h":0,...}`
 
-> `folded_usd` 与 `deepseek_api_usd` 是两个成本口径（折叠/直连 API），**不要相加后当「花费」展示**，按上游语义分别是「折算成本」与「DeepSeek API 实耗」。
+> `folded_usd` 与 `deepseek_api_usd` 是两个成本口径（折叠/直连 API），**不要相加后当作“花费”展示**，按上游语义分别是“折算成本”与“DeepSeek API 实耗”。
 
 ---
 
@@ -355,8 +355,8 @@ B 面实测端点：
 
 实测分布（deep-swe 7504 格）：`st` = `open 7047 / cooldown 448 / leased 7 / running 2`；`src` = `measured 2632 / cross-model-median-shape 2102 / task-level-fallback 1344 / official-shape 1090 / null 336`。
 
-> `ran_by` 条目**两种身份二选一**：有 GitHub 绑定的给 `login` + `avatar_url`，未绑定的给 `nickname` + `avatar_seed`。解析时两种都要兜。
-> `src` 表示数值来源：`measured` 是实测，其余是估算/回退 —— 展示时必须能区分（上游方法论页明确「不用回退值制造确定性」）。
+> `ran_by` 条目**两种身份二选一**：有 GitHub 绑定的给 `login` + `avatar_url`，未绑定的给 `nickname` + `avatar_seed`。解析时需同时兼容两种字段。
+> `src` 表示数值来源：`measured` 是实测，其余是估算/回退 —— 展示时必须能区分（上游方法论页明确“不用回退值制造确定性”）。
 
 **`tier_windows_usd`**：`{"plus": 82.486, "pro-5x": 412.43, "pro-20x": 1649.72}` —— 各订阅档的 7 天额度窗口折算美元。
 
@@ -388,7 +388,7 @@ B 面实测端点：
 }
 ```
 
-> 价格有**分档**（`bands`）与**分时**（DeepSeek 工作日高峰）两类；`basis` 里逐家标注了例外（如 GLM 的 Coding Plan 档位与 Flash 五折促销被刻意排除）。插件**不应自行用这张表算钱** —— 上游已算好 `actual_cost_usd` / `average_price_usd`，价格表只用于「展示计费口径」。
+> 价格有**分档**（`bands`）与**分时**（DeepSeek 工作日高峰）两类；`basis` 里逐家标注了例外（如 GLM 的 Coding Plan 档位与 Flash 五折促销被刻意排除）。插件**不应自行用这张表核算费用** —— 上游已计算好 `actual_cost_usd` / `average_price_usd`，价格表只用于“展示计费口径”。
 
 **其它元字段**：`baseline_generated_at`（2026-09-13T09:01:19Z）、`discrimination_generated_at`（2026-09-12T20:10:55Z）、`reopen_after_hours: 60.0`（同一格 60 小时后可重跑）、`idle_mult_credit_hours: 6.0`、`idle_mult_credit_before: "2026-07-26T17:03:52+00:00"`、`online_volunteers: 2`、`k: 1`。
 
@@ -408,7 +408,7 @@ B 面实测端点：
 | --- | --- | --- |
 | `模型` | `gpt-5.6-sol` | 跨档位合并，全窗口样本 |
 | `模型@effort` | `gpt-5.6-sol@low` | 单档位 |
-| `latest:模型` / `latest:模型@effort` | `latest:gpt-5.6-sol` | **「最近一次有效运行」口径**（样本量明显更小） |
+| `latest:模型` / `latest:模型@effort` | `latest:gpt-5.6-sol` | **“最近一次有效运行”口径**（样本量明显更小） |
 
 ```json
 {
@@ -455,7 +455,7 @@ B 面实测端点：
 }
 ```
 
-**这是唯一把「编程」与「视觉」两频道合成单一 IQ 的端点**（`comprehensive_weighted_mean`）—— 插件做「谁最聪明」类回答时应优先用它，并明确标注这是上游的加权口径，不是单一 benchmark 分数。
+**这是唯一把“编程”与“视觉”两频道合成单一 IQ 的端点**（`comprehensive_weighted_mean`）—— 插件生成“谁最聪明”类回答时应优先使用该端点，并明确标注这是上游的加权口径，不是单一 benchmark 分数。
 
 **推荐组 `items[]` 字段**：
 
@@ -468,7 +468,7 @@ B 面实测端点：
  "trend_48h":[{"timestamp":"2026-09-11T10:00:18+00:00","iq":99.6,"samples":131}, ...]}
 ```
 
-**四组推荐规则原文**（用于向用户解释「为什么推荐它」）：
+**四组推荐规则原文**（用于向用户解释“为什么推荐它”）：
 
 | key | title | rule |
 | --- | --- | --- |
@@ -514,8 +514,8 @@ B 面实测端点：
 
 - `combined_cost_index` = 费用与耗时的综合成本指数（越小越省）。
 - `average_price_usd_by_band` 只在价格分档/分时模型上有值，实测为 `null`。
-- **每个 `point` 自带 `source_updated_at`**，与顶层 `source_updated_at` 可能不同（该档位数据可能是几天前的）—— 展示「数据时间」时必须用 point 级的。
-- **连续制频道里 `passed` 是浮点**：pompeii 实测 `{"model":"gpt-6-astra","effort":"low","passed":49.79059751561299,"total":55,"iq":135.79,...}` —— 不是「过了 49.79 题」，而是 F1 加权和。**按 `scoring_mode` 决定如何展示**。
+- **每个 `point` 自带 `source_updated_at`**，与顶层 `source_updated_at` 可能不同（该档位数据可能是几天前的）—— 展示“数据时间”时必须使用 point 级字段。
+- **连续制频道里 `passed` 是浮点**，pompeii 实测 `{"model":"gpt-6-astra","effort":"low","passed":49.79059751561299,"total":55,"iq":135.79,...}` —— 不是“过了 49.79 题”，而是 F1 加权和，**应按 `scoring_mode` 决定如何展示**。
 
 ---
 
@@ -543,7 +543,7 @@ B 面实测端点：
 }
 ```
 
-> `mode = latest_valid_per_task`（每题取最近一次有效运行），**与主榜的 `equal_latest_3` 不同口径**。做「平均步数/token/缓存命中率」类回答时用这个端点，且必须把 `mode` 一并透出。
+> `mode = latest_valid_per_task`（每题取最近一次有效运行），**与主榜的 `equal_latest_3` 不同口径**。生成“平均步数/token/缓存命中率”类回答时使用这个端点，且必须把 `mode` 一并透出。
 
 ---
 
@@ -568,7 +568,7 @@ B 面实测端点：
 }
 ```
 
-「实时判分流水」，适合做「刚刚发生了什么」类回答。注意 `cost_is_estimate` / `cost_is_fallback_estimate` / `cost_is_api_equivalent` 三个布尔要透传（上游方法论页强调「证据不足显示缺失」）。
+该端点返回“实时判分流水”，适合生成“刚刚发生了什么”类回答。注意 `cost_is_estimate` / `cost_is_fallback_estimate` / `cost_is_api_equivalent` 三个布尔要透传（上游方法论页强调“证据不足显示缺失”）。
 
 ---
 
@@ -595,7 +595,7 @@ B 面实测端点：
 }
 ```
 
-**这是跑题侧的「选题建议」端点**，插件只读消费时可用来回答「现在跑哪题最划算」——但注意它返回的是**待认领格子**，不是成绩。
+**这是跑题侧的“选题建议”端点**，插件只读消费时可用来回答“现在跑哪题最划算”——但注意它返回的是**待认领格子**，不是成绩。
 
 ---
 
@@ -612,7 +612,7 @@ B 面实测端点：
 }
 ```
 
-> **注意时间戳是 2026-08-09，比其它端点旧一个多月** —— 这是一个低频更新的标定端点（`source` 写明是「超级账号 App 服务端测量」），不是实时额度。用它解释「订阅档位 7 天窗口大概值多少钱」。
+> **注意时间戳是 2026-08-09，比其它端点旧一个多月** —— 这是一个低频更新的标定端点（`source` 写明是“超级账号 App 服务端测量”），不是实时额度，用于解释“订阅档位 7 天窗口大概值多少钱”。
 
 ---
 
@@ -624,7 +624,7 @@ B 面实测端点：
 | `GET /install.sh` | `text/x-sh`，955B。内容要点：`DRADAR_REPO_URL="git+https://github.com/SecurityMind/dradar"`、`SERVER_URL="https://api.codexradar.com"`；引导用 `uvx --refresh --from <repo> dradar login --server <url> --token <t>` → `dradar doctor` → `dradar go` |
 | `GET /api/v1/avatar/{seed}.svg` | 生成式头像；seed 不存在 → **404** `{"detail":"avatar not found"}` |
 | `GET /api/v1/benchmark-bundles/{benchmark_id}` | **需 Bearer**（401）；pompeii 的题目包 63.8MB tar.gz |
-| `GET /` | 服务根，返回一个内嵌 CSS 的 HTML 看板（253KB，含大表与贡献者表）——**不是 API**，但可作为「无 JS 降级视图」参考 |
+| `GET /` | 服务根，返回一个内嵌 CSS 的 HTML 看板（253KB，含大表与贡献者表）——**不是 API**，但可作为“无 JS 降级视图”参考 |
 | `GET /api/private/v1/intelligence-efficiency` | 私有变体，**未实测** |
 
 ---
@@ -638,9 +638,9 @@ B 面实测端点：
 | 注册/身份 | `POST /api/v1/register`（form `nickname`）、`POST /api/v1/rename`（form `nickname`）、`POST /api/v1/privacy`（form `hide`） | `Body_register_*` / `Body_rename_*` / `Body_set_privacy_*` |
 | GitHub | `POST /api/v1/github/link`（form `access_token`）、`POST /api/v1/github/whoami`（form `access_token`）、`GET /api/v1/github/oauth/callback?code=` | `Body_github_*` |
 | Run Plan | `POST /run-plans/exchange`、`/start`、`/progress`、`/stop`、`/renew`、`/reinvite`、`GET /run-plans/identity` | `RunPlanExchangePayload`、`RunPlanStartPayload`（`schema_version`+`plan_id`+`logical_session_id`，可选 `concurrency_mode: auto\|fixed`、`concurrency 1..40`、`decision: join_existing\|recover_stale`、`decision_token`）、`RunPlanProgressPayload`、`RunPlanStopPayload`（`scope: this_device\|all_devices`）、`RunPlanRenewPayload`、`RunPlanReinvitePayload`、`RunPlanOptionsPayload`（`refill_enabled`/`refill_to`/`max_tasks`/`locale: zh-CN\|en-US`） |
-| 认领 | `GET /api/v1/assignment`、`POST /api/v1/assignment/claim`（form：`task_id`,`model`,`effort`,`benchmark_id`,`tier: plus\|pro-5x\|pro-20x`,`refill_campaign_id`）、`POST /api/v1/assignments/claim-batch`（JSON `ClaimBatchPayload`：`cells[1..40]` of `{task_id,model,effort}` + `harness` + `tier` + `replace_unstarted` + `request_id`）、`POST /api/v1/assignments/release`（form `assignment_ids`/`release_all`/`force`/`request_id`） | 见左 |
+| 认领 | `GET /api/v1/assignment`、`POST /api/v1/assignment/claim`（form `task_id`,`model`,`effort`,`benchmark_id`,`tier: plus\|pro-5x\|pro-20x`,`refill_campaign_id`）、`POST /api/v1/assignments/claim-batch`（JSON `ClaimBatchPayload`，含 `cells[1..40]` of `{task_id,model,effort}` + `harness` + `tier` + `replace_unstarted` + `request_id`）、`POST /api/v1/assignments/release`（form `assignment_ids`/`release_all`/`force`/`request_id`） | 见左 |
 | 会话 | `POST /api/v1/assignment/started`（form `assignment_id`,`session_id`,`worker_event_id`）、`/stopped`（form `assignment_id`,`defer_seconds`,`session_id`,`owner_epoch`,`failure_kind`,`failure_diagnostic`）、`/checkout`（form `exclude_assignment_ids`,`session_id`,`prepare_only`,`batch_id`,`benchmark_id`）、`/checkpoint/pause\|resume\|discard`（无体） | `Body_assignment_*` |
-| Runner | `POST /api/v1/runner/heartbeat`（`HeartbeatPayload`：`protocol_version 2\|3`、`client_version`、`session_id`、`batch_id`、`seq`、`phase: preparing\|building\|queued\|running\|uploading\|paused`、`active_assignment_id`、`resume_generation`、`owner_epoch`…）、`POST /runner/close`（`SessionClosePayload`：`session_id`,`seq`,`reason: completed\|paused\|interrupted\|error`）、`POST /runner/flight-events`（`FlightEventsPayload`：`events[1..100]` of `FlightEventPayload`，`schema_version:"dradar.flight_event.v1"`、32 字符 `event_id`/`client_id`、`seq`、`event_type`、`component`、`actor`）、`GET /runner/bootstrap-v1/{content_sha256}.py`、`POST\|GET /runner/failures` | 见左 |
+| Runner | `POST /api/v1/runner/heartbeat`（`HeartbeatPayload`，含 `protocol_version 2\|3`、`client_version`、`session_id`、`batch_id`、`seq`、`phase: preparing\|building\|queued\|running\|uploading\|paused`、`active_assignment_id`、`resume_generation`、`owner_epoch`…）、`POST /runner/close`（`SessionClosePayload`，含 `session_id`,`seq`,`reason: completed\|paused\|interrupted\|error`）、`POST /runner/flight-events`（`FlightEventsPayload`，含 `events[1..100]` of `FlightEventPayload`，`schema_version:"dradar.flight_event.v1"`、32 字符 `event_id`/`client_id`、`seq`、`event_type`、`component`、`actor`）、`GET /runner/bootstrap-v1/{content_sha256}.py`、`POST\|GET /runner/failures` | 见左 |
 | 提交 | `POST /api/v1/submissions`（**multipart**：`assignment_id`*, `nonce`*, `session_id`, `owner_epoch`, `resume_generation`, `upload_intent_id`, `client_meta`（默认 `"{}"`）, `outcome`（默认 `completed`）, `patch`, `trajectory`, `trajectory_bundle`, `result`）、`POST /submission-upload-intents`（form）、`POST /submission-upload-salvage/rebind`（form） | `Body_submit_*` |
 | 补货 | `POST /refill-campaign/configure`（`batch_id`,`benchmark_id`,`harness`,`model`,`effort`,`refill_to 1..40`,`max_tasks 1..10000`）、`GET /refill-campaign/status?batch_id=`、`POST /refill-campaign/stop`（`batch_id`,`reason`） | `RefillCampaign*` |
 | 其它 | `GET\|POST /api/v1/feedback`（`FeedbackPayload`：`kind: bug\|suggestion`、`title 3..120`、`body 10..4000`、`page_url`）、`GET /mailbox/session`、`POST /integrations/cup/issue\|redeem`、`POST /integrations/pin/github`、`GET /my-cells`、`GET /my-submissions?limit=&cursor=&period=` | 见左 |
@@ -662,11 +662,11 @@ B 面实测端点：
 
 ## 5. 上游口径速查（来自站点方法论页，逐字要点）
 
-- **IQ**：DeepSWE 用任务通过率、庞贝频道用平均 F1，**百分比 ×1.5 映射到 0–150 分**。
-- **样本量**：表示当前口径内有效实测数量；**样本不足会明确标记**，与稳定结果区分。
-- **时间**：来自有效运行的**实际耗时**，不使用厂商宣传的理想速度。
-- **API 等价成本**：用完整 token 用量与页面当前说明的官方 API 价段重算；证据不足显示「–」。**不是订阅服务商实际扣费**。
-- **最近样本口径**：主榜每格 IQ 默认用**最近 3 次有效运行**并让**任务等权**；某些公开内测频道可能使用不同窗口，以实时卡片下方的口径文字为准。
-- **引用要求**：记录模型、档位、运行工具、频道、样本量和查看日期；**不把 DeepSWE 与庞贝分数直接混合**。
-- **复验机制**：志愿者本机跑题 → 客户端上传候选补丁与运行证据（上传前扫密钥）→ **服务端在干净隔离环境重跑测试/隐藏评分器** → 只有完成判分且符合统计条件的有效样本进入聚合。**自报结果不算数**。
-- **庞贝评分**：86 道正式题，每题独立算 F1 再等权平均（Macro-F1）；模型只提交能确认的**无向直接邻接边**（A–B 与 B–A 同一条，间接相连不计）；P/R/F1 定义按标准。
+- **IQ** 在 DeepSWE 用任务通过率、在庞贝频道用平均 F1 计算，**百分比 ×1.5 映射到 0–150 分**。
+- **样本量**表示当前口径内有效实测数量；**样本不足会明确标记**，与稳定结果区分。
+- **时间**来自有效运行的**实际耗时**，不使用厂商宣传的理想速度。
+- **API 等价成本**用完整 token 用量与页面当前说明的官方 API 价段重算；证据不足显示“–”，**不是订阅服务商实际扣费**。
+- 在**最近样本口径**下，主榜每格 IQ 默认用**最近 3 次有效运行**并让**任务等权**；某些公开内测频道可能使用不同窗口，以实时卡片下方的口径文字为准。
+- **引用要求**包括记录模型、档位、运行工具、频道、样本量和查看日期；**不把 DeepSWE 与庞贝分数直接混合**。
+- **复验机制**依次为志愿者本机跑题 → 客户端上传候选补丁与运行证据（上传前扫密钥）→ **服务端在干净隔离环境重跑测试/隐藏评分器** → 只有完成判分且符合统计条件的有效样本进入聚合；**自报结果不计入统计**。
+- **庞贝评分**包含 86 道正式题，每题独立算 F1 再等权平均（Macro-F1）；模型只提交能确认的**无向直接邻接边**（A–B 与 B–A 同一条，间接相连不计）；P/R/F1 定义按标准计算。

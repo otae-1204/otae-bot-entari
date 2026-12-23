@@ -1,6 +1,6 @@
 # AKEData 研究文章（转载）
 
-AKEData 站点「专题研究」栏目的文章副本，清单见 `manifest.json`（站点原文路径为
+本目录存放 AKEData 站点“专题研究”栏目的文章副本，清单见 `manifest.json`（站点原文路径为
 `public/CH/research/…`）。仓库只收录了其中 4 篇：
 
 | 文件 | 说明 |

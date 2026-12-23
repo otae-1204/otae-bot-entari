@@ -13,51 +13,51 @@
 | `/efeq` `/efequipment` `/终末地装备` | `/ef 装备 …` |
 | `/efs` `/efsearch` `/终末地搜索` | `/ef 搜索 …` |
 
-`/ef`、`/ef 帮助`（`help` `h` `?`）发送帮助图；帮助图内容来自 `scripts/help_pages.json` 的 `endfield` 页，渲染不可用时退回文字帮助（`catalog/commands.py` 的 `format_help`）。
+`/ef`、`/ef 帮助`（`help` `h` `?`）发送帮助图；帮助图内容来自 `scripts/help_pages.json` 的 `endfield` 页，渲染不可用时回退为文字帮助（`catalog/commands.py` 的 `format_help`）。
 
-下表 `[账号]` 可填编号、昵称或 UID 后四位，不填用主账号。
+下表 `[账号]` 可填编号、昵称或 UID 后四位，省略时使用主账号。
 
 ## 子命令
 
 | 分组 | 指令（主要别名） | 说明 | 详细文档 |
 |---|---|---|---|
 | 账号 | `/ef 绑定`（`添加账号`）、`/ef 主账号 <编号>`、`/ef 解绑 <编号>` | 绑定森空岛账号（国服 Token / 短信验证，亚服 Token）；仅私聊 | [endfield_binding.md](endfield_binding.md) |
-| 账号 | `/ef 账号 [账号]` | 账号概览图（干员、武器装备、技能与潜能）。1600 宽 Afterglow 卡（`rendering/account_detail.py`）：表头头像与「N 位干员」、理智 / 日常 / 周常 / 通行证 / 货币统计块、每位干员一行（星级彩色标签、武器、四个技能、装备与道具、套装）；超过 60 位干员分页，页码写在页脚右侧 | — |
-| 账号 | `/ef 账号 基建 [账号]` | 据点产出、票据库存与干员心情。一张 1600 宽 Afterglow 卡（`rendering/account_base.py`）：「据点存票」按地区分组（地区色竖条），每个据点一格（派驻干员头像、存票与上限、进度条、增长速度与预计满仓、实测可信度标签）；「帝江号心情」舱室两列成对，每位干员一行（心情技能、三档颜色的心情条、工作 / 回满 / 消耗）；不分页 | — |
+| 账号 | `/ef 账号 [账号]` | 账号概览图（干员、武器装备、技能与潜能）。1600 宽 Afterglow 卡（`rendering/account_detail.py`）：表头头像与“N 位干员”、理智 / 日常 / 周常 / 通行证 / 货币统计块、每位干员一行（星级彩色标签、武器、四个技能、装备与道具、套装）；超过 60 位干员分页，页码写在页脚右侧 | — |
+| 账号 | `/ef 账号 基建 [账号]` | 据点产出、票据库存与干员心情。一张 1600 宽 Afterglow 卡（`rendering/account_base.py`）：“据点存票”按地区分组（地区色竖条），每个据点一格（派驻干员头像、存票与上限、进度条、增长速度与预计满仓、实测可信度标签）；“帝江号心情”舱室两列成对，每位干员一行（心情技能、三档颜色的心情条、工作 / 回满 / 消耗）；不分页 | — |
 | 账号 | `/ef 养成统计 [账号]`（`资源消耗`） | 养成消耗与材料总览。两张 1600 宽 Afterglow 卡（`rendering/investment.py`）：第一张投入总览统计块、五类投入的理智占比分段条与五格、未计入项状态行；第二张材料明细（可折算理智 / 非理智两组）与前 10 干员排行（星级彩色标签、本体 / 技能 / 武器 / 合计理智）；页码写在页脚右侧 | — |
-| 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型`。一张 Afterglow 卡（`rendering/currency.py`）：每种资源的余额与获取 / 消耗 / 净变化，下面按原因合计；`-a` 时副标题写「最早日期 ~ 如今」，武库配额最早日期写在页脚；出图失败退回文字 | — |
-| 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时顺带签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
+| 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型`。一张 Afterglow 卡（`rendering/currency.py`）：每种资源的余额与获取 / 消耗 / 净变化，下面按原因合计；`-a` 时副标题写“最早日期 ~ 如今”，武库配额最早日期写在页脚；出图失败回退文字 | — |
+| 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时一并签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
 | 日常 | `/ef 日常 [全部\|账号]`（`每日` `仪表盘`） | 理智、活跃度、每周事务、通行证 | [endfield_daily_dashboard_ui.md](endfield_daily_dashboard_ui.md) |
 | 探索 | `/ef 探索 [账号]`（`/ef 账号 探索`） | 全部地区六类收集进度。1280 宽 Afterglow 卡（`rendering/exploration.py`）：表头总体收集度、六类合计统计块、按大区分组的地区行（地区色竖条、缩略图、六格已收集 / 总量）；每页 24 个地区，页码写在页脚右侧 | [endfield_exploration.md](endfield_exploration.md) |
-| 抽卡 | `/ef 抽卡 [账号]`、`/ef 抽卡同步 [账号] [--full]` | 同步记录并生成分析卡，超过 `gacha_forward_above` 张合并转发。1920 宽 Afterglow 卡（`rendering/gacha_analysis.py`，版面模型在 `gacha/draw.py`）：总览四格、特许 \| 武器 \| 重构（+ 其他寻访）三栏（无重构两栏），每个池一张白卡（角色池半幅立绘淡出、武器池小图标、CURRENT、保底格、54 高出货行、「歪」红标、免费十连单列）；按版面高度分页，页码写在页脚右侧；出图服务不可用时回退 v1 | [endfield_gacha_card_v3.md](endfield_gacha_card_v3.md) |
+| 抽卡 | `/ef 抽卡 [账号]`、`/ef 抽卡同步 [账号] [--full]` | 同步记录并生成分析卡，超过 `gacha_forward_above` 张合并转发。1920 宽 Afterglow 卡（`rendering/gacha_analysis.py`，版面模型在 `gacha/draw.py`）：总览四格、特许 \| 武器 \| 重构（+ 其他寻访）三栏（无重构两栏），每个池一张白卡（角色池半幅立绘淡出、武器池小图标、CURRENT、保底格、54 高出货行、“歪”红标、免费十连单列）；按版面高度分页，页码写在页脚右侧；出图服务不可用时回退 v1 | [endfield_gacha_card_v3.md](endfield_gacha_card_v3.md) |
 | 抽卡 | `/ef 抽卡记录 [账号] [页码] [--池 名称]` | 分页查看抽卡明细 | — |
-| 抽卡 | `/ef 抽卡导入 [账号]` | 用手机验证码导入小黑盒历史统计；仅私聊 | — |
-| 挑战 | `/ef 影拓 …`、`/ef 回响 …` | 影拓丰碑 / 战争回响的当期进度、历史、指定关卡记录；群聊末尾 @群友 查对方主账号。影拓丰碑是 Afterglow 卡（`rendering/monument.py`，与回响共用的部件在 `rendering/challenge_common.py`）：总览 1600 宽（表头右侧当期奖章；左栏主题海报与通关进度，右栏「# \| 关卡 \| 普通 \| 苦难」对照表与历届主题四列小卡），单关详情 1280 宽（表头右侧最高通关记录；双档记录卡、关卡档案（本档独有条目标红）、通栏敌方情报），历史 1280 宽（每页两个主题，页码写在页脚右侧）；强调色 #ffb300，苦难 #d6453a。战争回响也是 Afterglow 卡（`rendering/war_echoes.py`，全套 1280 宽）：总览（表头右侧官方赛季评级章；当前轮换每个关卡组一张卡，炭灰卡头 + #3d7fd1 蓝线写组名、最高通关档、官方星标与用时，下面配队；荣誉记录一条四列炭灰横带），单关详情（表头右侧最高通关记录与星标；三档记录卡、关卡档案（本档独有条目按该档身份色标出）、通栏敌方情报），历史（一个赛季一页，轮换由新到旧，当前轮换带「当期」，页码写在页脚右侧）；强调色 #2c63a8，残酷 #d6453a。两种玩法「没有记录」的查询回执也在 `challenge_common.py`（各用本玩法的表头与强调色）。`account/challenge/draw.py` 只剩共用的文字整理 | — |
-| 使用率 | `/ef 影拓 使用率 …`、`/ef 回响 使用率 …`、`/ef 使用率 刷新 [群内\|全局]` | 本群（或全局）已绑定成员最佳记录阵容的干员使用率（`plugins/endfield/usage`）；刷新需群管或机器人管理员。Afterglow 卡（`rendering/usage.py`）：单关卡与历史总使用率是 1080 宽单栏排行（前 8 名、前三金银铜名次、星级彩色标签、深灰条与第一名强调色，其余折成一行；另一块常用队伍前 3 支）；当期总览是「干员 × 关卡」对照表（按各关平均使用率取前 8 名，每关最高那格浅强调底），不超过 5 关 1080 宽，6 关起 1600 宽、格内只留百分比，超过 9 关均分成几页；样本不足的关卡不进表，页脚写明隐藏了几关。影拓强调色 #ffb300，回响 #2c63a8（表头底线 #3d7fd1） | — |
-| 持有率 | `/ef 持有率 [群内\|全局]`、`/ef 持有率 刷新 [群内\|全局]` | 匿名干员持有率；群聊默认本群，私聊默认全局。1600 宽 Afterglow 卡（`rendering/ownership.py`），拆成几张：总览（样本概况、6 星收集概况与「每人持有几名」分布、平均收集率），之后每个有样本的服一张列表（6 星单栏排行带潜能条，4 / 5 星折叠成头像格）；只有一个服时不显示总计与空服，页码写在页脚右侧 | [endfield_ownership_stats_renderer.md](endfield_ownership_stats_renderer.md) |
+| 抽卡 | `/ef 抽卡导入 [账号]` | 通过手机验证码导入小黑盒历史统计；仅私聊 | — |
+| 挑战 | `/ef 影拓 …`、`/ef 回响 …` | 影拓丰碑 / 战争回响的当期进度、历史、指定关卡记录；群聊末尾 @群友 查对方主账号。影拓丰碑采用 Afterglow 卡（`rendering/monument.py`，与回响共用的部件在 `rendering/challenge_common.py`），包含总览 1600 宽（表头右侧当期奖章；左栏主题海报与通关进度，右栏“# \| 关卡 \| 普通 \| 苦难”对照表与历届主题四列小卡）、单关详情 1280 宽（表头右侧最高通关记录；双档记录卡、关卡档案（本档独有条目标红）、通栏敌方情报）、历史 1280 宽（每页两个主题，页码写在页脚右侧）；强调色 #ffb300，苦难 #d6453a。战争回响同样采用 Afterglow 卡（`rendering/war_echoes.py`，全套 1280 宽），包含总览（表头右侧官方赛季评级章；当前轮换每个关卡组一张卡，炭灰卡头 + #3d7fd1 蓝线写组名、最高通关档、官方星标与用时，下面配队；荣誉记录一条四列炭灰横带）、单关详情（表头右侧最高通关记录与星标；三档记录卡、关卡档案（本档独有条目按该档身份色标出）、通栏敌方情报）、历史（一个赛季一页，轮换由新到旧，当前轮换带“当期”，页码写在页脚右侧）；强调色 #2c63a8，残酷 #d6453a。两种玩法“没有记录”的查询回执也在 `challenge_common.py`（各采用本玩法的表头与强调色）。`account/challenge/draw.py` 仅保留共用的文字整理 | — |
+| 使用率 | `/ef 影拓 使用率 …`、`/ef 回响 使用率 …`、`/ef 使用率 刷新 [群内\|全局]` | 本群（或全局）已绑定成员最佳记录阵容的干员使用率（`plugins/endfield/usage`）；刷新需群管或机器人管理员。Afterglow 卡（`rendering/usage.py`）：单关卡与历史总使用率是 1080 宽单栏排行（前 8 名、前三金银铜名次、星级彩色标签、深灰条与第一名强调色，其余折成一行；另一块常用队伍前 3 支）；当期总览是“干员 × 关卡”对照表（按各关平均使用率取前 8 名，每关最高那格浅强调底），不超过 5 关 1080 宽，6 关起 1600 宽、格内只留百分比，超过 9 关均分成几页；样本不足的关卡不进表，页脚写明隐藏了几关。影拓强调色 #ffb300，回响 #2c63a8（表头底线 #3d7fd1） | — |
+| 持有率 | `/ef 持有率 [群内\|全局]`、`/ef 持有率 刷新 [群内\|全局]` | 匿名干员持有率；群聊默认本群，私聊默认全局。1600 宽 Afterglow 卡（`rendering/ownership.py`），拆成几张：总览（样本概况、6 星收集概况与“每人持有几名”分布、平均收集率），之后每个有样本的服一张列表（6 星单栏排行带潜能条，4 / 5 星折叠成头像格）；只有一个服时不显示总计与空服，页码写在页脚右侧 | [endfield_ownership_stats_renderer.md](endfield_ownership_stats_renderer.md) |
 | 奖章 | `/ef 奖章`、`/ef 奖章 刷新`、`/ef 奖章 缺章 [账号]` | 蚀刻章总数与新增、同步 AKEData、个人缺章检查 | [endfield_medal_guide.md](endfield_medal_guide.md) |
 | 档案 | `/ef 档案`、`/ef 档案 刷新`、`/ef 档案 收集 [账号]`、`/ef 档案 <名称>` | 档案总数与新增、个人收集进度、条目详情 | [endfield_archive_guide.md](endfield_archive_guide.md) |
 | 资料 | `/ef <关键词>`、`/ef 干员\|武器\|装备 [名称]`、`/ef 搜索 <关键词>` | 资料卡与目录；`--source fz\|akedata\|warfarin` 指定数据源，`--rarity` 筛品阶 | — |
-| 关卡 | `/ef 关卡 [名称] [变体\|总览]`（`副本`） | 关卡资料，只用 AkeData。不带名称出关卡资料目录，是 Afterglow 卡（`rendering/stage_catalog.py`，与关卡详情共用的部件在 `rendering/stage_common.py`）：1600 宽，表头右侧可查询关卡数；核心玩法与「其他玩法」各一块面板，单系列玩法 6 列格子，影拓丰碑按期（新到旧）、其他玩法按官方系列分行；整组同一推荐等级时只写在小节计数里，等级 0 不写；同名关卡按活动名（「危机合约 浸蓝测试作战」）、引导局后缀（「谷地像差（引导）」）区分，其余编号（「武陵城 2」），详情与匹配用同一名字，「危机合约 浸蓝」这类短写法也能命中。放不下一张图（逻辑高 4000）时按算出的高度分页，页码在页脚右侧。关卡详情 / 总览也是 Afterglow 卡（`rendering/stage_detail.py`）：1280 宽，变体分段胶囊、统计条（理智消耗 0 与内部 ID 不写）、唯一首领时首领档案（5 列元素抗性块、失衡参数与失衡节点条），多敌人时两列敌人卡与元素 / 失衡轻表，首通奖励用官方物品图标，变体对比轻表；只出一张图 | — |
-| 图鉴 | `/ef 物品\|道具\|敌人\|词条 [名称]` | 百科图鉴，只用 AkeData | — |
+| 关卡 | `/ef 关卡 [名称] [变体\|总览]`（`副本`） | 关卡资料，仅使用 AkeData。不带名称时输出关卡资料目录，采用 Afterglow 卡（`rendering/stage_catalog.py`，与关卡详情共用的部件在 `rendering/stage_common.py`），1600 宽，表头右侧可查询关卡数；核心玩法与“其他玩法”各一块面板，单系列玩法 6 列格子，影拓丰碑按期（新到旧）、其他玩法按官方系列分行；整组同一推荐等级时只写在小节计数里，等级 0 不写；同名关卡按活动名（“危机合约 浸蓝测试作战”）、引导局后缀（“谷地像差（引导）”）区分，其余编号（“武陵城 2”），详情与匹配使用同一名称，“危机合约 浸蓝”这类短写法也能命中。放不下一张图（逻辑高 4000）时按算出的高度分页，页码在页脚右侧。关卡详情 / 总览同样采用 Afterglow 卡（`rendering/stage_detail.py`），1280 宽，包含变体分段胶囊、统计条（理智消耗 0 与内部 ID 不写）、唯一首领时首领档案（5 列元素抗性块、失衡参数与失衡节点条），多敌人时两列敌人卡与元素 / 失衡轻表，首通奖励使用官方物品图标，变体对比轻表；只出一张图 | — |
+| 图鉴 | `/ef 物品\|道具\|敌人\|词条 [名称]` | 百科图鉴，仅使用 AkeData | — |
 | 配装 | `/ef 配装 [干员 武器 装备… 角色潜能N 武器潜能N]` | 配装模拟；不带参数时交互输入 | — |
 | 速算 | `/ef 速算 <等级+效果> <技艺强度>` | 腐蚀 / 导电 / 碎甲伤害速算，如 `/ef 速算 2腐蚀 200` | — |
 | 日历 | `/ef 版本日历`（`日历`） | 当前版本活动与关卡开放日程 | [endfield_version_calendar.md](endfield_version_calendar.md) |
 | 公告 | `/ef 公告 …`（`活动提醒`） | 订阅国服活动公告并提前提醒；`/ef 公告 帮助` 查看子命令 | [endfield_announcements.md](endfield_announcements.md)、[endfield_notification_rules.md](endfield_notification_rules.md) |
 | 随机 | `/ef 随机`（`/zmd 随机` `random`） | 随机一条公开 Wiki 资料，无需绑定 | [endfield_random_wiki.md](endfield_random_wiki.md) |
 | 其他 | `/ef 数据源` | 数据源说明 | — |
-| 管理 | `/ef dev …`、`/ef 别名 添加 …` | 仅 SUPERUSER，其他人看到「未知指令」 | — |
+| 管理 | `/ef dev …`、`/ef 别名 添加 …` | 仅限 SUPERUSER，其他用户看到“未知指令” | — |
 
-首次查询公开资料时可能先回一条冷启动提示，见 [endfield_cold_start_notice.md](endfield_cold_start_notice.md)。
+首次查询公开资料时可能先回复一条冷启动提示，见 [endfield_cold_start_notice.md](endfield_cold_start_notice.md)。
 
 ## 配置
 
-`entari.yml` 的 `plugins: plugins.endfield:` 段（`plugins/endfield/config.py`）。
+配置位于 `entari.yml` 的 `plugins: plugins.endfield:` 段（对应 `plugins/endfield/config.py`）。
 
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `credential_key` | 空 | 账号凭据加密密钥（密钥，`.env` 的 `ENDFIELD_CREDENTIAL_KEY`，Base64 编码的 32 字节）；留空时禁用绑定与凭据读取 |
-| `gacha_layout` | `v3` | 抽卡分析版式：`v3`（Afterglow）或 `v1`（旧版 Playwright 两栏，回滚用） |
+| `gacha_layout` | `v3` | 抽卡分析版式：`v3`（Afterglow）或 `v1`（旧版 Playwright 两栏，供回滚使用） |
 | `gacha_forward_above` | 3 | 抽卡分析图超过几张改为合并转发（0 = 关闭） |
 | `gacha_show_standard` | true | 是否展示基础寻访卡片 |
 | `akegf_signing_key` | 空 | 抽卡导出 AKEGF v1.2 签名私钥（密钥，`.env` 的 `ENDFIELD_AKEGF_SIGNING_KEY`，RSA PEM 或其 DER 的 Base64）；留空时导出未签名的 v1.1 |
@@ -65,11 +65,11 @@
 
 ## 数据
 
-`data/endfield/` 下：
+数据文件位于 `data/endfield/` 目录下：
 
 | 文件 | 内容 |
 |---|---|
-| `endfield.db` | 绑定凭据（加密）与角色、抽卡记录与小黑盒导入、资源流水、持有率用的干员快照、影拓 / 回响记录（使用率来源） |
+| `endfield.db` | 绑定凭据（加密）与角色、抽卡记录与小黑盒导入、资源流水、用于持有率的干员快照、影拓 / 回响记录（使用率来源） |
 | `announcements.db`、`notification_receipts.db` | 公告订阅、提醒任务与投递回执 |
 | `medal_snapshot.json`、`archive_snapshot.json` | 奖章 / 档案版本对比基准 |
 | `collection_refresh.json` | 奖章 / 档案刷新状态 |
@@ -83,15 +83,15 @@
 |---|---|---|
 | `endfield_announcement_reminders` | 1 分钟 | 检查到期的公告提醒并推送 |
 | `endfield_ownership_refresh` | 10 分钟 | 补齐到期的持有率快照 |
-| `endfield_ownership_catalog_refresh` | 6 小时 | 刷新持有率用的干员目录 |
+| `endfield_ownership_catalog_refresh` | 6 小时 | 刷新用于持有率的干员目录 |
 | `endfield_usage_refresh` | 10 分钟 | 补齐到期的使用率快照 |
 
-只有公告提醒会主动发消息：经 `otae_bot.delivery.deliver` 发送，显式指定订阅时记录的平台与机器人账号；该账号不在线或本群关闭了 `endfield` 功能时延后，不换账号。签到等结果只在指令会话内回复。
+仅公告提醒会主动发送消息：经 `otae_bot.delivery.deliver` 发送，显式指定订阅时记录的平台与机器人账号；该账号离线或本群关闭了 `endfield` 功能时延后，不切换账号。签到等结果只在指令会话内回复。
 
 ## 详细文档
 
-- 上表各功能文档
-- [../operations/endfield_ownership_stats_operations.md](../operations/endfield_ownership_stats_operations.md)：持有率运维
-- [../operations/endfield_gacha_batch_scripts.md](../operations/endfield_gacha_batch_scripts.md)：抽卡批处理脚本
-- [status_and_usage_stats.md](status_and_usage_stats.md)：指令统计（`/ef` 子命令的统计口径）
-- 外部接口与数据：[../reference/skland_endfield_personal_api.md](../reference/skland_endfield_personal_api.md)、[../reference/skland_endfield_public_query.md](../reference/skland_endfield_public_query.md)、[../reference/akedata_data_access_guide.md](../reference/akedata_data_access_guide.md)、[../reference/endfield_warfarin_wiki.md](../reference/endfield_warfarin_wiki.md)、[../reference/fz_wiki_open_api_summary.md](../reference/fz_wiki_open_api_summary.md)、[../reference/skland_medal_id_mapping.md](../reference/skland_medal_id_mapping.md)
+- 各子命令说明见上表所列功能文档。
+- [../operations/endfield_ownership_stats_operations.md](../operations/endfield_ownership_stats_operations.md) 说明持有率运维。
+- [../operations/endfield_gacha_batch_scripts.md](../operations/endfield_gacha_batch_scripts.md) 说明抽卡批处理脚本。
+- [status_and_usage_stats.md](status_and_usage_stats.md) 说明指令统计及 `/ef` 子命令的统计口径。
+- 外部接口与数据文档包括 [../reference/skland_endfield_personal_api.md](../reference/skland_endfield_personal_api.md)、[../reference/skland_endfield_public_query.md](../reference/skland_endfield_public_query.md)、[../reference/akedata_data_access_guide.md](../reference/akedata_data_access_guide.md)、[../reference/endfield_warfarin_wiki.md](../reference/endfield_warfarin_wiki.md)、[../reference/fz_wiki_open_api_summary.md](../reference/fz_wiki_open_api_summary.md) 与 [../reference/skland_medal_id_mapping.md](../reference/skland_medal_id_mapping.md)。

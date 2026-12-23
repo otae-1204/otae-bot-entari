@@ -168,7 +168,7 @@ revision.authorName
 revision.createdAt
 ```
 
-其中干员页 `revision.contentJson.content[0].attrs` 可直接拿到卡片结构化数据：
+其中干员页 `revision.contentJson.content[0].attrs` 可直接读取卡片结构化数据：
 
 ```text
 hero
@@ -198,7 +198,7 @@ exists, namespace, title, editProtection, categories,
 description, authorName, publishedAt, modifiedAt
 ```
 
-注意：即使条目不存在，实测也会返回 `200`，需看 `exists` 字段。
+注意：即使条目不存在，实测也会返回 `200`，需检查 `exists` 字段。
 
 #### `POST /articles/exists`
 
@@ -700,7 +700,7 @@ GET /users/otae/activity?days=30 -> 200
 其他：pdf / doc / docx / xls / xlsx / ppt / pptx / txt / zip
 ```
 
-上传后的展示 URL 由 `https://assets.fz.wiki/upload/<path>` 拼出。
+上传后的展示 URL 由 `https://assets.fz.wiki/upload/<path>` 拼接而成。
 
 ### 4.4 公告、配置、插件、导航
 
@@ -755,7 +755,7 @@ NEXT_PUBLIC_GAME_ASSETS_BASE_URL -> 默认 https://assets.fz.wiki
 NEXT_PUBLIC_UPLOAD_BASE_URL      -> 默认 https://assets.fz.wiki/upload
 ```
 
-对 bot 拉取图片时，不需要额外 API，直接请求这些 URL 即可。
+bot 拉取图片时不需要额外 API，直接请求这些 URL 即可。
 
 ## 6. 对 bot-entari Endfield 插件的数据接入建议
 
@@ -791,7 +791,7 @@ GET /search/suggest?prefix=<前缀>&limit=5
 
 注意点：
 
-- `contentJson` 很大，卡缪样例 revision 内容约 130KB，适合做缓存。
+- `contentJson` 体积较大，卡缪样例 revision 内容约 130KB，适合缓存。
 - `withRevision=1` 返回内容最完整，但不适合高频无缓存轮询。
 - 全文搜索未登录当前不可用，基础搜索可用。
 - 编辑、上传、管理接口均不应在 bot 的普通查询功能中调用。

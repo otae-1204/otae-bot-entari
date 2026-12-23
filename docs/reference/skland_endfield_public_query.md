@@ -1,6 +1,6 @@
 # 森空岛终末地公开数据独立查询
 
-独立脚本：`scripts/endfield/query_skland_endfield.py`。
+独立脚本位于 `scripts/endfield/query_skland_endfield.py`。
 
 脚本复用现有 `.runtime/skland_reverse/session_sensitive.json`，自动刷新签名上下文，查询终末地个人详情、战争回响、危机合约和影拓丰碑，并生成原始 JSON、脱敏 JSON 与 Markdown 摘要。
 

@@ -1,7 +1,7 @@
 # AKEData 取数指南（终末地）
 
-> 写给想从 [AKEData](https://www.akedata.wiki) 拉数据的同学。自包含，示例用 Python 标准库（复制即跑，不依赖任何框架）。
-> 数据基于 2026-07-29 的版本 `1.4.4@8764515-7` 实测；表结构随游戏更新可能变化，但取数套路不变。
+> 本文面向需要从 [AKEData](https://www.akedata.wiki) 获取数据的开发者，内容自包含，示例使用 Python 标准库（可直接运行，不依赖任何框架）。
+> 数据基于 2026-07-29 的版本 `1.4.4@8764515-7` 实测；表结构随游戏更新可能变化，但取数流程不变。
 
 ---
 
@@ -10,11 +10,11 @@
 AKEData 是明日方舟：终末地的同人数据站，数据**直接来自游戏客户端的 TableCfg**（官方配置表），字段最贴近客户端、CDN 稳定。
 
 两个域名：
-- **站点**：`www.akedata.wiki` / `cf.akedata.top`（前端页面，走 service worker，**不要从这抓数据**）
-- **数据 CDN**：`data.akedata.wiki`（裸 JSON，**直接打这里**）
+- **站点**为 `www.akedata.wiki` / `cf.akedata.top`（前端页面，走 service worker，**不要从此处抓取数据**）。
+- **数据 CDN** 为 `data.akedata.wiki`（原始 JSON，**直接请求该域名**）。
 
 - 数据接口以[上游 `DATA_API.md`](https://github.com/NagiYume/AKEDatabase/blob/main/DATA_API.md)为准。格式变更见[上游公告 #22](https://github.com/NagiYume/AKEDatabase/issues/22)。
-- 站点「设置 → Game data」可切换数据源域名与数据版本，便于在浏览器里对照（摘自已删除的旧笔记，未核对）。
+- 站点“设置 → Game data”可切换数据源域名与数据版本，便于在浏览器里对照（摘自已删除的旧笔记，未核对）。
 
 JSON、图片和 AKEGF 公钥目录请求都应带可识别的 `User-Agent`。机器人使用下面的项目标识，部分数据资源还使用 `Referer`。
 ```
@@ -24,13 +24,13 @@ Referer: https://cf.akedata.top/
 
 ---
 
-## 1. 三步套路
+## 1. 三步流程
 
-所有模块的数据都按同一套套路取：
+所有模块的数据均按同一流程读取：
 
-1. **manifest → 定位版本目录**：`manifest.json` 给出每个版本的 `tableCfgPath`。
-2. **取表 JSON**：`<dataBase>/<tableCfgPath>/<表名>.json`。
-3. **解析名字/描述 + 取图标**：名字是 text-id，要查 `I18nTextTable_CN`；查找新图标时用资产索引给出的根目录和相对路径。
+1. **读取 manifest 定位版本目录**，`manifest.json` 给出每个版本的 `tableCfgPath`。
+2. **请求配置表 JSON**，路径为 `<dataBase>/<tableCfgPath>/<表名>.json`。
+3. **解析名称与描述并获取图标**，名称字段为 text-id，需查询 `I18nTextTable_CN`；查找新图标时使用资产索引给出的根目录和相对路径。
 
 下面逐步展开。
 
@@ -57,8 +57,8 @@ GET https://data.akedata.wiki/manifest.json
 }
 ```
 
-- **版本 id 语义**：`游戏版本@资源修订-子修订`，如 `1.4.4@8764515-7`。`@` 前两段（`1.4`）跟着**游戏大版本**走；同一大版本会有多个资源修订（`1.4.4` 下有 -5/-6/-7），它们的数据通常一致。
-- **`versions[]` 保留了多个历史版本**，每个版本的 `tableCfgPath` 都能独立访问——这是 AKEData 的一大优势：**可以拉任意历史版本的数据做对比**（不用自己存档）。
+- **版本 id** 格式为 `游戏版本@资源修订-子修订`，如 `1.4.4@8764515-7`。`@` 前两段（`1.4`）随**游戏大版本**变化；同一大版本包含多个资源修订（`1.4.4` 下有 -5/-6/-7），它们的数据通常一致。
+- **`versions[]` 保留了多个历史版本**，每个版本的 `tableCfgPath` 都能独立访问——这是 AKEData 的一大优势：**可获取任意历史版本的数据做对比**（无需自行存档）。
 - 按 `latest` 精确查找对应条目，用它的 `tableCfgPath` 获取当前版本的表。
 - `schemaVersion` 当前是 `1`。遇到新版本时，机器人会在冷启动时报错。运行中的刷新会限频告警并继续使用上一份有效清单，避免按未知结构清表。
 
@@ -116,7 +116,7 @@ https://data.akedata.wiki/<tableCfgPath>/<表名>.json
 }
 ```
 
-**实体 id 的前缀区分模块**，非常好认：
+**实体 id 按前缀区分模块**：
 
 | 前缀 | 模块 | 示例 |
 |---|---|---|
@@ -130,9 +130,9 @@ https://data.akedata.wiki/<tableCfgPath>/<表名>.json
 
 ### 字段的三种形态
 
-1. **text-id 字段**（名字、描述等文本）：`{"id": <整数>, "text": ""}`。`text` 几乎总是空的，**必须用 `id` 查 I18n**（见第 4 步）。
-2. **标量字段**（数值/枚举）：`rarity: 5`、`profession: 2`、`weaponType: 1`。枚举值是数字，含义要查对应的「枚举表」（如职业查 `CharProfessionTable`）。
-3. **嵌套/关联字段**：`attrTemplateId`、`suitID`、`levelTemplateId` 等，值是别的表的 key，用来跨表关联。
+1. **text-id 字段**（名称、描述等文本）形如 `{"id": <整数>, "text": ""}`。`text` 几乎总是空的，**必须用 `id` 查询 I18n**（见第 4 步）。
+2. **标量字段**（数值/枚举）如 `rarity: 5`、`profession: 2`、`weaponType: 1`。枚举值是数字，含义需查询对应的“枚举表”（如职业查询 `CharProfessionTable`）。
+3. **嵌套/关联字段**（如 `attrTemplateId`、`suitID`、`levelTemplateId` 等）以其他表的 key 作为值，用于跨表关联。
 
 ---
 
@@ -158,7 +158,7 @@ def text(i18n, text_field):
     return i18n.get(str(text_field.get("id")), "") or text_field.get("text", "")
 ```
 
-> ⚠️ I18n 很大且每次版本更新才变，**务必本地缓存**（落盘或内存长驻），不要每条数据都重抓。
+> ⚠️ I18n 体积较大且每次版本更新才变化，**务必本地缓存**（落盘或内存长驻），不要每条数据都重复请求。
 
 ---
 
@@ -185,7 +185,7 @@ BASE = https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gamep
 
 ## 6. 各模块速查（表清单）
 
-> 条目数为 1.4.4 实测；「主键」指顶层 dict 的 key 前缀；「名字来源」指 name 字段所在表。
+> 条目数为 1.4.4 实测；“主键”指顶层 dict 的 key 前缀；“名字来源”指 name 字段所在表。
 
 ### 角色
 | 表 | 条目 | 主键 | 用途 / 关键字段 |
@@ -235,7 +235,7 @@ BASE = https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gamep
 | `UseItemTable` | 84 | `item_` | 使用效果：`effectType`、`useActions`、`duration` |
 | `ItemIconCompositeTable` | 63 | — | 复合图标规则 |
 
-> ItemTable 是个大杂烩——奖章、装备、材料、消耗品都在里面，用 `type` / `showingType` 区分类别。图标用 `iconId`（如 `item_achievement_icon`）走 `itemiconbig`。
+> `ItemTable` 汇总了奖章、装备、材料、消耗品等各类条目，用 `type` / `showingType` 区分类别。图标按 `iconId`（如 `item_achievement_icon`）从 `itemiconbig` 获取。
 
 ### 关卡（地下城）
 | 表 | 条目 | 主键 | 用途 / 关键字段 |
@@ -335,18 +335,18 @@ added = set(cur_achv) - set(prev_achv)   # 新增奖章 id
 
 ## 9. 注意事项
 
-- **直接打 `data.akedata.wiki`**，别走站点 `cf.akedata.top/public/CH/...`（那是预构建数据，走 service worker，抓取麻烦）。
-- **I18n 17MB 且是文本解析的必需品**：每个版本一张，更新不频繁——务必缓存复用，别每次都重抓。
-- **text-id 是大整数（含负数）**：查 I18n 时一定要 `str(id)`，且别用 `int` 当 dict key 直接匹配 JSON 的字符串 key。
-- **名字不一定在「主表」里**：敌人名字在 `EnemyTemplateDisplayInfoTable`，不在 `EnemyTable`；遇到主表没 name 的，想想是否有配套 `Display`/`Template` 表。
-- **枚举字段是数字**：`profession`/`rarity`/`weaponType`/`partType` 等要查对应枚举表或站点约定才能转成可读文本。
-- **带 Referer**：部分资源校验，带上 `Referer: https://cf.akedata.top/` 最稳。
-- **尊重数据源**：AKEData 是同人项目，抓取适度、加缓存、别高频打。表是大文件，建议本地落盘缓存按版本管理。
+- **直接请求 `data.akedata.wiki`**，不要走站点 `cf.akedata.top/public/CH/...`（该路径为经由 service worker 的预构建数据，不便直接抓取）。
+- **I18n 约 17MB 且为文本解析所必需**，每个版本一张，更新不频繁——务必缓存复用，不要每次重复下载。
+- **text-id 是大整数（含负数）**，查询 I18n 时需要先执行 `str(id)`，不要用 `int` 当 dict key 直接匹配 JSON 的字符串 key。
+- **名称不一定位于“主表”**，例如敌人名称在 `EnemyTemplateDisplayInfoTable`，不在 `EnemyTable`；遇到主表不含 name 时，可检查是否有配套 `Display`/`Template` 表。
+- **枚举字段是数字**，`profession`/`rarity`/`weaponType`/`partType` 等需查询对应枚举表或站点约定后转换为可读文本。
+- **请求头建议附带 Referer**，部分资源启用了校验，附带 `Referer: https://cf.akedata.top/` 可保证兼容。
+- **控制请求频率并做好缓存**，AKEData 是同人项目，抓取应适度并加缓存，不要高频请求；表文件体积较大，建议按版本在本地落盘缓存。
 
 ---
 
 ## 附：发现新表/新规则的方法
 
-1. **完整表清单**：从 `tableCfgData.versions` 选版本并核对根目录。
-2. **图标和路径**：在 `datasets.images.files` 里搜索文件，保留相对路径的大小写。
-3. **字段含义**：抓对应表 JSON，看第一个 entry 的 key；text-id 字段查 I18n，枚举字段找配套枚举表。
+1. 获取**完整表清单**时，从 `tableCfgData.versions` 选择版本并核对根目录。
+2. 查找**图标和路径**时，在 `datasets.images.files` 里搜索文件，保留相对路径的大小写。
+3. 确认**字段含义**时，读取对应表 JSON 并检查首个 entry 的 key；text-id 字段查 I18n，枚举字段查找配套枚举表。

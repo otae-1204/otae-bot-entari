@@ -2,10 +2,10 @@
 
 > **前端实现更新（2026-09-14）**：QQ 回复卡片已接入，默认入口使用[模型档位矩阵](../features/ai_radar_matrix_ui.md)，另有[细分查询卡片](../history/ai_radar_ui.md)。本文下方“不含前端”等描述记录的是数据接口交付时的状态；字段口径仍适用。本次没有新增 Web 服务。
 
-> **读者**：负责为「AI 智商雷达」写**前端**的 AI（页面 / 卡片 / 图表 / 榜单渲染）。
+> **读者**：负责为“AI 智商雷达”编写**前端**的 AI（页面 / 卡片 / 图表 / 榜单渲染）。
 > **本文档的来源**：`plugins/radar/` 的**实际实现代码**（以代码为最终事实）+ `tests/fixtures/radar/*.json` 的**真实上游响应裁剪样本**。
 > 设计文档（`ai_radar_interface.md` / `ai_radar_data_dictionary.md` / `ai_radar_plugin_api.md` / `ai_radar_plugin_framework.md` / `ai_radar_open_items.md`）是权威的口径说明，但**与代码冲突时以代码为准**，差异集中在本文 §19。
-> 本文档里所有示例数值**逐字取自夹具或实测响应**，不是编的。标注「未验证 / 推断」的地方请勿当成事实。
+> 本文档里所有示例数值**逐字取自夹具或实测响应**，并非虚构。标注“未验证 / 推断”之处请勿当作既定事实。
 
 ---
 
@@ -24,17 +24,17 @@
 
 | 路径 | 适用 | 说明 |
 | --- | --- | --- |
-| **A. Python 层数据接口**（推荐） | 前端与后端同进程 / 同语言，或前端由 Python 侧产出 JSON | 直接 `await RadarService.<方法>()`，拿到 §12 的只读 dataclass，自己序列化成 JSON 交给前端 |
-| **B. 直接打上游 HTTP 只读接口** | 前端独立部署、只想拿原始数据 | 自己 `GET https://api.codexradar.com/api/v1/*`，**只读 A 面**；字段名见 §12 的「上游原名」列 |
+| **A. Python 层数据接口**（推荐） | 前端与后端同进程 / 同语言，或前端由 Python 侧产出 JSON | 直接 `await RadarService.<方法>()`，获取 §12 的只读 dataclass，自行序列化成 JSON 交给前端 |
+| **B. 直接请求上游 HTTP 只读接口** | 前端独立部署、只需获取原始数据 | 自行请求 `GET https://api.codexradar.com/api/v1/*`，**只读 A 面**；字段名见 §12 的“上游原名”列 |
 
-两条路径的**口径规则完全一致**（§4–§9、§15–§16 对两者都成立）。走路径 B 时，本文档 §12 里「插件字段名」一列需要你自己映射回「上游原名」。
+两条路径的**口径规则完全一致**（§4–§9、§15–§16 对两者都成立）。走路径 B 时，本文档 §12 里“插件字段名”一列需要自行映射回“上游原名”。
 
 ### 0.2 前端 AI 最该先读的四节
 
 1. **§4 两个 IQ 口径不可互推** —— 最容易把榜画错的地方。
 2. **§3 `(model, effort)` 是原子键** —— 不带档位的榜单没有意义。
 3. **§15 展示红线 checklist** —— 可以直接当验收清单用。
-4. **§12 返回数据结构字典** —— 「我要画 X，该读哪些字段」。
+4. **§12 返回数据结构字典** —— “我要画 X，该读哪些字段”。
 
 ---
 
@@ -68,8 +68,8 @@
 | `task_bundle` | `null` | `{url: "/api/v1/benchmark-bundles/pompeii-adjacency", sha256: "e969b53…a898", bytes: 63775935, format: "tar.gz"}` |
 | `default` | **`true`** | `false` |
 
-- **默认频道**：`deep-swe`（`config.DEFAULT_BENCHMARK`，也是 `RADAR_DEFAULT_BENCHMARK` 的默认值）。
-- **两频道分数不可比**：一个是任务通过率（阈值 `pass_threshold = 1.0`），一个是 Macro-F1（`pompeii` 的 `pass_threshold = 0.4`，取自 `table_pompeii.json`）。**任何图表都不得把两个频道的数据画在同一条曲线/同一个排序里**。
+- **默认频道**为 `deep-swe`（`config.DEFAULT_BENCHMARK`，也是 `RADAR_DEFAULT_BENCHMARK` 的默认值）。
+- **两频道分数不可比**，一个是任务通过率（阈值 `pass_threshold = 1.0`），一个是 Macro-F1（`pompeii` 的 `pass_threshold = 0.4`，取自 `table_pompeii.json`）。**任何图表都不得把两个频道的数据画在同一条曲线/同一个排序里**。
 - 上游唯一自带的跨频道混合口径是 `/radar-insights` 的 `comprehensive_points`（见 §4）。
 - 实测（2026-09-14）`/benchmarks` 返回 2 条频道；`deep-swe` 的 `model_config_count` 为 67、`pompeii-adjacency` 为 40。
 
@@ -122,7 +122,7 @@ Insights    = InsightPoint[] + Recommendation[] + DegradationAlert[]
 | `binary-majority` | `deep-swe` | **多数票** | 每格取窗口内运行的多数结果；`Cell.p / Cell.n` 是整数计数 |
 | `continuous-macro` | `pompeii-adjacency` | **连续宏平均** | 每格是 F1 加权和；`Cell.score_sum` 是浮点，`rate = score_sum / n` |
 
-**前端影响**：`binary-majority` 下 `p / n` 可以写成「3/3 通过」；`continuous-macro` 下必须写「F1 0.794」之类的**分数**，不能写「3 题通过」。
+**前端影响**：`binary-majority` 下 `p / n` 可以写成“3/3 通过”；`continuous-macro` 下必须写“F1 0.794”之类的**分数**，不能写“3 题通过”。
 
 ### 2.2 主榜口径 = 最近 3 次有效运行
 
@@ -133,7 +133,7 @@ Insights    = InsightPoint[] + Recommendation[] + DegradationAlert[]
 
 ## 3. `(model, effort)` 是原子键
 
-**规则：任何前端展示、比较、排序、筛选都必须带档位。** 只说模型名等于没给信息。
+**规则：任何前端展示、比较、排序、筛选都必须带档位。** 仅给出模型名不足以表达有效信息。
 
 ### 3.1 档位枚举
 
@@ -147,7 +147,7 @@ low → medium → high → xhigh → max → ultra
 
 同一模型不同档位分数差很大 —— 用夹具 `leaderboard.json`：
 
-| 键 | `pass_rate` | `pass_rate × 150`（本地兜底换算） | `graded` | `cells` |
+| 键 | `pass_rate` | `pass_rate × 150`（本地回退换算） | `graded` | `cells` |
 | --- | --- | --- | --- | --- |
 | `gpt-6-astra@low` | 0.682 | 102.3 | 135 | 110 |
 | `gpt-6-astra@ultra` | 0.688 | 103.2 | 147 | 112 |
@@ -161,7 +161,7 @@ low → medium → high → xhigh → max → ultra
 | `gpt-5.6-sol@low` | 81.7 | 336 |
 | `gpt-5.6-sol@max` | 107.6 | 336 |
 
-→ 差 **25.9 IQ**。`service.py` 的模块 docstring 写「差 25 IQ 以上」，与实测一致。
+→ 差 **25.9 IQ**。`service.py` 的模块 docstring 写“差 25 IQ 以上”，与实测一致。
 
 > ⚠️ **同档位的两个端点口径不同**：`/radar-insights` 对 `gpt-5.6-sol` 全档位都给 `samples=422`（`@max iq=106.46`），而 `/iq-history` 给 `@max 107.6 (n=336)`。两者不可混用（见 §4）。
 
@@ -170,25 +170,25 @@ low → medium → high → xhigh → max → ultra
 夹具 `table.json` 的 `combos` 只有 `gpt-6-astra` 的 6 档（裁剪样本）。设计文档 §2.3 记录的**完整** `combos` 表（deep-swe 67 档 / pompeii 40 档）要点：
 
 - 6 档全开：`gpt-6-astra`、`gpt-5.6-sol`、`gpt-5.6-terra`（`gpt-5.6-luna` 缺 `ultra`）。
-- **`gpt-5.5` 只有 `high` / `xhigh`** —— 站点刻意的「上一代对照」。
+- **`gpt-5.5` 只有 `high` / `xhigh`** —— 站点设置的“上一代对照”。
 - 视觉频道 `pompeii-adjacency` 覆盖 **40 个档位**（`model_config_count=40`；deep-swe 为 67），其中含 `dsh-deepseek-v4-flash-vision-exp`。
-- **档位清单的唯一事实源是 `/table` 的 `combos`，不是价格表**：实测 `deepseek-v4-pro` 在 `token_pricing` 里有价却在任何频道的 `combos` 里都不出现。插件对应方法 `RadarService.model_catalog()`。
+- **档位清单的唯一事实源是 `/table` 的 `combos` 而非价格表**，实测 `deepseek-v4-pro` 在 `token_pricing` 里有价却在任何频道的 `combos` 里都不出现。插件对应方法 `RadarService.model_catalog()`。
 
 > ⚠️ 设计文档写 `combos` 表，实现里 `model_catalog()` **确实**读 `/table` 的 `combos`（`service.py:263`），一致。但**价格表 ≠ 已评测模型**这一点前端也要知道：不要用价格表的键去生成模型下拉框。
 
 ### 3.4 前端 UI 建议
 
 - 列表/表格**必须**有一列（或徽章）显示 `effort`。
-- 模型下拉框建议按「模型族 → 档位」两级：模型族从 `model_catalog()` 的 `model` 去重得到。
+- 模型下拉框建议按“模型族 → 档位”两级：模型族从 `model_catalog()` 的 `model` 去重得到。
 - 对比视图的标题必须写成 `gpt-6-astra@low vs gpt-5.6-sol@max`，不能只写两个模型名。
 
 ---
 
-## 4. 两个 IQ 口径不可互推（**最容易踩的坑**）
+## 4. 两个 IQ 口径不可互推（**常见误区**）
 
 ### 4.1 事实
 
-系统里存在**两个都叫「IQ」但含义不同的数**：
+系统里存在**两个都叫“IQ”但含义不同的数**：
 
 | | 主榜口径 | 综合口径 |
 | --- | --- | --- |
@@ -204,7 +204,7 @@ low → medium → high → xhigh → max → ultra
 | 量 | 值 | 出处 |
 | --- | --- | --- |
 | `pass_rate` | **0.676** | 实测 `/leaderboard`（2026-09-14）；夹具样本里是 0.682 |
-| `pass_rate × 150` | **101.4** | 本地兜底换算 |
+| `pass_rate × 150` | **101.4** | 本地回退换算 |
 | insights `iq` | **108.62** | 实测 `/radar-insights`（2026-09-14）；夹具样本里是 109.19 |
 
 → **同一个档位，两个口径给出 101.4 与 108.62，差 7.2 IQ。**
@@ -223,9 +223,9 @@ else:
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
 | `ModelRow.iq` | `float \| None` | 上面算出的值 |
-| `ModelRow.iq_derived` | `bool` | **`True` = 本地兜底换算，不是上游综合 IQ** |
+| `ModelRow.iq_derived` | `bool` | **`True` = 本地回退换算，不是上游综合 IQ** |
 
-- 只有 insights 里**没有该档位**时才兜底。实测 `deep-swe` 的 `/leaderboard` 有 67 行，而 insights 的 `comprehensive_points` 有 40 点 → **27 行（40%）会 `iq_derived=True`，是少数**（另外 40 行用的是上游综合 IQ）。按 `top_models()` 默认排序取前 15 行时，其中 5 行是 derived（`claude-sonnet-5@high` / `dsh-deepseek-v4.1-flash@high` / `claude-opus-5@low` / `hy4-preview@high` / `glm-5.3@max`）。
+- 仅当 insights 里**没有该档位**时才执行本地回退换算。实测 `deep-swe` 的 `/leaderboard` 有 67 行，而 insights 的 `comprehensive_points` 有 40 点 → **27 行（40%）会 `iq_derived=True`，是少数**（另外 40 行用的是上游综合 IQ）。按 `top_models()` 默认排序取前 15 行时，其中 5 行是 derived（`claude-sonnet-5@high` / `dsh-deepseek-v4.1-flash@high` / `claude-opus-5@low` / `hy4-preview@high` / `glm-5.3@max`）。
 - 纯文本层把 derived 标成 `IQ 112.5*`，并在末尾加一行 `* 本地换算 pass_rate×150，非上游综合 IQ`。
 
 ### 4.4 前端必须做什么
@@ -235,7 +235,7 @@ else:
 3. **绝不做反向换算**（不要从 `iq` 反推 `pass_rate`）。
 4. 如果一屏里同时出现两种数，**分别给出**：`IQ 108.62（综合）· 通过 67.6%（Pass rate）`。
 
-### 4.5 `visual_iq` 普遍高于 `software_iq` —— 是频道难度差异，不是「视觉更强」
+### 4.5 `visual_iq` 普遍高于 `software_iq` —— 是频道难度差异，不是“视觉更强”
 
 夹具 `insights.json` 的 `comprehensive_points` 逐字：
 
@@ -245,7 +245,7 @@ else:
 | `gpt-6-astra@medium` | 115.48 | 106.15 | 132.79 | 200 |
 | `gpt-6-astra@high` | 115.9 | 108.2 | 135.5 | 170 |
 
-→ 三个数**必须一起给**。前端不要只画 `visual_iq` 高就下「视觉能力更强」的结论；文案应说明这是两个频道难度不同导致的。
+→ 三个数**必须一起给**。前端不要只画 `visual_iq` 高就下“视觉能力更强”的结论；文案应说明这是两个频道难度不同导致的。
 
 ---
 
@@ -259,7 +259,7 @@ else:
 | --- | --- | --- | --- | --- |
 | 裸模型名 | `gpt-6-astra` | `None` | `False` | **跨档位合并** |
 | `模型@effort` | `gpt-6-astra@low` | `"low"` | `False` | 单档位 |
-| `latest:` 前缀 | `latest:gpt-6-astra` / `latest:gpt-6-astra@low` | 同上 | **`True`** | **另一套「最近一次有效运行」窗口** |
+| `latest:` 前缀 | `latest:gpt-6-astra` / `latest:gpt-6-astra@low` | 同上 | **`True`** | **另一套“最近一次有效运行”窗口** |
 
 ### 5.2 实测对照（**同一时刻，分数不同**）
 
@@ -277,7 +277,7 @@ else:
 ### 5.3 前端规则
 
 1. **`latest=True` 的序列必须单独标注**（例如图例写 `gpt-5.6-sol（latest 窗口）`），**不得与裸名序列画在同一坐标系**。
-2. `service.trend()` **已显式跳过** `latest:` 前缀的序列（`service._series_points` / `service.trend`），并在 `meta.note` 里写「跨档位合并口径」或「单档位 <effort>」。前端应把 `meta.note` 显示在图标题旁。
+2. `service.trend()` **已显式跳过** `latest:` 前缀的序列（`service._series_points` / `service.trend`），并在 `meta.note` 里写“跨档位合并口径”或“单档位 <effort>”。前端应把 `meta.note` 显示在图标题旁。
 3. 裸名与 `@effort` 也不能混：实测 2026-09-13 录制 `gpt-6-astra` 末点 105.4（n=804）vs `gpt-6-astra@low` 末点 98.5（n=134）—— 口径不同。
 4. 序列规模：deep-swe **124 条** = **13 裸名 + 49 `模型@effort` + 62 `latest:`**（62 条非 `latest:` 里只有 13 条是裸名 —— **前端做模型选择器时要按裸名去重，得到 13 个模型，不是 62 个**）；pompeii **76 条**；每条 **168 点**（逐小时）。
 
@@ -289,7 +289,7 @@ else:
 
 | 上游端点 | `RadarMeta.mode` | 说明 |
 | --- | --- | --- |
-| `/leaderboard` | **`None`** | ⚠️ 上游该响应**不含** `mode` 字段，所以插件里是 `None`。主榜的「最近 3 次」由 `rolling_window`（`/table`、`/benchmarks` 里为 3）与下面的 `equal_latest_3` 佐证 |
+| `/leaderboard` | **`None`** | ⚠️ 上游该响应**不含** `mode` 字段，所以插件里是 `None`。主榜的“最近 3 次”由 `rolling_window`（`/table`、`/benchmarks` 里为 3）与下面的 `equal_latest_3` 佐证 |
 | `/table` | `None` | 有 `rolling_window = 3` |
 | `/iq-history` | — | 该端点无 `meta`（返回 `tuple[HistorySeries, ...]`） |
 | `/radar-insights` | **`rolling_equal_per_task`** | 跨频道综合口径；另有 `recommendation_mode` |
@@ -300,7 +300,7 @@ else:
 
 **前端规则**：
 
-- `/model-metrics` 的「平均步数 / 平均 token / 缓存命中率」用的是 `latest_valid_per_task`（每题取最近一次有效运行），**与主榜的 `equal_latest_3` 不是同一口径**。不要把 `/model-metrics` 的 `runs_total` 与 `/leaderboard` 的 `graded` 当成同一个数直接相除或互相校验。
+- `/model-metrics` 的“平均步数 / 平均 token / 缓存命中率”用的是 `latest_valid_per_task`（每题取最近一次有效运行），**与主榜的 `equal_latest_3` 不是同一口径**。不要把 `/model-metrics` 的 `runs_total` 与 `/leaderboard` 的 `graded` 当成同一个数直接相除或互相校验。
 - `/intelligence-efficiency` 的 `mode = equal_latest_3`，与主榜同窗口；但它的 `iq` 是**上游在该端点给的 IQ**，与 §4 的 insights `iq` 也不是同一个数（实测 `gpt-6-astra@low`：efficiency 97.78 / insights 108.62 / `pass_rate×150` 101.4 —— **三个数都不同**）。
 - `recommendation_mode`（`comprehensive_weighted_mean` / `software_engineering`）也必须一起显示：它是上游自己给的加权口径说明。
 
@@ -308,7 +308,7 @@ else:
 
 ## 7. 连续制频道的 `passed` 是浮点
 
-**`pompeii-adjacency`（`scoring_mode = continuous-macro`）下 `passed` 不是「过了多少题」，而是 F1 加权和。**
+**`pompeii-adjacency`（`scoring_mode = continuous-macro`）下 `passed` 不是“过了多少题”，而是 F1 加权和。**
 
 夹具 `efficiency_pompeii.json` 逐字：
 
@@ -320,7 +320,7 @@ else:
 | `iq` | `135.79` |
 | 其余（`average_price_usd` / `average_minutes` / `combined_cost_index` / `average_agent_steps` / `average_total_tokens` / `cache_hit_rate` / `runs_*` / `source_updated_at`） | 上游原文**全部 `null`** |
 
-> ⚠️ **`runs_*` 解析后不是 `None`，而是 `0`**：`parse_efficiency` 对 `runs_24h` / `runs_48h` / `runs_total` 走「缺键/`null` → `0`」的整型归一（见 §12.9）。实测全量 deep-swe efficiency 67 个点里 **44 个 `runs_24h == 0`**，`is None` 的 **0 个**。**`0` 在这里表示「没有测到运行数」，不是「实测为 0」** —— 前端必须按 `0` 显示 `—`（§15 红线 6：不得把缺失渲染成 `0`），不要画成「零次运行」。
+> ⚠️ **`runs_*` 解析后不是 `None`，而是 `0`**：`parse_efficiency` 对 `runs_24h` / `runs_48h` / `runs_total` 走“缺键/`null` → `0`”的整型归一（见 §12.9）。实测全量 deep-swe efficiency 67 个点里 **44 个 `runs_24h == 0`**，`is None` 的 **0 个**。**`0` 在这里表示“没有测到运行数”，不是“实测为 0”** —— 前端必须按 `0` 显示 `—`（§15 红线 6：不得把缺失渲染成 `0`），不要画成“零次运行”。
 
 第二条 point：`gpt-6-astra@medium`，`passed = 75.681635`，`total = 85`，`iq = 133.56`。
 
@@ -336,13 +336,13 @@ else:
 | `average_duration_minutes` | 8.76 |
 | `combined_cost_index` | 128.016 |
 
-**前端规则**：展示必须**按 `scoring_mode` 分支**：
+**前端规则**要求展示必须**按 `scoring_mode` 分支**：
 
 | `scoring_mode` | `passed` 展示 |
 | --- | --- |
-| `binary-majority` | 「通过 88 / 134」（整数计数） |
-| `continuous-macro` | 「F1 加权 49.79 / 55」或直接显示 `iq`；**不要**写「通过 49.79 题」 |
-| 未知 / 缺失 | 显示 `—`，不要猜 |
+| `binary-majority` | “通过 88 / 134”（整数计数） |
+| `continuous-macro` | “F1 加权 49.79 / 55”或直接显示 `iq`；**不要**写“通过 49.79 题” |
+| 未知 / 缺失 | 显示 `—`，不要猜测 |
 
 ---
 
@@ -361,15 +361,15 @@ else:
 | `calibrated-estimate-v1` | 标定估算（**推断**；pompeii 夹具里出现） | — |
 | `null` / 键缺失 | 无标注 | 336 |
 
-> ⚠️ **`src` 各值的精确语义是「推断」**（上游未文档化）。实现只做一件事：`src != measured` 一律当估算。前端也**只应做这一件事**，不要为每个值写不同的用户文案。
+> ⚠️ **`src` 各值的精确语义是“推断”**（上游未文档化）。实现只做一件事：`src != measured` 一律当估算。前端也**只应做这一件事**，不要为每个值写不同的用户文案。
 >
-> ⚠️ 上游对「空」的表达是**整个键不出现**，而不是给 `null`。实测 deep-swe 7504 格里 **336 格没有 `src` 键**、1844 格没有 `ran_by` 键；原文 `"src": null` 与 `"ran_by": []` 各出现 **0 次**。插件把「键缺失」与「显式 null」都解析成 `None`。
+> ⚠️ 上游对“空”的表达是**整个键不出现**，而不是给 `null`。实测 deep-swe 7504 格里 **336 格没有 `src` 键**、1844 格没有 `ran_by` 键；原文 `"src": null` 与 `"ran_by": []` 各出现 **0 次**。插件把“键缺失”与“显式 null”都解析成 `None`。
 
 ### 8.2 插件怎么表达
 
 | 字段 | 说明 |
 | --- | --- |
-| `CellState.cost` + `CellState.cost_src` | **成对出现**，强制调用方处理「实测还是估算」 |
+| `CellState.cost` + `CellState.cost_src` | **成对出现**，强制调用方处理“实测还是估算” |
 | `CellState.cost_is_estimate`（property） | `is_estimate(cost_src)`：**`cost_src` 缺失或 ≠ `measured` 即为 `True`** |
 | `RadarEvent.cost_is_estimate` / `cost_is_fallback_estimate` / `cost_is_api_equivalent` | 三个上游布尔**原样透传**，不合并、不推导 |
 
@@ -383,7 +383,7 @@ else:
 | `pompeii-adjacency-rp-015\|gpt-5.6-terra\|max` | 4.95 | `calibrated-estimate-v1` | **`True`** |
 | `abs-module-cache-flags\|gemini-3.8-flash\|low` | `null` | `null` | **`True`**（缺失按估算处理） |
 
-纯文本层落地：非实测时前缀 `~` 并标「估算」，例如 `~$0.82 估算`。
+纯文本层落地：非实测时前缀 `~` 并标“估算”，例如 `~$0.82 估算`。
 
 ### 8.3 历史成本不得用最新价表重算
 
@@ -399,9 +399,9 @@ else:
 
 **前端规则**：
 
-1. **不得自行加总 / 换算金额**。用上游算好的 `actual_cost_usd` / `average_price_usd` / `cost` / `usd`。
+1. **不得自行加总 / 换算金额**。直接使用上游计算好的 `actual_cost_usd` / `average_price_usd` / `cost` / `usd`。
 2. **不得用最新价表重算历史成本**。
-3. 展示金额时，`cost` 与 `cost_src` **必须成对**；`cost_is_estimate=True` 或 `src != measured` 时必须带 `~` 与「估算」字样。
+3. 展示金额时，`cost` 与 `cost_src` **必须成对**；`cost_is_estimate=True` 或 `src != measured` 时必须带 `~` 与“估算”字样。
 4. 若要在 tooltip 里给出计价版本，用 `RunRecord.token_pricing_version`，**逐条显示**，不要合并。
 
 ---
@@ -421,7 +421,7 @@ else:
 | `MetricPoint` | 同上 |
 | `TrendPoint` | `samples`（上游 `n`） |
 | `Discrimination` | `samples` / `cells` |
-| `RadarMeta` | `samples`（仅「有唯一主体」的结果才填，见 §10） |
+| `RadarMeta` | `samples`（仅“有唯一主体”的结果才填，见 §10） |
 
 > ⚠️ **`graded`（运行数）≠ `cells`（题目数）** —— 同一题可能跑多次。实测 `gpt-6-astra@low`：`graded = 135`、`cells = 110`。**前端不得自己相除**（不要算 `graded/cells`），`pass_rate` 是上游给的。
 
@@ -451,22 +451,22 @@ else:
 | --- | --- | --- | --- | --- |
 | `benchmark_id` | `str` | 否 | 频道 id（`deep-swe` / `pompeii-adjacency`） | 脚注第一项；**决定这个数属于哪个频道** |
 | `scoring_mode` | `str` | 否（可能是 `""`） | `binary-majority` / `continuous-macro` | 决定 `passed` 怎么展示（§7）。⚠️ `/radar-insights`、`/quota`、`/suggest` 的响应不含该字段 → `""` |
-| `score_label` | `str` | 否（可能是 `""`） | `Pass rate` / `Adjacency F1` | **必须显示**：它说明「这个百分比是什么口径」。同样有 `""` 的情况 |
+| `score_label` | `str` | 否（可能是 `""`） | `Pass rate` / `Adjacency F1` | **必须显示**：它说明“这个百分比是什么口径”。同样有 `""` 的情况 |
 | `mode` | `str \| None` | 是 | 窗口口径（§6） | 透传显示；`None` 表示上游未给 |
-| `rolling_window` | `int \| None` | 是 | 主榜滚动窗口，实测 `3` | 显示成「最近 3 次有效运行」 |
-| `pass_threshold` | `float \| None` | 是 | 通过阈值：deep-swe `1.0`、pompeii `0.4` | 可用于 tooltip 解释「什么算通过」 |
+| `rolling_window` | `int \| None` | 是 | 主榜滚动窗口，实测 `3` | 显示成“最近 3 次有效运行” |
+| `pass_threshold` | `float \| None` | 是 | 通过阈值：deep-swe `1.0`、pompeii `0.4` | 可用于 tooltip 解释“什么算通过” |
 | `source_updated_at` | `str \| None` | 是 | **数据**更新时间（优先 point 级） | **必须显示**（§9.2） |
-| `stale` | `bool` | 否 | **`True` = 来自过期缓存**（上游不可用时的降级结果） | **必须显式提示「数据可能过期」** |
-| `fetched_at` | `str` | 否 | 插件取数时间（ISO8601，UTC，秒级） | 可显示为「本页数据抓取于 …」 |
+| `stale` | `bool` | 否 | **`True` = 来自过期缓存**（上游不可用时的降级结果） | **必须显式提示“数据可能过期”** |
+| `fetched_at` | `str` | 否 | 插件取数时间（ISO8601，UTC，秒级） | 可显示为“本页数据抓取于 …” |
 | `recommendation_mode` | `str \| None` | 是 | 上游加权口径（`comprehensive_weighted_mean` / `software_engineering`） | 与 `iq` 一起显示 |
-| `note` | `str` | 否（可能是 `""`） | 本条结果的口径被如何选取（如「已取各模型最高档」） | **必须显示**，否则读者不知道榜是怎么筛的 |
-| `samples` | `int \| None` | 是 | 本条结果背后的样本量。**只有「有唯一主体」的结果才填**（单模型档案 / 单条趋势 / 单题详情）；列表类留 `None` | `None` 时不要造一个含糊的总数；每行自带 `n=` |
+| `note` | `str` | 否（可能是 `""`） | 本条结果的口径被如何选取（如“已取各模型最高档”） | **必须显示**，否则读者不知道榜是怎么筛的 |
+| `samples` | `int \| None` | 是 | 本条结果背后的样本量。**只有“有唯一主体”的结果才填**（单模型档案 / 单条趋势 / 单题详情）；列表类留 `None` | `None` 时不要拼凑含糊的总数；每行自带 `n=` |
 
 ### 10.1 `stale=True` 的处理
 
 - 触发：上游不可用（5xx / 超时 / 限流耗尽）且本地缓存未超过 900 秒宽限期（`provider._STALE_GRACE_SECONDS`）。
-- `stale` 会**传播**：`_mark_stale()` 用 `dataclasses.replace` 造 `stale=True` 的副本，同时刷新 `fetched_at`。`HistorySeries` 元组会逐条打标（`HistorySeries.stale`）。
-- 前端：**必须**在显眼位置提示「数据可能过期（上游暂不可用，显示缓存）」，并显示 `fetched_at`。不要静默显示陈旧数据。
+- `stale` 会**传播**：`_mark_stale()` 用 `dataclasses.replace` 构造 `stale=True` 的副本，同时刷新 `fetched_at`。`HistorySeries` 元组会逐条打标（`HistorySeries.stale`）。
+- 前端：**必须**在显眼位置提示“数据可能过期（上游暂不可用，显示缓存）”，并显示 `fetched_at`。不要静默显示陈旧数据。
 
 ### 10.2 各端点的 `RadarMeta` 实测取值（2026-09-14）
 
@@ -483,13 +483,13 @@ else:
 | `/quota` | `""` | `""` | `None` | `None` | `None` | `None` |
 | `/suggest` | `""` | `""` | `None` | `None` | `None` | `None` |
 
-> 前端务必**容忍 `""` 与 `None`**：`scoring_mode=""` 时按「未知」处理（`passed` 显示为原始值 + `—` 说明），不要当 `binary-majority`。
+> 前端务必**容忍 `""` 与 `None`**：`scoring_mode=""` 时按“未知”处理（`passed` 显示为原始值 + `—` 说明），不要当 `binary-majority`。
 
 ---
 
 ## 11. `RadarService` 方法接口表
 
-构造（§18 有可抄片段）：
+构造方式（§18 附有完整示例）：
 
 ```python
 service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env())
@@ -507,7 +507,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 
 | 方法 | 签名 | 返回 | 语义 / 口径注意 |
 | --- | --- | --- | --- |
-| `top_models(*, benchmark=None, effort=None, by="iq", limit=None, min_samples=None)` | `by ∈ {"iq","pass_rate","cost"}` | `tuple[tuple[ModelRow, ...], RadarMeta]` | 单频道内档位排行。`effort=None` → **取每个模型的最高档**并写 `meta.note="已取各模型最高档"`；`by="cost"` 时 `note` 追加「；成本为上游估算口径」。`limit=None` → 用 `config.max_models_listed`（默认 15）。`by` 非法 → `invalid_argument` |
+| `top_models(*, benchmark=None, effort=None, by="iq", limit=None, min_samples=None)` | `by ∈ {"iq","pass_rate","cost"}` | `tuple[tuple[ModelRow, ...], RadarMeta]` | 单频道内档位排行。`effort=None` → **取每个模型的最高档**并写 `meta.note="已取各模型最高档"`；`by="cost"` 时 `note` 追加“；成本为上游估算口径”。`limit=None` → 用 `config.max_models_listed`（默认 15）。`by` 非法 → `invalid_argument` |
 | `model_profile(query, *, effort=None, benchmark=None, trend_hours=72, recent_limit=5)` | `query` 支持口语别名 | `ModelProfile` | 单模型档案：全部档位 + 效率 + 运行特征 + 综合 IQ + 趋势 + 最近流水。`effort=None` 时返回**全部档位**并写 `note="含全部档位"`（仅当 >1 个档位） |
 | `compare(left, right, *, effort=None, benchmark=None)` | | `Comparison` | **delta 一律 `左 - 右`**（正数 = 左边更高/更贵/更慢）。任一侧无数据 → 该 delta 为 `None` |
 | `resolve_model(query, known)` | 同步方法 | `str` | 口语名 → 上游 id。歧义 → `unknown_model` 带候选；空 → `invalid_argument` |
@@ -524,7 +524,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 
 > ⚠️ `by="cost"` 的排序用的是 `/intelligence-efficiency` 的 `average_price_usd`，**不是** `ModelRow` 上的字段。返回的仍是 `ModelRow`，**成本不在行里** —— 前端要显示成本得另外调 `value_picks()` 或直接读 `EfficiencyPoint`。
 
-**`model_profile` 的一个坑（实测）**：`variants` 是**请求档位过滤后的**结果，而 `efficiency` / `metrics` / `insight` / `trend` / `recent` 都只取 **`variants[0]`** 的那个 —— `variants[0]` 是**上游 `/table` combos 里该模型的第一行，不是「最低档」**（代码不排序，`service.py` 只按 model/effort 过滤）。
+**`model_profile` 的注意事项（实测）**：`variants` 是**请求档位过滤后的**结果，而 `efficiency` / `metrics` / `insight` / `trend` / `recent` 都只取 **`variants[0]`** 的那个 —— `variants[0]` 是**上游 `/table` combos 里该模型的第一行，不是“最低档”**（代码不排序，`service.py` 只按 model/effort 过滤）。
 
 ⚠️ **不要把 `variants[0]` 当成最低档**：实测 19 个模型里有 **7 个** `combos[0]` 不是最低档 —— `grok-4.6`（首行 `high`，档位 `high/medium/low/xhigh`）、`hy4-preview`（首行 `max`，档位 `max/high/low`）、`deepseek-v4-flash`、`deepseek-v4.1-flash`、`dsh-deepseek-v4-flash`、`dsh-deepseek-v4.1-flash`、`dsh-deepseek-v4-flash-vision-exp`（首行均为 `max`，档位 `max/high`）。实测 `model_profile("grok")` 得到 `insight=high` / `efficiency=high` / `metrics=low` —— **三个字段甚至互不同档**。
 
@@ -539,7 +539,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `efficiency.effort` | **`low`** |
 | `metrics.effort` | **`low`** |
 
-→ **`insight` / `efficiency` / `metrics` 取的是 `variants[0]`，而 `best` 取的是最高档。** 前端必须读各自的 `.effort` 字段来标注，**绝不要假定它们与 `best` 同档，也不要假定它们是「最低档」**。要精确数据请**显式传 `effort=`**。
+→ **`insight` / `efficiency` / `metrics` 取的是 `variants[0]`，而 `best` 取的是最高档。** 前端必须读各自的 `.effort` 字段来标注，**绝不要假定它们与 `best` 同档，也不要假定它们是“最低档”**。要精确数据请**显式传 `effort=`**。
 
 另外 `trend_hours` 参数**当前未生效**（实测传 2 与 72 都返回 168 点）—— 见 §19。
 
@@ -556,7 +556,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 
 | 方法 | 签名 | 返回 | 语义 / 口径注意 |
 | --- | --- | --- | --- |
-| `trend(model, *, effort=None, hours=72, benchmark=None)` | | `tuple[tuple[TrendPoint, ...], RadarMeta]` | 裸模型名 → 跨档位合并序列；带 `effort` → 单档位。**显式跳过 `latest:` 序列**。`meta.note` 是 `"跨档位合并口径"` / `"单档位 <effort>"` / `"无匹配序列"`。`meta.samples` 取**序列末点**的 `samples`。`hours` 是「保留最后 N 个点」（不是小时过滤），`points[-hours:]` |
+| `trend(model, *, effort=None, hours=72, benchmark=None)` | | `tuple[tuple[TrendPoint, ...], RadarMeta]` | 裸模型名 → 跨档位合并序列；带 `effort` → 单档位。**显式跳过 `latest:` 序列**。`meta.note` 是 `"跨档位合并口径"` / `"单档位 <effort>"` / `"无匹配序列"`。`meta.samples` 取**序列末点**的 `samples`。`hours` 是“保留最后 N 个点”（不是小时过滤），`points[-hours:]` |
 
 ### 11.5 题目
 
@@ -564,14 +564,14 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | --- | --- | --- | --- |
 | `task_detail(task_id, *, benchmark=None)` | 支持 id 或**关键词**模糊匹配 | `TaskDetail` | 题目元信息 + 所有档位格子 + `solved_by`（`p > 0` 的格子）。关键词命中多个 → `invalid_argument` 带候选；无命中 → `invalid_argument` |
 | `task_ranking(*, benchmark=None, min_discrimination=None, limit=10)` | | `tuple[tuple[TaskInfo, ...], RadarMeta]` | 好题榜，按 `discrimination.score` 降序。**只有 deep-swe 有区分度**（pompeii 实测 0/86）→ pompeii 返回空元组 + `note="N 道题无区分度数据，未参与排序"`。`limit=None` → `config.max_tasks_listed`（默认 10） |
-| `who_solved(task_id, *, benchmark=None)` | | `tuple[CellState, ...]` | 哪些档位做出来了（`p > 0`）。**无 meta** |
+| `who_solved(task_id, *, benchmark=None)` | | `tuple[CellState, ...]` | 哪些档位已通过（`p > 0`）。**无 meta** |
 
 ### 11.6 社区与实时
 
 | 方法 | 签名 | 返回 | 语义 / 口径注意 |
 | --- | --- | --- | --- |
 | `top_contributors(*, scope="month", limit=10, benchmark=None)` | `scope ∈ {"month","total"}` | `tuple[tuple[ContributorRow, ...], RadarMeta]` | `month` 用 `month_points` 排序，`total` 用 `points`。同分按 `display_name` 升序。非法 `scope` → `invalid_argument` |
-| `fleet_pulse(*, benchmark=None)` | | `tuple[FleetPulse \| None, RadarMeta]` | 全队提交吞吐。**`scope` 是全队，不是单模型** —— 文案必须说清，否则会被读成「这个模型每小时烧 27 美元」。**可能为 `None`** |
+| `fleet_pulse(*, benchmark=None)` | | `tuple[FleetPulse \| None, RadarMeta]` | 全队提交吞吐。**`scope` 是全队，不是单模型** —— 文案必须说清，否则会被误读成“这个模型每小时消耗 27 美元”。**可能为 `None`** |
 | `flag_race(*, benchmark=None)` | | `tuple[FlagRace \| None, RadarMeta]` | 夺旗赛。**可能为 `None`** |
 | `recent_events(*, limit=10, benchmark=None)` | **`limit > 50` → `invalid_argument`** | `tuple[tuple[RadarEvent, ...], RadarMeta]` | 最近判分流水。`limit ≤ 0` 返回空元组（不报错）。实测 `limit=50` 返回 50 条 |
 
@@ -580,7 +580,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 ## 12. 返回数据结构字典
 
 > 每个表都给出：**插件字段名** / 类型 / 单位 / 口径 / 是否可能 `None` / **上游原名**（走路径 B 时用）。
-> 「夹具样例值」一列逐字取自 `tests/fixtures/radar/*.json`。
+> “夹具样例值”一列逐字取自 `tests/fixtures/radar/*.json`。
 > 所有模型都是 `@dataclass(frozen=True, slots=True)`：**只读、不可变、无 `__dict__`**（序列化用 `dataclasses.asdict()`）。
 
 ### 12.1 `RadarMeta`
@@ -640,7 +640,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `samples` | `int` | 参与统计的样本数 | `samples` | `138` |
 
 > ⚠️ `Discrimination.model` / `.effort` 是**维度分（float）**，不是模型名/档位名 —— 不要和 `ModelRow.model` / `.effort` 混淆。
-> ⚠️ `parse_discrimination()` 对所有字段用 `_num(..., 0.0)` 兜底 → **上游缺键时会得到 `0.0`，不是 `None`**。前端遇到全 0 应视为「无数据」。
+> ⚠️ `parse_discrimination()` 对所有字段用 `_num(..., 0.0)` 回退填充 → **上游缺键时会得到 `0.0`，不是 `None`**。前端遇到全 0 应视为“无数据”。
 > 排序方法 `task_ranking()` 会跳过 `discrimination is None` 的题目（pompeii 全部 86 题）。
 
 ### 12.5 `ModelRow`（榜单一行）
@@ -655,8 +655,8 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `cells` | `int` | **题目数** | 否 | `cells` | `110` |
 | `cells_passed` | `int` | 通过的题目数 | 否 | `cells_passed` | `75` |
 | `pass_rate` | `float` | **0–1 比例**（口径 = `score_label`） | 否 | `pass_rate` | `0.682` |
-| `iq` | `float \| None` | 0–150 IQ | **是** | **无**（插件派生） | `108.62`（insights 值）或 `102.3`（兜底） |
-| `iq_derived` | `bool` | **`True` = 本地兜底换算** | 否 | **无**（插件派生） | `false` |
+| `iq` | `float \| None` | 0–150 IQ | **是** | **无**（插件派生） | `108.62`（insights 值）或 `102.3`（本地回退换算） |
+| `iq_derived` | `bool` | **`True` = 本地回退换算** | 否 | **无**（插件派生） | `false` |
 | `tasks` | `Mapping[str, TaskVote]` | `task_id` → 多数表决 | 否（可为空 dict） | `tasks` | 5 个键（夹具裁剪后） |
 | `meta` | `RadarMeta \| None` | | **是**（provider 会填） | **无** | — |
 | `key`（property） | `str` | `"model@effort"` | 否 | — | `gpt-6-astra@low` |
@@ -691,7 +691,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `total_p` | `int` | 历史累计通过数 | 否 | `total_p` | `22` |
 | `total_score` | `float` | 历史累计分数和 | 否 | `total_score` | `22.0` |
 | `base_mult` | `float` | 基础积分倍率 | 否 | `base_mult` | `2.0` |
-| `wasteland` | `bool` | 是否「荒地」 | 否 | `wasteland` | `false` |
+| `wasteland` | `bool` | 是否“荒地” | 否 | `wasteland` | `false` |
 | `wasteland_multiplier` | `float` | 荒地加成 | 否 | `wasteland_multiplier` | `1.0` |
 | `mult` | `float` | 最终倍率 | 否 | `mult` | `2.0` |
 | `last_graded_at` | `str \| None` | ISO8601 | **是** | `last_graded_at` | `2026-08-29T16:05:20+00:00` |
@@ -702,13 +702,13 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `ran_by` | `tuple[RunRecord, ...]` | 窗口内运行记录 | 否（可为空） | `ran_by` | 3 条 |
 | `cost_is_estimate`（property） | `bool` | `cost_src != "measured"` | 否 | — | `false` |
 
-**⚠️ 上游 `rate: null` 被解析成 `0.0`**（`parse_cell` 用 `_num(..., 0.0) or 0.0`）。实测夹具里 `gemini-3.8-flash@low` 的 `rate` 原文是 `null`（该格 `n=0`）。**前端不能把 `0.0` 当成「实测 0 分」** —— 请用 `n == 0` 或 `st`/`wasteland` 判断「无数据」，显示 `—`。
+**⚠️ 上游 `rate: null` 被解析成 `0.0`**（`parse_cell` 用 `_num(..., 0.0) or 0.0`）。实测夹具里 `gemini-3.8-flash@low` 的 `rate` 原文是 `null`（该格 `n=0`）。**前端不能把 `0.0` 当成“实测 0 分”** —— 请用 `n == 0` 或 `st`/`wasteland` 判断“无数据”，显示 `—`。
 
-**其他「显式 null」样例**（`pompeii-adjacency-rp-006|gpt-6-astra|low`）：`n=0, p=0, score_sum=0, rate=null→0.0, total_n=0, base_mult=2.0, wasteland=true, wasteland_multiplier=1.5, mult=3.0, src=null→None, ran_by=[]`。
+**其他“显式 null”样例**（`pompeii-adjacency-rp-006|gpt-6-astra|low`）：`n=0, p=0, score_sum=0, rate=null→0.0, total_n=0, base_mult=2.0, wasteland=true, wasteland_multiplier=1.5, mult=3.0, src=null→None, ran_by=[]`。
 
 **同一格子里多条 run 的价表版本不同**（§8.3）—— `ran_by` 里逐条给出 `token_pricing_version`。
 
-**上游有、但插件未建模的 cell 键**（走路径 B 时你会看到，插件路径拿不到）：`ns`、`base`、`provider`、`agent`、`agent_version`、`manual_only`、`billing_mode`、`cost_status`、`cost_is_estimate`、`pricing_band`、`cost_by_band`、`reopen_after_hours`。夹具里 `abs-module-cache-flags|deepseek-v4.1-flash|max` 就有 `provider: "deepseek"`、`billing_mode: "api"`、`pricing_band: "off_peak"`、`cost_by_band: {"off_peak": 0.41243, "peak": 0.82486}`、`reopen_after_hours: 12.0`。**要显示这些必须走路径 B 或改后端。**
+**上游有、但插件未建模的 cell 键**（走路径 B 时可见，插件路径无法获取）：`ns`、`base`、`provider`、`agent`、`agent_version`、`manual_only`、`billing_mode`、`cost_status`、`cost_is_estimate`、`pricing_band`、`cost_by_band`、`reopen_after_hours`。夹具里 `abs-module-cache-flags|deepseek-v4.1-flash|max` 就有 `provider: "deepseek"`、`billing_mode: "api"`、`pricing_band: "off_peak"`、`cost_by_band: {"off_peak": 0.41243, "peak": 0.82486}`、`reopen_after_hours: 12.0`。**要显示这些必须走路径 B 或修改后端。**
 
 ### 12.8 `RunRecord`（一次有效运行）
 
@@ -727,7 +727,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `cost_complete` | `bool \| None` | token 证据是否完整 | **是** | `cost_complete` | `true` |
 | `token_pricing_version` | `str \| None` | **计价版本**（历史成本不可用最新价表重算） | **是** | `token_pricing_version` 或 `settled_token_pricing_version` | `official-api-equivalent-gemini-3.7-flash-2026-08-28-v12` |
 
-> 上游身份字段是**二选一**：有 GitHub 绑定的给 `login` + `avatar_url`；未绑定的给 `nickname` + `avatar_seed`。**`avatar_seed` 未建模**（走路径 B 才能拿到）。`avatar_url` 为 `null` 时前端应显示默认头像/首字母，不要显示破图。
+> 上游身份字段是**二选一**：有 GitHub 绑定的给 `login` + `avatar_url`；未绑定的给 `nickname` + `avatar_seed`。**`avatar_seed` 未建模**（走路径 B 才能获取）。`avatar_url` 为 `null` 时前端应显示默认头像/首字母，不要显示损坏图标。
 
 ### 12.9 `EfficiencyPoint`（性价比 / 效率点）
 
@@ -752,7 +752,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `source_updated_at` | `str \| None` | **point 级数据时间（优先用它）** | **是** | `source_updated_at` | `2026-09-12T03:58:59+00:00` |
 | `key`（property） | `str` | `"model@effort"` | 否 | — | `gpt-6-astra@low` |
 
-**⚠️ 三种「样本量」不要混**：`runs_total`（运行数）≠ `agent_steps_samples`（步数均值基于几次）≠ `token_samples`（token 均值基于几次）。实测 `gpt-6-astra@low`：`runs_total=135`、`agent_steps_samples=133`、`token_samples=134`。
+**⚠️ 三种“样本量”不可混淆**：`runs_total`（运行数）≠ `agent_steps_samples`（步数均值基于几次）≠ `token_samples`（token 均值基于几次）。实测 `gpt-6-astra@low`：`runs_total=135`、`agent_steps_samples=133`、`token_samples=134`。
 
 **⚠️ 上游有、插件未建模**：`average_price_usd_by_band`（分档/分时价格下的平均，实测 `null`）。
 
@@ -797,7 +797,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `iq` | `float` | 0–150 | 否（缺失→`0.0`） | `iq` 或 **`score`** | `105.4` |
 | `samples` | `int` | | 否（缺失→`0`） | `samples` 或 **`n`** | `471` |
 
-> ⚠️ 缺失时兜底成 `""` / `0.0` / `0`，**不是 `None`**。前端遇到 `iq == 0.0` 且 `samples == 0` 应视为无效点并跳过，不要画到图上。
+> ⚠️ 缺失时回退填充为 `""` / `0.0` / `0`，**不是 `None`**。前端遇到 `iq == 0.0` 且 `samples == 0` 应视为无效点并跳过，不要画到图上。
 
 ### 12.13 `Recommendation` / `RecommendationItem`
 
@@ -823,7 +823,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `combined_cost_index` | `float \| None` | 越小越省 | **是** | `combined_cost_index` | `128.016` |
 | `trend_48h` | `tuple[TrendPoint, ...]` | 48 小时趋势 | 否（可为空） | `trend_48h` | 夹具裁剪成 3 点；⚠️ **实测长度不固定**：recommendation item 通常 48 点，但 deep-swe 的 `glm-5.3-flash@max` 只有 1 点 —— 一律按 `len()` 渲染 |
 
-**⚠️ 插件丢弃了上游 item 的两个样本量字段**：`cost_samples`（188）与 `duration_samples`（188）**未建模**。如果前端要显示「这个平均成本基于多少样本」，需要走路径 B 或改后端。
+**⚠️ 插件丢弃了上游 item 的两个样本量字段**：`cost_samples`（188）与 `duration_samples`（188）**未建模**。如果前端要显示“这个平均成本基于多少样本”，需要走路径 B 或修改后端。
 
 ### 12.14 `DegradationAlert`（降智预警）
 
@@ -841,7 +841,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `points` | `float` | **总榜**积分 | 否 | `points` | `64813.1` |
 | `month_points` | `float` | **月榜**积分 | 否 | `month_points` | `2296.5` |
 | `tokens` | `int` | 累计 token | 否 | `tokens` | `33983024324` |
-| `folded_usd` | `float` | 「折叠」口径 USD | 否 | `folded_usd` | `17762.97` |
+| `folded_usd` | `float` | “折叠”口径 USD | 否 | `folded_usd` | `17762.97` |
 | `deepseek_api_usd` | `float` | DeepSeek 直连口径 USD | 否 | `deepseek_api_usd` | `91.32` |
 | `usd` | `float` | **上游口径 `folded_usd + deepseek_api_usd`** | 否 | `usd` | `17854.29` |
 | `is_radar_admin` | `bool` | | 否 | `is_radar_admin` | `false` |
@@ -875,7 +875,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 
 **三个成本布尔必须原样透传**（`估算` / `回退估算` / `API 等价`），纯文本层的做法是拼成 `（估算/回退估算/API 等价）` 后缀。
 
-**注意「证据不足」的形态**（夹具第 3 条）：`cost_usd: null` + `cost_source: "unavailable"` + `points: null` + `points_deferred: true`。前端应显示 `—` 与「积分延后」标记，**不要显示 `$0.00`**。
+**注意“证据不足”的形态**（夹具第 3 条）：`cost_usd: null` + `cost_source: "unavailable"` + `points: null` + `points_deferred: true`。前端应显示 `—` 与“积分延后”标记，**不要显示 `$0.00`**。
 
 ### 12.17 `HistorySeries`（历史序列）
 
@@ -903,7 +903,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `api_equivalent_usd_per_hour` | `float \| None` | USD/时 | **是** | `api_equivalent_usd_per_hour` | `25.07` |
 | `usd_per_hour` | `float \| None` | USD/时（合计口径） | **是** | `usd_per_hour` | `27.55` |
 
-**⚠️ `scope` 是「全队已提交运行」（上游 `scope: "fleet_submitted"`），不是单模型。** 文案必须写「全队」，否则会被读成「这个模型每小时烧 27 美元」。插件**没有建模** `scope` 字段本身 —— 前端文案请自己写死「全队」。
+**⚠️ `scope` 是“全队已提交运行”（上游 `scope: "fleet_submitted"`），不是单模型。** 文案必须写明“全队”，否则会被误读为“这个模型每小时消耗 27 美元”。插件**没有建模** `scope` 字段本身 —— 前端文案请固定标注“全队”。
 
 ### 12.19 `FlagRace`（夺旗赛）
 
@@ -930,7 +930,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `model` | `str` | 解析后的上游 id | 否 | `gpt-6-astra` |
 | `variants` | `tuple[ModelRow, ...]` | **请求档位过滤后的**档位行 | 否（至少 1 个，否则抛错） | 6 个（`low`…`ultra`） |
 | `best` | `ModelRow \| None` | 最高档那行 | **是** | `ultra` |
-| `efficiency` | `EfficiencyPoint \| None` | **`variants[0]`** 的效率点（**不是「最低档」**，见 §11.2） | **是** | `low`，`average_price_usd=1.978303` |
+| `efficiency` | `EfficiencyPoint \| None` | **`variants[0]`** 的效率点（**不是“最低档”**，见 §11.2） | **是** | `low`，`average_price_usd=1.978303` |
 | `metrics` | `MetricPoint \| None` | **`variants[0]`** 的运行特征 | **是** | `low` |
 | `insight` | `InsightPoint \| None` | **`variants[0]`** 的综合 IQ | **是** | `low`，`iq=108.62` |
 | `trend` | `tuple[TrendPoint, ...]` | `variants[0]` 的单档位趋势（**跳过 `latest:`**） | 否（可为空） | 168 点 |
@@ -938,7 +938,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 | `meta` | `RadarMeta \| None` | | **是** | `note="含全部档位"` |
 | `effort`（property） | `str \| None` | `best.effort`，无 `best` 时 `variants[0].effort` | **是** | `ultra` |
 
-**⚠️ 见 §11.2 的坑**：`best` 是最高档，而 `efficiency` / `metrics` / `insight` / `trend` 取的都是 **`variants[0]`** —— 它**不是「最低档」**（19 个模型里 7 个的首行并非最低档）。请一律读各自的 `.effort`。
+**⚠️ 见 §11.2 的注意事项**：`best` 是最高档，而 `efficiency` / `metrics` / `insight` / `trend` 取的都是 **`variants[0]`** —— 它**不是“最低档”**（19 个模型里 7 个的首行并非最低档）。请一律读各自的 `.effort`。
 
 **容错**：`efficiency` / `metrics` / `trend` / `recent` 任一上游失败都**不致命**（`service` 用 `try/except` 降级为 `None` / 空元组），主查询仍成功。前端必须处理这些字段为 `None` 的情况。
 
@@ -968,7 +968,7 @@ service = RadarService(RadarClient(RadarConfig.from_env()), RadarConfig.from_env
 
 `who_solved()` 就是 `task_detail(...).solved_by`。
 
-**⚠️ `solved_by` 的判定是 `p > 0`（窗口内通过数 > 0），不是 `rate > 0`。** 连续制频道下 `p` 是整数计数、`score_sum` 才是浮点分。设计文档 `plugin_api.md` §5.2 写的是「`rate>0` 的」，与实现（`cell.p > 0`）**不一致** —— 见 §19。
+**⚠️ `solved_by` 的判定是 `p > 0`（窗口内通过数 > 0），不是 `rate > 0`。** 连续制频道下 `p` 是整数计数、`score_sum` 才是浮点分。设计文档 `plugin_api.md` §5.2 写的是“`rate>0` 的”，与实现（`cell.p > 0`）**不一致** —— 见 §19。
 
 ### 12.23 其他 payload（走路径 B 或需要扩展时会遇到）
 
@@ -1055,14 +1055,14 @@ iq, model, smooth_degradation_24h_iq, trend_48h
 ### 13.3 前端规则
 
 1. **不得自行重算预警。** 上游规则已排除 DeepSeek、只与模型自身历史比较、最多 4 条；本地补算会造出上游不承认的结论。
-2. **只转发**：直接渲染 `degradation_alerts()` 的结果，保留上游给出的 `severity` 排序。
-3. **`items` 可能为空**：实测 **deep-swe 为 0 条**（夹具 `insights.json` 也是 `items: []`）。空时显示「当前无降智预警」，**不要**显示空表格或「加载失败」。
+2. **只转发上游结果**，直接渲染 `degradation_alerts()` 的返回值，保留上游给出的 `severity` 排序。
+3. **`items` 可能为空**，实测 **deep-swe 为 0 条**（夹具 `insights.json` 也是 `items: []`）。空时显示“当前无降智预警”，**不要**显示空表格或“加载失败”。
 4. 上游规则原文（`degradation_rule`，夹具逐字，140 字符）：
 
    > 不含 DeepSeek；每个模型档位只与自身历史比较：每格最近三次结果必须达到以下任一固定阈值：当前 IQ 低于 24 小时均值至少 7 IQ，或低于 48 小时均值至少 9 IQ；同时最近 12 小时仍在下降。按相对门槛的均值差严重度排序，最多返回 4 个，不足 4 个不补位。
 
 5. **`degradation_rule` 也要显示**（它解释了为什么这些模型上榜、为什么 DeepSeek 不在）。
-6. **`trend_48h` 的最后一个点就是「当前」**：实测 `k3@max` 的趋势末点 `{timestamp: "2026-09-14T05:36:36+00:00", iq: 74.0, samples: 47}` 与 `current_iq` 一致，`samples` 从 **196** 掉到 **47** —— 可以直接画「断崖」。⚠️ 实测这条 `trend_48h` 只有 **4 个点**（不是 48 个），**不要按「固定 48 点」写代码**，一律按 `len(trend_48h)` 渲染。
+6. **`trend_48h` 的最后一个点即为“当前”状态**，实测 `k3@max` 的趋势末点 `{timestamp: "2026-09-14T05:36:36+00:00", iq: 74.0, samples: 47}` 与 `current_iq` 一致，`samples` 从 **196** 掉到 **47** —— 可以直接画“断崖”。⚠️ 实测这条 `trend_48h` 只有 **4 个点**（不是 48 个），**不要按“固定 48 点”写代码**，一律按 `len(trend_48h)` 渲染。
 7. 夹具 `insights_alert_item.json` 是**纯合成**样本（上游采集时 items 始终为空），只用于证明解析器容忍字段不全：`{model: "gpt-6-astra", effort: "max", iq: 71.4}` → `current_iq=71.4`，其余字段全 `None`，`raw_keys=("effort","iq","model")`。**不要把它当上游真实行为的证据。**
 
 ---
@@ -1073,13 +1073,13 @@ iq, model, smooth_degradation_24h_iq, trend_48h
 
 | `code` | 触发条件 | 插件用户话术（`_MESSAGES`） | 前端应有的提示 |
 | --- | --- | --- | --- |
-| `upstream_unavailable` | 5xx / 超时 / 连接失败 / 代理故障 | 雷达数据源暂时不可用，请稍后重试。 | 展示「数据源暂不可用」+ **重试按钮**；若有陈旧缓存，同时展示 `stale=True` 提示 |
-| `unknown_benchmark` | 上游 404（未知 benchmark） | 没有这个评测频道。 | 提示频道不存在，**列出可用 id**（从 `benchmarks()` 拿） |
+| `upstream_unavailable` | 5xx / 超时 / 连接失败 / 代理故障 | 雷达数据源暂时不可用，请稍后重试。 | 展示“数据源暂不可用”+ **重试按钮**；若有陈旧缓存，同时展示 `stale=True` 提示 |
+| `unknown_benchmark` | 上游 404（未知 benchmark） | 没有这个评测频道。 | 提示频道不存在，**列出可用 id**（从 `benchmarks()` 获取） |
 | `unknown_model` | 本地别名解析失败 / 歧义 / 该频道无该档位 | 没有该模型档位的实测数据。 | 提示无数据；若 `detail` 带候选（`ambiguous` / `alias-not-in-benchmark`），**列出候选让用户选** |
-| `invalid_argument` | 本地校验失败（`effort` 非法 / `by` 非法 / `scope` 非法 / 题名歧义 / `limit > 50` / 空模型名） | 参数不合法。 | 提示合法取值；**这是可以本地拦下的**，前端应在发请求前就校验 |
+| `invalid_argument` | 本地校验失败（`effort` 非法 / `by` 非法 / `scope` 非法 / 题名歧义 / `limit > 50` / 空模型名） | 参数不合法。 | 提示合法取值；**这是可以本地拦截的**，前端应在发请求前就校验 |
 | `payload_too_large` | `/table` 超限/超时（`ValueError` 含 `exceeds`） | 该查询的数据量过大，请改用轻量命令。 | 建议改用轻量视图（榜单/趋势），不要重试同一请求 |
-| `schema_drift` | 必需字段缺失（上游演进） | 数据源结构发生变化，请反馈给维护者。 | 展示「数据结构变化」+ **上报入口**；这是维护者需要知道的信号 |
-| `rate_limited` | 429 且重试耗尽（最多 5 次重试 / 6 次尝试） | 数据源正在限流，请稍后再试。 | 展示「限流中」+ **禁用自动轮询**、给冷却提示 |
+| `schema_drift` | 必需字段缺失（上游演进） | 数据源结构发生变化，请反馈给维护者。 | 展示“数据结构变化”+ **上报入口**；这是维护者需要知道的信号 |
+| `rate_limited` | 429 且重试耗尽（最多 5 次重试 / 6 次尝试） | 数据源正在限流，请稍后再试。 | 展示“限流中”+ **禁用自动轮询**、给冷却提示 |
 | `private_path_refused` | 代码误触 `/api/private/*` | 内部错误：插件不应访问私有接口。 | **属实现缺陷，正常路径不应出现**；前端可上报 |
 
 **硬规则：上游响应体原文绝不进用户可见消息。** `errors.redact()` 只把脱敏片段写 debug 日志；`message` 只由固定话术表或**本地**信息（可用 id、候选列表、合法取值）拼成。
@@ -1125,20 +1125,20 @@ RadarError
 | 2 | **必须带样本量** | `samples` / `n` / `votes` / `graded` / `total_n` / `runs_total` 至少给一个 |
 | 3 | **必须带数据时间** | **优先 point 级** `source_updated_at`（§9.2）；其次 `last_graded_at` / `graded_at` / `baseline_generated_at` |
 | 4 | **必须带档位** | 每个模型名旁边有 `effort` |
-| 5 | **非 `measured` 的成本/耗时前缀 `~` 并标「估算」** | 用 `cost_src` / `cost_is_estimate` 判断 |
-| 6 | **缺失值用 `—`，不用 `0`** | `None` → `—`；`0` 只用于「实测为零」 |
+| 5 | **非 `measured` 的成本/耗时前缀 `~` 并标“估算”** | 用 `cost_src` / `cost_is_estimate` 判断 |
+| 6 | **缺失值用 `—`，不用 `0`** | `None` → `—`；`0` 只用于“实测为零” |
 | 7 | **不跨频道混排** | 一个图表/一个排序里只有一个 `benchmark_id`；唯一例外是上游自己的 `comprehensive_points` |
 | 8 | **`mode` 必须透传** | 显示 `RadarMeta.mode` 与 `recommendation_mode` |
-| 9 | **空数据就说空** | 空列表 → 「暂无数据」，不抛错、不显示空表骨架 |
-| 10 | **不自行算钱** | 用 `actual_cost_usd` / `average_price_usd` / `cost` / `usd`；不用价表重算 |
-| 11 | **不自行算降智** | 只转发 `degradation_alerts()` |
+| 9 | **空数据直接标明为空** | 空列表 → “暂无数据”，不抛错、不显示空表骨架 |
+| 10 | **不自行核算费用** | 用 `actual_cost_usd` / `average_price_usd` / `cost` / `usd`；不用价表重算 |
+| 11 | **不自行计算降智** | 只转发 `degradation_alerts()` |
 | 12 | **`iq_derived=True` 必须显式标记** | 见 §4.4 |
 | 13 | **`latest:` 序列单独标注** | 见 §5.3 |
-| 14 | **`stale=True` 必须提示「数据可能过期」** | 见 §10.1 |
+| 14 | **`stale=True` 必须提示“数据可能过期”** | 见 §10.1 |
 | 15 | **B 面数据必须标注来源** | 见 §16.3 |
-| 16 | **每行宽度限制** | 插件纯文本层分三档：自由文本 **40 显示宽度**（中文按 2 计，`formatters.MAX_LINE_WIDTH`）；**数据行 120**（`ROW_MAX_WIDTH`，经 `_row()`）；脚注 120（`FOOTER_MAX_WIDTH`）。前端自行决定布局，但需知道这个数字的来源是「群聊等宽不成立」 |
+| 16 | **每行宽度限制** | 插件纯文本层分三档：自由文本 **40 显示宽度**（中文按 2 计，`formatters.MAX_LINE_WIDTH`）；**数据行 120**（`ROW_MAX_WIDTH`，经 `_row()`）；脚注 120（`FOOTER_MAX_WIDTH`）。前端自行决定布局，但需知道这个数字的来源是“群聊等宽不成立” |
 
-**关于第 16 条的来源**：`formatters.py` 是**纯文本**层，不用 Markdown 表格（群聊等宽不成立），超出用 `…` 截断。宽度常量有**三个**，别只看 `MAX_LINE_WIDTH`：
+**关于第 16 条的来源**：`formatters.py` 是**纯文本**层，不用 Markdown 表格（群聊等宽不成立），超出用 `…` 截断。宽度常量有**三个**，不要仅看 `MAX_LINE_WIDTH`：
 
 | 常量 | 值 | 管谁 | 实现 |
 | --- | --- | --- | --- |
@@ -1146,7 +1146,7 @@ RadarError
 | `ROW_MAX_WIDTH` | 120 | **数据行**（排行、档案、对比、题、贡献者、流水…） | `_row()` |
 | `FOOTER_MAX_WIDTH` | 120 | `format_meta_footer()` 的脚注（唯一豁免行） | `_clip()`，但必需段永不裁 |
 
-> ⚠️ **数据行不是 40**：`plugin_api §6` 写的「每行 ≤ 40」在实现里无法成立 —— 该文档自己给的行样例就有 52 显示宽度，而真实行（`dsh-deepseek-v4-flash-vision-exp[ultra]` + 三个指标）能到 82。若真按 40 截断，会静默吃掉红线要求的 `n=`。因此**数据行走 `ROW_MAX_WIDTH=120`**，`MAX_LINE_WIDTH=40` 只管自由文本。前端不受这个约束，但如果要复用文案，需要知道它已被截断过。
+> ⚠️ **数据行不是 40**：`plugin_api §6` 写的“每行 ≤ 40”在实现里无法成立 —— 该文档自己给的行样例就有 52 显示宽度，而真实行（`dsh-deepseek-v4-flash-vision-exp[ultra]` + 三个指标）能到 82。若真按 40 截断，会静默截掉红线要求的 `n=`。因此**数据行走 `ROW_MAX_WIDTH=120`**，`MAX_LINE_WIDTH=40` 只管自由文本。前端不受这个约束，但如果要复用文案，需要知道它已被截断过。
 
 **缺失值口径（红线 6）的代码位置**：`formatters.EMPTY = "—"`；`_text_or_empty()` 把 `None` / `""` / `"null"` / `"none"` / `"nan"` 统一成 `—`；`_num(None)` → `—`（**不是 `0`**）。
 
@@ -1157,7 +1157,7 @@ RadarError
 ### 16.1 只读，不写
 
 - 本仓库是**纯只读消费方**：不实现、不调用任何写侧端点（认领 / 提交 / 判分 / run-plan / feedback）。
-- 前端也**不得**引导用户去调写侧端点，不得「代跑题」。
+- 前端也**不得**引导用户去调用写侧端点，不得“代跑题”。
 
 ### 16.2 绝不触碰私有面
 
@@ -1222,28 +1222,28 @@ B 面其他实测端点（仅供参考，均不默认使用）：`intelligence-e
 
 ---
 
-## 17. 未决 / 不确定事项（**别把猜测当事实**）
+## 17. 未决 / 不确定事项（**不要把推断当作事实**）
 
 | # | 事项 | 状态 | 对前端的影响 |
 | --- | --- | --- | --- |
 | 1 | 上游是否给出**书面授权**第三方长期只读消费 | **未验证 / 无书面许可** | `robots.txt` 的 `Allow: /` **不等于 API 许可**；官方客户端仓库 `license` 为 `null`；`openapi.json` 无 `termsOfService`；站点无条款页。上游**事实上**允许匿名只读（多端点免鉴权 200），但**没有任何书面许可**。→ 前端不要做高频/批量拉取 |
-| 2 | `src` 各枚举值的精确语义 | **推断** | 上游未文档化。实现只做「`measured` 之外一律当估算」。**不要**为每个值写不同文案 |
-| 3 | `passed` 为浮点的加权算法 | **推断** | 推断为「任务等权 + 窗口加权的加权通过数」；**具体权重算法未验证**。→ 不要当题数展示 |
-| 4 | `latest:` 口径的精确定义 | **未验证** | 推断与 `/model-metrics` 的 `latest_valid_per_task` 同源，未证实。→ 只能标注「另一套窗口」，不要解释成因 |
+| 2 | `src` 各枚举值的精确语义 | **推断** | 上游未文档化。实现只做“`measured` 之外一律当估算”。**不要**为每个值写不同文案 |
+| 3 | `passed` 为浮点的加权算法 | **推断** | 推断为“任务等权 + 窗口加权的加权通过数”；**具体权重算法未验证**。→ 不要当题数展示 |
+| 4 | `latest:` 口径的精确定义 | **未验证** | 推断与 `/model-metrics` 的 `latest_valid_per_task` 同源，未证实。→ 只能标注“另一套窗口”，不要解释成因 |
 | 5 | B 面 `average` 与 A 面 IQ 的关系 | **未验证** | 量纲明显不同（≈8 vs 0–150）；**关系未验证**，绝不可换算 |
 | 6 | B 面 `visual-spatial-reasoning` 与 A 面 `/iq-history?benchmark=pompeii-adjacency` 是否同源 | **未验证（推断同源）** | 按两个独立端点处理 |
-| 7 | 生产限流策略（匿名配额） | **部分已确认** | 服务端未公开匿名配额；实测 15 次连打 `/benchmarks` 全 200 **只说明当时没触发**。429 真实存在（官方文档记录过）。→ 前端不得高频轮询 |
+| 7 | 生产限流策略（匿名配额） | **部分已确认** | 服务端未公开匿名配额；实测 15 次连续请求 `/benchmarks` 全 200 **只说明当时没触发**。429 真实存在（官方文档记录过）。→ 前端不得高频轮询 |
 | 8 | `/leaderboard?view=` 的语义 | **已确认：完全无效** | `total` / `month` / `history` / `nope` 四种取值与默认响应**逐字节相同**。→ **不要传 `view`**（插件的 `leaderboard(view=...)` 接受但**不发送**，只记 debug 日志） |
-| 9 | `degradation_alerts.items` 的真实结构 | **已从空变为非空**（本文档已按实测更新） | 设计文档 §B4 说「从未见过真实条目」，那是 2026-09-13 的状态。**2026-09-14 实测 pompeii 返回 4 条、每条 17 键**（§13.1）。设计文档里的字段名（`current_iq` 等）与上游实测名（`iq` 等）**不同**，插件做了映射 |
+| 9 | `degradation_alerts.items` 的真实结构 | **已从空变为非空**（本文档已按实测更新） | 设计文档 §B4 说“从未见过真实条目”，那是 2026-09-13 的状态。**2026-09-14 实测 pompeii 返回 4 条、每条 17 键**（§13.1）。设计文档里的字段名（`current_iq` 等）与上游实测名（`iq` 等）**不同**，插件做了映射 |
 | 10 | `degradation_12h_iq` / `from_24h_average_iq` / `from_48h_average_iq` 的语义 | **未验证** | 插件未建模，只在 `raw_keys` 里 |
-| 11 | `peak_24h_iq` 的数值含义 | **存疑** | 实测 `k3@max` 的 `peak_24h_iq = 30.3` 与 `delta_24h = 30.1` 几乎相同，怀疑上游该字段本身就是「距高点的差」而非「高点 IQ 值」。**未验证**，展示时建议只当作「相对高点的降幅」 |
+| 11 | `peak_24h_iq` 的数值含义 | **存疑** | 实测 `k3@max` 的 `peak_24h_iq = 30.3` 与 `delta_24h = 30.1` 几乎相同，怀疑上游该字段本身就是“距高点的差”而非“高点 IQ 值”。**未验证**，展示时建议只当作“相对高点的降幅” |
 | 12 | 两频道 `comprehensive_points` 的身份 | **已确认** | 实测 `deep-swe` 有 40 点、`pompeii-adjacency` 有 **0 点**。→ 前端不要在 pompeii 频道下期待综合 IQ 列表 |
 
 ---
 
 ## 18. 最小可用示例
 
-### 18.1 构造（可直接抄）
+### 18.1 构造示例
 
 ```python
 import asyncio
@@ -1327,7 +1327,7 @@ asyncio.run(main())
 ]
 ```
 
-注意第 1、2 行 **`pass_rate` 完全相同（0.688）但 `iq` 差 12.46**（115.06 vs 102.6）—— 这就是 §4 讲的「两个口径不可互推」：`iq` 来自 insights（跨频道加权），`pass_rate` 来自主榜（单频道），两者不是同一个东西。若按 `pass_rate` 排序这两行应当并列，按 `iq` 排序则不是。
+注意第 1、2 行 **`pass_rate` 完全相同（0.688）但 `iq` 差 12.46**（115.06 vs 102.6）—— 这就是 §4 讲的“两个口径不可互推”：`iq` 来自 insights（跨频道加权），`pass_rate` 来自主榜（单频道），两者不是同一指标。若按 `pass_rate` 排序这两行应当并列，按 `iq` 排序则不是。
 
 对应的 `meta`：
 
@@ -1374,7 +1374,7 @@ asyncio.run(main())
 }
 ```
 
-**注意 `trend` 的末点 `98.5`**：这里 `effort="low"` 被显式指定，所以 `_series_points()` 取到的是 `gpt-6-astra@low` 单档位序列（2026-09-13 录制末点 `iq=98.5`、`samples=134`），**不是**裸模型名序列（同批裸名末点是 `iq=105.4`、`samples=804`）。若**不**指定 `effort`，`variants[0]` 恰好是 `low`（astra 首行即最低档，但**别的模型未必**，见 §11.2），行为相同，但 `variants` 会含全部 6 档、`meta.note` 变成「含全部档位」。
+**注意 `trend` 的末点 `98.5`**：这里 `effort="low"` 被显式指定，所以 `_series_points()` 取到的是 `gpt-6-astra@low` 单档位序列（2026-09-13 录制末点 `iq=98.5`、`samples=134`），**不是**裸模型名序列（同批裸名末点是 `iq=105.4`、`samples=804`）。若**不**指定 `effort`，`variants[0]` 恰好是 `low`（astra 首行即最低档，但**别的模型未必**，见 §11.2），行为相同，但 `variants` 会含全部 6 档、`meta.note` 变成“含全部档位”。
 
 **同一批数据里 `insight.iq`(108.62) / `efficiency.iq`(97.78) / `pass_rate×150`(101.4) 三个数都不同** —— 前端必须分别标注来源，不要试图统一。
 
@@ -1392,12 +1392,12 @@ asyncio.run(main())
 | `RADAR_MAX_TABLE_BYTES` | `25165824`（24 MiB） | `/table` 专用上限，下限 1024 |
 | `RADAR_USER_AGENT` | 自有标识 UA | |
 
-**配置读取的两个坑（前端若自己读环境也要注意）**：
+**配置读取的两项注意事项（前端若自行读取环境变量也需注意）**：
 
-1. **数值型必须用 `_env(name, None)` + `is None` 判空**：本仓库的 `.env` 加载器会把 `"0"` 经 `json.loads` 变成 int `0`，用真值判断会把合法的 `0` 当成「未设置」。
+1. **数值型必须用 `_env(name, None)` + `is None` 判空**，本仓库的 `.env` 加载器会把 `"0"` 经 `json.loads` 变成 int `0`，用真值判断会把合法的 `0` 当成“未设置”。
 2. **`RadarConfig` 是 `slots=True`**，所以 `RadarConfig.base_url` 取到的是 slot 描述符而不是默认值字符串。默认值在模块级常量里（`DEFAULT_BASE_URL` 等）。
 
-> ✅ `.env.example` 里**已写入**全部 9 个 `RADAR_*` 键（2026-09-14），且由 `tests/test_radar.py::ConfigContractTests` 强制「模板 ↔ `config.py` 读取点」双向零差集。部署时全部可留空，走默认值。
+> ✅ `.env.example` 里**已写入**全部 9 个 `RADAR_*` 键（2026-09-14），且由 `tests/test_radar.py::ConfigContractTests` 强制“模板 ↔ `config.py` 读取点”双向零差集。部署时全部可留空，走默认值。
 >
 > ⚠️ `RADAR_PROXY` 是**保留键**：共享 HTTP 层固定 `trust_env=False` 且不挂代理，设了会被忽略（只记一条 warning，值不落日志）。
 
@@ -1410,30 +1410,30 @@ asyncio.run(main())
 | # | 设计文档写 | 实现是 | 影响 |
 | --- | --- | --- | --- |
 | 1 | `plugin_api.md` §5 的 `RadarService` 方法**大多返回裸元组**：`top_models() -> tuple[ModelRow, ...]`、`degradation_alerts() -> tuple[DegradationAlert, ...]`、`value_picks() -> tuple[EfficiencyPoint, ...]`、`trend() -> tuple[TrendPoint, ...]`、`fleet_pulse() -> FleetPulse`、`flag_race() -> FlagRace` | **返回 `(数据, RadarMeta)` 二元组**：`top_models` / `degradation_alerts` / `value_picks` / `trend` / `task_ranking` / `top_contributors` / `recent_events` 都是 `tuple[tuple[...], RadarMeta]`；`fleet_pulse` / `flag_race` 是 `tuple[X \| None, RadarMeta]`。只有 `benchmarks` / `model_catalog` / `table` / `recommendations` / `recommendations_meta` / `model_profile` / `compare` / `task_detail` / `who_solved` 不是二元组 | **前端必须按实现的签名解包**，否则 `meta` 会丢 |
-| 2 | `plugin_api.md` §5 的 `top_models` 没有 `min_samples`；`by` 只有 `"iq" \| "pass_rate"` | `top_models` 多了 **`min_samples: int \| None = None`**；`by` 支持 **`"cost"`** | 成本排序可用；`by="cost"` 时 `note` 会追加「；成本为上游估算口径」 |
+| 2 | `plugin_api.md` §5 的 `top_models` 没有 `min_samples`；`by` 只有 `"iq" \| "pass_rate"` | `top_models` 多了 **`min_samples: int \| None = None`**；`by` 支持 **`"cost"`** | 成本排序可用；`by="cost"` 时 `note` 会追加“；成本为上游估算口径” |
 | 3 | `plugin_api.md` §5 的 `model_profile` 只有 `query` / `effort` / `benchmark` | 多了 **`trend_hours: int = 72`** 与 **`recent_limit: int = 5`** | `recent_limit` 生效（实测 `recent_limit=1` → `recent` 长度 0/1）；**`trend_hours` 当前未生效**（实测传 2 与 72 都返回 168 点）—— 只有 `trend()` 的 `hours` 生效 |
 | 4 | `plugin_api.md` §5 的 `top_contributors` / `fleet_pulse` / `flag_race` **没有 `benchmark` 参数** | 都多了 **`benchmark: str \| None = None`** | 可以查 pompeii 的贡献者/实时面板 |
 | 5 | `plugin_api.md` §4 的 `events()` 返回 `tuple[RadarEvent, ...]` | 返回 **`EventsPayload`**（带 `meta` 与 `events`） | `/events` 响应自带口径 envelope，实现选择了保留 |
-| 6 | `plugin_api.md` §3 的 `ModelRow` **没有 `iq_derived`**；`iq` 注释为「由 pass_rate×150 换算，或取自 insights」 | **有 `iq_derived: bool`**，且优先取 insights 值、只有缺失才兜底 | 前端**必须**用 `iq_derived` 标注（§4.4） |
+| 6 | `plugin_api.md` §3 的 `ModelRow` **没有 `iq_derived`**；`iq` 注释为“由 pass_rate×150 换算，或取自 insights” | **有 `iq_derived: bool`**，且优先取 insights 值、仅在缺失时回退换算 | 前端**必须**用 `iq_derived` 标注（§4.4） |
 | 7 | `plugin_api.md` §3 的 `EfficiencyPoint.passed/total` 是 **`int`** | 是 **`float \| None`** | 连续制频道下是 F1 加权和（§7） |
 | 8 | `plugin_api.md` §3 的 `InsightPoint.iq` 是 `float`（无 `None`）；`DegradationAlert.current_iq` 是 `float`（无 `None`） | `InsightPoint.iq` 确实 `float`；`DegradationAlert` 的 15 字段里**只有 `model` / `effort` 是必填 `str`，其余 11 个数值字段全是 `X \| None`**（`current_iq` 也是）；另外两个非数值字段 **`trend_48h: tuple[TrendPoint, ...]` 与 `raw_keys: tuple[str, ...]` 是必填元组**（默认空元组，不是 `None`） | 预警数值字段必须做 `None` 分支；`trend_48h` / `raw_keys` 按元组处理（可空但非 `None`） |
-| 9 | `plugin_api.md` §3 的 `CellState` 没有 `cost_is_estimate` | 有 **`cost_is_estimate`** property | 前端用它判断「是否要加 `~`」 |
+| 9 | `plugin_api.md` §3 的 `CellState` 没有 `cost_is_estimate` | 有 **`cost_is_estimate`** property | 前端用它判断“是否要加 `~`” |
 | 10 | `plugin_api.md` §3 的 `FleetPulse` 字段是 `{window_minutes, submitted_runs, tokens_per_hour, cache_hit_ratio, api_equivalent_usd_per_hour}` | 多了 **`usd_per_hour: float \| None`** | 合计口径的每小时成本 |
 | 11 | `plugin_api.md` §3 的 `RunRecord.points_base` / `points_multiplier` / `duration_sec` 是 `float`（无 `None`） | 全部是 **`float \| None`** | 需要 `None` 分支 |
 | 12 | `data_dictionary.md` §5 的 `ran_by` 有 `avatar_seed`；§2 的 `Cell` 有 `ns` / `base` / `provider` / `agent` / `manual_only` / `billing_mode` 等 | **插件未建模**这些键（`CellState` 22 字段里没有）。⚠️ **出处订正**：`avatar_seed` 确实在 `data_dictionary.md`（L150）与 `interface.md`（L234/346）；但 `ns` / `base` / `manual_only` / `billing_mode` 在该文件里 **0 命中**，它们是**上游实测**的 cell 键（全量 `/table` 7504 格里：`ns` 5936 格、`provider` 4704、`manual_only` 4704、`billing_mode` 4704、`agent` 4256、`base` 1904） | 要显示必须走路径 B 或改后端 |
-| 13 | `plugin_api.md` §3 的 `ContributorRow` 14 字段（与实现一致），但数据字典 §7 说上游有 **34 字段** | 实现只建模 14 个（实测夹具里上游是 **29 键**），**丢弃** `avatar_seed` / `points_by_harness` / `contribution_streak` / `nickname` / `month_*` 系列里的 `month_graded` / `month_submissions` / `month_tokens` / `month_usd` / `month_folded_usd` / `month_points_by_harness` / `month_rank_change_24h` / `month_deepseek_api_*` / `deepseek_api_runs` / `deepseek_api_unpriced_runs` 等 **16 键**；**但 `month_points` 是建模的**（14 字段里有它）。另：模型里的 `display_name` 是**派生字段**，上游没有同名键（由 `nickname` 映射而来） | 连击体系、分工具积分、按月运行数**前端拿不到**；`display_name` 不要当作上游原名去路径 B 里找 |
-| 14 | `plugin_api.md` §3 的 `DegradationAlert` 字段名是 `current_iq` / `avg_24h` / `avg_48h` / `delta_24h` / `delta_48h` / `severity`，且暗示这就是上游字段名（设计文档说「按存在性解析，不能假定字段名」） | 上游**实际字段名不同**（`iq` / `average_iq_24h` / … / `degradation_severity_score`），实现**做了映射**并保留 `raw_keys`；还多建了 **7 个**字段（`average_cost_usd` / `average_duration_minutes` / `smooth_delta_24h` / `peak_24h_iq` / `peak_48h_iq` / `trend_48h` / `raw_keys`；`DegradationAlert` 共 15 字段） | §13 已按实测更新 |
-| 15 | `open_items.md` §B4 说「实测 `items: []`，**从未见过一个真实的预警条目**」 | **2026-09-14 实测 pompeii 返回 4 条**，每条 17 键 | 该未决项已部分解决 |
-| 16 | `plugin_api.md` §5.2 说 `TaskDetail.solved_by` 是「**`rate>0`** 的」 | 实现是 **`cell.p > 0`** | 连续制频道下两者不同：`rate` 是 `score_sum/n` 浮点，`p` 是整数计数。以 `p > 0` 为准 |
+| 13 | `plugin_api.md` §3 的 `ContributorRow` 14 字段（与实现一致），但数据字典 §7 说上游有 **34 字段** | 实现只建模 14 个（实测夹具里上游是 **29 键**），**丢弃** `avatar_seed` / `points_by_harness` / `contribution_streak` / `nickname` / `month_*` 系列里的 `month_graded` / `month_submissions` / `month_tokens` / `month_usd` / `month_folded_usd` / `month_points_by_harness` / `month_rank_change_24h` / `month_deepseek_api_*` / `deepseek_api_runs` / `deepseek_api_unpriced_runs` 等 **16 键**；**但 `month_points` 是建模的**（14 字段里有它）。另：模型里的 `display_name` 是**派生字段**，上游没有同名键（由 `nickname` 映射而来） | 连击体系、分工具积分、按月运行数**前端无法获取**；`display_name` 不要当作上游原名去路径 B 里找 |
+| 14 | `plugin_api.md` §3 的 `DegradationAlert` 字段名是 `current_iq` / `avg_24h` / `avg_48h` / `delta_24h` / `delta_48h` / `severity`，且暗示这就是上游字段名（设计文档说“按存在性解析，不能假定字段名”） | 上游**实际字段名不同**（`iq` / `average_iq_24h` / … / `degradation_severity_score`），实现**做了映射**并保留 `raw_keys`；还多建了 **7 个**字段（`average_cost_usd` / `average_duration_minutes` / `smooth_delta_24h` / `peak_24h_iq` / `peak_48h_iq` / `trend_48h` / `raw_keys`；`DegradationAlert` 共 15 字段） | §13 已按实测更新 |
+| 15 | `open_items.md` §B4 说“实测 `items: []`，**从未见过一个真实的预警条目**” | **2026-09-14 实测 pompeii 返回 4 条**，每条 17 键 | 该未决项已部分解决 |
+| 16 | `plugin_api.md` §5.2 说 `TaskDetail.solved_by` 是“**`rate>0`** 的” | 实现是 **`cell.p > 0`** | 连续制频道下两者不同：`rate` 是 `score_sum/n` 浮点，`p` 是整数计数。以 `p > 0` 为准 |
 | 17 | `plugin_api.md` §5 的 `trend` docstring 与 `data_dictionary.md` §12 都强调三种键形态不可混 | 实现**显式跳过** `latest:` 前缀，并在 `meta.note` 标注用的是哪种 | 一致（实现比文档更严格） |
 | 18 | `plugin_api.md` §1.2 列了 **6 个** `RADAR_*` 变量（`BASE_URL` / `PROXY` / `TIMEOUT` / `TABLE_TIMEOUT` / `DEFAULT_BENCHMARK` / `CONCURRENCY`） | 实现读 **9 个**，多了 `RADAR_MAX_BYTES` / `RADAR_MAX_TABLE_BYTES` / `RADAR_USER_AGENT` | §18.3 已按代码列出 |
-| 19 | `plugin_api.md` §1.2 说 `RADAR_PROXY`「空 = 走全局策略」 | 实现**明确不生效**：共享 HTTP 层固定 `trust_env=False` 且不挂代理，设了只记 warning | 想走代理必须改共享层 |
+| 19 | `plugin_api.md` §1.2 说 `RADAR_PROXY`“空 = 走全局策略” | 实现**明确不生效**：共享 HTTP 层固定 `trust_env=False` 且不挂代理，设了只记 warning | 想走代理必须改共享层 |
 | 20 | `plugin_api.md` §1.2 说 `RADAR_BASE_URL` 便于指向本地调试地址 | 一致（实现 `rstrip("/")`） | — |
-| 21 | `data_dictionary.md` §12 / `interface.md` §2.4 说 `/iq-history` 是「**dict**，key = series 名」 | 一致；实现 `parse_history()` 返回 `tuple[HistorySeries, ...]` 并保留原始 `key` | — |
-| 22 | `plugin_api.md` §6 说 `format_meta_footer` 形如「`—— DeepSWE · Pass rate 口径 · 最近 3 次有效运行 · 数据 2026-09-13 17:12 · 样本 135`」 | 一致，但实现把 `mode` / `recommendation_mode` / `rolling_window` / `note` 放在**可丢弃的补充段**（装不下就整段丢） | 前端若复用文案需知道可能被截断 |
-| 23 | 设计文档多处说主榜口径是 `equal_latest_3` | `/leaderboard` 响应**不含 `mode`** → `RadarMeta.mode` 为 `None`；`equal_latest_3` 出现在 `/intelligence-efficiency` | 前端不能从主榜 `meta.mode` 拿到口径名，要用 `rolling_window` / `score_label` |
-| 24 | `.env.example` 计划写入 `RADAR_*` 组 | **已写入**（2026-09-14）：9 个键全在 `.env.example` 末尾，且由 `tests/test_radar.py::ConfigContractTests` 强制「模板 ↔ `config.py` 的 `_env_*` 读取点」双向零差集 | 部署时全部可留空，走默认值 |
-| 25 | `plugin_api.md` §7 的 `handlers.py` 命令面列 **15 行**（含裸 `/radar` 一行，即 **14 个子命令**，其中有 题 / 好题 / 贡献者 / 流水 / 实时） | **命令面按用户要求收窄为「只看智商相关」**（2026-09-14）：只保留 10 个（榜 / 模型 / 对比 / 推荐 / 预警 / 性价比 / 趋势 + 频道 / 档位 / 帮助）。被摘的 5 个**只摘命令面**，`RadarService` / `RadarClient` / `formatters` 里的对应能力**原样保留**（`task_detail` / `task_ranking` / `top_contributors` / `recent_events` / `fleet_pulse` / `flag_race` / `who_solved` 都还在，由 `tests/test_radar.py::test_dropped_commands_still_work_at_the_service_layer` 守住） | **前端不受影响**：本文档描述的是 service 层取数面，被摘命令的数据仍可经路径 A 取到；`/radar 题` 等现在回「未知子命令」 |
+| 21 | `data_dictionary.md` §12 / `interface.md` §2.4 说 `/iq-history` 是“**dict**，key = series 名” | 一致；实现 `parse_history()` 返回 `tuple[HistorySeries, ...]` 并保留原始 `key` | — |
+| 22 | `plugin_api.md` §6 说 `format_meta_footer` 形如“`—— DeepSWE · Pass rate 口径 · 最近 3 次有效运行 · 数据 2026-09-13 17:12 · 样本 135`” | 一致，但实现把 `mode` / `recommendation_mode` / `rolling_window` / `note` 放在**可丢弃的补充段**（装不下就整段丢） | 前端若复用文案需知道可能被截断 |
+| 23 | 设计文档多处说主榜口径是 `equal_latest_3` | `/leaderboard` 响应**不含 `mode`** → `RadarMeta.mode` 为 `None`；`equal_latest_3` 出现在 `/intelligence-efficiency` | 前端不能从主榜 `meta.mode` 读取口径名，要用 `rolling_window` / `score_label` |
+| 24 | `.env.example` 计划写入 `RADAR_*` 组 | **已写入**（2026-09-14）：9 个键全在 `.env.example` 末尾，且由 `tests/test_radar.py::ConfigContractTests` 强制“模板 ↔ `config.py` 的 `_env_*` 读取点”双向零差集 | 部署时全部可留空，走默认值 |
+| 25 | `plugin_api.md` §7 的 `handlers.py` 命令面列 **15 行**（含裸 `/radar` 一行，即 **14 个子命令**，其中有 题 / 好题 / 贡献者 / 流水 / 实时） | **命令面按用户要求收窄为“只看智商相关”**（2026-09-14）：只保留 10 个（榜 / 模型 / 对比 / 推荐 / 预警 / 性价比 / 趋势 + 频道 / 档位 / 帮助）。被摘的 5 个**只摘命令面**，`RadarService` / `RadarClient` / `formatters` 里的对应能力**原样保留**（`task_detail` / `task_ranking` / `top_contributors` / `recent_events` / `fleet_pulse` / `flag_race` / `who_solved` 都还在，由 `tests/test_radar.py::test_dropped_commands_still_work_at_the_service_layer` 守住） | **前端不受影响**：本文档描述的是 service 层取数面，被摘命令的数据仍可经路径 A 取到；`/radar 题` 等现在返回“未知子命令” |
 
 ---
 
@@ -1450,4 +1450,4 @@ asyncio.run(main())
 7. 文档不声称本仓库提供 HTTP 服务；
 8. 打印字节数与行数。
 
-**未做到的**：本文档只描述「数据接口」，不含任何 UI 设计、组件结构、状态管理或样式建议 —— 那是前端 AI 的自由发挥空间。文中所有「上游有、插件未建模」的字段（§12.7 / §12.9 / §12.13 / §12.15 / §12.19 / §12.23）**在插件路径下确实拿不到**，需要改后端或走路径 B。
+**范围边界**：本文档只描述“数据接口”，不含任何 UI 设计、组件结构、状态管理或样式建议 —— 那是前端 AI 的自由发挥空间。文中所有“上游有、插件未建模”的字段（§12.7 / §12.9 / §12.13 / §12.15 / §12.19 / §12.23）**在插件路径下无法获取**，需要修改后端或走路径 B。

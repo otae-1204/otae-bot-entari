@@ -1,10 +1,10 @@
 # AI 智商雷达（plugins/radar）
 
-只读查询 api.codexradar.com 的模型评测数据（IQ、通过率、档位、降智预警、性价比、趋势），以 HTML 卡片截图回复；渲染失败时回退为分段文字。
+本插件只读查询 api.codexradar.com 的模型评测数据（IQ、通过率、档位、降智预警、性价比、趋势），以 HTML 卡片截图回复；渲染失败时回退为分段文字。
 
 ## 指令
 
-根指令 `/radar`，别名 `/智商雷达`。群聊、私聊均可，无权限限制。子命令英文别名不区分大小写。
+根指令为 `/radar`，别名为 `/智商雷达`。群聊、私聊均可使用，无权限限制。子命令英文别名不区分大小写。
 
 | 指令 | 说明 |
 |---|---|
@@ -17,16 +17,16 @@
 | `/radar 性价比`（`value`） | 性价比榜 |
 | `/radar 趋势 <名> [档位]`（`trend`） | IQ 趋势 |
 | `/radar 频道`（`bench`） | 所有评测频道 |
-| `/radar 档位`（`combos`） | 模型档位清单（需拉取 `/table`，超时用 `table_timeout`） |
+| `/radar 档位`（`combos`） | 模型档位清单（需拉取 `/table`，超时使用 `table_timeout`） |
 | `/radar 帮助`（`help`） | 帮助卡 |
 
-- 频道参数写在末尾，以 `@` 开头，例如 `/radar 榜 @pompeii-adjacency`；不写时用 `default_benchmark`。
-- 档位取值：`low` `medium` `high` `xhigh` `max` `ultra`。
-- 同时执行的命令数超过 `concurrency` 时回复「雷达系统正忙」；上游错误只回复归类后的提示，不转发响应体。
+- 频道参数写在末尾并以 `@` 开头，例如 `/radar 榜 @pompeii-adjacency`；未填写时使用 `default_benchmark`。
+- 档位取值为 `low`、`medium`、`high`、`xhigh`、`max`、`ultra`。
+- 同时执行的命令数超过 `concurrency` 时回复“雷达系统正忙”；上游错误只回复归类后的提示，不转发响应体。
 
 ## 配置
 
-`entari.yml` 的 `plugins: plugins.radar:` 段（`plugins/radar/config.py` 的 `RadarSettings`），全部可留空，无密钥（公开读端点免鉴权）。
+配置位于 `entari.yml` 的 `plugins: plugins.radar:` 段（对应 `plugins/radar/config.py` 的 `RadarSettings`），全部字段均可留空，无需密钥（公开只读端点免鉴权）。
 
 | 键 | 默认 | 说明 |
 |---|---|---|
@@ -38,27 +38,27 @@
 | `max_bytes` | 12582912 | 单次响应字节上限（下限 1024） |
 | `max_table_bytes` | 25165824 | `/table` 单次响应字节上限（下限 1024） |
 | `user_agent` | 空 | 留空使用 `otae-bot-radar/<版本> (+仓库地址)` |
-| `proxy` | 空 | 预留，不生效；设置后只记一条警告 |
+| `proxy` | 空 | 预留项，不生效；设置后仅记录一条警告 |
 
-缓存 TTL 与 429/503 退避参数写死在 `config.py`（`RadarCacheTTL`、`RadarRetry`），不可配置。
+缓存 TTL 与 429/503 退避参数硬编码在 `config.py`（`RadarCacheTTL`、`RadarRetry`）中，不可配置。
 
 ## 数据
 
-不落盘，只有进程内缓存。卡片模板与静态资源在 `plugins/radar/assets/`。
+数据不落盘，仅保留进程内缓存。卡片模板与静态资源位于 `plugins/radar/assets/`。
 
 ## 推送与定时任务
 
-无。只响应指令。
+无，插件仅响应指令。
 
 ## 详细文档
 
-- [ai_radar_matrix_ui.md](ai_radar_matrix_ui.md)：总览矩阵与卡片样式
-- [../reference/ai_radar_interface.md](../reference/ai_radar_interface.md)：上游接口说明
-- [../reference/ai_radar_data_dictionary.md](../reference/ai_radar_data_dictionary.md)：数据字典
-- [../reference/ai_radar_frontend_api.md](../reference/ai_radar_frontend_api.md)：`RadarService` 能力清单（含已摘掉命令面的题目、贡献者、流水、实时等）
+- [ai_radar_matrix_ui.md](ai_radar_matrix_ui.md) 说明总览矩阵与卡片样式。
+- [../reference/ai_radar_interface.md](../reference/ai_radar_interface.md) 说明上游接口。
+- [../reference/ai_radar_data_dictionary.md](../reference/ai_radar_data_dictionary.md) 列出数据字典。
+- [../reference/ai_radar_frontend_api.md](../reference/ai_radar_frontend_api.md) 列出 `RadarService` 能力清单（含已移除命令入口的题目、贡献者、流水、实时等）。
 
-本地预览：`scripts/preview/preview_ai_radar.py`、`scripts/preview/preview_ai_radar_matrix.py`。
+本地预览脚本为 `scripts/preview/preview_ai_radar.py` 与 `scripts/preview/preview_ai_radar_matrix.py`。
 
 ## 已知问题
 
-- 文字帮助（`format_help`）把频道写成 `[频道]` 位置参数，实际只识别末尾的 `@频道`；`/radar 榜 deep-swe` 这类写法会忽略频道。
+- 文字帮助（`format_help`）将频道写作 `[频道]` 位置参数，实际仅识别末尾的 `@频道`；`/radar 榜 deep-swe` 这类写法会忽略频道。

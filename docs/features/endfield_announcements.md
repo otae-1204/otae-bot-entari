@@ -1,6 +1,6 @@
 # 终末地活动公告提醒
 
-已接入国服官网公告。无需绑定游戏账号；群内订阅发到当前群，私聊订阅只发给订阅者。订阅后自动推送合并图片，所有日期和提醒均按北京时间处理。
+本功能已接入国服官网公告。用户无需绑定游戏账号；群内订阅发送到当前群，私聊订阅只发送给订阅者。订阅后自动推送合并图片，所有日期和提醒均按北京时间处理。
 
 ## 命令
 
@@ -45,9 +45,9 @@
 
 来源为[终末地国服官网公告](https://endfield.hypergryph.com/news)。2026-10-01 核对官网前端并只读实测了它使用的 CMS 接口：
 
-- 列表：`GET https://web-news.hypergryph.com/api/bulletin`
-- 详情：`GET https://web-news.hypergryph.com/api/bulletin/{cid}`
-- 公共参数：`lang=zh-cn`、`code=endfield_web`；列表另带 `page`、`pageSize`。
+- 列表接口为 `GET https://web-news.hypergryph.com/api/bulletin`。
+- 详情接口为 `GET https://web-news.hypergryph.com/api/bulletin/{cid}`。
+- 公共参数为 `lang=zh-cn`、`code=endfield_web`；列表接口另带 `page`、`pageSize`。
 - `cid` 用作公告标识，`displayTime` 是发布时间，详情的 `data` 是 HTML 正文。
 
 有订阅时每 10 分钟采集一次，每分钟检查待发消息。已知日程通常在开始后下一次检查时进入投递，还需图片渲染和网络发送时间；临时新增或修改的公告需等下一次采集。此处“开启”依据官方公布的时间判断，没有接入游戏服务器的实时开服消息，也不监听群成员聊天。
@@ -117,7 +117,7 @@ Windows / Python 3.13 相关回归为 **249 passed、3 skipped、47 subtests pas
 .\.venv\Scripts\python.exe scripts/preview/replay_endfield_announcements.py --file data/endfield/announcements/research/2026-08-01_to_2026-10-01/article-2653.json --file data/endfield/announcements/research/2026-08-01_to_2026-10-01/article-5987.json --at 2026-10-01T12:00
 ```
 
-`--file` 接受官网详情 JSON，可重复指定；`--at` 应选择至少两项活动同时开启的时刻。脚本输出 PNG 和 `business-preview.json` 至 `data/endfield/announcements/previews/pr-2026-10-01/`，不改动正式订阅或发送记录。
+`--file` 接受官网详情 JSON，可重复指定；`--at` 应选择至少两项活动同时开启的时刻。脚本输出 PNG 和 `business-preview.json` 至 `data/endfield/announcements/previews/pr-2026-10-01/`，不修改正式订阅或发送记录。
 
 ![同期开启三项活动](../images/endfield-announcements/opening-activities.png)
 
