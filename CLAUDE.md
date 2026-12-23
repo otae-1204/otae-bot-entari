@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-基于 Entari / Satori 的 QQ 机器人：`otae_bot/` 是应用骨架与共享代码，`plugins/` 下 20 个功能插件。
+基于 Entari / Satori 的 QQ 机器人：`otae_bot/` 是应用骨架与共享代码，`plugins/` 下 19 个功能插件。
 外部经 Satori（`entari.yml` 的 `basic.network`）或进程内的 OneBot 11 边界（`plugins.server`，连 LLBot 的 OneBot WebSocket）接入。完整约定见 `docs/development/architecture_conventions.md`，文档索引见 `docs/index.md`。
 
 ## 不可违反的规则
@@ -32,7 +32,7 @@
 - 全量：`.venv/bin/python -m pytest -q -p no:cacheprovider -n auto`（并行约 40 秒；不加 `-n` 串行约 4 分钟）。
 - 守卫：`.venv/bin/python -m tests.support.boundary_guard --report` 查看清单；`--write` 重写基线 `tests/fixtures/boundary_guard_baseline.json`。基线只许缩小，不能靠 `--write` 放行新违规。规则 R1–R7 管协议边界，R8 禁止在 `otae_bot/config/` 之外直接读环境变量，R9 禁止媒体带本地路径与管线外直接上传，L1–L4 管分层，C1 禁止 import 已删除的兼容层 `otae_bot.compat`，A1 禁止在 `async def` 里直接做同步文件 / SQLite / 子进程 I/O 或调用未 await 的 store 方法（改用 `await asyncio.to_thread(...)`）。
 - 已知失败与不稳定用例的唯一清单在 `docs/development/testing.md`：全量时 `tests/test_changelog.py::DataIntegrityTests`（有未收录的提交时）会失败。失败时单独重跑确认，并在提交说明里写明。
-- 启动冒烟：`cp entari.example.yml entari.yml`，把 `basic.network` 唯一一条的端口改成 `1`，然后 `timeout -s INT 25 .venv/bin/python bot.py`，应加载 20 个插件，除连接失败外无 ERROR/Traceback；跑完删掉 `entari.yml`（它不进 Git）。
+- 启动冒烟：`cp entari.example.yml entari.yml`，把 `basic.network` 唯一一条的端口改成 `1`，然后 `timeout -s INT 25 .venv/bin/python bot.py`，应加载 19 个插件，除连接失败外无 ERROR/Traceback；跑完删掉 `entari.yml`（它不进 Git）。
 
 ## 配置
 
