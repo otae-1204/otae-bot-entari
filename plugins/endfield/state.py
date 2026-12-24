@@ -50,11 +50,12 @@ def _create(name: str) -> Any:
 
         return EndfieldOfficialClient()
     if name == "ownership_stats_service":
+        from .account.build.service import persist_build
         from .ownership.service import OwnershipStatsService, register_ownership_stats_renderer
         from .rendering.ownership import draw_ownership_stats
 
         register_ownership_stats_renderer(draw_ownership_stats)
-        return OwnershipStatsService(__getattr__("account_store"), __getattr__("official_client"))
+        return OwnershipStatsService(__getattr__("account_store"), __getattr__("official_client"), on_detail=persist_build)
     if name == "usage_stats_service":
         from .usage.service import UsageStatsService
 

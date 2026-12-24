@@ -31,6 +31,7 @@ from ..rendering.investment import draw_account_investment_cards
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
 from ..state import account_store, official_client, ownership_stats_service
 from .base.service import build_account_base_view
+from .build.service import persist_build
 from .challenge.i18n import fetch_challenge_locale
 from .client import (
     account_credential_fingerprint,
@@ -175,6 +176,7 @@ async def _render_account_detail(
             load_currency_balances(),
             load_name_map(),
         )
+        _spawn_background(persist_build(account_store, role, detail))
         view = build_account_detail_view(
             detail,
             uid=role.masked_uid if group else role.role_id,
@@ -278,6 +280,8 @@ async def _render_account_investment(
             catalog=catalog,
             name_map=name_map,
         )
+        if detail.get("chars"):
+            _spawn_background(persist_build(account_store, role, detail, investment=view))
         pages = await _render_account_pages(
             "investment", role, group, view, lambda: draw_account_investment_cards(view),
             data_seconds=perf_counter() - data_started,

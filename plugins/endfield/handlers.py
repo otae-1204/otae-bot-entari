@@ -117,6 +117,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     '_forget_card_detail': ('.account.handlers', '_forget_card_detail'),
     '_handle_account_base': ('.account.handlers', '_handle_account_base'),
     '_handle_account_currency': ('.account.handlers', '_handle_account_currency'),
+    '_handle_build': ('.account.build.handlers', '_handle_build'),
     '_handle_account_investment': ('.account.handlers', '_handle_account_investment'),
     '_handle_accounts': ('.account.handlers', '_handle_accounts'),
     '_handle_daily': ('.account.handlers', '_handle_daily'),
@@ -195,7 +196,7 @@ endfield_search_shortcut = Alconna(["efs", "efsearch", "终末地搜索"], Args[
 async def handle_endfield(session: Session, rest: Match[tuple[str, ...]]):
     command_rest = _rest(rest)
     command = parse_command(command_rest)
-    if command.action == "challenge":
+    if command.action in {"challenge", "build"}:
         command = parse_command(strip_message_mentions(command_rest))
     await _handle_command(session, session.event, command, bot=session.account)
 
@@ -280,7 +281,7 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
     if command.action in {"ownership_stats", "ownership_refresh"}:
         _ensure("_handle_ownership_stats")
         return await _handle_ownership_stats(session, event, command, bot=bot)
-    if command.action in {"bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
+    if command.action in {"build", "build_rank", "build_refresh", "bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
         return await _handle_personal_command(session, event, command, bot=bot)
     if command.action == "loadout":
         _ensure("_handle_loadout")
@@ -477,6 +478,9 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
                 return await _handle_usage_stats(session, event, command, bot=bot)
             cipher = CredentialCipher.from_settings()
             return await _handle_challenge(session, event, qq_user_id, command, cipher, bot=bot)
+        if command.action in {"build", "build_rank", "build_refresh"}:
+            _ensure("_handle_build")
+            return await _handle_build(session, event, qq_user_id, command, bot=bot)
         if command.action == "accounts":
             cipher = CredentialCipher.from_settings()
             return await _handle_accounts(session, qq_user_id, command, cipher, group=is_group(event))

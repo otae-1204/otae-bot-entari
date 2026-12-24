@@ -4,7 +4,7 @@ import hashlib
 import sqlite3
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -12,6 +12,7 @@ from loguru import logger
 
 from otae_bot.hypergryph.identity import merge_game_user
 
+from .build.models import AccountScore, BuildEntry, BuildReport, OperatorScore
 from .crypto import CredentialCipher, EncryptedCredential
 
 
@@ -325,6 +326,32 @@ class EndfieldStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_endfield_operator_catalog_sort
                     ON operator_catalog(rarity DESC, sort_order ASC, operator_key ASC);
+                CREATE TABLE IF NOT EXISTS build_account_snapshots (
+                    role_id TEXT NOT NULL, server_id TEXT NOT NULL,
+                    nickname TEXT NOT NULL, avatar TEXT NOT NULL, authority INTEGER NOT NULL,
+                    operator_count INTEGER NOT NULL, high_count INTEGER NOT NULL,
+                    top4_body_avg REAL NOT NULL, team_body_avg REAL NOT NULL,
+                    team_rank_avg REAL NOT NULL, team_base_avg REAL NOT NULL,
+                    stage_90p INTEGER NOT NULL, stage_90 INTEGER NOT NULL,
+                    stage_80 INTEGER NOT NULL, stage_60 INTEGER NOT NULL, m3_total INTEGER NOT NULL,
+                    gem_maxed INTEGER NOT NULL, full_equips INTEGER NOT NULL, stamina REAL,
+                    saved_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, schema_version INTEGER NOT NULL,
+                    PRIMARY KEY(role_id, server_id)
+                );
+                CREATE TABLE IF NOT EXISTS build_operator_snapshots (
+                    role_id TEXT NOT NULL, server_id TEXT NOT NULL, operator_key TEXT NOT NULL,
+                    name TEXT NOT NULL, english TEXT NOT NULL, portrait TEXT NOT NULL, category TEXT NOT NULL,
+                    stage INTEGER NOT NULL, body_pct REAL NOT NULL, gear_pct REAL NOT NULL,
+                    potential INTEGER NOT NULL, weapon_name TEXT NOT NULL, weapon_potential INTEGER NOT NULL,
+                    pot_bonus REAL NOT NULL, rank_score REAL NOT NULL, active_suit TEXT NOT NULL,
+                    active_form TEXT NOT NULL, attack INTEGER NOT NULL, main_attr TEXT NOT NULL,
+                    main_value INTEGER NOT NULL, skill_gap INTEGER NOT NULL,
+                    forge INTEGER NOT NULL, forge_max INTEGER NOT NULL, all_forge INTEGER NOT NULL,
+                    all_max INTEGER NOT NULL, achieved_at INTEGER NOT NULL,
+                    PRIMARY KEY(role_id, server_id, operator_key),
+                    FOREIGN KEY(role_id, server_id) REFERENCES build_account_snapshots ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_endfield_build_operator ON build_operator_snapshots(operator_key);
                 CREATE TABLE IF NOT EXISTS operator_roster_snapshots (
                     role_id TEXT NOT NULL,
                     server_id TEXT NOT NULL,
@@ -900,6 +927,78 @@ class EndfieldStore:
             rows = [row for row in rows if str(row["qq_user_id"]) in allowed]
         return [self._role(row) for row in rows]
 
+    def replace_build_snapshot(self, role: EndfieldRole, report: BuildReport, saved_at: int) -> None:
+        """Atomically replace a roster. A delayed reply cannot overwrite a newer save or undo unbinding."""
+        key = (role.role_id, role.server_id)
+        now = int(time.time())
+        with self._lock, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            if not self.conn.execute("SELECT 1 FROM roles WHERE role_id=? AND server_id=?", key).fetchone():
+                return
+            old = self.conn.execute(
+                "SELECT saved_at FROM build_account_snapshots WHERE role_id=? AND server_id=?", key
+            ).fetchone()
+            if old and old["saved_at"] > saved_at:
+                return
+            records = self.conn.execute(
+                "SELECT operator_key, rank_score, achieved_at FROM build_operator_snapshots "
+                "WHERE role_id=? AND server_id=?", key,
+            )
+            reached = {(r["operator_key"], r["rank_score"]): r["achieved_at"] for r in records}
+            self.conn.execute(
+                """INSERT OR REPLACE INTO build_account_snapshots VALUES (
+                    :role, :server, :nickname, :avatar, :authority, :operator_count, :high_count,
+                    :top4_body_avg, :team_body_avg, :team_rank_avg, :team_base_avg,
+                    :stage_90p, :stage_90, :stage_80, :stage_60, :m3_total, :gem_maxed, :full_equips, :stamina,
+                    :saved, :updated, 1)""",
+                dict(asdict(report.account), role=key[0], server=key[1], saved=saved_at, updated=now),
+            )
+            self.conn.executemany(
+                """INSERT INTO build_operator_snapshots VALUES (
+                    :role, :server, :operator_key, :name, :english, :portrait, :category,
+                    :stage, :body_pct, :gear_pct, :potential, :weapon_name, :weapon_potential,
+                    :pot_bonus, :rank_score, :active_suit, :active_form, :attack, :main_attr,
+                    :main_value, :skill_gap, :forge, :forge_max, :all_forge, :all_max, :achieved)""",
+                (dict(asdict(op.score), role=key[0], server=key[1],
+                      achieved=reached.get((op.score.operator_key, op.score.rank_score), now))
+                 for op in report.operators),
+            )
+
+    def build_operator_names(self) -> dict[str, tuple[str, str]]:
+        with self._lock:
+            return {r[0]: (r[1], r[2]) for r in self.conn.execute(
+                "SELECT DISTINCT operator_key, name, english FROM build_operator_snapshots"
+            )}
+
+    def list_build_entries(self, roles: Sequence[EndfieldRole], mine: EndfieldRole | None,
+                           operator_key: str = "") -> list[BuildEntry]:
+        allowed = {(r.role_id, r.server_id) for r in roles}
+        own_key = (mine.role_id, mine.server_id) if mine else None
+        results = []
+        if not allowed:
+            return results
+        query = "SELECT * FROM build_account_snapshots"
+        params = ()
+        if operator_key:
+            query += " JOIN build_operator_snapshots USING(role_id,server_id)"
+            params = (operator_key,)
+        query += " WHERE schema_version=1"
+        if operator_key:
+            query += " AND operator_key=?"
+        if len(allowed) <= 900:
+            query += " AND role_id IN (" + ",".join("?" for _ in allowed) + ")"
+            params += tuple(key[0] for key in allowed)
+        with self._lock:
+            rows = self.conn.execute(query, params).fetchall()
+        for row in rows:
+            key = (row["role_id"], row["server_id"])
+            if key not in allowed:
+                continue
+            account = AccountScore(**{f.name: row[f.name] for f in fields(AccountScore)})
+            operator = OperatorScore(**{f.name: row[f.name] for f in fields(OperatorScore)}) if operator_key else None
+            results.append(BuildEntry(account, operator, key == own_key, row["achieved_at"] if operator else 0))
+        return results
+
     def replace_operator_catalog(
         self,
         entries: Sequence[OperatorCatalogEntry],
@@ -1429,6 +1528,11 @@ class EndfieldStore:
                           WHERE roles.role_id = ? AND roles.server_id = ?
                       )
                     """,
+                    (role.role_id, role.server_id, role.role_id, role.server_id),
+                )
+                self.conn.execute(
+                    "DELETE FROM build_account_snapshots WHERE role_id=? AND server_id=? "
+                    "AND NOT EXISTS (SELECT 1 FROM roles WHERE role_id=? AND server_id=?)",
                     (role.role_id, role.server_id, role.role_id, role.server_id),
                 )
                 remaining = self.conn.execute(

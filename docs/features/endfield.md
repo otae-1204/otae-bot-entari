@@ -24,6 +24,8 @@
 | 账号 | `/ef 绑定`（`添加账号`）、`/ef 主账号 <编号>`、`/ef 解绑 <编号>` | 绑定森空岛账号（国服 Token / 短信验证，亚服 Token）；仅私聊 | [endfield_binding.md](endfield_binding.md) |
 | 账号 | `/ef 账号 [账号]` | 账号概览图（干员、武器装备、技能与潜能）。1600 宽 Afterglow 卡（`rendering/account_detail.py`）：表头头像与“N 位干员”、理智 / 日常 / 周常 / 通行证 / 货币统计块、每位干员一行（星级彩色标签、武器、四个技能、装备与道具、套装）；超过 60 位干员分页，页码写在页脚右侧 | — |
 | 账号 | `/ef 账号 基建 [账号]` | 据点产出、票据库存与干员心情。一张 1600 宽 Afterglow 卡（`rendering/account_base.py`）：“据点存票”按地区分组（地区色竖条），每个据点一格（派驻干员头像、存票与上限、进度条、增长速度与预计满仓、实测可信度标签）；“帝江号心情”舱室两列成对，每位干员一行（心情技能、三档颜色的心情条、工作 / 回满 / 消耗）；不分页 | — |
+| 账号 | `/ef 练度 [干员] [编号]` | 不填干员可查看账号养成总览（`rendering/build_overview.py`）。指定干员可查看养成评级、当前配装和提升建议（`rendering/build_operator.py`）。群聊中 @ 一位群友可查询其主账号 | — |
+| 排行 | `/ef 练度 排行 [干员\|理智\|评级] [群内\|全局] [刷新]` | 查看账号或单干员练度榜（`rendering/build_ranking.py`）。账号榜默认按主力 9 人综合均分排行，计入角色和武器潜能。群聊默认查本群，私聊默认查全局。全局榜仅显示查询者主账号的昵称和头像。群主、群管理员可刷新本群，机器人管理员可刷新本群或全局 | — |
 | 账号 | `/ef 养成统计 [账号]`（`资源消耗`） | 养成消耗与材料总览。两张 1600 宽 Afterglow 卡（`rendering/investment.py`）：第一张投入总览统计块、五类投入的理智占比分段条与五格、未计入项状态行；第二张材料明细（可折算理智 / 非理智两组）与前 10 干员排行（星级彩色标签、本体 / 技能 / 武器 / 合计理智）；页码写在页脚右侧 | — |
 | 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型`。一张 Afterglow 卡（`rendering/currency.py`）：每种资源的余额与获取 / 消耗 / 净变化，下面按原因合计；`-a` 时副标题写“最早日期 ~ 如今”，武库配额最早日期写在页脚；出图失败回退文字 | — |
 | 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时一并签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
@@ -74,6 +76,8 @@
 | `medal_snapshot.json`、`archive_snapshot.json` | 奖章 / 档案版本对比基准 |
 | `collection_refresh.json` | 奖章 / 档案刷新状态 |
 | `image_cache/` | 抽卡图片资源缓存 |
+
+练度榜从 `endfield.db` 的 `build_account_snapshots`（账号榜）和 `build_operator_snapshots`（单干员榜）读取数据。榜单缺少自己的记录时，发送 `/ef 练度` 更新。查询账号详情、养成统计和刷新持有率时也会更新练度。若养成表尚未收录部分干员，可在资料更新后重新查询。
 
 插件自带静态资源在 `plugins/endfield/assets/`，别名表 `plugins/endfield/alias_data.json`。
 

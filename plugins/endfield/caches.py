@@ -11,6 +11,7 @@ from otae_bot.infrastructure.http.client import (
     get_http_cache_diagnostics,
     get_http_cache_stats,
 )
+from otae_bot.infrastructure.http.json_values import json_memory_size
 from otae_bot.infrastructure.rendering.browser import browser_queue_snapshot
 
 from .account.challenge.i18n import clear_challenge_locale
@@ -81,6 +82,10 @@ _CARD_DETAIL_CACHE: AsyncTTLCache[CardDetailCacheKey, dict] = AsyncTTLCache(
 )
 
 
+_BUILD_CATALOG_CACHE = AsyncTTLCache(
+    ttl_seconds=86400, max_bytes=64 * 1024 * 1024, max_entries=1, sizeof=json_memory_size,
+)
+
 def _normalize_cache_scope(value: str) -> str | None:
     normalized = str(value or "").strip().lower()
     if normalized in {"all", "全部"}:
@@ -120,6 +125,7 @@ async def _clear_endfield_caches(scope: str) -> int:
         removed += stage_service.clear_caches()
         removed += clear_account_detail_name_map()
         removed += clear_account_investment_catalog()
+        removed += await _BUILD_CATALOG_CACHE.clear()
         removed += clear_challenge_locale()
         _forget_asset_prefetch()
     elif scope == "icon":
@@ -147,6 +153,7 @@ async def _clear_endfield_caches(scope: str) -> int:
         clear_i18n_process_warm()
         removed += clear_account_detail_name_map()
         removed += clear_account_investment_catalog()
+        removed += await _BUILD_CATALOG_CACHE.clear()
         if scope == "stage":
             removed += stage_service.clear_caches()
     return removed

@@ -33,6 +33,7 @@ ACCOUNT_ALIASES = {"账号", "账户", "account", "accounts"}
 MONUMENT_ALIASES = {"影拓丰碑", "影拓", "丰碑", "monument", "indie-hard", "indiehard", "indie"}
 WAR_ECHO_ALIASES = {"战争回响", "回响", "war-echoes", "war_echoes", "warechoes", "war_echo"}
 CHALLENGE_HISTORY_ALIASES = {"历史", "history", "历届", "archive"}
+BUILD_ALIASES = {"练度"}
 INVESTMENT_ALIASES = {"养成统计", "资源消耗", "养成消耗", "investment", "resource-usage", "resourceusage"}
 ACCOUNT_BASE_ALIASES = {"基建", "帝江号", "base", "infrastructure"}
 PRIMARY_ALIASES = {"主账号", "主账户", "primary"}
@@ -438,6 +439,8 @@ def _parse_personal_command(parts: list[str]) -> ParsedEndfieldCommand | None:
                 account_selector=" ".join(parts[2:]).strip(),
             )
         return ParsedEndfieldCommand("accounts", account_selector=" ".join(parts[1:]).strip())
+    if head in BUILD_ALIASES:
+        return _parse_build_command(parts[1:])
     if head in INVESTMENT_ALIASES:
         return ParsedEndfieldCommand("account_investment", account_selector=" ".join(parts[1:]).strip())
     if head in CURRENCY_LOG_ALIASES:
@@ -516,6 +519,31 @@ def _parse_personal_command(parts: list[str]) -> ParsedEndfieldCommand | None:
             rarity=archive_rarity,
         )
     return None
+
+
+def _parse_build_command(parts: list[str]) -> ParsedEndfieldCommand:
+    if parts[:1] != ["排行"]:
+        selector = ""
+        if len(parts) >= 2 and parts[-2] in ACCOUNT_ALIASES:
+            selector, parts = parts[-1], parts[:-2]
+        elif parts and (parts[-1].isdigit() or parts[-1] in PRIMARY_ALIASES):
+            selector = parts.pop()
+        return ParsedEndfieldCommand("build", query=" ".join(parts), account_selector=selector)
+    scope, refresh, words = "auto", False, []
+    for token in parts[1:]:
+        value = token.lower()
+        if value in OWNERSHIP_GROUP_ALIASES or value in OWNERSHIP_GLOBAL_ALIASES:
+            selected = "group" if value in OWNERSHIP_GROUP_ALIASES else "global"
+            if scope not in ("auto", selected):
+                return ParsedEndfieldCommand("build_rank", error="请只选择群内或全局。")
+            scope = selected
+        elif value in USAGE_REFRESH_ALIASES:
+            refresh = True
+        else:
+            words.append(token)
+    if len(words) > 1 and any(word in ("理智", "评级") for word in words):
+        return ParsedEndfieldCommand("build_rank", error="请只选择干员、理智或评级中的一项。")
+    return ParsedEndfieldCommand("build_refresh" if refresh else "build_rank", scope=scope, query=" ".join(words))
 
 
 def _parse_ownership_command(parts: list[str]) -> ParsedEndfieldCommand:
@@ -1147,6 +1175,8 @@ def format_help() -> str:
             "  /zmd 随机 | /ef random —— 随机一条公开 Wiki 资料，无需绑定，不含个人数据",
             "  /ef 绑定 | /ef 添加账号 —— 绑定游戏账号（限私聊；国服支持 Token 与短信验证，二维码暂未开放；亚服支持 Token；可添加多个账号）",
             "  /ef 账号 [编号] —— 生成账号概览图（干员阵容、武器装备、技能与潜能阶数）",
+            "  /ef 练度 [干员] [编号] —— 查看账号总览或单干员练度，群聊可 @群友查询其主账号",
+            "  /ef 练度 排行 [干员|理智|评级] [群内|全局] [刷新] —— 默认按主力 9 人均分排行，含角色与武器潜能，管理员可刷新",
             "  /ef 养成统计 [编号] —— 统计当前档案内角色养成消耗与材料总览（别名：/ef 资源消耗）",
             "  /ef 影拓 [账号 <编号|昵称|UID后四位>] [@群友] —— 查询当前主题个人通关进度",
             "  /ef 影拓 历史 [第N页] [账号 ...] [@群友] —— 浏览往期主题通关总览（超 2 页合并转发）",
@@ -1785,7 +1815,7 @@ def usage_subcommand_labels() -> dict[str, str]:
         ("抽卡同步", GACHA_SYNC_ALIASES), ("抽卡导入", GACHA_IMPORT_ALIASES),
         ("抽卡导出", GACHA_EXPORT_ALIASES), ("签到", ATTENDANCE_ALIASES),
         ("日常", DASHBOARD_ALIASES), ("探索", EXPLORATION_ALIASES), ("奖章", MEDAL_ALIASES),
-        ("档案", ARCHIVE_ALIASES), ("养成统计", INVESTMENT_ALIASES), ("资源流水", CURRENCY_LOG_ALIASES),
+        ("档案", ARCHIVE_ALIASES), ("练度", BUILD_ALIASES), ("养成统计", INVESTMENT_ALIASES), ("资源流水", CURRENCY_LOG_ALIASES),
         ("基建", ACCOUNT_BASE_ALIASES), ("绑定", BIND_ALIASES), ("账号", ACCOUNT_ALIASES),
         ("主账号", PRIMARY_ALIASES), ("解绑", UNBIND_ALIASES), ("干员", OPERATOR_ALIASES),
         ("武器", WEAPON_ALIASES), ("装备", EQUIPMENT_ALIASES), ("关卡", STAGE_ALIASES),

@@ -248,6 +248,8 @@ class OwnershipRefreshResult:
     exchange_succeeded: int = 0
     exchange_failed: int = 0
     circuit_rejections: int = 0
+    build_updated: int = 0
+    build_partial: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,6 +259,7 @@ class _RefreshRoleOutcome:
     requested: int = 0
     issue_key: str = ""
     issue_label: str = ""
+    build_missing: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,6 +516,7 @@ class OwnershipStatsService:
         store: EndfieldStore,
         client: EndfieldOfficialClient,
         *,
+        on_detail: Callable[[EndfieldStore, EndfieldRole, dict], Awaitable[int | None]] | None = None,
         snapshot_ttl_seconds: int = SNAPSHOT_TTL_SECONDS,
         refresh_interval_seconds: int = REFRESH_INTERVAL_SECONDS,
         concurrency: int = REFRESH_CONCURRENCY,
@@ -526,6 +530,7 @@ class OwnershipStatsService:
         catalog_check_interval_seconds: int = CATALOG_CHECK_INTERVAL_SECONDS,
     ):
         self.store = store
+        self.on_detail = on_detail
         self.client = client
         self.snapshot_ttl_seconds = max(60, int(snapshot_ttl_seconds))
         self.refresh_interval_seconds = max(60, int(refresh_interval_seconds))
@@ -836,6 +841,8 @@ class OwnershipStatsService:
             result = OwnershipRefreshResult(
                 attempted=len(selected),
                 succeeded=sum(item.status == "success" for item in results),
+                build_updated=sum(item.build_missing is not None for item in results),
+                build_partial=sum(bool(item.build_missing) for item in results),
                 failed=sum(item.status == "failed" for item in results),
                 skipped=sum(item.status == "skipped" for item in results) + queue_skipped,
                 catalog_updated=catalog_updated,
@@ -997,7 +1004,8 @@ class OwnershipStatsService:
                             fetched_at=succeeded_at,
                             game_saved_at=game_saved_at,
                         )
-                        return _RefreshRoleOutcome("success", requested=requested)
+                        missing = await self.on_detail(self.store, role, detail) if self.on_detail else None
+                        return _RefreshRoleOutcome("success", requested=requested, build_missing=missing)
                     except (CredentialKeyError, LookupError) as exc:
                         last_error = exc
                         continue
