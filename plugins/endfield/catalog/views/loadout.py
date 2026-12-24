@@ -190,36 +190,13 @@ def build_fz_loadout_view(
                 effects,
             )
 
-    for flat_key, attribute in (("MainFlat", main_key), ("SubFlat", sub_key)):
-        flat = additions.pop(flat_key, 0.0)
-        if flat:
-            additions[attribute] = additions.get(attribute, 0.0) + flat
-    main_percent = additions.pop("MainPercent", 0.0)
-    if main_percent:
-        base_multipliers[main_key] = base_multipliers.get(main_key, 0.0) + main_percent
-    sub_percent = additions.pop("SubPercent", 0.0)
-    if sub_percent:
-        base_multipliers[sub_key] = base_multipliers.get(sub_key, 0.0) + sub_percent
-    stats = dict(base_stats)
-    for key, value in additions.items():
-        stats[key] = stats.get(key, 0.0) + value
-    for key, value in base_multipliers.items():
-        stats[key] = stats.get(key, 0.0) * (1 + value)
-    operator_attack = base_stats.get("Atk", 0.0)
     weapon_attack = _fz_weapon_attack_at_level(weapon_attrs.get("stats"), weapon_level)
+    operator_attack = base_stats.get("Atk", 0.0)
     attack_percent = additions.get("AtkPercent", 0.0)
-    fixed_attack = final_additions.get("Atk", 0.0)
-    main_value = math.floor(stats.get(main_key, 0.0))
-    sub_value = math.floor(stats.get(sub_key, 0.0))
-    ability_bonus = main_value * 0.005 + sub_value * 0.002
-    attack = math.floor(((operator_attack + weapon_attack) * (1 + attack_percent) + fixed_attack) * (1 + ability_bonus))
-    strength = math.floor(stats.get("Str", 0.0))
-    hp = math.floor(
-        base_stats.get("MaxHp", 0.0) * (1 + additions.get("MaxHpPercent", 0.0))
-        + final_additions.get("MaxHp", 0.0)
-        + strength * 5
+    stats, attack, hp, defense, ability_bonus = loadout_panel_values(
+        base_stats, additions, base_multipliers, final_additions, main_key, sub_key, weapon_attack
     )
-    defense = math.floor(stats.get("Def", 0.0) + final_additions.get("Def", 0.0))
+    strength = math.floor(stats.get("Str", 0.0))
     physical_resistance = 1 - 1 / (0.001 * math.floor(stats.get("Agi", 0.0)) + 1)
     spell_resistance = 1 - 1 / (0.001 * math.floor(stats.get("Wisd", 0.0)) + 1)
     healing_taken = stats.get("HealTakenIncrease", 0.0) + math.floor(stats.get("Will", 0.0)) * 0.001
@@ -284,6 +261,42 @@ def build_fz_loadout_view(
         term_styles=_build_fz_term_styles(richtext or {}),
     )
 
+
+def loadout_panel_values(
+    base_stats: dict[str, float], additions: dict[str, float], base_multipliers: dict[str, float],
+    final_additions: dict[str, float], main_key: str, sub_key: str, weapon_attack: float,
+) -> tuple[dict[str, float], int, int, int, float]:
+    """Resolve flat and percentage bonuses for both simulated and equipped loadouts."""
+    for flat_key, attribute in (("MainFlat", main_key), ("SubFlat", sub_key)):
+        flat = additions.pop(flat_key, 0.0)
+        if flat:
+            additions[attribute] = additions.get(attribute, 0.0) + flat
+    main_percent = additions.pop("MainPercent", 0.0)
+    if main_percent:
+        base_multipliers[main_key] = base_multipliers.get(main_key, 0.0) + main_percent
+    sub_percent = additions.pop("SubPercent", 0.0)
+    if sub_percent:
+        base_multipliers[sub_key] = base_multipliers.get(sub_key, 0.0) + sub_percent
+    stats = dict(base_stats)
+    for key, value in additions.items():
+        stats[key] = stats.get(key, 0.0) + value
+    for key, value in base_multipliers.items():
+        stats[key] = stats.get(key, 0.0) * (1 + value)
+    operator_attack = base_stats.get("Atk", 0.0)
+    attack_percent = additions.get("AtkPercent", 0.0)
+    fixed_attack = final_additions.get("Atk", 0.0)
+    main_value = math.floor(stats.get(main_key, 0.0))
+    sub_value = math.floor(stats.get(sub_key, 0.0))
+    ability_bonus = main_value * 0.005 + sub_value * 0.002
+    attack = math.floor(((operator_attack + weapon_attack) * (1 + attack_percent) + fixed_attack) * (1 + ability_bonus))
+    strength = math.floor(stats.get("Str", 0.0))
+    hp = math.floor(
+        base_stats.get("MaxHp", 0.0) * (1 + additions.get("MaxHpPercent", 0.0))
+        + final_additions.get("MaxHp", 0.0)
+        + strength * 5
+    )
+    defense = math.floor(stats.get("Def", 0.0) + final_additions.get("Def", 0.0))
+    return stats, attack, hp, defense, ability_bonus
 
 def _fz_operator_attributes_at_level(raw: Any, level: int) -> dict[str, float]:
     if not isinstance(raw, dict):
