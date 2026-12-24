@@ -64,6 +64,7 @@ class AccountInvestmentView:
     covered_components: int = 0
     expected_components: int = 0
     missing: tuple[str, ...] = ()
+    estimate: InvestmentEstimate | None = None
 
     @property
     def complete(self) -> bool:
@@ -78,3 +79,18 @@ class AccountInvestmentView:
     @property
     def total_label(self) -> str:
         return "当前档案可见养成投入" if self.complete else "已知投入至少"
+
+
+@dataclass(frozen=True, slots=True)
+class InvestmentEstimate:
+    gem_label: str
+    gems: int
+    gem_steps: int
+    gem_expected: float
+    gem_limit: int
+    equips: int
+    forge_steps: int
+    forge_expected: float
+    forge_limit: int
+    materials: tuple[tuple[str, float], ...]
+    incomplete: bool = False

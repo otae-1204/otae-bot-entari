@@ -31,6 +31,7 @@ from ..rendering.investment import draw_account_investment_cards
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
 from ..state import account_store, official_client, ownership_stats_service
 from .base.service import build_account_base_view
+from .build.estimator import estimate_investment
 from .build.service import persist_build
 from .challenge.i18n import fetch_challenge_locale
 from .client import (
@@ -282,6 +283,12 @@ async def _render_account_investment(
         )
         if detail.get("chars"):
             _spawn_background(persist_build(account_store, role, detail, investment=view))
+            try:
+                view = replace(view, estimate=await estimate_investment(detail, catalog))
+            except ExitState:
+                raise
+            except Exception as exc:
+                logger.warning("[endfield] 预估消耗暂不可用 ({})", type(exc).__name__)
         pages = await _render_account_pages(
             "investment", role, group, view, lambda: draw_account_investment_cards(view),
             data_seconds=perf_counter() - data_started,

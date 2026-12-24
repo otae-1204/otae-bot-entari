@@ -34,6 +34,7 @@ from ..account.investment.models import (
     AccountInvestmentView,
     InvestmentCategoryView,
     InvestmentContributionView,
+    InvestmentEstimate,
     InvestmentResourceView,
 )
 from . import shell as ef
@@ -372,6 +373,35 @@ def _status(message: str):
     })
 
 
+def _estimate(estimate: InvestmentEstimate):
+    def cell(label, number, unit, note, highlight=False):
+        return ef.column(
+            ef.text(label, 15, color="text2"),
+            _valued(f"{number:,.0f}", unit, 32, 1.05, color="info" if highlight else "text"),
+            ef.text(note, 14, color="text2") if note else None, gap=6, padding=[14, 20], width=0, grow=1,
+        )
+
+    def group(title, meta, label, expected, limit, unit, detail):
+        return ef.column(
+            ef.row(ef.text(title, 19, weight=700), ef.spacer(), ef.text(meta, 15, color="text2")),
+            ef.row(cell(label + "（期望）", expected, unit, detail, True), ef.vline(),
+                   cell("保底上限", limit, unit, "每阶均触发保底"), align="stretch", radius=12, background="panel"),
+            padding=[18, 20], gap=14, radius=14, background="block", width=0, grow=1,
+        )
+
+    materials = " · ".join(f"{name} {count:,.0f}" for name, count in estimate.materials)
+    return _panel(
+        _section("预估消耗", "基质蚀刻与装备精锻"),
+        ef.row(group("基质蚀刻", f"穿戴 {estimate.gems} 枚基质 · 累计 {estimate.gem_steps} 级",
+                     estimate.gem_label, estimate.gem_expected, estimate.gem_limit, "个", "已计入冷却脂保底"),
+               group("装备精锻", f"已精锻 {estimate.equips} 件装备 · 累计 {estimate.forge_steps} 级",
+                     "精锻消耗", estimate.forge_expected, estimate.forge_limit, "次", materials),
+               gap=16, align="stretch"),
+        ef.text("部分词条或地区材料缺少配置，仅统计已知消耗。", 15, color="text2",
+                margin=[14,0,0,0]) if estimate.incomplete else None,
+    )
+
+
 def summary_document(view: AccountInvestmentView) -> PortableDocument:
     overview = _panel(_section("投入总览", view.total_label), _stats(view))
     categories = _panel(
@@ -384,6 +414,7 @@ def summary_document(view: AccountInvestmentView) -> PortableDocument:
         overview,
         categories,
         _status(missing_line(view)) if view.missing else None,
+        _estimate(view.estimate) if view.estimate else None,
         header=_header(view, "账号养成统计"),
         footer_left=footer_left(view),
         footer_right=f"1 / {PAGES}",

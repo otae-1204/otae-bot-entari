@@ -1,19 +1,23 @@
 from dataclasses import replace
 from hashlib import md5
+from types import SimpleNamespace
 
 import pytest
 
 from plugins.endfield.account.build.catalog import build_catalog
+from plugins.endfield.account.build.estimator import estimate
 from plugins.endfield.account.build.evaluator import evaluate_operator
 from plugins.endfield.account.build.models import BuildEntry
 from plugins.endfield.account.build.service import build_report, rank_builds
 from plugins.endfield.account.crypto import CredentialCipher
 from plugins.endfield.account.detail.names import AccountDetailNameMap
+from plugins.endfield.account.investment.models import AccountInvestmentView
 from plugins.endfield.account.store import EndfieldRole, EndfieldStore, RoleCandidate
 from plugins.endfield.catalog.commands import parse_command
 from plugins.endfield.rendering.build_operator import operator_document
 from plugins.endfield.rendering.build_overview import overview_document
 from plugins.endfield.rendering.build_ranking import ranking_document
+from plugins.endfield.rendering.investment import summary_document
 
 JUE = "chr_0032_lizhiyan"
 LAEVATAIN = "chr_0016_laevat"
@@ -272,6 +276,26 @@ def test_scope_and_last_unbind_control_snapshot_visibility(tmp_path):
         assert not store.build_operator_names()
     finally:
         store.close()
+
+
+def test_estimates_use_refunded_dust_and_each_regions_material_quantity():
+    def equip(key):
+        return {"equipData": {"id": key}, "enhance": {"1": 1}}
+
+    gem = {"gemData": {"id": "gem"}, "terms": [{"cost": 2}]}
+    raw = {"weapon": {"gem": gem}, "bodyEquip": equip("a"), "armEquip": equip("b")}
+    mod = {"enhanceGuaranteeTimesRuleId": "rule", "enhancedAttrIndex": 1}
+    equipment = {key: {"domainId": key, "displayAttrModifiers": [mod]} for key in "ab"}
+    costs = {key: {"consumeItemId": key, "consumeItemCnt": n} for n,key in enumerate("ab", 1)}
+    result = estimate([raw], equipment, {"gemEnhancementItemRefundNum": 10, "enhanceCostGemRarity": 5},
+                      {"0": {"list": [{"termCost": 2, "successProbality": 600, "costEnhancementItem": 30}]}},
+                      {"rule": {"GuaranteeTimes1": 1}}, costs, {k: SimpleNamespace(name=k) for k in "ab"})
+    assert result.gem_expected == pytest.approx(1 / (.6 + .4 / 3))
+    assert result.gem_limit == 3 and result.forge_limit == 4
+    assert dict(result.materials) == pytest.approx({"a": 1.572, "b": 3.144})
+    view = AccountInvestmentView("甲", "****0000", stamina=240, estimate=result)
+    text = content(summary_document(view))
+    assert "金色基质（期望）" in text and "240.0" in text
 
 
 def test_nested_ranking_and_account_selection():
