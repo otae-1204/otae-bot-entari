@@ -392,9 +392,9 @@ class ArknightsClientFlowTests(unittest.IsolatedAsyncioTestCase):
             if request.url.host == "as.hypergryph.com":
                 grants += 1
                 return httpx.Response(200, json={"status": 0, "data": {"code": f"oauth-{grants}"}})
-            if request.url.path == "/api/v1/user/auth/generate_cred_by_code":
-                return httpx.Response(200, json={"code": 404, "message": "Not Found"})
             if request.url.path == "/web/v1/user/auth/generate_cred_by_code":
+                return httpx.Response(200, json={"code": 404, "message": "Not Found"})
+            if request.url.path == "/api/v1/user/auth/generate_cred_by_code":
                 self.assertEqual(json.loads(request.content)["code"], "oauth-2")
                 return httpx.Response(200, json={"code": 0, "timestamp": 1000, "data": {"cred": "c", "token": "t"}})
             raise AssertionError(str(request.url))
@@ -409,7 +409,7 @@ class ArknightsClientFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(grants, 2)
         self.assertEqual(paths[:3], [
             "/user/oauth2/v2/grant",
-            "/api/v1/user/auth/generate_cred_by_code",
+            "/web/v1/user/auth/generate_cred_by_code",
             "/user/oauth2/v2/grant",
         ])
 
