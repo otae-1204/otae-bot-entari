@@ -1703,11 +1703,16 @@ def sent_to(user):
 
 
 async def dialog(user, first, *answers):
-    # 第一条指令在后台等待 prompt，之后的消息逐条回答
+    # 第一条指令在后台等待 prompt，之后的消息逐条回答（等待提示发出，避免 Gen-2 GC 抖动）
     before = len(sent_to(user))
     task = asyncio.create_task(say(first, private=True, user=user))
     for answer in answers:
-        await asyncio.sleep(0.1)
+        sent_before = len(sent_to(user))
+        for _ in range(50):
+            if len(sent_to(user)) > sent_before:
+                break
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.02)
         await say(answer, private=True, user=user)
     await asyncio.wait_for(task, 5)
     return sent_to(user)[before:]
