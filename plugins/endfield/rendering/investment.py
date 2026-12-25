@@ -495,8 +495,8 @@ def _ranking_row(item: InvestmentContributionView, art: InvestmentArt, identity_
     # Alone, the 23px name line is centred on a half pixel (16.5 down); Chrome sets it lower.
     lift = 0 if note else NAME_LIFT
     names = ef.row(
-        ef.text(item.name, 19, weight=700, max_lines=1, shrink=1, minWidth=0, margin=_raised(lift)),
         _rarity_chip(item.rarity, lift) if item.rarity else None,
+        ef.text(item.name, 19, weight=700, max_lines=1, shrink=1, minWidth=0, margin=_raised(lift)),
         gap=8,
     )
     identity = ef.row(
