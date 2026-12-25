@@ -73,6 +73,7 @@ from .commands import (
 from .models import LoadoutView
 from .random_wiki import is_public_wiki_candidate
 from .service import build_fz_operator_catalog_view, build_fz_weapon_catalog_view
+from .views.common import FzRosterSchemaError
 
 
 Resolver = Callable[..., Awaitable[list[EndfieldCandidate]]]
@@ -360,6 +361,9 @@ async def _collect_candidates(
     return _dedupe_candidates(candidates)
 
 
+_fz_roster_warn_after: dict[str, float] = {}
+
+
 async def _resolve_candidates_from_sources(
     kind: str,
     query: str,
@@ -380,6 +384,12 @@ async def _resolve_candidates_from_sources(
             continue
         try:
             candidates = await resolver(query, rarity) if kind == "equipment" else await resolver(query)
+        except FzRosterSchemaError as exc:
+            now = perf_counter()
+            if now >= _fz_roster_warn_after.get(kind, 0):
+                _fz_roster_warn_after[kind] = now + 300
+                logger.warning(f"[endfield] FZ Wiki {kind} roster schema mismatch: {exc}")
+            continue
         except (WarfarinAPIError, AkeDataIncomplete) as exc:
             errors.append(exc)
             logger.warning(f"[endfield] {source_label(source)} resolver failed for {kind} {query}: {exc}")

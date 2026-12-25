@@ -30,6 +30,7 @@ from .common import (
     _format_equipment_stat,
     _format_fz_template,
     _fz_asset_raw_url,
+    FzRosterSchemaError,
     _fz_overview_entries,
     _fz_template_attrs,
     _to_int,
@@ -211,7 +212,7 @@ def build_fz_equipment_catalog_view(
     article = raw.get("article") or {}
     entries = _fz_equipment_roster_entries(raw)
     if not entries:
-        raise ValueError("FZ equipment roster does not match the supported catalog schema")
+        raise FzRosterSchemaError("FZ equipment roster does not match the supported catalog schema")
 
     normalized_group_name = _normalize_equipment_group_name(group_name)
     grouped: dict[str, list[EquipmentCatalogItemView]] = {}
@@ -465,7 +466,7 @@ def _normalize_equipment_group_name(name: str) -> str:
 
 
 def _fz_equipment_roster_entries(raw: dict[str, Any]) -> list[dict[str, Any]]:
-    return _fz_overview_entries(raw)
+    return _fz_overview_entries(raw, index_id="equipId")
 
 
 def _equipment_acquisition(materials: dict[str, Any]) -> str:

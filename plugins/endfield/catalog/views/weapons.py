@@ -23,6 +23,7 @@ from .common import (
     _first_text,
     _first_value,
     _fz_asset_raw_url,
+    FzRosterSchemaError,
     _fz_overview_entries,
     _fz_rich_text_links,
     _fz_weapon_id,
@@ -40,9 +41,9 @@ def build_fz_weapon_catalog_view(
     weapon_type_filter: str = "",
 ) -> WeaponCatalogView:
     article = raw.get("article") or {}
-    entries = _fz_overview_entries(raw)
+    entries = _fz_overview_entries(raw, index_id="weaponId")
     if not entries:
-        raise ValueError("FZ weapon roster does not match the supported catalog schema")
+        raise FzRosterSchemaError("FZ weapon roster does not match the supported catalog schema")
 
     weapon_type_filter = clean_text(weapon_type_filter)
     grouped: dict[str, list[WeaponCatalogItemView]] = {}
