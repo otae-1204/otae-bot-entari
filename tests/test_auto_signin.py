@@ -1089,5 +1089,51 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/ef 绑定", sent_texts[-1])
         self.assertIn("/ak 绑定", sent_texts[-1])
 
+
+    async def test_top_level_command_dispatch_routes_auto_attendance_for_both_games(self):
+        """Regression from live test: /ef 自动签到 and /ak 自动签到 must reach handle_auto_signin_command."""
+        from unittest.mock import patch
+
+        from plugins.arknights import commands as ak_commands, handlers as ak_handlers
+        from plugins.endfield import handlers as ef_handlers
+        from plugins.endfield.catalog import commands as ef_commands
+
+        ef_calls: list[tuple[str, str, str]] = []
+        ak_calls: list[tuple[str, str, str]] = []
+
+        async def fake_ef_cmd(session, user_id, raw_args, *, raw_user_id, command_prefix="/ef"):
+            ef_calls.append((user_id, raw_args, command_prefix))
+
+        async def fake_ak_cmd(session, user_id, raw_args, *, raw_user_id, command_prefix="/ak"):
+            ak_calls.append((user_id, raw_args, command_prefix))
+
+        fake_event = SimpleNamespace(user=SimpleNamespace(id="2461673400"), channel=SimpleNamespace(id="private:2461673400", type=1))
+        fake_session = SimpleNamespace(
+            event=fake_event,
+            account=SimpleNamespace(platform="qq-client", self_id="3525876051"),
+            send=AsyncMock(),
+        )
+
+        with (
+            patch.object(ef_handlers, "handle_auto_signin_command", side_effect=fake_ef_cmd),
+            patch.object(ef_handlers, "is_group", return_value=False),
+            patch.object(ef_handlers, "event_user_id", return_value="2461673400"),
+            patch.object(ef_handlers, "resolve_user_id", AsyncMock(return_value="2461673400")),
+        ):
+            await ef_handlers._handle_command(
+                fake_session, fake_event, ef_commands.parse_command("自动签到 开启"), bot=fake_session.account
+            )
+
+        with (
+            patch.object(ak_handlers, "handle_auto_signin_command", side_effect=fake_ak_cmd),
+            patch.object(ak_handlers, "is_group", return_value=False),
+            patch.object(ak_handlers, "event_user_id", return_value="2461673400"),
+            patch.object(ak_handlers, "resolve_user_id", AsyncMock(return_value="2461673400")),
+        ):
+            await ak_handlers._dispatch(fake_session, ak_commands.parse_command("自动签到 状态"))
+
+        self.assertEqual(ef_calls, [("2461673400", "开启", "/ef")])
+        self.assertEqual(ak_calls, [("2461673400", "状态", "/ak")])
+
 if __name__ == "__main__":
     unittest.main()
