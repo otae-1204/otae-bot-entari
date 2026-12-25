@@ -87,3 +87,31 @@ class EncyclopediaFacetCatalogTests(unittest.TestCase):
         catalog = [c for c in service.candidates(self.index, "enemy", "天使") if c.reason == "type"]
         self.assertEqual([(c.kind, c.key) for c in catalog], [("enemy_catalog", "angel")])
 
+
+
+class ItemCatalogTests(unittest.TestCase):
+    def test_filter_and_pages_cover_only_the_chosen_group(self):
+        from plugins.endfield.encyclopedia import service
+        from plugins.endfield.encyclopedia.models import EncyclopediaIndex, IndexEntry
+
+        rows = tuple(IndexEntry(kind="item", key=str(i), display_name="很长的物品名称" * 4 + str(i),
+                                group="72" if i < 150 else "8") for i in range(151))
+        index = EncyclopediaIndex(kind="item", revision="r", entries=rows,
+                                  types=(("72", "沉积具象物"), ("8", "材料"), ("1", "空分类")))
+        overview = service.build_catalog_from_index(index)
+        self.assertEqual((overview.total, len(overview.groups)), (151, 2))
+        empty = service.build_catalog_from_index(index, "1")
+        self.assertEqual((empty.total, empty.groups), (0, ()))
+        view = service.build_catalog_from_index(index, "72")
+        self.assertEqual((view.title, view.total, len(view.groups)), ("物品目录 · 沉积具象物", 150, 1))
+        single = service.build_catalog_from_index(index, "8")
+        self.assertIsNone(card.subtitle(single, card.paginate(single)[0]))
+        self.assertEqual(len(card.catalog_documents(single, cc.ChallengeArt({}))), 1)
+        self.assertNotIn("<分组名>", str(card.footer(single)))
+        self.assertIn("查看全部分类", str(card.footer(single)))
+        pages = card.paginate(view)
+        self.assertEqual(len(pages), 2)
+        self.assertCountEqual([i.key for p in pages for g in p.expanded for i in g.items], map(str, range(150)))
+        for page in pages:
+            self.assertIn(f"第 {page.number} / 2 张", card.subtitle(view, page))
+        self.assertEqual(len(card.catalog_documents(view, cc.ChallengeArt({}))), 2)

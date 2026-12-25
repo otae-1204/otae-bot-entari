@@ -128,6 +128,7 @@ def build_catalog_from_index(
     """目录视图。``type_key`` 是哪一种分组的键，那一种就是主分组、选中的组展开；索引有第二种
     分组（敌人：强度 / 阵营）时，展开的组按另一种分小节，另一种分组只给计数，单列一块。"""
     key = str(type_key or "")
+    filtered_item = index.kind == "item" and bool(key)
     by_facet = index.is_facet(key) if key else False
     primary, secondary = (index.facets, index.types) if by_facet else (index.types, index.facets)
     section_names = dict(secondary)
@@ -138,6 +139,8 @@ def build_catalog_from_index(
 
     groups: list[CatalogGroup] = []
     for group_key, group_name in primary:
+        if filtered_item and str(group_key) != key:
+            continue
         entries = index.group_entries(group_key)
         if not entries:
             continue
@@ -155,11 +158,14 @@ def build_catalog_from_index(
         if (entries := index.group_entries(group_key))
     )
     labels = (index.facet_label, index.type_label) if by_facet else (index.type_label, index.facet_label)
+    title = _catalog_title(index.kind)
+    if filtered_item:
+        title += f" · {index.type_name(key) or key}"
     return EncyclopediaCatalogView(
         kind=index.kind,
-        title=_catalog_title(index.kind),
+        title=title,
         groups=tuple(groups),
-        total=len(index.entries),
+        total=sum(group.count for group in groups) if filtered_item else len(index.entries),
         source="akedata",
         revision=index.revision,
         facet_groups=facet_groups,

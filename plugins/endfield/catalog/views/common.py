@@ -43,13 +43,24 @@ def _equipment_stat_is_percent(row: dict[str, Any]) -> bool:
     return bool(row.get("isPercent"))
 
 
-def _fz_overview_entries(raw: dict[str, Any]) -> list[dict[str, Any]]:
+class FzRosterSchemaError(ValueError):
+    """FZ 目录没有可识别的条目。"""
+
+
+def _fz_overview_entries(raw: dict[str, Any], *, index_id: str = "") -> list[dict[str, Any]]:
     content = ((raw.get("revision") or {}).get("contentJson") or {}).get("content") or []
     for node in content:
         if not isinstance(node, dict):
             continue
         attrs = node.get("attrs") or {}
-        roster = attrs.get("roster") if isinstance(attrs, dict) else None
+        if not isinstance(attrs, dict):
+            continue
+        if index_id and node.get("type") == "wikiIndexTable" and isinstance(attrs.get("entries"), list):
+            entries = [entry for entry in attrs["entries"]
+                       if isinstance(entry, dict) and entry.get(index_id) and entry.get("name")]
+            if entries:
+                return entries
+        roster = attrs.get("roster")
         if isinstance(roster, dict) and isinstance(roster.get("entries"), list):
             return [entry for entry in roster["entries"] if isinstance(entry, dict)]
     return []

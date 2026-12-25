@@ -157,3 +157,36 @@ class DrawOperatorCardTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComboFallbackTests(unittest.TestCase):
+    def test_other_sources_keep_the_heading_after_the_intro(self):
+        from plugins.endfield.catalog.models import OperatorView, SkillView
+        from plugins.endfield.catalog.views.operators import (
+            _build_fz_skill_form_descriptions,
+            _build_skill_form_descriptions,
+        )
+        from plugins.endfield.rendering.operator import detail_from_view
+
+        conditions = [
+            {"name": name, "postDesc": f"{trigger}。共同效果。\n<@ba.key>{name}</>：\n- {effect}。"}
+            for name, trigger, effect in (("阵诀·智", "自然附着", "返还"), ("阵诀·意", "法术附着", "牵引"))
+        ]
+        group = {}
+        for i, condition in enumerate(conditions, 1):
+            group[f"conditionName{i}"] = condition["name"]
+            group[f"conditionPostDesc{i}"] = condition["postDesc"]
+        for forms in (
+            _build_fz_skill_form_descriptions({"conditions": conditions}, {}),
+            _build_skill_form_descriptions(group, [], "连携技"),
+        ):
+            skill = SkillView("combo", "应龙四式", category="连携技", form_descriptions=forms)
+            combo = detail_from_view(OperatorView("诀", "", "", skills=[skill])).skills[0]
+            self.assertFalse(combo.description)
+            self.assertIn("自然附着", combo.forms[0].description)
+            self.assertIn("牵引", combo.forms[1].description)
+            for form in combo.forms:
+                self.assertLess(form.description.index("共同效果"), form.description.index(form.name))
+                self.assertIn("\n- ", form.description)
+                node = operator.blocks(form.description, operator.RichContext({}, {}), form=0, strip_form=form.name)
+                self.assertIn("形态专属效果", str(node))
