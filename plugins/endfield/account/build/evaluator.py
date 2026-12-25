@@ -281,7 +281,7 @@ def evaluate_operator(raw: dict, catalog: BuildCatalog, names: AccountDetailName
     gear = round(24 * wp + 16 * suit_ratio + current.points, 1)
     potential, refine = op.potential_level or 0, (weapon.potential_level or 0) if weapon else 0
     bonus = potential_bonus(op.rarity, potential, weapon.rarity if weapon else 0, refine)
-    rank = round(round((body + gear) / 2, 1) + bonus, 1)
+    rank = max(0.0, round(round((body + gear) / 2, 1) + bonus, 1))
     category = " · ".join(filter(None, (op.element, op.profession, op.weapon_type)))
     score = OperatorScore(
         operator_key=SHARED_OPERATOR_GROWTH.get(key, key), name=op.name,
@@ -353,7 +353,7 @@ def account_score(ops: tuple[OperatorBuild, ...], base: dict, stamina: float | N
         authority=int(base.get("level") or 0), operator_count=len(ops), high_count=sum(v >= 80 for v in body),
         top4_body_avg=round(mean(body[:4]), 1), team_body_avg=round(mean(body[:TEAM_SIZE]), 1),
         team_rank_avg=round(mean(s.rank_score for s in best), 1),
-        team_base_avg=round(mean(s.rank_score - s.pot_bonus for s in best), 1),
+        team_base_avg=round(mean(round((s.body_pct + s.gear_pct) / 2, 1) for s in best), 1),
         stage_90p=stages[4], stage_90=stages[3], stage_80=stages[2], stage_60=stages[1],
         m3_total=sum(s.level == 12 for o in ops for s in o.operator.skills),
         gem_maxed=sum(o.gem_maxed for o in ops), full_equips=sum(o.full_equips for o in ops),

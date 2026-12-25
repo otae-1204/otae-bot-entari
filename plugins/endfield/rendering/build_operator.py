@@ -136,14 +136,19 @@ def _weapon(build, art):
     if not weapon:
         return ef.empty_block("未装备武器")
     controlled = any(t.relevance == "hold" for t in build.terms)
-    match = f"基质 {build.matched}/{build.required}" + ("（控智）" if controlled else "")
+    match = f"基质 {build.matched}/{build.required}" + ("（意诀）" if controlled else "")
+    meta = [f"Lv.{weapon.level}"]
+    if score.weapon_potential >= 5:
+        meta.append("满潜")
+    elif score.weapon_potential > 0:
+        meta.append(f"{score.weapon_potential} 潜")
+    meta.append(f"基础攻击 +{build.panel.weapon_attack}")
     title = ef.row(ui.avatar(art, weapon.icon_url, weapon.name, 48, cover=False, rarity=weapon.rarity),
                    ef.column(ef.text(weapon.name, 19, weight=700),
-                             ef.text(f"Lv.{weapon.level} · 潜能 {score.weapon_potential} · 基础攻击 +{build.panel.weapon_attack}",
-                                     13, color="text2"), gap=4, grow=1),
+                             ef.text(" · ".join(meta), 13, color="text2"), gap=4, grow=1),
                    ef.tag(match, "bad" if build.matched < build.required else "line", 14) if build.required else None, gap=12)
     rows = [_equipment_bar(t.name,
-                           ef.row(ef.text("控智豁免", 13, weight=700, color="info") if t.relevance == "hold"
+                           ef.row(ef.text("无需蚀刻", 13, weight=700, color="info") if t.relevance == "hold"
                                   else ef.text("无需蚀刻", 13, color="text3") if t.exempt else None,
                                   ef.text(f"Lv.{t.level} / {t.maximum}", 14, weight=700), gap=9),
                            effective=t.matched and not t.exempt)
@@ -153,7 +158,7 @@ def _weapon(build, art):
 
 def _stat(stat):
     if stat.relevance == "hold":
-        end = ef.text("控智免锻", 13, color="info", weight=700)
+        end = ef.text("无需精锻", 13, color="info", weight=700)
     elif stat.relevance == "skip":
         label = "非主副" if stat.level and stat.label in ABILITIES.values() else "无需精锻"
         if stat.level:

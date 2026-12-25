@@ -103,8 +103,8 @@ def panel(*children, **style):
 def section(title, *tags, note=""):
     fade = b.stack(style={"grow": 1, "height": 1, "gap": 0},
                    background=[b.gradient_layer(["#e1e6ea", "rgba(225,230,234,0)"], angle=90)])
-    return ef.row(ef.text(title, 22, weight=700), *tags, fade,
-                  ef.text(note, 15, color="text2") if note else None, gap=12)
+    right = ef.text(note, 15, color="text2") if isinstance(note, str) and note else (note or None)
+    return ef.row(ef.text(title, 22, weight=700), *tags, fade, right, gap=12)
 
 
 def source(report):

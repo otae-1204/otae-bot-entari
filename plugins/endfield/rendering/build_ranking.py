@@ -65,10 +65,25 @@ def _mine_mark():
                "background": "rgba(184,121,0,0.1)", "border": {"color": "rgba(184,121,0,0.45)", "width": 1}},
     )
 
+def _weapon_note(op) -> str:
+    if op.weapon_name == "未装备":
+        return f"干员 {op.potential} 潜 · 未装备武器"
+    if op.weapon_potential >= 5:
+        return f"干员 {op.potential} 潜 · {op.weapon_name}（满潜）"
+    if op.weapon_potential > 0:
+        return f"干员 {op.potential} 潜 · {op.weapon_name}（{op.weapon_potential} 潜）"
+    return f"干员 {op.potential} 潜 · {op.weapon_name}"
+
+def _bonus_note(op) -> str:
+    if op.pot_bonus > 0:
+        return f"潜能 +{op.pot_bonus:.1f}"
+    if op.pot_bonus < 0:
+        return f"潜/武 {op.pot_bonus:+.1f}"
+    return "0 潜" if not op.potential and not op.weapon_potential else "潜/武 +0.0"
+
 def _member(entry: BuildEntry, art):
     a, op = entry.account, entry.operator
-    note = (f"{op.potential}潜 · {op.weapon_name} · 潜能 {op.weapon_potential}" if op
-            else f"权限 {a.authority} · 已评 {a.operator_count} 位")
+    note = _weapon_note(op) if op else f"权限 {a.authority} · 已评 {a.operator_count} 位"
     return ef.row(
         ui.avatar(art, a.avatar, a.nickname, color=_AVATARS[(entry.rank-1) % len(_AVATARS)]),
         ef.column(
@@ -103,7 +118,7 @@ def _cells(entry, report, art):
             _cell(suit, f"攻击 {op.attack:,} · {op.main_attr} {op.main_value}", align="start", size=16),
             _cell(f"{op.body_pct:.0f}%", skills),
             _cell(f"{op.gear_pct:.0f}%", f"有效 {op.forge}/{op.forge_max} 锻" if op.forge_max else ""),
-            _cell(f"{op.rank_score:.1f}", f"潜能 +{op.pot_bonus:.1f}" if op.pot_bonus else "0 潜",
+            _cell(f"{op.rank_score:.1f}", _bonus_note(op),
                   align="end", size=26 if top else 23, unit="分", primary=top),
         ])
     else:
@@ -117,7 +132,7 @@ def _cells(entry, report, art):
             _cell(f"{a.gem_maxed} 枚", f"有效满锻 {a.full_equips} 件"),
             _cell(_stamina(a.stamina), f"约 {a.stamina/240:,.0f} 天自然恢复" if a.stamina is not None else "",
                   align="end", size=23 if mode == "理智" and top else 20, unit="理智", primary=top and mode == "理智"),
-            _cell(f"{a.team_rank_avg:.1f}", f"基础 {a.team_base_avg:.1f} · 潜 {a.team_rank_avg-a.team_base_avg:+.1f}",
+            _cell(f"{a.team_rank_avg:.1f}", f"基础 {a.team_base_avg:.1f} · 潜/武 {a.team_rank_avg-a.team_base_avg:+.1f}",
                   align="end", size=26 if top and not mode else 22, unit="分", primary=top and not mode),
         ])
     return cells
@@ -161,7 +176,7 @@ def ranking_document(report: Ranking, art: dict):
     return ef.page(
         ef.panel(_section(title, f"前 {len(report.rows)} / {report.total}"), ef.column(*lines, gap=8), gap=0),
         header=_head(report, art), title=title,
-        footer_left="数据来源 森空岛 · AKEData" + ("" if report.mode else " · 含角色与武器潜能"),
+        footer_left="数据来源 森空岛 · AKEData" + ("" if report.mode else " · 含潜能与武器星级"),
         footer_right=("/ef 练度 排行 " + (op.name if op else report.mode)).strip(),
     )
 

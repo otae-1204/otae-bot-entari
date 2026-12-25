@@ -96,7 +96,7 @@ def test_form_depends_on_equipped_stats_and_does_not_penalize_intentionally_miss
     assert build.required == build.matched == 2
     assert not build.suggestions
     text = content(operator_document(data, build, {}))
-    assert "控智豁免" in text and "控智免锻" in text
+    assert "基质 2/2（意诀）" in text and "无需蚀刻" in text and "无需精锻" in text
     assert "****7890" in text and "234567890" not in text
     assert "100%" in content(overview_document(data, {}))
 
@@ -145,7 +145,7 @@ def test_mastery_cap_and_shared_administrator_talents():
     assert low.score.body_pct == round(25 * .7 * 20 / 90 + 25 + 50 * 3 / 12, 1)
 
 
-@pytest.mark.parametrize(("stars", "rank"), [(6, 120), (5, 108), (4, 103)])
+@pytest.mark.parametrize(("stars", "rank"), [(6, 120), (5, 104.5), (4, 97)])
 def test_only_ranking_uses_character_and_weapon_potential(stars, rank):
     raw = character()
     raw["charData"]["rarity"] = raw["weapon"]["weaponData"]["rarity"] = {"value": str(stars)}
@@ -154,6 +154,63 @@ def test_only_ranking_uses_character_and_weapon_potential(stars, rank):
     assert build.panel.abilities["Will"] == 255
     s = build.score
     assert (s.body_pct, s.gear_pct, s.rank_score) == (100, 100, rank)
+
+def test_weapon_rarity_offset_prevents_lower_star_inversion_and_unequip_gain():
+    data = catalog()
+    def rank_for(stars, refine, *, level=90, equipped=True):
+        raw = character()
+        if not equipped:
+            del raw["weapon"]
+        else:
+            raw["weapon"]["weaponData"]["rarity"] = {"value": str(stars)}
+            raw["weapon"]["refineLevel"] = refine
+            raw["weapon"]["level"] = level
+            if level < 90:
+                raw["weapon"]["breakthroughLevel"] = 0
+                raw["weapon"]["gem"]["terms"] = []
+        return evaluate_operator(raw, data, NAMES).score
+
+    s6_0 = rank_for(6, 0)
+    s5_5 = rank_for(5, 5)
+    s5_0 = rank_for(5, 0)
+    s4_5 = rank_for(4, 5)
+    s4_0 = rank_for(4, 0)
+    assert (s6_0.rank_score, s5_5.rank_score, s5_0.rank_score, s4_5.rank_score, s4_0.rank_score) == (
+        100.0, 99.5, 96.5, 95.0, 94.0
+    )
+    assert all(s.gear_pct == 100 for s in (s6_0, s5_5, s5_0, s4_5, s4_0))
+    # 卸下低星低级武器不能涨分
+    lv1_4 = rank_for(4, 0, level=1)
+    unequipped = rank_for(4, 0, equipped=False)
+    assert unequipped.rank_score < lv1_4.rank_score
+
+def test_weapon_potential_labels_and_dual_layer_overview():
+    data = report()
+    build = data.operators[0]
+    # 0 潜武器不显示“潜能 0”或“0 潜”
+    op_text = content(operator_document(data, build, {}))
+    assert "潜能 0" not in op_text and "基础攻击" in op_text
+    # 单干员榜 0 潜、中间潜、满潜、未装备与负潜/武分
+    entries = [
+        BuildEntry(replace(data.account, nickname="零潜"), replace(build.score, potential=1, weapon_potential=0), False, 1),
+        BuildEntry(replace(data.account, nickname="二潜"), replace(build.score, potential=2, weapon_potential=2, pot_bonus=8.0), False, 2),
+        BuildEntry(replace(data.account, nickname="满潜"), replace(build.score, potential=5, weapon_potential=5, pot_bonus=20.0), False, 3),
+        BuildEntry(replace(data.account, nickname="五星"), replace(build.score, potential=0, weapon_potential=0, pot_bonus=-3.5, rank_score=96.5), False, 4),
+        BuildEntry(replace(data.account, nickname="空武"), replace(build.score, potential=0, weapon_name="未装备", weapon_potential=0, pot_bonus=-6.0, rank_score=64.0), False, 5),
+    ]
+    rank_text = content(ranking_document(rank_builds(entries, "", "group", 5), {}))
+    assert "干员 1 潜 · 武器" in rank_text and "潜能 0" not in rank_text and "0 潜）" not in rank_text
+    assert "干员 2 潜 · 武器（2 潜）" in rank_text
+    assert "干员 5 潜 · 武器（满潜）" in rank_text
+    assert "干员 0 潜 · 未装备武器" in rank_text
+    assert "潜/武 -3.5" in rank_text and "+-3.5" not in rank_text
+    # 少于等于 9 人单层，超过 9 人双层（主力 9 人 + 全 N 位）
+    single_text = content(overview_document(data, {}))
+    assert "主力 1 人" in single_text and "全 1 位" not in single_text
+    many_ops = tuple(build for _ in range(10))
+    dual_doc = overview_document(replace(data, operators=many_ops), {})
+    dual_text = content(dual_doc)
+    assert "主力 9 人" in dual_text and "全 10 位" in dual_text and "/ 100%" in dual_text
 
 
 def test_rank_ties_and_sender_below_visible_rows():

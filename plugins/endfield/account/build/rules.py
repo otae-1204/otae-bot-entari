@@ -59,8 +59,9 @@ def relevance(key: str, attr: str, main: str, sub: str, element: str, healer: bo
 
 def potential_bonus(rarity: int, potential: int, weapon_rarity: int, refine: int) -> float:
     character = {6: 2.5, 5: 1.0, 4: 0.4}.get(rarity, 0)
-    weapon = {6: 1.5, 5: 0.6, 4: 0.2}.get(weapon_rarity, 0)
-    return round(character * min(5, potential) + weapon * min(5, refine), 1)
+    # 排行以 0 潜 6★ 武器为基准 0 分；5★/4★ 设星级负偏移保证 6★ 0 潜 > 5★ 满潜 > 4★ 满潜，未装备取最低档防脱装涨分。
+    weapon_base, weapon_step = {6: (0.0, 1.5), 5: (-3.5, 0.6), 4: (-6.0, 0.2)}.get(weapon_rarity, (-6.0, 0.0))
+    return round(character * min(5, potential) + weapon_base + weapon_step * min(5, refine), 1)
 
 
 def level_progress(level: int, phase: int) -> float:

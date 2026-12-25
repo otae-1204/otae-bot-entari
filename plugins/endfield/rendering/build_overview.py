@@ -55,7 +55,7 @@ _AXES = ("等级与突破", "信赖强化", "技能专精", "武器与基质", "
 _RADAR_WIDTH, _RADAR_HEIGHT = 518, 294
 
 
-def _radar_svg(ratios: tuple[float, ...]) -> str:
+def _radar_svg(ratios: tuple[float, ...], all_ratios: tuple[float, ...] | None = None) -> str:
     cx, cy, radius = _RADAR_WIDTH / 2, 159, 94
     angles = [i * math.tau / len(_AXES) for i in range(len(_AXES))]
 
@@ -77,33 +77,52 @@ def _radar_svg(ratios: tuple[float, ...]) -> str:
         parts.append(polygon((point(a, scale) for a in angles), 'fill="none" stroke="#e1e6ea"'))
     parts.extend(f'<line x1="{cx}" y1="{cy}" x2="{x:.2f}" y2="{y:.2f}" stroke="#dce3ea"/>'
                  for x, y in outer)
-    parts.append(polygon(values, 'fill="#efb119" fill-opacity=".24" stroke="#d49600" stroke-width="2.5"'))
+    parts.append(polygon(values, 'fill="#efb119" fill-opacity=".22" stroke="#d49600" stroke-width="2.5"'))
+    if all_ratios is not None:
+        all_values = [point(a, ratio) for a, ratio in zip(angles, all_ratios, strict=True)]
+        parts.append(polygon(
+            all_values,
+            'fill="#2c63a8" fill-opacity=".10" stroke="#3b78c2" stroke-width="1.8" stroke-dasharray="4 3"',
+        ))
+        parts.extend(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="3" fill="#3b78c2" stroke="white" stroke-width="1.5"/>'
+                     for x, y in all_values)
     parts.extend(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="4.5" fill="#dfa200" stroke="white" stroke-width="2"/>'
                  for x, y in values)
     return "".join(parts) + "</svg>"
 
-
 def _progress(report: BuildReport):
     top = report.operators[:TEAM_SIZE]
     ratios = tuple(mean(o.progress[i] for o in top) for i in range(len(_AXES)))
+    show_all = len(report.operators) > len(top)
+    all_ratios = tuple(mean(o.progress[i] for o in report.operators) for i in range(len(_AXES))) if show_all else None
 
     def label(i, align, width):
         percent = round(ratios[i] * 100)
         color = ui.GOLD if percent == 100 else "info" if percent >= 80 else "warning"
-        return ef.column(ef.text(_AXES[i], 14, weight=700, wrap=False),
-                         ef.text(f"{percent}%", 16, weight=700, color=color, wrap=False),
-                         align=align, width=width, gap=2)
+        value = ef.text(f"{percent}%", 16, weight=700, color=color, wrap=False)
+        if all_ratios is not None:
+            value = ef.row(
+                value,
+                ef.text(f"/ {round(all_ratios[i] * 100)}%", 12, weight=600, color="#527199", wrap=False),
+                gap=4, align="baseline",
+            )
+        return ef.column(ef.text(_AXES[i], 14, weight=700, wrap=False), value, align=align, width=width, gap=2)
 
+    def swatch(color, text):
+        return ef.row(b.stack(style={"width": 10, "height": 10, "radius": 3, "gap": 0, "background": color}),
+                      ef.text(text, 14, color="text2", wrap=False), gap=6)
+
+    note = (ef.row(swatch("#efb119", f"主力 {len(top)} 人"), swatch("#3b78c2", f"全 {len(report.operators)} 位"), gap=12)
+            if show_all else f"主力 {len(top)} 人")
     # 标签固定在外圈之外，数值变化只改变雷达图的填充区域。
     chart = b.stack(
-        ef.row(label(0, "center", 128), justify="center", height=36),
-        ef.row(label(4, "end", 130), label(1, "start", 130), justify="between", height=36, margin=[46, 0, 0, 0]),
+        ef.row(label(0, "center", 148), justify="center", height=36),
+        ef.row(label(4, "end", 140), label(1, "start", 140), justify="between", height=36, margin=[46, 0, 0, 0]),
         ef.row(label(3, "end", 170), label(2, "start", 170), justify="between", height=36, margin=[136, 0, 0, 0]),
-        background=[b.image_layer(svg_uri(_radar_svg(ratios)), fit="fill")],
+        background=[b.image_layer(svg_uri(_radar_svg(ratios, all_ratios)), fit="fill")],
         style={"width": _RADAR_WIDTH, "height": _RADAR_HEIGHT, "gap": 0},
     )
-    return ui.panel(ui.section("养成进度", note=f"主力 {len(top)} 人"), chart)
-
+    return ui.panel(ui.section("养成进度", note=note), chart)
 
 def _elements(report):
     counts = Counter(o.operator.element for o in report.operators if o.score.body_pct >= 80)
