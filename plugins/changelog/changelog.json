@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "head": "81d6693",
+  "head": "3239448",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-25",
-    "commit_count": 862,
-    "merge_commit_count": 49,
+    "commit_count": 863,
+    "merge_commit_count": 50,
     "version_count": 82
   },
   "releases": [
@@ -88,6 +88,14 @@
           "text": "修复诀的连携技在备用数据源中正文与形态专属效果挤在同一段的问题。",
           "commits": [
             "81d6693"
+          ]
+        },
+        {
+          "kind": "docs",
+          "date": "2026-12-25",
+          "text": "补充生产环境通过 Git 同步代码的流程，明确正式版本轻量标签、临时工作树清理和大文件管理约定。",
+          "commits": [
+            "b28316e"
           ]
         }
       ]
