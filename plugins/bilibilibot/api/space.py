@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 from loguru import logger
 
 from ..models import BiliCard, KIND_DYNAMIC, KIND_VIDEO
-from ..official import ENDFIELD_OFFICIAL_UID
+from ..official import ENDFIELD_OFFICIAL_UID, OPUS_FEED_UIDS
 from .mapping import (
     bvid_from_card,
     bvid_from_url,
@@ -283,7 +283,7 @@ async def dynamic_items(
                 params={
                     "host_mid": uid,
                     "timezone_offset": -480,
-                    **({"features": "itemOpusStyle"} if uid == ENDFIELD_OFFICIAL_UID else {}),
+                    **({"features": "itemOpusStyle"} if uid in OPUS_FEED_UIDS else {}),
                 },
             ),
         )
@@ -480,7 +480,8 @@ def _dynamic_needs_detail(item: dict[str, Any]) -> bool:
 
     Live cards, live recommendations and common/music/PGC shares render no
     useful content anywhere, so asking the detail endpoint only burns the
-    request budget. Normal empty DRAW/WORD items still need the lookup.
+    request budget. Normal empty DRAW/WORD items and picture entries whose
+    caption is missing still need the lookup.
     """
     if not isinstance(item, dict):
         return False
@@ -496,11 +497,14 @@ def _dynamic_needs_detail(item: dict[str, Any]) -> bool:
         return False
     if item.get("type") == "DYNAMIC_TYPE_FORWARD":
         orig = item.get("orig")
-        if not isinstance(orig, dict) or not orig:
+        if not isinstance(orig, dict) or not orig or not _dynamic_has_content(orig):
             return False
-        if not _dynamic_has_content(orig):
-            return False
-    return not _dynamic_has_content(item)
+        # 转发自身的正文与原文分开判断，原文有内容时不为转发再查一次详情。
+        return not _dynamic_has_content(item)
+    return not _dynamic_has_content(item) or _dynamic_has_image_without_text(item)
+
+
+_GENERIC_DYNAMIC_TITLES = frozenset({"", "发布了新动态", "Bilibili"})
 
 
 def _dynamic_has_content(item: dict[str, Any]) -> bool:
@@ -516,9 +520,36 @@ def _dynamic_has_content(item: dict[str, Any]) -> bool:
     return bool(
         card.cover_url.strip()
         or description
-        or card.title not in {"", "发布了新动态", "Bilibili"}
+        or card.title not in _GENERIC_DYNAMIC_TITLES
         # 转发的原文不再拼进 description，原动态有内容也算有内容。
         or (forward is not None and bool(forward.title or forward.text or forward.cover_url))
+    )
+
+
+def _dynamic_has_image_without_text(item: dict[str, Any]) -> bool:
+    """Whether a picture dynamic lost its caption in the feed structure.
+
+    The legacy ``MAJOR_TYPE_DRAW`` shape returns the pictures without the Opus
+    summary. Asking the detail endpoint with ``features=itemOpusStyle`` returns
+    the same post as ``MAJOR_TYPE_OPUS`` with the summary text. Cards with a
+    real title (video, article, UGC) are complete and stay untouched.
+    """
+    if not isinstance(item, dict) or item.get("type") == "DYNAMIC_TYPE_FORWARD":
+        return False
+    modules = item.get("modules") or {}
+    dynamic = modules.get("module_dynamic") or {}
+    major = dynamic.get("major") or {}
+    if major.get("type") not in {"MAJOR_TYPE_DRAW", "MAJOR_TYPE_OPUS"}:
+        return False
+    author = modules.get("module_author") or {}
+    card = dynamic_item_to_card(item, str(author.get("mid") or ""))
+    description = card.description.strip()
+    if description in {"-", "--", "—"}:
+        description = ""
+    return bool(
+        card.cover_url.strip()
+        and not description
+        and card.title in _GENERIC_DYNAMIC_TITLES
     )
 
 

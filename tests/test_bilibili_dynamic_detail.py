@@ -17,7 +17,7 @@ import httpx
 import pytest
 from loguru import logger
 
-from plugins.bilibilibot.official import ENDFIELD_OFFICIAL_UID
+from plugins.bilibilibot.official import ARKNIGHTS_OFFICIAL_UID, ENDFIELD_OFFICIAL_UID
 from tests.support.bilibili import asyncio_test, open_store
 from tests.support.loaders import _load_bili_new_module
 
@@ -56,6 +56,14 @@ def _empty_draw(item_id: str, pub_ts: int = 100) -> dict:
             },
         },
     }
+
+
+def _image_draw(item_id: str, pub_ts: int = 100) -> dict:
+    item = _empty_draw(item_id, pub_ts)
+    item["modules"]["module_dynamic"]["major"]["draw"]["items"] = [
+        {"src": "https://example.com/cover.jpg"}
+    ]
+    return item
 
 
 def _opus_detail(item_id: str, text: str, pub_ts: int = 100) -> dict:
@@ -346,6 +354,16 @@ def test_plain_empty_draw_and_word_still_need_detail(bili):
     )
 
 
+def test_image_without_text_still_needs_detail(bili):
+    item = _image_draw("1")
+    assert bili.api.space._dynamic_has_content(item)
+    assert bili.api.space._dynamic_needs_detail(item)
+
+
+def test_titled_archive_cover_does_not_need_detail(bili):
+    assert not bili.api.space._dynamic_needs_detail(_video_dynamic("1"))
+
+
 @asyncio_test
 async def test_unrenderable_types_make_zero_detail_calls(bili):
     # Detail cannot fill these, so they must not consume the request budget.
@@ -442,6 +460,25 @@ async def test_empty_feed_item_is_replaced_with_detail_item(bili):
 
     assert api.detail_calls == ["1266116596080836657"]
     assert bili.api.space._dynamic_has_content(items[0])
+
+
+@asyncio_test
+async def test_image_only_entry_backfills_caption_from_opus_detail(bili):
+    item_id = "1285701898183114774"
+    feed = [_image_draw(item_id)]
+    detail = _opus_detail(item_id, "第一行\n第二行")
+    detail["modules"]["module_dynamic"]["major"]["opus"]["pics"] = [
+        {"url": "https://example.com/cover.jpg"}
+    ]
+    api = _fake(bili, feed, {item_id: detail})
+
+    items = await bili.api.space.enrich_empty_dynamic_items(api, feed)
+
+    assert api.detail_calls == [item_id]
+    assert items[0]["modules"]["module_dynamic"]["major"]["type"] == "MAJOR_TYPE_OPUS"
+    card = bili.api.space.dynamic_item_to_card(items[0], "1")
+    assert card.description == "第一行\n第二行"
+    assert card.cover_url == "https://example.com/cover.jpg"
 
 
 @asyncio_test
@@ -1256,6 +1293,42 @@ async def test_official_target_never_runs_generic_enrichment(
         assert api.enrich_calls == []
         assert api.detail_calls == []
         assert await store.outbox_count() == 1
+    finally:
+        await store.close()
+
+
+@asyncio_test
+async def test_arknights_official_image_post_backfills_its_caption(
+    bili, poller_env, tmp_path
+):
+    store = await open_store(poller_env, tmp_path)
+    try:
+        await store.upsert_target(
+            poller_env.models.TargetInfo(
+                "dynamic", ARKNIGHTS_OFFICIAL_UID, latest_ts=100
+            )
+        )
+        await store.add_subscription(
+            "dynamic", ARKNIGHTS_OFFICIAL_UID, "group", "900"
+        )
+        feed = [_image_draw("1", pub_ts=200)]
+        detail = _opus_detail("1", "第一行\n第二行", pub_ts=200)
+        detail["modules"]["module_dynamic"]["major"]["opus"]["pics"] = [
+            {"url": "https://example.com/cover.jpg"}
+        ]
+        api = _fake_in(poller_env.space, feed, {"1": detail})
+        poller = poller_env.poller.Poller(
+            api, store, intervals={"dynamic": 0}, clock=lambda: 1000
+        )
+
+        await poller.tick_dynamic()
+
+        assert api.detail_calls == ["1"]
+        rows = await store.outbox_rows()
+        assert len(rows) == 1
+        card = json.loads(rows[0].card_json)
+        assert card["description"] == "第一行\n第二行"
+        assert card["title"] == "第一行"
     finally:
         await store.close()
 

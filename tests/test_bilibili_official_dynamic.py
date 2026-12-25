@@ -12,7 +12,7 @@ import pytest
 
 from plugins.bilibilibot.api import space
 from plugins.bilibilibot.api.session import BiliAPIError
-from plugins.bilibilibot.official import ENDFIELD_OFFICIAL_UID
+from plugins.bilibilibot.official import ARKNIGHTS_OFFICIAL_UID, ENDFIELD_OFFICIAL_UID
 
 
 def _opus_item(item_id: str = "1", *, mid: str = ENDFIELD_OFFICIAL_UID, text: str = "正文") -> dict:
@@ -44,6 +44,7 @@ class FakeApi:
         self.hints = hints or []
         self.detail_calls = []
         self.rsshub_calls = []
+        self.feed_calls = []
 
     async def _within(self, label, deadline, factory):
         return await factory()
@@ -51,6 +52,7 @@ class FakeApi:
     async def _get_json_with_risk_retry(self, url, label, params=None):
         if self.feed is None:
             raise BiliAPIError("space api down")
+        self.feed_calls.append(dict(params or {}))
         return self.feed
 
     async def rsshub_items(self, route, *, deadline=None):
@@ -108,6 +110,17 @@ def test_forward_checks_the_original_too():
 
 def test_valid_opus_passes():
     space.validate_official_dynamic(_opus_item())
+
+
+def test_official_feeds_request_opus_style_only_for_official_accounts():
+    for uid in (ENDFIELD_OFFICIAL_UID, ARKNIGHTS_OFFICIAL_UID):
+        api = FakeApi(feed={"data": {"items": [_opus_item("1", mid=uid)]}})
+        _run(space.dynamic_items(api, uid))
+        assert api.feed_calls[-1].get("features") == "itemOpusStyle"
+
+    api = FakeApi(feed={"data": {"items": []}})
+    _run(space.dynamic_items(api, "12345"))
+    assert "features" not in api.feed_calls[-1]
 
 
 # --- RSS 链接提取与详情回查 --------------------------------------------------
