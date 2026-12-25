@@ -201,16 +201,28 @@ class CardDetailCleanupTests(_CacheTestCase):
                 self.assertEqual((await caches._CARD_DETAIL_CACHE.stats()).entries, 0)
 
     async def test_unbind_forgets_only_that_role(self):
+        import tempfile
+        from pathlib import Path
+        from otae_bot.config import settings
+        from otae_bot.hypergryph import auto_signin as auto_signin_module
+
         await self.fill(ROLE_A, ROLE_B)
         store = Mock()
         store.unbind.return_value = ROLE_A
         session = AsyncMock()
         with (
+            tempfile.TemporaryDirectory() as auto_tmp,
+            settings.override(
+                {"otae": {"auto_signin": {"db_path": str(Path(auto_tmp) / "auto_signin.sqlite3")}}}
+            ),
             patch.object(handlers, "account_store", store),
             patch.object(handlers, "is_group", return_value=False),
             patch.object(handlers, "event_user_id", return_value="caller"),
         ):
-            await handlers._handle_personal_command(session, SimpleNamespace(), parse_command("解绑 1"))
+            try:
+                await handlers._handle_personal_command(session, SimpleNamespace(), parse_command("解绑 1"))
+            finally:
+                await auto_signin_module.close_auto_signin()
         store.unbind.assert_called_once_with("caller", "1")
         fetch = AsyncMock(return_value=_detail("new"))
         with patch.object(handlers.official_client, "card_detail", fetch):

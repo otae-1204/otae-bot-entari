@@ -27,6 +27,7 @@ ACCOUNT_ALIASES = {"账号", "账户", "account", "accounts", "列表", "list"}
 PRIMARY_ALIASES = {"主账号", "主账户", "primary", "main"}
 UNBIND_ALIASES = {"解绑", "删除账号", "unbind", "remove"}
 ATTENDANCE_ALIASES = {"签到", "打卡", "checkin", "check-in", "attendance", "sign"}
+AUTO_ATTENDANCE_ALIASES = {"自动签到", "auto-signin", "autosignin", "auto-checkin", "autocheckin", "auto-attendance"}
 
 ACTION_HELP = "help"
 ACTION_BIND = "bind"
@@ -34,6 +35,7 @@ ACTION_ACCOUNTS = "accounts"
 ACTION_PRIMARY = "primary"
 ACTION_UNBIND = "unbind"
 ACTION_ATTENDANCE = "attendance"
+ACTION_AUTO_ATTENDANCE = "auto_attendance"
 
 # Only binding and unbinding carry credentials or phone numbers.
 PRIVATE_ONLY_ACTIONS = frozenset({ACTION_BIND, ACTION_UNBIND})
@@ -69,6 +71,8 @@ def parse_command(rest: str) -> ParsedCommand:
         return ParsedCommand(ACTION_PRIMARY, selector=" ".join(parts[1:]).strip())
     if head in UNBIND_ALIASES:
         return ParsedCommand(ACTION_UNBIND, selector=" ".join(parts[1:]).strip())
+    if head in AUTO_ATTENDANCE_ALIASES:
+        return ParsedCommand(ACTION_AUTO_ATTENDANCE, selector=" ".join(parts[1:]).strip())
     if head in ATTENDANCE_ALIASES:
         return ParsedCommand(ACTION_ATTENDANCE, selector=" ".join(parts[1:]).strip())
     return ParsedCommand(
@@ -91,6 +95,8 @@ def format_help() -> str:
         "/ak 解绑 <选择器> — 私聊删除单个角色\n"
         "/ak 签到 [全部|编号|昵称|UID后四位] — 默认签到全部角色；"
         "若还绑定了终末地，会顺带签到终末地全部角色并合成一张图\n"
+        "/ak 自动签到 [开启|关闭|状态|通知 简报|仅失败|卡片|静默] — "
+        "每日自动错峰签到已绑定的明日方舟与终末地角色（默认每日私聊文字简报）\n"
         "选择器只接受编号、完整 UID、UID 后缀（≥4 位）或完整昵称；不会模糊匹配多个账号。\n"
         "≥4 位的数字只按 UID 后缀匹配，不会当作编号。\n"
         "账号按 QQ 隔离，登录凭据加密保存；请勿公开 Token 或验证码。"

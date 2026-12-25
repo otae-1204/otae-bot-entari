@@ -126,6 +126,27 @@ class AccountProfile(Settings):
     )
 
 
+class AutoSigninSettings(Settings):
+    """森空岛自动签到（双游戏统一调度、打散防撞 WAF/RPM）"""
+
+    enabled: bool = field(default=True, description="是否启用自动签到后台调度")
+    window_start: str = field(default="00:20", description="每日打散窗口起始时间（上海时间 HH:MM）")
+    window_minutes: int = field(default=120, description="每日打散窗口长度（分钟）")
+    poll_interval_minutes: int = field(default=5, description="后台扫描到期任务的间隔（分钟）")
+    batch_limit: int = field(default=15, description="每轮最多处理的订阅用户数")
+    exchange_interval_seconds: float = field(default=2.5, description="后台换签最小间隔秒数（防撞 WAF）")
+    max_daily_attempts: int = field(default=3, description="单角色临时失败当日最多尝试次数")
+    pause_after_auth_failure_days: int = field(default=3, description="连续凭据失效多少天后自动暂停")
+    default_notify_mode: Literal["summary", "failure_only", "card", "silent"] = field(
+        default="summary",
+        description="新开启自动签到时的默认通知模式：summary（每日私聊文字简报）/ failure_only（仅失败提醒）/ card（每日签到卡）/ silent（静默）",
+    )
+    db_path: str = field(
+        default="data/hypergryph/auto_signin.sqlite3",
+        description="自动签到订阅与执行流水数据库路径（相对仓库根）",
+    )
+
+
 class CoreSettings(Settings):
     """otae_bot 核心配置（entari.yml 根部的 otae: 段）"""
 
@@ -135,6 +156,7 @@ class CoreSettings(Settings):
     browser: BrowserSettings = field(default_factory=BrowserSettings, description="出图浏览器")
     render: RenderSettings = field(default_factory=RenderSettings, description="出图服务")
     media: MediaSettings = field(default_factory=MediaSettings, description="媒体发送")
+    auto_signin: AutoSigninSettings = field(default_factory=AutoSigninSettings, description="森空岛自动签到")
     accounts: list[AccountProfile] = field(
         default_factory=list,
         description="按账号声明的能力配置清单（未列出的账号默认具备全部能力）",

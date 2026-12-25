@@ -1114,7 +1114,7 @@ class _FakeClient:
         self.results = results
         self.calls: list[str] = []
 
-    async def attendance(self, token, item):
+    async def attendance(self, token, item, *, background: bool = False):
         self.calls.append(item.uid)
         outcome = self.results[token]
         if isinstance(outcome, Exception):
@@ -1327,7 +1327,7 @@ class ArknightsHandlerTests(unittest.IsolatedAsyncioTestCase):
         cls.handlers = handlers
 
     def setUp(self):
-        from otae_bot.hypergryph import attendance_delivery, attendance_registry
+        from otae_bot.hypergryph import attendance_delivery, attendance_registry, auto_signin
 
         # No other game is registered here, so /ak 签到 only signs Arknights;
         # tests/test_signin_registry.py covers the combined reply.
@@ -1336,6 +1336,14 @@ class ArknightsHandlerTests(unittest.IsolatedAsyncioTestCase):
         )
         self.images: list[bytes] = []
         self.enterContext(mock.patch.object(attendance_delivery, "png", self._image))
+        auto_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(auto_tmp.cleanup)
+        self.addAsyncCleanup(auto_signin.close_auto_signin)
+        self.enterContext(
+            settings.override(
+                {"otae": {"auto_signin": {"db_path": str(Path(auto_tmp.name) / "auto_signin.sqlite3")}}}
+            )
+        )
 
     def _image(self, data: bytes) -> str:
         self.images.append(data)

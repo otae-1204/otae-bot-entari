@@ -18,6 +18,7 @@ from arclet.entari.plugin.service import plugin_service
 from otae_bot.accounts import runtime
 from otae_bot.command_usage import usage_recorder
 from otae_bot.command_usage.store import TodaySummary
+from otae_bot.hypergryph.auto_signin import JOB_ID as AUTO_SIGNIN_JOB_ID, auto_signin_service
 from otae_bot.scheduling.jobs import timer
 from otae_bot.config.settings import network_endpoints
 from otae_bot.groups.features import PROTECTED_PLUGINS, plugin_key
@@ -80,6 +81,7 @@ class StatusSnapshot:
     jobs: list[Job] = field(default_factory=list)
     alerts: list[Alert] = field(default_factory=list)
     runtime_info: list[tuple[str, str]] = field(default_factory=list)
+    auto_signin: dict[str, int] | None = None
 
     @property
     def uptime(self) -> str:
@@ -172,6 +174,8 @@ def _plugins() -> list[tuple[str, bool]]:
 
 
 def _job_label(job_id: str) -> str:
+    if job_id == AUTO_SIGNIN_JOB_ID:
+        return "森空岛自动签到"
     from otae_bot.groups.features import plugin_label
 
     parts = job_id.split(".")
@@ -248,4 +252,5 @@ async def collect(*, detail: bool) -> StatusSnapshot:
         snapshot.jobs = _jobs()
         snapshot.alerts = recent_alerts(5)
         snapshot.runtime_info = await asyncio.to_thread(_runtime_info)
+        snapshot.auto_signin = await asyncio.to_thread(auto_signin_service().daily_stats)
     return snapshot

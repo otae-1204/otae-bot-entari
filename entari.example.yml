@@ -92,6 +92,18 @@ otae:
   media:
     shared_filesystem: false   # OneBot 接入端（LLBot）与 bot 在同一台机器、以同一用户运行时设 true：上传的图片以 file:// 路径交给它，省去 base64；默认 false。LLBot 无头协议（--protocol=linux）下不要开：它收到 file:// 图片会卡住
     webp_above_kb: 0   # 发出的 PNG 超过多少 KB 时改为无损 WebP（像素不变、体积更小；转换后不小于原图 90% 则仍发 PNG）；0 = 关闭。LLBot 无头协议下不要开：实测 QQ 里显示为空消息
+  # 森空岛自动签到（双游戏统一调度、打散防撞 WAF/RPM）
+  auto_signin:
+    enabled: true   # 是否启用自动签到后台调度
+    window_start: "00:20"   # 每日打散窗口起始时间（上海时间 HH:MM）
+    window_minutes: 120   # 每日打散窗口长度（分钟）
+    poll_interval_minutes: 5   # 后台扫描到期任务的间隔（分钟）
+    batch_limit: 15   # 每轮最多处理的订阅用户数
+    exchange_interval_seconds: 2.5   # 后台换签最小间隔秒数（防撞 WAF）
+    max_daily_attempts: 3   # 单角色临时失败当日最多尝试次数
+    pause_after_auth_failure_days: 3   # 连续凭据失效多少天后自动暂停
+    default_notify_mode: "summary"   # 新开启自动签到时的默认通知模式：summary（每日私聊文字简报）/ failure_only（仅失败提醒）/ card（每日签到卡）/ silent（静默）
+    db_path: "data/hypergryph/auto_signin.sqlite3"   # 自动签到订阅与执行流水数据库路径（相对仓库根）
   help_cache_path: "data/cache/help-cards"   # 运行时帮助卡片缓存目录（相对仓库根）
   # 按账号声明的能力配置清单（未列出的账号默认具备全部能力；代码按能力查表，不按平台名分支）
   # 每项支持：id（"平台:账号ID" 或 "账号ID"）、name（日志备注）、proactive（是否允许主动推送）、

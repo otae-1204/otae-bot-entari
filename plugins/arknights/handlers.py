@@ -31,10 +31,18 @@ from otae_bot.hypergryph.attendance_delivery import build_delivery, deliver
 from otae_bot.hypergryph.attendance_registry import (
     AttendanceCapability,
     AttendanceResult,
+    AutoSigninRole,
+    AutoSigninRoleOutcome,
     collect_companion_outcomes,
     register_attendance_capability,
     signed_outcome,
 )
+from otae_bot.hypergryph.auto_signin import (
+    handle_auto_signin_command,
+    notify_account_rebound,
+    record_manual_card_view,
+)
+from otae_bot.hypergryph.skland_coordinator import SKLAND_DOMAIN_API_V1
 from otae_bot.groups.features import feature_store, scope_from_event
 from otae_bot.hypergryph.captcha import (
     CAPTCHA_GIVE_UP,
@@ -55,6 +63,8 @@ from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
 
 _LAZY_IMPORTS = {
     'sign_roles': ('.attendance', 'sign_roles'),
+    'sign_one_auto': ('.attendance', 'sign_one_auto'),
+    'build_auto_card_view': ('.attendance', 'build_auto_card_view'),
     'ArknightsCipher': ('.crypto', 'ArknightsCipher'),
     'CredentialKeyError': ('.crypto', 'CredentialKeyError'),
     'draw_attendance_card': ('.rendering.cards', 'draw_attendance_card'),
@@ -65,6 +75,7 @@ from .commands import (
     ACCOUNT_ALIASES,
     ACTION_ACCOUNTS,
     ACTION_ATTENDANCE,
+    ACTION_AUTO_ATTENDANCE,
     ACTION_BIND,
     ACTION_PRIMARY,
     ACTION_UNBIND,
@@ -181,6 +192,7 @@ async def _dispatch(session: Session, command) -> None:
             ACTION_PRIMARY,
             ACTION_UNBIND,
             ACTION_ATTENDANCE,
+            ACTION_AUTO_ATTENDANCE,
         }
         if command.action not in handled:
             return await _send_arknights_help(session)
@@ -202,6 +214,14 @@ async def _dispatch(session: Session, command) -> None:
             return await _handle_primary(session, user_id, command.selector, reveal_uid=not group)
         if command.action == ACTION_UNBIND:
             return await _handle_unbind(session, user_id, command.selector, reveal_uid=not group)
+        if command.action == ACTION_AUTO_ATTENDANCE:
+            return await handle_auto_signin_command(
+                session,
+                user_id,
+                command.selector,
+                raw_user_id=raw_id,
+                command_prefix="/ak",
+            )
         return await _handle_attendance(session, user_id, command.selector)
     except CredentialKeyError as exc:
         await session.send(str(exc))
@@ -263,6 +283,9 @@ async def _handle_bind(session: Session, user_id: str) -> None:
     previous_roles = await asyncio.to_thread(store.list_roles, user_id)
     previous = {(role.uid, role.game_id) for role in previous_roles}
     bound = await asyncio.to_thread(store.bind_roles, user_id, account_token, roles, cipher)
+    await notify_account_rebound(
+        user_id, "arknights", role_keys=[f"{r.game_id}:{r.uid}" for r in roles]
+    )
     selected = {(role.uid, role.game_id) for role in roles}
     added = len(selected - previous)
     updated = len(selected) - added
@@ -380,6 +403,9 @@ async def _handle_primary(session: Session, user_id: str, selector: str, *, reve
         await session.send(format_selector_failure(resolution, reveal_uid=reveal_uid))
         return
     role = resolution.role
+    await notify_account_rebound(
+        user_id, "arknights", role_keys=(f"{role.game_id}:{role.uid}",)
+    )
     await session.send(
         f"已将 {role.nickname}（{role.server_label} · UID {role.masked_uid}）设为主账号。"
     )
@@ -416,6 +442,7 @@ async def _handle_attendance(session: Session, user_id: str, selector: str) -> N
         await session.send(format_selector_failure(resolution, reveal_uid=not group))
         return
     view = await sign_roles(store, await _client_instance(), cipher, roles)
+    await _sync_manual_arknights_attendance(user_id, roles, view)
     outcomes = [
         signed_outcome(
             "arknights",
@@ -473,6 +500,7 @@ async def _companion_attendance(user_id: str, *, group: bool) -> AttendanceResul
     except CredentialKeyError as exc:
         return AttendanceResult(ok=False, text=str(exc))
     view = await sign_roles(store, await _client_instance(), cipher, roles)
+    await _sync_manual_arknights_attendance(user_id, roles, view)
     return AttendanceResult(
         png=await _attendance_png(view),
         text=format_attendance_report(view, reveal_uid=not group),
@@ -494,6 +522,76 @@ identity_registry.register(IdentityParticipant(
 ))
 
 
+async def _sync_manual_arknights_attendance(user_id: str, roles, view) -> None:
+    store = await asyncio.to_thread(_store_instance)
+    fps = await asyncio.to_thread(store.credential_fingerprints, user_id)
+    await record_manual_card_view(
+        user_id,
+        "arknights",
+        roles,
+        view,
+        role_key_fn=lambda role: f"{role.game_id}:{role.uid}",
+        fingerprints=fps,
+    )
+
+
+def _auto_roles(user_id: str) -> list[AutoSigninRole]:
+    store = _store_instance()
+    roles = store.list_roles(user_id)
+    if not roles:
+        return []
+    fps = store.credential_fingerprints(user_id)
+    return [
+        AutoSigninRole(
+            game="arknights",
+            role_key=f"{role.game_id}:{role.uid}",
+            nickname=role.nickname,
+            server_label=role.server_label,
+            masked_uid=role.masked_uid,
+            account_group=fps.get(int(role.credential_id), ""),
+            path_domain=SKLAND_DOMAIN_API_V1,
+        )
+        for role in roles
+    ]
+
+
+async def _auto_sign_role(user_id: str, role_key: str) -> AutoSigninRoleOutcome:
+    _ensure('ArknightsCipher', 'CredentialKeyError', 'sign_one_auto')
+    store = await asyncio.to_thread(_store_instance)
+    roles = await asyncio.to_thread(store.list_roles, user_id)
+    target = next((r for r in roles if f"{r.game_id}:{r.uid}" == role_key), None)
+    if target is None:
+        return AutoSigninRoleOutcome(
+            game="arknights",
+            role_key=role_key,
+            nickname="",
+            server_label="",
+            masked_uid="",
+            status="failed",
+            message="角色已解绑",
+            error_kind="config",
+        )
+    try:
+        cipher = ArknightsCipher.from_settings()
+    except CredentialKeyError as exc:
+        return AutoSigninRoleOutcome(
+            game="arknights",
+            role_key=role_key,
+            nickname=target.nickname,
+            server_label=target.server_label,
+            masked_uid=target.masked_uid,
+            status="failed",
+            message=str(exc),
+            error_kind="config",
+        )
+    return await sign_one_auto(store, await _client_instance(), cipher, target)
+
+
+async def _auto_render_card(user_id: str, outcomes: list[AutoSigninRoleOutcome]) -> bytes | None:
+    _ensure('build_auto_card_view')
+    return await _attendance_png(build_auto_card_view(outcomes))
+
+
 register_attendance_capability(
     AttendanceCapability(
         game="arknights",
@@ -501,6 +599,10 @@ register_attendance_capability(
         module=sys.modules[__name__],
         roles=_companion_roles,
         sign=_companion_attendance,
+        auto_roles=_auto_roles,
+        sign_role=_auto_sign_role,
+        render_auto_card=_auto_render_card,
+        path_domain=SKLAND_DOMAIN_API_V1,
     )
 )
 
