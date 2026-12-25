@@ -182,8 +182,8 @@ def _roster(report, art):
     rows = []
     for o in top:
         s = o.score
-        identity = ef.row(ui.avatar(art, s.portrait, s.name, 32), ef.text(s.name, 16, weight=700, max_lines=1),
-                          _rarity_chip(o.operator.rarity), gap=7)
+        identity = ef.row(ui.avatar(art, s.portrait, s.name, 32), _rarity_chip(o.operator.rarity),
+                          ef.text(s.name, 16, weight=700, max_lines=1), gap=7)
         rows.append(row([
             identity, ui.badge(s.stage, 26), ef.text(f"{s.body_pct:.0f}%", 16, weight=700),
             ef.text(f"{s.gear_pct:.0f}%", 16, weight=700, color="info" if s.gear_pct >= 80 else "warning"),
