@@ -675,6 +675,21 @@ class EndfieldEncyclopediaTermTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item.key for item in full], ["ba.burningonchar"])
         self.assertEqual(full[0].score, 100)
 
+    async def test_abnormal_status_short_names_beat_operator_aliases(self):
+        index = await encyclopedia_terms.build_term_index(self.data)
+        for name, key in (
+            ("导电", "ba.conduct"), ("腐蚀", "ba.corrupt"), ("碎甲", "ba.fracture"), ("猛击", "ba.crush"),
+            ("冻结", "ba.frozen"), ("燃烧", "ba.burning"), ("倒地", "ba.knockdown"), ("击飞", "ba.airborne"),
+        ):
+            matches = encyclopedia_service.candidates(index, "term", name)
+            for operator in ("佩丽卡", "骏卫", "莱万汀", "别礼"):
+                score = commands.score_entity_candidate("operator", name, operator)
+                matches.append(commands.EndfieldCandidate("operator", operator, operator, score))
+            selected, choices = commands.choose_candidate(matches)
+            self.assertFalse(choices)
+            self.assertEqual((selected.key, selected.score), (key, 100))
+        self.assertEqual(commands.score_entity_candidate("operator", "导电发射器", "佩丽卡"), 100)
+
     async def test_companion_entries_are_hidden_unless_exactly_named(self):
         index = await encyclopedia_index.get_index(self.data, "term")
         entry = next(item for item in index.entries if item.key == "ba.burningonchar")

@@ -46,12 +46,17 @@ async def build_term_index(snapshot: AkeSnapshot) -> EncyclopediaIndex:
         if not name:
             continue
         family_id, family = classify.term_family(str(row.get("richTextId") or ""))
+        # 正式名称带异常分类前缀，裸状态名也应精确命中，优先于干员别名的子串。
+        prefix, _, short = name.partition("-")
+        names = (str(term_id),)
+        if prefix.strip() in {"法术异常", "物理异常"} and short.strip():
+            names += (short.strip(),)
         entries.append(
             IndexEntry(
                 kind="term",
                 key=str(term_id),
                 display_name=name,
-                extra_names=(str(term_id),),
+                extra_names=names,
                 listed=classify.term_listed(name),
                 summary=_summary(row, texts),
                 group=family_id,
