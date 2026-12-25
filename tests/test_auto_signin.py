@@ -622,7 +622,7 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         sent_texts: list[str] = []
         session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot1"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
 
         # 1. Passive bot (proactive=False): allows enabling without storing forced silent;
@@ -832,7 +832,7 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         sent_texts: list[str] = []
         session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot1"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
         self.now = datetime(2026, 12, 25, 18, 0, tzinfo=SHANGHAI_TZ)
         await self.service.handle_command(session, "u1", "开启", raw_user_id="qq1", command_prefix="/ef")
@@ -909,7 +909,7 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         sent_texts: list[str] = []
         session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot1"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
         await self.service.handle_command(session, "u1", "状态", raw_user_id="qq1", command_prefix="/ef")
         self.assertIn("森空岛自动签到：已开启", sent_texts[-1])
@@ -935,7 +935,7 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         sent_texts: list[str] = []
         session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot-passive"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
         await self.service.handle_command(session, "u_passive", "开启", raw_user_id="qq_p", command_prefix="/ak")
         self.assertIn("收不到简报", sent_texts[-1])
@@ -963,11 +963,11 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         sent_texts: list[str] = []
         proactive_session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot-ok"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
         passive_session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot-passive"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
 
         # Enable first on a proactive bot (default summary digest).
@@ -1009,11 +1009,11 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         sent_texts: list[str] = []
         passive_session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot-passive"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
         proactive_session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot-ok"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
 
         # Day 1: both users enable on passive bot; u_mute ALSO explicitly selects "通知 静默".
@@ -1083,7 +1083,7 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         sent_texts: list[str] = []
         session = SimpleNamespace(
             account=SimpleNamespace(platform="qq", self_id="bot1"),
-            send=AsyncMock(side_effect=lambda msg: sent_texts.append(str(msg))),
+            send=AsyncMock(side_effect=lambda msg: sent_texts.append(msg.extract_plain_text() if hasattr(msg, 'extract_plain_text') else str(msg))),
         )
         await self.service.handle_command(session, "u_both", "状态", raw_user_id="qq_both", command_prefix="/ef")
         self.assertIn("/ef 绑定", sent_texts[-1])
@@ -1134,6 +1134,45 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(ef_calls, [("2461673400", "开启", "/ef")])
         self.assertEqual(ak_calls, [("2461673400", "状态", "/ak")])
+
+
+    async def test_text_replies_and_digests_preserve_angle_brackets_through_satori_parser(self):
+        """Regression from live test: bare str with <...> gets stripped by Satori XML parser."""
+        from arclet.entari import MessageChain
+        from satori.parser import parse as parse_satori
+
+        async def sign_ef(user_id, role_key):
+            return AutoSigninRoleOutcome(
+                "endfield", role_key, "<测试号>", "官服", "10****11", "success", "签到成功", "折金票 × 2000", 3
+            )
+
+        self._register_game(
+            "endfield",
+            {"u_xml": [AutoSigninRole("endfield", "1:r1", "<测试号>", "官服", "10****11", account_group="fp1")]},
+            sign_ef,
+            SKLAND_DOMAIN_WEB_V1,
+        )
+        raw_sent: list[object] = []
+        session = SimpleNamespace(
+            account=SimpleNamespace(platform="qq-client", self_id="bot1"),
+            send=AsyncMock(side_effect=lambda msg: raw_sent.append(msg)),
+        )
+        await self.service.handle_command(session, "u_xml", "开启", raw_user_id="qq_xml", command_prefix="/ef")
+        await self.service.handle_command(session, "u_xml", "通知", raw_user_id="qq_xml", command_prefix="/ef")
+        await self.service.run_tick()
+
+        for msg in raw_sent:
+            self.assertIsInstance(msg, MessageChain)
+        open_parsed = "".join(el.attrs.get("text", "") for el in parse_satori(str(raw_sent[0])) if el.type == "text")
+        usage_parsed = "".join(el.attrs.get("text", "") for el in parse_satori(str(raw_sent[1])) if el.type == "text")
+        self.assertIn("<简报|仅失败|卡片|静默>", open_parsed)
+        self.assertIn("<简报|仅失败|卡片|静默>", usage_parsed)
+
+        self.assertEqual(len(self.delivered), 1)
+        digest_msg = self.delivered[0][1]
+        self.assertIsInstance(digest_msg, MessageChain)
+        digest_parsed = "".join(el.attrs.get("text", "") for el in parse_satori(str(digest_msg)) if el.type == "text")
+        self.assertIn("<测试号>", digest_parsed)
 
 if __name__ == "__main__":
     unittest.main()

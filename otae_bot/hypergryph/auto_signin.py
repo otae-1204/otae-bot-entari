@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from arclet.entari import MessageChain
+from arclet.entari import MessageChain, Text
 from arclet.letoderea import ExitState
 from loguru import logger
 
@@ -100,6 +100,10 @@ _ENABLE_ALIASES = frozenset({"开启", "开", "启用", "on", "enable"})
 _DISABLE_ALIASES = frozenset({"关闭", "关", "停用", "off", "disable"})
 _STATUS_ALIASES = frozenset({"状态", "status"})
 _NOTIFY_ALIASES = frozenset({"通知", "notify"})
+
+
+def _text_chain(text: str) -> MessageChain:
+    return MessageChain([Text(text)])
 
 
 def shanghai_now() -> datetime:
@@ -1079,7 +1083,7 @@ class AutoSigninService:
             self_id=sub.target_self_id,
             platform=sub.target_platform,
         )
-        result = await self._deliver(target, "\n".join(lines))
+        result = await self._deliver(target, _text_chain("\n".join(lines)))
         sent, _terminal = await self._record_delivery_outcome(
             store, run_date, sub.user_id, kind, prev, result, int(self._now().timestamp())
         )
@@ -1118,7 +1122,7 @@ class AutoSigninService:
             ordered,
             failure_only=(mode == NOTIFY_FAILURE_ONLY),
         )
-        payload: Any = text
+        payload: Any = _text_chain(text)
 
         if mode == NOTIFY_CARD:
             png = await self._get_or_render_card_png(
@@ -1163,8 +1167,10 @@ class AutoSigninService:
         if head in _NOTIFY_ALIASES:
             if len(tokens) < 2 or parse_notify_mode(tokens[1]) is None:
                 await session.send(
-                    f"用法：{command_prefix} 自动签到 通知 <简报|仅失败|卡片|静默>\n"
-                    f"默认模式为“{notify_mode_label(settings.default_notify_mode)}”。"
+                    _text_chain(
+                        f"用法：{command_prefix} 自动签到 通知 <简报|仅失败|卡片|静默>\n"
+                        f"默认模式为“{notify_mode_label(settings.default_notify_mode)}”。"
+                    )
                 )
                 return
             chosen_mode = parse_notify_mode(tokens[1])
@@ -1175,7 +1181,9 @@ class AutoSigninService:
             sub = await asyncio.to_thread(store.get_subscription, user_id)
             if sub is None:
                 await session.send(
-                    f"尚未开启自动签到。请先发送 {command_prefix} 自动签到 开启。"
+                    _text_chain(
+                        f"尚未开启自动签到。请先发送 {command_prefix} 自动签到 开启。"
+                    )
                 )
                 return
             block_reason = (
@@ -1185,7 +1193,9 @@ class AutoSigninService:
             )
             if chosen_mode != NOTIFY_SILENT and block_reason:
                 await session.send(
-                    f"{block_reason.rstrip('。')}；当前仅支持静默模式，请使用 {command_prefix} 自动签到 状态 查看结果。"
+                    _text_chain(
+                        f"{block_reason.rstrip('。')}；当前仅支持静默模式，请使用 {command_prefix} 自动签到 状态 查看结果。"
+                    )
                 )
                 return
             updated = await asyncio.to_thread(
@@ -1198,7 +1208,9 @@ class AutoSigninService:
                 now=now_ts,
             )
             await session.send(
-                f"已更新森空岛自动签到通知模式：{notify_mode_label(updated.notify_mode)}。"
+                _text_chain(
+                    f"已更新森空岛自动签到通知模式：{notify_mode_label(updated.notify_mode)}。"
+                )
             )
             return
 
@@ -1207,7 +1219,9 @@ class AutoSigninService:
             roles, roles_complete = await self._list_user_roles_checked(user_id, capabilities)
             if not roles:
                 await session.send(
-                    "当前尚未绑定终末地或明日方舟账号，请先私聊发送 /ef 绑定 或 /ak 绑定 后再开启自动签到。"
+                    _text_chain(
+                        "当前尚未绑定终末地或明日方舟账号，请先私聊发送 /ef 绑定 或 /ak 绑定 后再开启自动签到。"
+                    )
                 )
                 return
             existing = await asyncio.to_thread(store.get_subscription, user_id)
@@ -1300,13 +1314,13 @@ class AutoSigninService:
                 lines.append(
                     f"切换通知方式：{command_prefix} 自动签到 通知 <简报|仅失败|卡片|静默>"
                 )
-            await session.send("\n".join(lines))
+            await session.send(_text_chain("\n".join(lines)))
             return
 
         if head in _DISABLE_ALIASES:
             sub = await asyncio.to_thread(store.get_subscription, user_id)
             if sub is None or not sub.enabled:
-                await session.send("当前未开启森空岛自动签到。")
+                await session.send(_text_chain("当前未开启森空岛自动签到。"))
                 return
             await asyncio.to_thread(
                 store.upsert_subscription,
@@ -1314,16 +1328,18 @@ class AutoSigninService:
                 enabled=False,
                 now=now_ts,
             )
-            await session.send("已关闭森空岛自动签到。你仍可随时使用 /ef 签到 或 /ak 签到 手动签到。")
+            await session.send(_text_chain("已关闭森空岛自动签到。你仍可随时使用 /ef 签到 或 /ak 签到 手动签到。"))
             return
 
         if head and head not in _STATUS_ALIASES:
             await session.send(
-                f"用法：{command_prefix} 自动签到 <开启|关闭|状态|通知 简报|仅失败|卡片|静默>\n"
-                f"  {command_prefix} 自动签到 开启 — 开启每日自动签到（覆盖已绑定的终末地与明日方舟角色）\n"
-                f"  {command_prefix} 自动签到 关闭 — 关闭自动签到\n"
-                f"  {command_prefix} 自动签到 状态 — 查看当前配置与今日执行情况\n"
-                f"  {command_prefix} 自动签到 通知 <简报|仅失败|卡片|静默> — 切换私聊通知模式"
+                _text_chain(
+                    f"用法：{command_prefix} 自动签到 <开启|关闭|状态|通知 简报|仅失败|卡片|静默>\n"
+                    f"  {command_prefix} 自动签到 开启 — 开启每日自动签到（覆盖已绑定的终末地与明日方舟角色）\n"
+                    f"  {command_prefix} 自动签到 关闭 — 关闭自动签到\n"
+                    f"  {command_prefix} 自动签到 状态 — 查看当前配置与今日执行情况\n"
+                    f"  {command_prefix} 自动签到 通知 <简报|仅失败|卡片|静默> — 切换私聊通知模式"
+                )
             )
             return
 
@@ -1342,8 +1358,10 @@ class AutoSigninService:
         if sub is None or not sub.enabled:
             bound_note = f"当前已绑定 {len(roles)} 个角色。" if roles else "当前尚未绑定账号。"
             await session.send(
-                f"森空岛自动签到：未开启（{bound_note}）\n"
-                f"发送 {command_prefix} 自动签到 开启 即可启用，默认使用“{notify_mode_label(settings.default_notify_mode)}”。"
+                _text_chain(
+                    f"森空岛自动签到：未开启（{bound_note}）\n"
+                    f"发送 {command_prefix} 自动签到 开启 即可启用，默认使用“{notify_mode_label(settings.default_notify_mode)}”。"
+                )
             )
             return
 
@@ -1383,7 +1401,7 @@ class AutoSigninService:
             paused_groups = {s.account_group for s in paused_states}
             paused_games = {r.game for r in roles if _role_account_group(r) in paused_groups}
             lines.append(_rebind_recovery_line(paused_games))
-        await session.send("\n".join(lines))
+        await session.send(_text_chain("\n".join(lines)))
 
     def identity_summary(self, user_id: str) -> str:
         sub = self._get_store().get_subscription(user_id)
