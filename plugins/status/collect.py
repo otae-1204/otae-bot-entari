@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import platform
 import shutil
-import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -22,6 +21,8 @@ from otae_bot.hypergryph.auto_signin import JOB_ID as AUTO_SIGNIN_JOB_ID, auto_s
 from otae_bot.scheduling.jobs import timer
 from otae_bot.config.settings import network_endpoints
 from otae_bot.groups.features import PROTECTED_PLUGINS, plugin_key
+from otae_bot.infrastructure.changelog import current_version
+from otae_bot.infrastructure.git import read_git
 from otae_bot.infrastructure.loop_watchdog import loop_lag_snapshot
 from otae_bot.infrastructure.recent_alerts import Alert, recent_alerts
 from otae_bot.infrastructure.rendering.afterglow import render_queue_snapshot
@@ -103,31 +104,12 @@ def _size(value: float) -> str:
     return f"{value:.1f} TB"
 
 
-def _version() -> str:
-    try:
-        from otae_bot.infrastructure.changelog import load_changelog
-
-        return load_changelog().latest.version
-    except Exception:  # noqa: BLE001 - 版本号只是展示
-        return ""
-
-
 def _git_short_head() -> str:
     global _git_head
     if _git_head is None:
-        try:
-            result = subprocess.run(
-                ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=3,
-                check=False,
-            )
-            branch = result.stdout.strip()
-            result = subprocess.run(
-                ["git", "rev-parse", "--short", "HEAD"], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=3,
-                check=False,
-            )
-            _git_head = f"{branch}@{result.stdout.strip()}" if result.stdout.strip() else ""
-        except (OSError, subprocess.SubprocessError):
-            _git_head = ""
+        branch = read_git("rev-parse", "--abbrev-ref", "HEAD").strip()
+        head = read_git("rev-parse", "--short", "HEAD").strip()
+        _git_head = f"{branch}@{head}" if branch and head else ""
     return _git_head
 
 
@@ -232,7 +214,7 @@ async def collect(*, detail: bool) -> StatusSnapshot:
     meters, today, version = await asyncio.gather(
         asyncio.to_thread(_meters, detail),
         asyncio.to_thread(usage_recorder.store.today, now),
-        asyncio.to_thread(_version),
+        asyncio.to_thread(current_version),
     )
     snapshot = StatusSnapshot(
         now=now,

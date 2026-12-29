@@ -1,9 +1,8 @@
-# 终末地抽卡记录 AKEGF v0.3 导入导出方案（未实施）
+# 终末地抽卡记录 AKEGF 导入导出方案
 
-状态：方案，暂不实施（2026-11-24 起草；2026-11-27 补充 v1.2 签名）。
+状态：已实现（2026-11-24 起草，2026-11-27 补充 v1.2 签名，2026-12-09 按 v1.1 / v1.2 标准落地；现行实现口径见文末“已定（2026-12-09）”，第一至七节保留早期调研与演进记录）。
 
-> **2026-11-27 更新：标准已到 v1.1 / v1.2**（文档 <https://www.akedata.wiki/?plugin=akegf&id=standard>，
-> 原文存于 `docs/features/akegf/`，schema 在 `plugins/endfield/gacha/akegf/schemas/`）。下文按 v0.3 写的字段映射基本沿用，差异见第八节。
+> 标准现行版本为 v1.1 / v1.2（文档 <https://www.akedata.wiki/?plugin=akegf&id=standard>，原文存于 `docs/features/akegf/`，schema 位于 `plugins/endfield/gacha/akegf/schemas/`）。下文第一至七节按早期 v0.3 整理的字段映射基本沿用，协议差异见第八节，最终上线行为见“已定（2026-12-09）”。
 
 
 ## 一、现状
@@ -59,7 +58,7 @@
 
 | AKEGF | 来源 |
 |---|---|
-| `info.export_app` / `export_app_version` / `export_timestamp` | `otae-bot` / changelog 最新版本 / 当前毫秒 |
+| `info.export_app` / `export_app_version` / `export_timestamp` | `otae-bot` / [更新日志](changelog_plugin.md)中的最新版本号 / 当前毫秒 |
 | `region` / `server_id` / `uid` / `lang` | 鹰角为 `cn`，SKPort 为 `global`（global 必填 `server_id`） / `server_id` / `role_id` / `zh-CN` |
 | `account_uid` | `binding_uid`，默认不导出（隐私），是否加开关待定 |
 | `record_type` | `item_type` 角色→`char`、武器→`weapon` |

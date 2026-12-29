@@ -1,7 +1,6 @@
 # 终末地“档案库收集检查”功能指南
 
-> 当前状态为本地实现及预览验证完成（2026-09-10，缓存样本游戏版本 1.5.3），部署状态需单独确认。本文档面向后续维护者，记录数据链路、
-> 口径决策与已验证/未验证的边界，避免重复排障。
+本模块已在生产环境启用。本文档面向维护者，记录数据链路、口径决策与已验证或未验证的边界，避免重复排障。
 
 ## 功能概览
 
@@ -133,7 +132,7 @@ PrtsPage (3)          三大页签：document=中枢档案 / multi_media=音像�
 | 存储 | `plugins/endfield/archives/store.py`：`ArchiveSnapshotStore`（current+baseline 双槽） |
 | 编排 | `plugins/endfield/catalog/service.py`：`fetch_archive_snapshot_akedata` / `fetch_archive_baseline` / `build_archive_diff` / `build_archive_progress_view` |
 | 命令 | `plugins/endfield/catalog/commands.py`：`ARCHIVE_ALIASES`（注意英文 `archive` 已被挑战历史占用，不可用作别名） |
-| 处理 | `plugins/endfield/handlers.py`：`_handle_archive`（F1）/`_handle_archive_progress`（F2，复用个人命令路径） |
+| 处理 | `plugins/endfield/archives/handlers.py`：`_handle_archive`（F1）/`_handle_archive_progress`（F2，由 `plugins/endfield/handlers.py` 分发并复用个人命令路径） |
 | 渲染 | `plugins/endfield/rendering/archive_stats.py` 渲染统计卡（Afterglow，预览上限 `PREVIEW_LIMIT`；`cards.draw_archive_stats_card` 转调）；`archive_progress.py` 渲染个人进度卡（Afterglow；`cards.draw_archive_progress_card` 转调）；`archive_common.py` 提供页签布局、页签图标与概览三格（两张卡共用） |
 | 单测 | `tests/test_endfield_archive.py`（无网络，含分类采样与预览选取）；`tests/test_endfield_archive_stats_card.py`（统计卡文档内容、并排分节、图片内联、缺图降级）；`tests/test_endfield_archive_progress_card.py`（进度卡文档内容、完成率取整与封顶、口径异常提示、页签图标） |
 | 检查脚本 | `scripts/endfield/inspect_endfield_archive.py`（在线拉取表结构/计数/版本 diff，缓存在 `output/endfield-archive-inspect/`） |
@@ -148,8 +147,8 @@ PrtsPage (3)          三大页签：document=中枢档案 / multi_media=音像�
   物品图来源为 `PrtsFirstLv.icon`，CDN 使用 `sprites/prts/icon/<icon>.png`；入口图
   使用 `sprites/prts/<PrtsPage.icon>.png`。路径与本地 `v3-archive.js` 的 `assetUrl`
   规则一致，最终预览所用图标已加载验证。入口白色素材在浅底上用 CSS 调深。
-- **统计卡已改用 Afterglow 出图**（`rendering/archive_stats.py`，定稿
-  `style_audit/out/restyle_A/A_archive_stats_real_r2.png`，设计规范 v0.4），采用标准表头（小标
+- **统计卡已改用 Afterglow 出图**（`rendering/archive_stats.py`，1280 逻辑宽、1.5 倍缩放，开发机离线定稿
+  `/home/otae/style_audit/out/restyle_A/A_archive_stats_real_r2.png` 不纳入仓库，设计规范 v0.4），采用标准表头（小标
   `ENDFIELD / AKEDATA`，副标题“游戏版本 X · 相较 Y 版本”，水印 `ARCHIVE`），右侧并排展示“档案总数”与
   “本版本新增”（黄色），中间 1px 竖线；无基线时只显示总数、副标题只写游戏版本。页签概览面板三格；
   “新增档案”面板按页签分节，物品格为浅灰渐变底 + 物品图（按定稿的取景缩放并带投影，Pillow 预合成后
@@ -165,12 +164,14 @@ PrtsPage (3)          三大页签：document=中枢档案 / multi_media=音像�
 - 网格列数常量为 `GRID_COLUMNS = 6`，≥ 6 条的页签占满一行、6 列图格；不足 6 条的页签占 `max(2, 条数)` 列，
   宽度足够时与前一节并排（中间一条竖线），否则另起一行。预览设有上限，统计卡固定输出单张图片，不再分页；
   只获取预览范围内的物品图。缺图时图格显示“暂无图像”。
-- **个人进度卡已改用 Afterglow 出图**（`rendering/archive_progress.py`，定稿
-  `style_audit/out/restyle_A/A_archive_progress_real_r3.png`），采用标准表头（小标 `ENDFIELD / SKLAND`，副标题
+- **个人进度卡已改用 Afterglow 出图**（`rendering/archive_progress.py`，1280 逻辑宽、2 倍缩放，开发机离线定稿
+  `/home/otae/style_audit/out/restyle_A/A_archive_progress_real_r3.png` 不纳入仓库），采用标准表头（小标 `ENDFIELD / SKLAND`，副标题
   “昵称 · 区服 · UID”，水印 `ARCHIVE`），右侧“完成率”56px 百分数（向下取整，只有收齐才是 100%，超过总数封顶）。
   第一块面板是已获得 / 全库总数 / 尚缺统计块与“收集进度”深灰进度条（右侧“已获得 / 总数”）；第二块是
   “全库分类”小节（右侧全库条数）与页签概览三格，标签本身说明是全库数量。页脚左侧为数据来源、右侧为快照版本；
   docNum 超过快照总数时页脚追加“森空岛档案数超过快照总数，进度仅供参考”。内容量固定，始终输出单张图片。
+
+![档案收集进度卡片预览](../images/endfield-medals/archive-progress.png)
 - 旧快照不含 `icon_url` 时，执行 `/ef 档案 刷新` 更新一次即可补齐图标。
 - 调整版式时递增 `CARD_RENDER_VERSION`（统计卡切换为 Afterglow 时为 `endfield-card-v66`，进度卡为 `v67`）。
 - 复现当前预览可运行 `.venv\Scripts\python.exe scripts/render/render_endfield_archive_preview.py`。

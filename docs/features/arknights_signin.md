@@ -14,13 +14,14 @@
 | `/ak 主账号 <选择器>` | 设置默认角色 |
 | `/ak 解绑 <选择器>` | **仅私聊**。删除单个角色，并清理无引用凭据 |
 | `/ak 签到 [全部\|编号\|昵称\|UID后四位]` | 默认签到全部角色 |
+| `/ak 自动签到 <开启\|关闭\|状态\|通知 …>` | 双游戏统一每日自动签到订阅，见 [森空岛自动签到](auto_signin.md) |
 | `/help ak` | 发送绑定与签到帮助图（与 `/ak 帮助` 同一张卡） |
 
 别名根命令：`/明日方舟`、`/arknights`。
 
 `/help ak`（以及 `/help 明日方舟`、`/help arknights`、`/help 森空岛`）和 `/ak 帮助` 发送
-`assets/image/help/ak.png` 这张帮助图；运行时按页面比例随机选取插画重新渲染，浏览器不可用时
-使用仓库中的静态回退图，静态文件同样缺失时才回退至 `format_help()` 的文字版。
+`assets/image/help/ak.png` 这张帮助图；运行时按页面比例随机选取插画交由 Afterglow `render-server` 重新渲染，出图服务不可用时
+使用仓库中的静态回退图，静态文件同样缺失时才回退至 `format_help()` 的文字版。签到结果卡由 `plugins/arknights/rendering/attendance.py` 经 Afterglow `render-server` 渲染，与终末地共用 `otae_bot/hypergryph/card_shell.py` 外壳（`#142536` 深蓝表头、`#54b9ef` 亮蓝底线、水印 `SIGN-IN`）。多端账号可通过私聊 `/账号关联` 合并个人绑定。
 
 选择器只做精确匹配，匹配顺序为：主账号关键字 → 完整 UID → UID 后缀（≥4 位）→
 编号（`/ak 账号` 中从 1 开始的序号，少于 4 位）→ 完整昵称。**不存在模糊匹配**：命中 0 个时提示
@@ -211,40 +212,22 @@ sign      = md5( hmac_sha256( sign_token, canonical ) )
 ## 卡片与回退
 
 - 视图模型定义于 `plugins/arknights/models.py`（纯数据）。
-- 卡片渲染位于 `plugins/arknights/rendering/cards.py`，复用
-  `otae_bot.infrastructure.rendering.browser.screenshot_web_element`。
-- 奖励和里程碑使用 `plugins/arknights/assets/rewards/` 中用户已审核的 12 个图标。
-  `manifest.json` 记录名称、官方资源 URL 与原图/处理图哈希；仅裁去透明边缘并居中，
-  通过固定名称映射以本地 PNG 的 data URL 嵌入，不在签到时请求远程图标。
-  未收录的奖励保留文字，不猜测相似图标。所有昵称/渠道/消息经过 HTML 转义，
-  其中 URL 形状的片段在渲染前被替换为占位符。
-- 沿用上游新版 zmd 签到卡布局：1280 px 宽、430 px 最小高度（QQ 预览宽高比低于 3:1）、纯浅灰底、圆角白色账号行、浅灰圆角奖励框与当月累签块。明日方舟标题栏采用蓝黑底色（#142536）与亮蓝底线（#54b9ef），以区分终末地。
+- 卡片渲染入口位于 `plugins/arknights/rendering/cards.py`，实际排版与出图由 `plugins/arknights/rendering/attendance.py` 基于 `otae_bot/hypergryph/card_shell.py` 组装 Afterglow 文档并交由 `render-server` 生成 PNG。
+- 奖励和里程碑使用 `plugins/arknights/assets/rewards/` 中用户已审核的 12 个图标。`manifest.json` 记录名称、官方资源 URL 与原图及处理图哈希；内嵌前在 Pillow 中裁去透明边缘、置回正方形画布中心并缩放到显示尺寸，通过固定名称映射以本地 PNG 的 `data:` URI 嵌入，不在签到时请求远程图标。未收录的奖励保留文字，不猜测相似图标。所有进入卡片的字符串均经 `cards.sanitize_text` 过滤，将 URL 形状的片段替换为 `[已省略链接]` 占位符。
+- 版式与终末地签到卡共用同一布局：1280 逻辑宽（2 倍缩放，成品宽 2560 px）、430 px 最小高度（保持 QQ 聊天缩略图宽高比低于 3:1）、浅灰网格底、圆角白色账号面板、浅灰圆角奖励胶囊与当月累签块。明日方舟表头采用蓝黑底色（`#142536`）、亮蓝底线（`#54b9ef`）、小标 `ARKNIGHTS / SKLAND` 与水印 `SIGN-IN`，以区分终末地。
 - 合成玉里程碑采用“已领 / 本月合计 · 签到格轨道 · 下一档”三段布局。`daily_progress` 保留接口 `daily` 条目的布尔 `done` 状态，格数和已签格直接来自该数据，不按自然月份猜测长度，也不将累计天数强行绘制为连续前缀。已领总量和节点状态以各奖励的 `done` / `available` 为准。
 - 缺少完整日历但仍有可靠里程碑时，只展示已有奖励节点，不绘制完整轨道；无可靠节点或签到失败时隐藏里程碑。日历与里程碑复用原有状态请求，POST 后刷新失败时一起清空。
-- 截图失败、内容超高或超过 60 个角色时回退为完整文本结果，不发送截断后的部分结果。
+- 出图服务不可用、渲染报错或角色数超过 60（`MAX_CARD_ROWS = 60`）时回退为完整文本结果，不发送截断后的部分结果。
 - 图片始终展示脱敏 UID（`****1234`）；群聊文本同样脱敏，私聊文本可展示完整 UID。
 
 ## 离线预览
 
-```powershell
-.\.venv\Scripts\python.exe scripts\render\render_arknights_attendance_preview.py
+```bash
+.venv/bin/python scripts/render/render_arknights_attendance_preview.py
+.venv/bin/python scripts/render/render_arknights_attendance_preview.py --document-only
 ```
 
-使用合成账号（虚构昵称与 UID）在 `output/arknights-attendance/` 生成
-HTML、PNG 与 `validation.json`，覆盖单角色、混合结果、长文本、空态、全部已签、全部失败、12 角色、当月累签，以及待领取、可领取、全部领取、缺少节点、缺少日历、已签到和密集节点，共 15 种场景。预览在空临时目录加载共享渲染配置，不读取工作区 `.env`、真实账号或数据库。
-
-附加 `--zmd-reference` 可生成同一组模拟数据的 zmd 对照图，只提取纯绘图函数，不加载终末地插件入口。
-工作分支可能缺少上游卡片更新，对照前先 fetch；使用 `--zmd-ref upstream/main` 明确读取已获取的上游版本：
-
-```powershell
-git fetch upstream
-.\.venv\Scripts\python.exe scripts/render/render_arknights_attendance_preview.py --zmd-reference --zmd-ref upstream/main
-```
-
-`zmd-reference-source.txt` 会记录实际使用的提交 SHA；不指定 `--zmd-ref` 时使用工作区源码。
-本次视觉基准为 `9497992` 中的终末地签到渲染，包含 `faa3c07` 的 QQ 预览比例修复和
-`27b26ec` 的里程碑轨道。双游戏合并签到直接复用终末地现有渲染函数，并完整传递月历与里程碑，
-与单游戏签到保持一致。
+脚本使用合成账号（虚构昵称与 UID）在 `output/arknights-attendance/` 生成 `<场景>.png` 与 `validation.json`（需 `render-server` 已在 `otae.render.url` 运行；传入 `--document-only` 时跳过出图服务，仅执行无外链与无 URL 文本的文档静态校验），覆盖单角色、混合结果、长文本与特殊字符边界、空态、全部已签、全部失败、12 角色、当月累签，以及待领取、可领取、全部领取、缺少节点、缺少日历、已签到和密集节点，共 15 种场景。预览在空临时目录加载共享渲染配置，不读取工作区 `.env`、真实账号或数据库。双游戏合并签到的离线预览脚本为 `scripts/render/render_signin_preview.py`，详见 [双游戏签到合并](unified_signin.md)。
 
 ## 测试
 

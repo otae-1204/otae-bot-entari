@@ -71,6 +71,18 @@ class JueTwoFormsTests(unittest.TestCase):
         self.assertNotIn("冷却", dict(combo.header_specs))
         self.assertEqual([(0, ["4"] * 4), (1, ["6"] * 4)], _rows(combo, "囹圄及脆弱持续时间（秒）"))
 
+    def test_combo_explains_imprisonment_in_order_before_form_effects(self):
+        combo = _skill(self.detail, "连携技")
+        self.assertFalse(combo.description)
+        for form in combo.forms:
+            text = form.description
+            self.assertLess(text.index("并使该目标进入"), text.index("状态结束时"))
+            self.assertLess(text.index("状态结束时"), text.index(form.name))
+        self.assertIn("2层及以上", combo.forms[0].description)
+        self.assertNotIn("2层及以上", combo.forms[1].description)
+        self.assertIn("冷却时间更短", combo.forms[0].description)
+        self.assertIn("牵引", combo.forms[1].description)
+
     def test_line_breaks_and_list_items_are_kept(self):
         form = _skill(self.detail, "连携技").forms[0]
         lines = form.description.split("\n")

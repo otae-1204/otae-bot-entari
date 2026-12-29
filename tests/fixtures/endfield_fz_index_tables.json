@@ -1,0 +1,82 @@
+{
+  "weapon": {
+    "revision": {
+      "contentJson": {
+        "content": [
+          {
+            "type": "wikiIndexTable",
+            "attrs": {
+              "entries": [
+                {
+                  "weaponId": "wpn_lance_0012",
+                  "weaponTypeId": "Lance",
+                  "maxBreakStage": 4,
+                  "title": "武器/负山",
+                  "name": "负山",
+                  "nameEn": "Mountain Bearer",
+                  "iconUrl": "https://assets.fz.wiki/c3338b6b5f3d4283/c3c810aeccc891bd.png",
+                  "rarity": 6,
+                  "weaponType": "长柄武器",
+                  "maxLv": 90,
+                  "maxAtk": 500.0,
+                  "backgroundUrl": "https://assets.fz.wiki/upload/dev/icon_card/4ddc9ed31ea0d376.png",
+                  "backgroundDarkUrl": "https://assets.fz.wiki/upload/dev/icon_card/c520d0df050094cb.png",
+                  "weaponTypeIconUrl": "https://assets.fz.wiki/ef43ba766df18eb8/863fce8189081185.png",
+                  "substrateIconUrl": "https://assets.fz.wiki/c3338b6b5f3d4283/06f8e9f19dd8dd51.png",
+                  "substrateIconBgUrl": "",
+                  "substrateIconMarkUrl": "",
+                  "substrateIconOverlayUrl": "https://assets.fz.wiki/c3338b6b5f3d4283/949cd5bc3da95eec.png",
+                  "substrateIconContentUrl": "",
+                  "substrateIconTrans": "bigGem",
+                  "substrateIconShowRarity": true,
+                  "termsMain": [
+                    "敏捷提升"
+                  ],
+                  "termsSub": [
+                    "物理伤害提升"
+                  ],
+                  "termsSkill": [
+                    "效益"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "equipment": {
+    "revision": {
+      "contentJson": {
+        "content": [
+          {
+            "type": "wikiIndexTable",
+            "attrs": {
+              "entries": [
+                {
+                  "equipId": "item_equip_t4_parts_wuling00_body_01",
+                  "partType": "Body",
+                  "level": 60,
+                  "title": "装备/集成实训护甲",
+                  "name": "集成实训护甲",
+                  "iconUrl": "https://assets.fz.wiki/c3338b6b5f3d4283/0abaa643d7b197c9.png",
+                  "rarity": 5,
+                  "slotType": "护甲",
+                  "group": "集成实训装备组",
+                  "abilityKeys": [
+                    "主能力",
+                    "副能力"
+                  ],
+                  "attrKeys": [
+                    "法术伤害加成"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

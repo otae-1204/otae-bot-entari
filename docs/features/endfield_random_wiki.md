@@ -82,6 +82,6 @@
 可用 `--output-dir` 指定目录，或用 `--seed` 固定选择过程；公开数据更新仍会影响结果。
 2026-10-07 的一次实际运行抽中了 AKEData 物品“扩容反应池”，生成一张资料卡，
 保存在 `data/endfield/random-wiki/previews/run-2026-10-07/reply-01.png`。
-下图为该次运行的原始输出，复用 bot 现有资料卡样式：
+下图展示同一“扩容反应池”（`item_port_mix_pool_2`）条目经现行 Afterglow 图鉴条目卡片渲染器（`plugins/endfield/rendering/ency_entry.py`）生成的输出：
 
 ![随机物品：扩容反应池](../images/endfield-random-wiki/random-item.png)

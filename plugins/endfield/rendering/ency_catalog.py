@@ -4,7 +4,7 @@
 总条目 for an overview, 总条目 / the opened group for a group query. An opened group is one panel: real icons in
 a 4-column grid (48px dark frame, a 3px rarity line under the card), or plain text cells when the catalog has no
 icons (词条); the other groups go into a «其他分组» panel of count + share + bar cells (全部分组 on an overview).
-Long groups continue on further pages, the group panels last.
+Filtered item lists show just the selected group and its count in the header. Long groups continue on further pages.
 """
 
 from __future__ import annotations
@@ -205,10 +205,16 @@ def kpi(value: str, label: str, color: str):
                      gap=4, align="end")
 
 
+def _single_item_group(view: EncyclopediaCatalogView) -> bool:
+    return view.kind == "item" and len(view.groups) == 1 and bool(view.groups[0].items)
+
+
 def head_side(view: EncyclopediaCatalogView, highlight: str):
     """Two figures, a 1 × 44 white-16 % rule between them: 总条目 / the opened group, or 分类 / 总条目."""
     opened = [group for group in view.groups if group.items]
-    if len(opened) == 1:
+    if _single_item_group(view):
+        figures = [(str(view.total), "本类条目")]
+    elif len(opened) == 1:
         figures = [(str(view.total), "总条目"), (str(opened[0].count), opened[0].name)]
     elif view.facet_groups:
         figures = [(str(len(view.groups)), view.group_label or "分类"),
@@ -224,8 +230,10 @@ def head_side(view: EncyclopediaCatalogView, highlight: str):
     return ef.row(*parts, gap=24)
 
 
-def subtitle(view: EncyclopediaCatalogView, page: Page) -> str:
+def subtitle(view: EncyclopediaCatalogView, page: Page) -> str | None:
     parts = [f"{KIND_ACCENTS.get(view.kind, KIND_ACCENTS['catalog'])[2]}图鉴索引"]
+    if _single_item_group(view):
+        return f"第 {page.number} / {page.count} 张" if page.count > 1 else None
     if sum(1 for group in view.groups if group.items) == 1:
         parts.append(f"按{view.group_label} · 共 {len(view.groups)} 个分组" if view.group_label
                      else f"共 {len(view.groups)} 个分类")
@@ -326,6 +334,8 @@ def group_panel(view: EncyclopediaCatalogView, group: CatalogGroup, art: cc.Chal
         return [icon_card(item, art, show_subtitle) if icons else text_card(item, show_subtitle) for item in items]
 
     items = sorted_items(group.items)
+    if _single_item_group(view):
+        return panel(grid(cells(items), COLUMNS))
     if not any(item.section for item in items):
         return panel(section_head(group.name, count), grid(cells(items), COLUMNS))
     totals: dict[str, int] = {}
@@ -371,6 +381,9 @@ def facet_panel(view: EncyclopediaCatalogView):
 def footer(view: EncyclopediaCatalogView):
     command = KIND_COMMANDS.get(view.kind, "/ef 图鉴")
     revision = str(view.revision or "").split("|", 1)[0]
+    if _single_item_group(view):
+        return sc.footer(["数据来源 AKEData · 发送 ", (command, "code"), " 查看全部分类"], revision,
+                         size=14, lift=lift("footer"))
     target = (f"<{view.group_label}或{view.facet_label}>" if view.group_label and view.facet_label else "<分组名>")
     return sc.footer(["数据来源 AKEData · 发送 ", (f"{command} {target}", "code"), " 查看该分组条目"], revision,
                      size=14, lift=lift("footer"))

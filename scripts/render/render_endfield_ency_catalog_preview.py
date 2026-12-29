@@ -119,11 +119,11 @@ def catalog(kind: str, group: str = "", *, missing: bool = False) -> Callable[[]
 
 
 CASES: dict[str, tuple[str, Callable[[], Any]]] = {
-    "item-group": ("物品 · 功能设备（after_item_group_r1 同一份数据：39 条、真图标、按稀有度降序、其他 8 组 4×2）",
+    "item-group": ("物品 · 功能设备（after_item_group_r1 同一份数据：39 条、真图标、按稀有度降序）",
                    catalog("item", "54")),
     "item-overview": ("物品 · 总览（after_item_overview_r1：9 组 3×3、「<1%」）", catalog("item")),
     "term-group": ("词条 · 关键词（after_term_group_r1：无图标的文字格、紫色强调、其他 7 组）", catalog("term", "ba.key")),
-    "item-materials": ("物品 · 材料（315 条：分页，续页标题加「（续）」，其他分组在最后一张）", catalog("item", "8")),
+    "item-materials": ("物品 · 材料（315 条：分页，每页标注页码和本类总数）", catalog("item", "8")),
     "enemy-overview": ("敌人 · 总览（DisplayEnemyTypeTable 的普通 / 进阶 / 精英 / 头目 / 领袖敌人）", catalog("enemy")),
     "enemy-group": ("敌人 · 精英敌人（按阵营分小节，其他强度 + 按阵营两块）", catalog("enemy", "1")),
     "enemy-faction": ("敌人 · 天使阵营（按强度分小节）", catalog("enemy", "wiki_group_monster_angel")),

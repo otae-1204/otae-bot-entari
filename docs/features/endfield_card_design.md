@@ -1,7 +1,6 @@
 # 终末地卡片设计规范
 
-本文档当前状态为草案 v0.4（2026-11-17），仅确定整体框架，各卡的细节在迁移时逐张微调。
-本规范适用于 `plugins/endfield/` 下所有出图的卡片；干员、武器、装备详情页和配装卡另行设计（见 §9）。
+本规范记录终末地（`plugins/endfield/`）卡片现行 v0.4 视觉与排版标准。全套卡片已迁至 Afterglow Frame（`render-server`，`takumi` 后端）渲染，公共外壳与主题令牌定义于 `otae_bot/hypergryph/card_shell.py`（与明日方舟签到卡共用底层结构）及 `plugins/endfield/rendering/shell.py`；仅官网版本日历拼图与抽卡分析的 `v1` 回退模式仍使用共享浏览器截图。
 
 ## 1. 原则
 
@@ -14,9 +13,9 @@
 
 | 项 | 规定 |
 |---|---|
-| 宽度 | 1280（默认）、1600（宽数据卡）、1920（仅用于影拓丰碑、战争回响的固定画布） |
-| 缩放 | `device_scale_factor` 统一设为 2 |
-| 页面底 | `linear-gradient(135deg,#f8f9f6,#e6eaeb)` 叠 40px 浅网格（`rgba(29,34,39,.045)`），四周留白 30 |
+| 宽度 | `1080`（使用率单关排行与不超过 5 关的总览）、`1280`（默认宽度）、`1600`（宽数据卡，如账号详情、基建、练度与养成统计、干员详情、配装、各类目录、持有率、影拓丰碑总览、6 关及以上使用率总览、双列活动公告）、`1920`（抽卡分析 v3） |
+| 缩放 | 标准卡片 `pixelRatio` 设为 `2`（`PIXEL_RATIO = 2`）；篇幅较高或内嵌大量图片的大卡（账号详情、抽卡分析、养成统计、地区探索、蚀刻章统计与缺章、情报档案库、各类目录、持有率、使用率）设为 `1.5`（`LARGE_PIXEL_RATIO = 1.5`），内嵌素材同样按该比例预缩放 |
+| 页面底 | `linear-gradient(135deg,#f8f9f6,#e6eaeb)` 叠 40px 浅网格（`rgba(29,34,39,.045)`），四周留白 30（干员详情卡为 32） |
 | 字体 | 统一使用插件自带的 HarmonyOS Sans SC（`plugins/endfield/assets/fonts/`），按本地资源加载，不依赖系统字体。数字和水印也使用这套字体 |
 | 最小字号 | 14 CSS px，数据、标签、注释、页脚均不低于该值 |
 
@@ -81,7 +80,7 @@
 | 标准档 | 30 / 36 / 28 | 44 | 大多数卡 |
 | 精简档 | 24 / 32 / 22 | 36 | 签到这类内容少的卡 |
 
-- **小标**写为 `ENDFIELD / <数据来源>`，15px，字距 .3em，白色 46%。来源仅限三种，即 `SKLAND`（森空岛）、`AKEDATA`（公开游戏数据）、`OFFICIAL`（直连官方接口，如抽卡记录、官方日历）。功能名放在水印中，不在小标重复。
+- **小标**写为 `ENDFIELD / <数据来源>`，15px，字距 .3em，白色 46%。来源仅限三种，即 `SKLAND`（森空岛）、`AKEDATA`（公开游戏数据）、`OFFICIAL`（直连官方接口，如抽卡分析、抽卡记录、资源流水、活动公告）。功能名放在水印中，不在小标重复。
 - **副标题**只展示真实数据，例如账号、区服、UID、版本；无此类数据时不设副标题。
 - **右侧区域**从三种形态中选用一种：
   - 描边标签 + 时间，标签使用 `--head-line` 描边、白色 82% 文字，不使用黄色。
@@ -109,7 +108,7 @@
 | 进度条 | 轨道 `--track`，填充 `--fill`；只有当前或重点项用 `--accent`。粗条 10、细条 6，圆角为高度的一半 |
 | 标签 | 圆角 6，15–16px。四种：实心黄（只给 CURRENT 这类重点）、浅灰、描边、浅红（失败、歪） |
 | 深色小标签 | `--fill` 底、白字、圆角 6，用于 Lv 等 |
-| 星级标记 | 只在**混排**列表里逐行标注；已按星级分组的列表不再逐行标注星级，只在分组标题里出现。按列表性质分两种：<br>**排行**（如使用率、持有率排行）使用彩色星级标签，6★ `#e07b1a`、5★ `#c89a18`、4★ `#7b56b3`，白字圆角 6。<br>**记录流水**（如抽卡记录）将星级写为粗体文字“6★”（`--text`），不加彩色标签；改用列表行左侧 6px 色条区分，6★ 用 `--accent` 黄条且整行用 `--hl-row` 底（6★ 算重点），5★ 用 `--fill` 深灰条，4★ 及以下不加条 |
+| 星级标记 | 只在**混排**列表里逐行标注；已按星级分组的列表不再逐行标注星级，只在分组标题里出现。按列表性质分两种：<br>**排行与名册**（如使用率、持有率排行、养成统计干员排行、练度总览干员行）使用彩色星级标签，置于干员名称前对齐，6★ `#e07b1a`、5★ `#c89a18`、4★ `#7b56b3`，白字圆角 6。<br>**记录流水**（如抽卡记录）将星级写为粗体文字“6★”（`--text`），不加彩色标签；改用列表行左侧 6px 色条区分，6★ 用 `--accent` 黄条且整行用 `--hl-row` 底（6★ 算重点），5★ 用 `--fill` 深灰条，4★ 及以下不加条 |
 | 列表行 | `--block` 底，圆角 10，左侧 6px 分类色条（沿行圆角弯曲）；高亮行用 `--hl-row`，行内次级文字改用 `--text-2` |
 | 表格 | 行间距 6，圆角行，隔行 `--row-alt`，表头 14px 弱文字色 |
 | 头像、图标框 | 三档：72 / 56 / 40，圆角对应 14 / 12 / 10，`--block` 底，1px `--frame-line` 内描边 |
@@ -149,34 +148,30 @@
 | 影拓丰碑 | MONUMENT | Umbral Monument |
 | 战争回响 | ECHOES | Echoes of War |
 | 蚀刻章统计、缺章 | MEDALS | Engraved Medal |
-| 情报档案库 | ARCHIVE | Intel Archive |
-| 基建 | DIJIANG | Dijiang |
+| 情报档案库、档案收集进度 | ARCHIVE | Intel Archive |
+| 基建与帝江号 | DIJIANG | Dijiang |
 | 地区探索 | EXPLORE | World Exploration |
 | 抽卡分析、抽卡记录 | HEADHUNT | Headhunting |
-| 干员、武器、装备 | OPERATOR / WEAPONS / GEAR | 官方 |
+| 干员、武器、装备（详情与目录） | OPERATOR / WEAPONS / GEAR | 官方 |
 | 配装 | GEAR PLAN | Gear Plan |
+| 练度总览 / 单干员练度 / 练度排行 | ENDMIN / OPERATOR / RANKING | 官方与自拟 |
 | 日常数据 | DAILY | Daily |
 | 关卡目录、关卡详情 | STAGES | Stage Intel |
-| 随机图鉴 / 图鉴目录 | FILES / DATABASE | 官方 |
-| 活动公告 / 活动一览 | NEWS / EVENTS | 官方 |
+| 图鉴条目 / 图鉴目录 | FILES / DATABASE | 官方 |
+| 活动公告 | NEWS | 官方 |
 | 养成统计 | PROGRESS | Progression |
 | 账号详情 | ENDMIN | Endministrator |
 | 签到 | SIGN-IN | 游戏内签到活动 |
-| 资源流水 / 版本日历 / 持有率 / 使用率 | LEDGER / VERSION / OWNED / USAGE | 自拟 |
+| 资源流水 / 持有率 / 使用率 | LEDGER / OWNED / USAGE | 自拟 |
 
-## 9. 例外与待定
+## 9. 独立表头卡片与待办项
 
-- **干员、武器、装备详情和配装卡**留到最后单独设计，只沿用 §3 的变量和表头视觉语言，版式另定。
-- **深色主题**待规范定稿后实施，按时间自动切换（例如 22:00–07:00）。主题统一由 `resolve_theme(now)` 判断，各卡只读取页面根节点上的 `data-theme`；单次指令只判断一次主题，缓存键需包含主题，测试环境固定主题。
-- **待微调项**在每张卡迁移时逐张确认，例如页脚说明文字是否保留、个别卡的表头高度。
+- **干员、武器、装备详情、配装卡与练度评估卡**（`operator.py`、`weapon.py`、`equipment.py`、`loadout.py`、`build_overview.py`、`build_operator.py`、`build_ranking.py`）均已通过 Afterglow 实现，沿用 §3 的主题变量、`shell.py` 的面板部件与水印层，并在表头定制立绘剪裁、属性胶囊或核心评分指标。
+- **深色主题**仍待后续实施，规划为按时段自动切换（例如 22:00–07:00），由统一入口解析当前主题并写入图片缓存键，测试环境固定为浅色主题。
 
-## 10. 迁移顺序
+## 10. 实现结构与设计稿归档
 
-1. 在 `plugins/endfield/rendering/` 编写公共外壳、表头和组件 CSS，以及变量常量；同时升级 `caches.py` 的 `CARD_RENDER_VERSION`。
-2. A 组为共用 `_draw_neutral_card` 的 8 张卡，先修改外壳，再逐张删除覆盖外壳的旧 `header` 规则。
-3. B 组为各自复制外壳 CSS 的 6 张卡，改为调用公共外壳。
-4. C 组为独立外壳的卡，逐张迁移。
-5. 单独设计干员、武器、装备详情和配装卡。
-6. 实现深色主题。
-
-每张卡对应一个提交。效果图、组件样张和出图脚本存放在开发机的 `/home/otae/style_audit/`，不纳入仓库。
+- `otae_bot/hypergryph/card_shell.py` 与 `card_theme.json` 提供终末地和明日方舟共用的画布、表头、面板、标签、水印烘焙与 `render-server` 调用封装。
+- `plugins/endfield/rendering/shell.py` 注入 `ENDFIELD / <来源>` 表头小标并导出全套公共构建函数，同目录下的单卡模块（`daily.py`、`attendance.py`、`gacha_analysis.py`、`account_detail.py`、`medal_stats.py`、`medal_missing.py`、`archive_stats.py`、`archive_progress.py`、`exploration.py`、`monument.py`、`war_echoes.py`、`usage.py`、`ownership.py`、`announcement.py`、`ency_entry.py`、`ency_catalog.py`、`build_*.py` 等）各自组装 `PortableDocument`。
+- 调整卡片版式后需同步递增 `plugins/endfield/caches.py` 的 `CARD_RENDER_VERSION`，使磁盘与内存成品图缓存自动刷新。
+- 早期迁移阶段的效果图、组件样张和对照脚本存放在开发机的 `/home/otae/style_audit/`，不纳入仓库。

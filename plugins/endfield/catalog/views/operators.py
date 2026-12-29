@@ -360,6 +360,19 @@ def _build_fz_operator_skills(raw: Any) -> list[SkillView]:
     return result
 
 
+def _embedded_form_heading(raw: Any, name: str) -> bool:
+    """形态专属标题前还有发动条件等正文时，保留换行，让详情卡显示形态专属效果分隔。"""
+    lines = str(raw).replace("\\n", "\n").strip().splitlines()
+    return any(clean_text(line) in (f"{name}：", f"{name}:") for line in lines[1:])
+
+
+def _format_form_lines(raw: Any, formatter) -> str:
+    lines = str(raw).replace("\\n", "\n").strip().splitlines()
+    # Warfarin 的整段格式化会吃掉行首的列表符，单独保留它。
+    return "\n".join("- " + formatter(line.strip()[2:]) if line.strip().startswith("- ") else formatter(line)
+                     for line in lines)
+
+
 def _build_fz_skill_form_descriptions(item: dict[str, Any], values: Any) -> list[tuple[str, str]]:
     result: list[tuple[str, str]] = []
     for condition in _unwrap_fz_list(item.get("conditions"), "conditions", "items", "list"):
@@ -368,6 +381,10 @@ def _build_fz_skill_form_descriptions(item: dict[str, Any], values: Any) -> list
         name = _first_text(condition, "name", "title", "label")
         raw_desc = _first_value(condition, "postDesc", "description", "desc")
         if not name or not raw_desc:
+            continue
+        if _embedded_form_heading(raw_desc, name):
+            description = _format_form_lines(raw_desc, lambda line: _format_fz_template(line, values))
+            result.append((name, description))
             continue
         raw_desc = re.sub(r"(?m)^\s*-\s*", "", str(raw_desc))
         description = _format_fz_template(raw_desc, values)
@@ -711,6 +728,10 @@ def _build_skill_form_descriptions(
         name = clean_text(group.get(f"conditionName{index}"))
         raw_desc = group.get(f"conditionPostDesc{index}")
         if not name or not raw_desc:
+            continue
+        if _embedded_form_heading(raw_desc, name):
+            description = _format_form_lines(raw_desc, lambda line: _format_skill_desc(line, records, category))
+            result.append((name, description))
             continue
         description = _format_skill_desc(raw_desc, records, category)
         description = clean_text(description.replace(f"{name}：", "", 1))

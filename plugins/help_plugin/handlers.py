@@ -19,7 +19,7 @@ TEXT_TOPICS = {name: HYW_HELP for name in ("hyw", "q", "何意味")}
 TEXT_TOPICS.update({name: IDENTITY_HELP for name in ("账号关联", "关联账号")})
 GROUP_FEATURE_HELP = "本群插件开关：\n/功能 列表 —— 查看本群插件启用状态\n/功能 开启 <插件名> —— 在本群启用指定插件\n/功能 关闭 <插件名> —— 在本群禁用指定插件\n支持插件原名及别名（如 ef、steam、bili、mc、tibo 等）。\n仅 SuperUser、本群管理员或群主可操作，设置仅对当前群生效且持久保存。"
 TEXT_TOPICS.update({name: GROUP_FEATURE_HELP for name in ("功能", "插件", "plugin")})
-CHANGELOG_HELP = "更新日志查询：\n/更新日志 —— 查看最新版本更新说明\n/更新日志 列表 —— 查看版本目录列表（每页 12 项）\n/更新日志 <版本号/序号/关键词> —— 查询指定版本的更新条目（如 /更新日志 v1.14.0、/更新日志 2）\n/更新日志 统计 —— 查看版本与提交汇总数据\n别名：/更新、/changelog、/版本；版本按阶段划分，每项条目均对应仓库真实提交。"
+CHANGELOG_HELP = "更新日志查询：\n/更新日志 —— 查看最新版本更新说明\n/更新日志 列表 —— 查看版本目录列表（每页 12 项）\n/更新日志 <版本号/序号/关键词> —— 查询指定版本的更新条目（如 /更新日志 v1.14.0、/更新日志 2）\n/更新日志 统计 —— 查看版本数、更新条数和历史提交数\n别名：/更新、/changelog、/版本"
 TEXT_TOPICS.update({name: CHANGELOG_HELP for name in ("更新", "更新日志", "changelog", "版本")})
 SIGNIN_HELP = "签到：/ef 签到（终末地）或 /ak 签到（明日方舟），选择器只作用于该命令的游戏。\n若同一 QQ 还绑定了另一款游戏，会顺带签到它的全部已绑定角色，两张结果卡上下合成一张图；未绑定另一款时只返回当前游戏。\n本群关闭了另一款游戏时不会顺带签到；单个角色失败只影响它自己。"
 TEXT_TOPICS.update({name: SIGNIN_HELP for name in ("签到", "checkin")})
