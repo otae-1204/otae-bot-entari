@@ -422,6 +422,10 @@ class _BoundaryQQGroupEncoder(QQGroupMessageEncoder):
         self.results.append(MessageObject(sent_id, self._raw_content, referrer=referrer))
 
 
+class _ShutdownDuringLogin(Exception):
+    """End the connection attempt without entering the failed-login retry delay."""
+
+
 class _WatchedGateway:
     """Bound the wait for each frame, including heartbeat acknowledgements."""
 
@@ -518,18 +522,39 @@ class QQBotBoundaryAdapter(QQBotWebsocketAdapter):
         gateway = _WatchedGateway(session)
         logger.info("[qq-watch] monitoring shard {} with 180s receive timeout", shard)
         while not manager.status.exiting:
-            await super().connection_daemon(manager, gateway, url, shard)
+            try:
+                await super().connection_daemon(manager, gateway, url, shard)
+            except _ShutdownDuringLogin:
+                connection = self.connections.pop(shard, None)
+                if connection is not None:
+                    await connection.close()
+                return
             if manager.status.exiting:
                 return
             logger.warning("[qq-watch] gateway stopped, retrying shard {} in 5 minutes", shard)
-            await asyncio.sleep(300)
+            try:
+                await asyncio.wait_for(manager.status.wait_for_sigexit(), timeout=300)
+            except TimeoutError:
+                continue
+            return
 
     async def _authenticate(self, shard):
+        login = asyncio.create_task(super()._authenticate(shard))
+        stopping = asyncio.create_task(self.manager.status.wait_for_sigexit())
         try:
-            ready = await asyncio.wait_for(super()._authenticate(shard), timeout=90)
+            done, _ = await asyncio.wait((login, stopping), timeout=90, return_when=asyncio.FIRST_COMPLETED)
+            if stopping in done:
+                raise _ShutdownDuringLogin
+            if not done:
+                raise TimeoutError
+            ready = login.result()
         except TimeoutError:
             logger.warning("[qq-watch] authentication timeout on shard {}", shard)
             return False
+        finally:
+            login.cancel()
+            stopping.cancel()
+            await asyncio.gather(login, stopping, return_exceptions=True)
         if ready:
             logger.info("[qq-watch] authenticated shard {}", shard)
         return ready

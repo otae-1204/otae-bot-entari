@@ -10,12 +10,14 @@ from dataclasses import asdict, make_dataclass
 from datetime import datetime
 from hashlib import md5, sha1
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from arclet.entari.config import BasicConfModel, config_model_validate
+from launart import Launart
 from satori import Api, At, Author, Channel, ChannelType, Event, EventType, File, Guild, Image, Member, Quote, Text, User
 from satori.adapters.qq.events import event_handlers
 from satori.adapters.qq.utils import Opcode, Payload
+from satori.adapters.qq.websocket import ReconnectPolicy
 from satori.exception import ActionFailed, NotFoundException
 from satori.model import MessageObject
 from satori.parser import parse
@@ -27,6 +29,7 @@ from otae_bot.boundary.qqbot import (
     QQBotBoundaryAdapter,
     QQBotBoundaryConfig,
 )
+from tests.support.clock import FakeClock
 
 APP_ID = "1906699841"
 BOT_ID = "13026414302665430763"
@@ -123,6 +126,74 @@ class ConfigWiringTests(unittest.TestCase):
         self.assertTrue(adapter.intent.c2c_group_at_messages)
         self.assertFalse(adapter.config.allow_markdown)
         self.assertFalse(adapter.config.enable_guild_login)
+
+
+class GatewayWaitTests(unittest.IsolatedAsyncioTestCase):
+    async def _check_wait(self, *, offline: bool, shutdown: bool):
+        clock = FakeClock(self)
+        manager = Launart()
+        manager.status.stage = "blocking"
+        adapter, _ = make_adapter()
+        manager.add_component(adapter)
+        session = Mock()
+        waiting = asyncio.Event()
+        attempts = []
+        # Refuse connections until the upstream adapter exhausts its retries.
+        failures = ReconnectPolicy().max_attempts + 1 if offline else 0
+
+        async def pending_login():
+            waiting.set()
+            await asyncio.Future()
+
+        @asynccontextmanager
+        async def connect(url, **kwargs):
+            attempts.append(clock.now)
+            if len(attempts) <= failures:
+                if len(attempts) == failures:
+                    waiting.set()
+                raise ConnectionRefusedError("offline")
+            socket = AsyncMock()
+            socket.receive_json.return_value = {"op": Opcode.HELLO, "d": {"heartbeat_interval": 5000}}
+            yield socket
+
+        adapter.get_access_token = pending_login
+        session.ws_connect = connect
+        daemon = asyncio.create_task(adapter.connection_daemon(manager, session, "ws://offline", (0, 1)))
+        try:
+            # Advance the same clock through setup so a failed handshake cannot hang this test.
+            setup_limit = clock.now + 1200
+            while not waiting.is_set() and not daemon.done() and clock.now < setup_limit:
+                await clock.advance(1)
+            self.assertTrue(waiting.is_set(), "gateway did not reach the expected wait")
+            start = attempts[-1]
+            if shutdown:
+                manager.status.exiting = True
+            delay = 300 if offline else 90
+            deadline = start + (1 if shutdown else delay + 15)
+            while not daemon.done() and attempts[-1] == start and clock.now < deadline:
+                await clock.advance(0.01 if shutdown else 1)
+            if shutdown:
+                self.assertTrue(daemon.done(), "gateway did not stop on shutdown")
+                await daemon
+                self.assertLess(clock.now - start, 1)
+            else:
+                self.assertGreaterEqual(attempts[-1] - start, delay)
+                self.assertLess(attempts[-1], deadline)
+        finally:
+            daemon.cancel()
+            await asyncio.gather(daemon, return_exceptions=True)
+
+    async def test_shutdown_interrupts_login(self):
+        await self._check_wait(offline=False, shutdown=True)
+
+    async def test_shutdown_interrupts_restart_delay(self):
+        await self._check_wait(offline=True, shutdown=True)
+
+    async def test_login_timeout_reconnects(self):
+        await self._check_wait(offline=False, shutdown=False)
+
+    async def test_gateway_restarts_after_cooldown(self):
+        await self._check_wait(offline=True, shutdown=False)
 
 
 class LoginFeatureTests(unittest.IsolatedAsyncioTestCase):
