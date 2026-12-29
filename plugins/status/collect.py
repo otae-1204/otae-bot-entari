@@ -21,6 +21,7 @@ from otae_bot.hypergryph.auto_signin import JOB_ID as AUTO_SIGNIN_JOB_ID, auto_s
 from otae_bot.scheduling.jobs import timer
 from otae_bot.config.settings import network_endpoints
 from otae_bot.groups.features import PROTECTED_PLUGINS, plugin_key
+from otae_bot.infrastructure.changelog import current_version
 from otae_bot.infrastructure.git import read_git
 from otae_bot.infrastructure.loop_watchdog import loop_lag_snapshot
 from otae_bot.infrastructure.recent_alerts import Alert, recent_alerts
@@ -101,15 +102,6 @@ def _size(value: float) -> str:
             return f"{value:.0f} {unit}" if unit in {"B", "KB", "MB"} else f"{value:.1f} {unit}"
         value /= 1024
     return f"{value:.1f} TB"
-
-
-def _version() -> str:
-    try:
-        from otae_bot.infrastructure.changelog import load_changelog
-
-        return load_changelog().latest.version
-    except Exception:  # noqa: BLE001 - 版本号只是展示
-        return ""
 
 
 def _git_short_head() -> str:
@@ -222,7 +214,7 @@ async def collect(*, detail: bool) -> StatusSnapshot:
     meters, today, version = await asyncio.gather(
         asyncio.to_thread(_meters, detail),
         asyncio.to_thread(usage_recorder.store.today, now),
-        asyncio.to_thread(_version),
+        asyncio.to_thread(current_version),
     )
     snapshot = StatusSnapshot(
         now=now,

@@ -1,26 +1,15 @@
-"""更新日志的只读数据模型与加载校验。
-
-数据来自 ``plugins/changelog/changelog.json``：按版本号聚合的更新批次，每条更新都带上
-它对应的提交与提交日期。这里**不出网、不读环境变量、不注册任何事件**，只做
-解析与校验（框架 §2.1：业务模型与纯转换函数不注册事件、不实例化机器人）。
-
-版本号由维护者按时间段划定（仓库没有打 tag），因此数据里既有版本号也有日期
-区间。覆盖保证由 ``scripts/generate_changelog.py --check`` 在仓库侧强制：
-每个非 merge 提交恰好出现在一个版本的一条更新里。本模块负责另一半——数据
-本身自洽，坏数据要显式报错而不是静默降级成空列表。
-
-放在 ``otae_bot`` 下而不在插件里，是因为更新日志插件和状态插件（取当前版本号）
-都要用，插件之间不能互相 import。
-"""
+"""合并本地 Git 附注标签和历史版本，供更新日志、运行状态和抽卡导出共用。"""
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
+import re
+from dataclasses import dataclass, replace
+from functools import cache
+from itertools import pairwise
 
 from otae_bot.config.root import PROJECT_ROOT
+from otae_bot.infrastructure.git import read_git
 
 DATA_FILE = PROJECT_ROOT / "plugins" / "changelog" / "changelog.json"
 
@@ -34,6 +23,7 @@ KIND_LABELS: dict[str, str] = {
     "chore": "维护",
     "style": "样式",
     "test": "测试",
+    "update": "更新",
 }
 KIND_ORDER: tuple[str, ...] = tuple(KIND_LABELS)
 
@@ -44,11 +34,11 @@ class ChangelogDataError(RuntimeError):
 
 @dataclass(frozen=True)
 class Highlight:
-    """一条面向用户的更新说明，覆盖一到多个提交。"""
+    """一条更新说明。只有历史记录包含提交明细。"""
 
     kind: str
     text: str
-    commits: tuple[str, ...]
+    commits: tuple[str, ...] = ()
     date: str = ""
 
     @property
@@ -89,8 +79,13 @@ class Release:
             return self.end_date or self.date
         return f"{self.start_date} ~ {self.end_date}"
 
+    @property
+    def highlight_count(self) -> int:
+        """附注只有一行时，标题本身就是一条更新。"""
+        return len(self.highlights) or 1
+
     def kinds(self) -> tuple[str, ...]:
-        present = {item.kind for item in self.highlights}
+        present = self.counts()
         return tuple(kind for kind in KIND_ORDER if kind in present)
 
     def kind_labels(self) -> tuple[str, ...]:
@@ -98,6 +93,8 @@ class Release:
         return tuple(KIND_LABELS[kind] for kind in self.kinds())
 
     def counts(self) -> dict[str, int]:
+        if not self.highlights:
+            return {"update": 1}
         counted: dict[str, int] = {}
         for item in self.highlights:
             counted[item.kind] = counted.get(item.kind, 0) + 1
@@ -106,9 +103,9 @@ class Release:
 
 @dataclass(frozen=True)
 class Changelog:
-    """全部版本，按时间倒序（最新的在前）。"""
+    """按版本号从大到小排列。提交数只统计历史记录。"""
 
-    head: str
+    archive_version: str
     first_date: str
     last_date: str
     commit_count: int
@@ -120,7 +117,7 @@ class Changelog:
 
     @property
     def highlight_count(self) -> int:
-        return sum(len(release.highlights) for release in self.releases)
+        return sum(release.highlight_count for release in self.releases)
 
     def by_number(self, number: int) -> Release | None:
         """1 表示最新版本。"""
@@ -180,7 +177,7 @@ def _parse_highlight(label: str, item: object) -> Highlight:
         raise ChangelogDataError(f"{label} 必须是对象。")
     kind = str(item.get("kind") or "").strip()
     if kind not in KIND_LABELS:
-        raise ChangelogDataError(f"{label} 的 kind「{kind}」不在 {list(KIND_LABELS)} 内。")
+        raise ChangelogDataError(f"{label} 的 kind“{kind}”不在 {list(KIND_LABELS)} 内。")
     text = str(item.get("text") or "").strip()
     if not text:
         raise ChangelogDataError(f"{label} 缺少 text。")
@@ -244,7 +241,7 @@ def parse_changelog(payload: object) -> Changelog:
     end_dates = [release.end_date for release in releases]
     if end_dates != sorted(end_dates, reverse=True):
         raise ChangelogDataError("更新日志必须按时间倒序排列（最新版本在前）。")
-    for previous, current in zip(releases, releases[1:]):
+    for previous, current in pairwise(releases):
         if current.end_date > previous.start_date:
             raise ChangelogDataError(
                 f"{current.version} 与 {previous.version} 的日期区间重叠。"
@@ -253,7 +250,7 @@ def parse_changelog(payload: object) -> Changelog:
     if not isinstance(meta, dict):
         raise ChangelogDataError("generated_from 必须是对象。")
     return Changelog(
-        head=str(payload.get("head") or "").strip(),
+        archive_version=releases[0].version,
         first_date=str(meta.get("first_date") or releases[-1].start_date),
         last_date=str(meta.get("last_date") or releases[0].end_date),
         commit_count=int(meta.get("commit_count") or sum(r.commit_count for r in releases)),
@@ -261,18 +258,59 @@ def parse_changelog(payload: object) -> Changelog:
     )
 
 
-@lru_cache(maxsize=1)
-def load_changelog(path: Path | None = None) -> Changelog:
-    """读取并缓存更新日志数据（默认 ``plugins/changelog/changelog.json``）。"""
-    target = Path(path) if path else DATA_FILE
-    if not target.exists():
-        raise ChangelogDataError(f"找不到更新日志数据文件：{target}")
-    try:
-        payload = json.loads(target.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise ChangelogDataError(f"更新日志不是合法 JSON：{error}") from error
-    return parse_changelog(payload)
+def _tag_releases() -> list[Release]:
+    # 附注可跨行，以 NUL 区分元数据、正文和下一条记录。轻量标签的正文是提交说明。
+    output = read_git(
+        "for-each-ref", "--merged=HEAD",
+        "--format=%(refname:strip=2) %(objecttype) %(taggerdate:short)%00%(contents)%00",
+        "refs/tags/v*",
+    )
+    fields = output.split("\0")
+    releases = []
+    for header, message in zip(fields[::2], fields[1::2]):
+        match = re.fullmatch(r"(v[0-9]+\.[0-9]+\.[0-9]+) tag ([0-9]{4}-[0-9]{2}-[0-9]{2})", header.strip())
+        if not match:
+            continue
+        version, date = match.groups()
+        notes = message.partition("\n-----BEGIN ")[0]
+        lines = [line.strip() for line in notes.splitlines() if line.strip()]
+        if not lines:
+            continue
+        releases.append(Release(
+            version=version, date=date, start_date=date, end_date=date,
+            title=lines[0], summary="", tags=(),
+            highlights=tuple(Highlight("update", line) for line in lines[1:]),
+        ))
+    return releases
 
+def _version_key(release: Release) -> tuple[int, ...]:
+    return tuple(int(part) for part in release.version.removeprefix("v").split("."))
+
+@cache
+def load_changelog() -> Changelog:
+    """每次启动读取一次。已有版本保留历史记录中的分类、日期和提交明细。"""
+    try:
+        payload = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ChangelogDataError(f"无法读取历史更新日志：{error}") from error
+    archive = parse_changelog(payload)
+    versions = {release.version: release for release in archive.releases}
+    for release in _tag_releases():
+        versions.setdefault(release.version, release)
+    releases = tuple(sorted(versions.values(), key=_version_key, reverse=True))
+    return replace(
+        archive,
+        releases=releases,
+        first_date=min(r.start_date for r in releases),
+        last_date=max(r.end_date for r in releases),
+    )
+
+def current_version() -> str:
+    """状态卡和导出文件使用同一版本号。"""
+    try:
+        return load_changelog().latest.version
+    except ChangelogDataError:
+        return ""
 
 __all__ = [
     "DATA_FILE",
@@ -282,6 +320,7 @@ __all__ = [
     "ChangelogDataError",
     "Highlight",
     "Release",
+    "current_version",
     "load_changelog",
     "parse_changelog",
 ]

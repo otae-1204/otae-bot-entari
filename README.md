@@ -67,7 +67,7 @@
 
 ## 文档
 
-- 运维文档包括 [安装](docs/operations/setup.md)、[配置](docs/operations/configuration.md)、[连接](docs/operations/connections.md)、[出图服务](docs/operations/render_server.md)、[切换上线](docs/operations/cutover.md)、[部署脚本](docs/operations/deploy.md)、[排障](docs/operations/troubleshooting.md) 与 [实测](docs/operations/live_testing.md)。
+- 运维文档包括 [安装](docs/operations/setup.md)、[配置](docs/operations/configuration.md)、[连接](docs/operations/connections.md)、[出图服务](docs/operations/render_server.md)、[切换上线](docs/operations/cutover.md)、[发布与部署](docs/operations/deploy.md)、[排障](docs/operations/troubleshooting.md) 与 [实测](docs/operations/live_testing.md)。
 - 开发文档包括 [架构规范](docs/development/architecture_conventions.md)、[代码结构](docs/development/code_structure.md)、[新增插件](docs/development/adding_a_plugin.md)、[测试](docs/development/testing.md) 与 [中文文档与界面文案规范](docs/development/ux_writing.md)。
 - 测试命令、守卫与已知失败用例见 [测试](docs/development/testing.md)；协作约定见 [CLAUDE.md](CLAUDE.md)。
 

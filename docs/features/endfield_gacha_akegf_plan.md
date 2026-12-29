@@ -59,7 +59,7 @@
 
 | AKEGF | 来源 |
 |---|---|
-| `info.export_app` / `export_app_version` / `export_timestamp` | `otae-bot` / changelog 最新版本 / 当前毫秒 |
+| `info.export_app` / `export_app_version` / `export_timestamp` | `otae-bot` / [更新日志](changelog_plugin.md)中的最新版本号 / 当前毫秒 |
 | `region` / `server_id` / `uid` / `lang` | 鹰角为 `cn`，SKPort 为 `global`（global 必填 `server_id`） / `server_id` / `role_id` / `zh-CN` |
 | `account_uid` | `binding_uid`，默认不导出（隐私），是否加开关待定 |
 | `record_type` | `item_type` 角色→`char`、武器→`weapon` |

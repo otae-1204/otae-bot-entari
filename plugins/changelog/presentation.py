@@ -15,7 +15,12 @@ from typing import Any
 
 from afterglow_frame import builders as b
 
-from otae_bot.infrastructure.changelog import KIND_LABELS, KIND_ORDER, Changelog, Release
+from otae_bot.infrastructure.changelog import (
+    KIND_LABELS,
+    KIND_ORDER,
+    Changelog,
+    Release,
+)
 from otae_bot.infrastructure.rendering import art_panel as p
 from otae_bot.infrastructure.rendering.afterglow import svg_uri
 
@@ -188,13 +193,13 @@ def _items(release: Release):
         first_group = False
         for item in items:
             number += 1
-            # Hashes stay in changelog.json for the checker; readers only need date and size.
             stamp = f"{item.date} · " if item.date else ""
             body = p.column(
                 p.text(text(item.text), 16, line_height=25),
-                p.text(f"{stamp}{len(item.commits)} 个提交", 13, color=p.MUTED, line_height=18, margin=[2, 0, 0, 0]),
+                p.text(f"{stamp}{len(item.commits)} 个提交", 13, color=p.MUTED, line_height=18, margin=[2, 0, 0, 0])
+                if item.commits else None,
             )
-            height = _estimate_lines(item.text, 16, width - 32) * 25 + 20 + 14
+            height = _estimate_lines(item.text, 16, width - 32) * 25 + (20 if item.commits else 0) + 14
             blocks.append((_item(number, color, body), height, False))
     if not two:
         return p.column(*(node for node, _, _ in blocks))
@@ -236,13 +241,16 @@ def release_pages(
         minWidth=0,
         padding=[0, 22],
     )
-    cells = (
-        _cell("更新", len(release.highlights), "条"),
-        _cell("提交", release.commit_count, "个"),
-        _cell("提交日", len(release.dates) or 1, "天"),
-    )
+    cells = [_cell("更新", release.highlight_count, "条")]
+    if release.commit_count:
+        cells.append(_cell("提交", release.commit_count, "个"))
+        cells.append(_cell("提交日", len(release.dates) or 1, "天"))
     strip = _strip_box(head, *(_cell_node(cell, shrink=0, **_divided(1)) for cell in cells), align="center")
-    body = p.column(strip, _summary(release.summary) if release.summary else None, _items(release))
+    body = p.column(
+        strip,
+        _summary(release.summary) if release.summary else None,
+        _items(release) if release.highlights else None,
+    )
     return (
         ChangelogPage(
             "更新日志",
@@ -270,7 +278,7 @@ def _row(release: Release, number: int | None = None, *, first: bool = False):
             align="baseline",
         ),
         p.text(text(release.title), 19, weight=700, color=p.HEADING, line_height=27),
-        p.text(text(release.summary or "—"), 15, line_height=22, max_lines=2),
+        p.text(release.summary, 15, line_height=22, max_lines=2) if release.summary else None,
         _kind_counts(release),
         grow=1,
         minWidth=0,
@@ -342,14 +350,14 @@ def search_pages(
     if not results:
         body = p.column(
             _strip(_cell("关键词", query, note="没有命中任何版本"), query=True),
-            _note(f"没有找到与「{query}」相关的更新。"),
+            _note(f"没有找到与“{query}”相关的更新。"),
             _note("试试 /更新日志 列表 看全部版本，或换一个更短的关键词。"),
         )
     else:
         body = p.column(
             _strip(
                 _cell("关键词", query, note="版本号、标题、概括、标签与正文"),
-                _cell("命中版本", len(results), "个", "按时间倒序"),
+                _cell("命中版本", len(results), "个", "按版本号倒序"),
                 query=True,
             ),
             _rows([(release, None) for release in results[:limit]]),
@@ -411,11 +419,11 @@ def stats_pages(changelog: Changelog) -> tuple[ChangelogPage, ...]:
         for kind, count in ((kind, counted[kind]) for kind in KIND_ORDER if kind in counted)
     ]
     releases = tuple(reversed(changelog.releases))
-    tallest = max((len(release.highlights) for release in releases), default=1)
-    peak = next((release for release in releases if len(release.highlights) == tallest), None)
+    tallest = max((release.highlight_count for release in releases), default=1)
+    peak = next((release for release in releases if release.highlight_count == tallest), None)
     peak_index = releases.index(peak) if peak is not None else None
     chart = b.image(
-        svg_uri(_chart_svg([len(release.highlights) for release in releases], peak_index,
+        svg_uri(_chart_svg([release.highlight_count for release in releases], peak_index,
                            width=STATS_LEFT_WIDTH, height=CHART_HEIGHT)),
         alt="",
         style={"width": STATS_LEFT_WIDTH, "height": CHART_HEIGHT},
@@ -426,12 +434,12 @@ def stats_pages(changelog: Changelog) -> tuple[ChangelogPage, ...]:
                  justify="between", padding=[4, 2, 0, 2])
     count = len(changelog.releases)
     average = f"平均每版 {changelog.highlight_count / count:.1f} 条" if count else ""
-    peak_note = f"从早到晚 · 最多的是 {peak.version}（{tallest} 条）" if peak else "从早到晚"
+    peak_note = f"{peak.version} 最多，共 {tallest} 条" if peak else ""
     body = p.column(
         _strip(
             _cell("版本", count, "个", f"{changelog.first_date} ~ {changelog.last_date}"),
             _cell("更新条数", changelog.highlight_count, "条", average),
-            _cell("覆盖提交", changelog.commit_count, "个", f"当前提交 {changelog.head}"),
+            _cell("历史提交", changelog.commit_count, "个", f"截至 {changelog.archive_version}"),
         ),
         p.row(
             p.column(_heading("各版本更新条数", peak_note), chart, axis, width=STATS_LEFT_WIDTH, shrink=0),
@@ -443,7 +451,7 @@ def stats_pages(changelog: Changelog) -> tuple[ChangelogPage, ...]:
     return (
         ChangelogPage(
             "更新统计",
-            "版本、更新条数与提交数汇总",
+            "版本数、更新条数和历史提交数",
             body,
             "统计",
         ),
@@ -458,7 +466,7 @@ def help_pages() -> tuple[ChangelogPage, ...]:
         ("/更新日志 <序号>", "按序号查看，1 为最新版本"),
         ("/更新日志 <日期>", "例如 /更新日志 2026-09-05，也支持 /更新日志 2026-09"),
         ("/更新日志 <关键词>", "在版本号、标题、概括、标签与正文里检索"),
-        ("/更新日志 统计", "版本、更新条数与提交数汇总"),
+        ("/更新日志 统计", "版本数、更新条数和历史提交数"),
         ("/更新日志 帮助", "显示本帮助"),
     )
     rows = [
@@ -480,7 +488,6 @@ def help_pages() -> tuple[ChangelogPage, ...]:
             align="start",
         ),
         _note("/更新、/changelog、/版本", "别名"),
-        _note("版本号按时间段划定（仓库没有打 tag）；合并提交不计入。"),
     )
     return (
         ChangelogPage(

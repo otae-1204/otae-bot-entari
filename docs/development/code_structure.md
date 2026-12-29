@@ -64,7 +64,7 @@ request_handler  status  steamInfo  tibo_radar  usage_stats
 
 | 目录 | 内容 |
 |---|---|
-| `scripts/` | 根目录包含 `convert_config.py`（旧部署转换）、`generate_changelog.py`、`migrate_platform.py`、`help_pages.json`、`tibo_help_pages.json` 及 Windows 启停与部署脚本 |
+| `scripts/` | 根目录包含 `convert_config.py`（旧部署转换）、`migrate_platform.py`、`help_pages.json`、`tibo_help_pages.json` 及 Windows 启停与部署脚本 |
 | `scripts/ops/` | 运维工具（`smoke_bilibili_tick.py`、`_probe_dispatch.py`、`_regroup_changelog.py` 等） |
 | `scripts/render/` | 出图脚本（`render_help_cards.py`、各类终末地卡片预览） |
 | `scripts/preview/` | 卡片预览与回放（雷达、B 站、状态、更新日志等） |

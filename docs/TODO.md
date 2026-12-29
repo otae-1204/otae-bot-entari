@@ -312,7 +312,6 @@
   - [x] `server_type` 与服务端核心名整理。`ping.py` 原先返回的 `server_type` 为小写 `"java"` / `"bedrock"`，服务端核心名（如 `Paper 1.21.4`）混在 `game_version` 里；现已拆出核心名并做展示归一化，避免卡片标签直接露出小写 `java`（`01e7da6`）。
   - [x] JSON MOTD `extra[]` 富文本展开。`ping.py` 遇到 dict 形态的 `description` 时原先只读顶层 `text`，会遗漏现代服务端放在 `extra` 数组里的文字与颜色；现已递归展开为标准 `§` 颜色串（`d51fcf6`）。
   - 上线前需在生产机的 `render-server.config.json` 中补上 `Minecraft AE` 字体配置（`assets/font/mc.ttf`，见 `scripts/render-server/render-server.config.example.json`）。
-- [ ] **合并前补齐 changelog**。`feat/afterglow-phase0` 上的提交尚未收录进 `plugins/changelog/changelog.json`，`scripts/generate_changelog.py --check` 当前不通过。
 - [x] **`shell.stat_block` 与定稿统计格不符**（标签字重、数值行高、格宽）。该组件此前没有卡片调用，需在 B 组卡片用到前修改；现已由 `ecb6240` 修正并自账号详情卡起启用。
 - [ ] **账号详情卡请求体大、满页出图慢**。图片均以 data URI 内联，12 位干员约 3 MB、37 位约 9 MB、60 位一页约 14.5 MB；开发机上 37 位出图约 6.8 s、60 位约 15 s（多在光栅化），接近 `otae.render.timeout` 30 s 的一半。待生产机实测后再确定将分页阈值降到 40、图片改走 localRoot 镜像，或宽卡改用 1.5 倍。
 - [ ] **抽卡分析重度账号出图慢**。1920 宽、每页约 3840×7300 的满页在开发机上单页耗时 6–9 s（多在光栅化），预览里 5 页的重度账号同时出图约 16.5 s；定稿同数据的普通账号一页约 3.8 s、请求体 870 KiB，重度账号每页 1.5–3 MB。待生产机实测后再确定满页使用 1.5 倍像素比，或调低 `GACHA_PAGE_MAX_HEIGHT`。

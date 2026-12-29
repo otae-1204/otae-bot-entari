@@ -1,51 +1,35 @@
-"""更新日志插件：数据自洽性、检索、文本、卡片、投递与真渲染。
-
-分三层守：
-1. 数据与仓库 git 历史严格对齐（不重不漏），直接调用校验脚本；
-2. 纯函数层（otae_bot.infrastructure.changelog / formatters / presentation）在内存数据上断言行为；
-3. 投递与渲染：断言「先渲染完再发」、失败回退完整文本、取消不发回退，
-   并经 render-server 真渲染一次（没起服务时跳过），确认卡片宽度与 PNG 格式。
-"""
+"""验证版本查询、卡片和文字回复，以及出图与投递行为。"""
 
 from __future__ import annotations
 
 import asyncio
 import io
 import json
-import os
+import shutil
 import subprocess
-import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from arclet.entari import Image, MessageChain
 
+from otae_bot.infrastructure import git
 from otae_bot.infrastructure.changelog import (
-    KIND_LABELS,
+    DATA_FILE,
     ChangelogDataError,
+    current_version,
     load_changelog,
     parse_changelog,
 )
 from otae_bot.infrastructure.rendering import art_card, art_frame
+from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
 from plugins.changelog import formatters
 from plugins.changelog import handlers as changelog_handlers
 from plugins.changelog import presentation as views
 from plugins.changelog import rendering as changelog_rendering
-from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
 from plugins.changelog.rendering import CARD_WIDTH, DEVICE_SCALE_FACTOR
 from tests.support.dispatch import run_scenarios
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def words(node) -> str:
-    """Everything an Afterglow node or document carries, as one JSON string."""
-    return json.dumps(node.to_dict(), ensure_ascii=False)
-DATA_FILE = ROOT / "plugins/changelog/changelog.json"
-
-#: 子进程里让中文走 UTF-8，避免 Windows 管道用 GBK 编码导致解码失败。
-CHILD_ENV = {**os.environ, "PYTHONIOENCODING": "utf-8"}
 
 
 def _png() -> bytes:
@@ -57,68 +41,48 @@ def _png() -> bytes:
     return buffer.getvalue()
 
 
-def _payload() -> dict:
-    return json.loads(DATA_FILE.read_text(encoding="utf-8"))
-
-
 def _changelog():
-    return load_changelog(DATA_FILE)
+    return parse_changelog(json.loads(DATA_FILE.read_text(encoding="utf-8")))
 
+class ReleaseTagTests(unittest.TestCase):
+    def test_published_versions_follow_the_checkout_and_keep_archived_details(self):
+        executable = shutil.which("git")
+        if not executable:
+            self.skipTest("Git is not installed")
+        self.addCleanup(load_changelog.cache_clear)
+        load_changelog.cache_clear()
+        with tempfile.TemporaryDirectory() as directory, patch.object(git, "PROJECT_ROOT", Path(directory)):
+            def run(*args):
+                subprocess.run(
+                    [executable, "-c", "user.name=test", "-c", "user.email=test@example.org",
+                     "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", *args],
+                    cwd=directory, check=True, capture_output=True,
+                )
+
+            run("init", "-b", "main")
+            run("commit", "--allow-empty", "-m", "base")
+            run("tag", "v8.0.0")
+            run("tag", "-a", "v2.3.0", "-m", "duplicate")
+            run("tag", "-a", "v2.9.0", "-m", "Previous release")
+            run("tag", "-a", "v2.10.0", "-m", "New release", "-m", "First change", "-m", "Second change")
+            run("tag", "-a", "v3.0.0-rc1", "-m", "preview")
+            run("checkout", "-b", "other")
+            run("commit", "--allow-empty", "-m", "other")
+            run("tag", "-a", "v9.0.0", "-m", "unmerged")
+            run("checkout", "main")
+
+            log = load_changelog()
+            archive = _changelog()
+            self.assertEqual(current_version(), "v2.10.0")
+            self.assertEqual(log.releases[2:], archive.releases)
+            self.assertEqual(log.search("Second change"), (log.latest,))
+            self.assertEqual(log.highlight_count, archive.highlight_count + 3)
+            self.assertEqual(log.commit_count, archive.commit_count)
+            text = "\n".join(formatters.format_latest(log))
+            self.assertIn("First change", text)
+            self.assertNotIn("0 个提交", text)
 
 class DataIntegrityTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.changelog = _changelog()
-
-
-    def test_every_highlight_is_labelled_and_covers_real_commits(self):
-        seen: set[str] = set()
-        for release in self.changelog.releases:
-            for item in release.highlights:
-                self.assertIn(item.kind, KIND_LABELS)
-                self.assertTrue(item.text.strip())
-                self.assertTrue(item.date, f"{release.version} 的更新缺少提交日期")
-                self.assertTrue(item.commits)
-                for short in item.commits:
-                    self.assertNotIn(short, seen, f"{short} 在多个版本里重复出现")
-                    seen.add(short)
-        self.assertEqual(len(seen), self.changelog.commit_count)
-
-
-    def test_git_history_is_fully_covered_by_the_data(self):
-        result = subprocess.run(
-            [sys.executable, "scripts/generate_changelog.py", "--check"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=CHILD_ENV,
-            timeout=120,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
-
-    def test_script_detects_an_uncovered_commit(self):
-        """校验脚本必须真的会失败——否则「通过」毫无意义。"""
-        payload = _payload()
-        payload["releases"] = payload["releases"][1:]
-        broken = ROOT / "plugins/changelog/.test-broken.json"
-        broken.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        try:
-            result = subprocess.run(
-                [sys.executable, "scripts/generate_changelog.py", "--check", "--file", str(broken)],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=CHILD_ENV,
-                timeout=120,
-            )
-        finally:
-            broken.unlink()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("没有被任何版本覆盖", result.stderr)
-
-
     def test_corrupt_payloads_are_rejected(self):
         cases = [
             {},
