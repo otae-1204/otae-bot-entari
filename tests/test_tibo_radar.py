@@ -460,6 +460,19 @@ class TiboRadarTests(unittest.TestCase):
             finally:
                 store.close()
 
+        from plugins.tibo_radar.llm import TiboLlmAnalyzer, _completions_url
+
+        sample_post = TiboPost("500", "We will reset again tomorrow", "https://x.com/thsottiaux/status/500")
+        mistral = TiboLlmAnalyzer(api_key="test", base_url="https://api.mistral.ai/v1", model="mistral-5-flash")
+        m_payload = mistral._build_payload(sample_post, url=_completions_url(mistral.base_url))
+        self.assertNotIn("metadata", m_payload)
+        self.assertEqual(m_payload.get("prompt_cache_key"), "tibo-radar-v2")
+
+        deepseek = TiboLlmAnalyzer(api_key="test", base_url="https://api.deepseek.com", model="deepseek-v4-flash")
+        d_payload = deepseek._build_payload(sample_post, url=_completions_url(deepseek.base_url))
+        self.assertNotIn("metadata", d_payload)
+        self.assertNotIn("prompt_cache_key", d_payload)
+
 
 TIBO_SCENARIOS = r"""
 import io

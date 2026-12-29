@@ -12,6 +12,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from loguru import logger
@@ -123,14 +124,11 @@ class TiboLlmAnalyzer:
     def enabled(self) -> bool:
         return bool(self.api_key and self.model)
 
-    async def analyze_post(self, post: TiboPost) -> LlmEnrichment | None:
-        if not self.enabled or not post.text:
-            return None
-        url = _completions_url(self.base_url)
+    def _build_payload(self, post: TiboPost, *, url: str) -> dict[str, Any]:
         user_prompt = f"推文时间（UTC）：{post.source_time.isoformat() if post.source_time else '未知'}\n英文原文：\n{post.text}"
         if post.translation:
             user_prompt += f"\n已有参考译文：\n{post.translation}"
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "temperature": 0.1,
             "response_format": {"type": "json_object"},
@@ -139,6 +137,15 @@ class TiboLlmAnalyzer:
                 {"role": "user", "content": user_prompt},
             ],
         }
+        if urlsplit(url).hostname == "api.mistral.ai":
+            payload["prompt_cache_key"] = "tibo-radar-v2"
+        return payload
+
+    async def analyze_post(self, post: TiboPost) -> LlmEnrichment | None:
+        if not self.enabled or not post.text:
+            return None
+        url = _completions_url(self.base_url)
+        payload = self._build_payload(post, url=url)
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -162,6 +169,13 @@ class TiboLlmAnalyzer:
                 return parse_llm_response(content, fallback_relevance=post.relevance)
             except asyncio.CancelledError:
                 raise
+            except httpx.HTTPStatusError as exc:
+                logger.warning(
+                    "[tibo_radar] llm analysis failed post_id={} status={}",
+                    post.post_id,
+                    exc.response.status_code,
+                )
+                return None
             except Exception as exc:
                 logger.warning(
                     "[tibo_radar] llm analysis failed post_id={} error_type={}",
