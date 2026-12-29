@@ -871,6 +871,23 @@ timer.add_job(
 )
 
 
+async def _archive_currency_logs() -> None:
+    from .account.currency.archive import archive_due
+
+    _ensure("CredentialCipher", "CredentialKeyError", "account_store", "official_client")
+    try:
+        cipher = CredentialCipher.from_settings()
+    except CredentialKeyError:
+        return
+    await archive_due(account_store, official_client, cipher)
+
+
+timer.add_job(
+    _archive_currency_logs, "interval", hours=6,
+    id="endfield_currency_archive", replace_existing=True, max_instances=1,
+)
+
+
 async def _refresh_due_usage_snapshots() -> None:
     _ensure("CredentialCipher", "usage_stats_service")
     try:

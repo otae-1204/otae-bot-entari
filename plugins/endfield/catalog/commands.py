@@ -251,6 +251,7 @@ class ParsedEndfieldCommand:
     page: int = 1
     pool_filter: str = ""
     full: bool = False
+    currency_version: str = ""
     currency_types: tuple[int, ...] = ()
     change_type: int = 0
     start_date: str = ""
@@ -846,6 +847,7 @@ def _parse_challenge_command(kind: str, parts: list[str]) -> ParsedEndfieldComma
 def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
     remaining: list[str] = []
     currency_types: list[int] = []
+    version = ""
     date_values: list[str] = []
     start_date = ""
     end_date = ""
@@ -919,6 +921,12 @@ def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
             index += 1
             continue
 
+        if re.fullmatch(r"[0-9]+\.[0-9]+", part):
+            if version:
+                return ParsedEndfieldCommand("currency_log", error="每次只能查询一个版本的流水。")
+            version = part
+            index += 1
+            continue
         range_values = _currency_date_values(part)
         if range_values is not None:
             if not range_values:
@@ -937,6 +945,8 @@ def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
             remaining.append(part)
         index += 1
 
+    if version and (date_values or start_date or end_date or days or all_history):
+        return ParsedEndfieldCommand("currency_log", error="版本号不能与日期、天数或 --all 同时使用。")
     if date_values:
         if start_date or end_date:
             return ParsedEndfieldCommand("currency_log", error="请在位置参数与 --开始/--结束 选项中二选一指定日期，不可混用。")
@@ -953,6 +963,7 @@ def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
     return ParsedEndfieldCommand(
         "currency_log",
         account_selector=" ".join(remaining).strip(),
+        currency_version=version,
         currency_types=tuple(dict.fromkeys(currency_types)),
         change_type=change_type,
         start_date=start_date,
@@ -1202,7 +1213,7 @@ def format_help() -> str:
             "  /ef 影拓 使用率 @群友 —— 只看该成员的使用率，可与 历史 叠加",
             "  /ef 使用率 刷新 [群内|全局] —— 立即抓取影拓与回响快照（群管或机器人管理员），每 10 分钟也会自动补齐",
             "  群聊末尾 @群友 时查询对方绑定的主账号；未绑定时仅返回文字提示",
-            "  /ef 资源流水 [账号] [日期|开始日期 结束日期|--天数 N/-d N] —— 检索源石、嵌晶玉与武库配额流水（默认最近 30 天）",
+            "  /ef 资源流水 [账号] [版本号|日期|开始日期 结束日期|-d 天数] —— 国服收支，默认近一个月，按版本查询如 /ef 流水 2 1.7",
             "  /ef 资源流水 [账号] [--资源 源石|嵌晶玉|武库配额] [--类型 获取|消耗] [-a/--all] —— 按币种与变动类型筛选收支明细",
             "  /ef 账号 基建 [账号] —— 查看集成工业据点产出效率、票据库存与干员心情",
             "  /ef 主账号 <编号> | /ef 解绑 <编号> —— 设定默认主账号或解除绑定（限私聊）",
@@ -1222,8 +1233,9 @@ def format_help() -> str:
             "  /ef 持有率 [群内|全局] —— 统计匿名干员持有率（群聊默认统计本群，私聊默认全局）",
             "  /ef 持有率 刷新 [群内|全局] —— 手动更新持有率快照（管理员可刷新本群，机器人管理员可刷新全局）",
             "  /ef 速算 2腐蚀 200 —— 计算异常效果与技艺强度的伤害数值（支持腐蚀、导电、碎甲）",
-            "  /ef 攒抽 [账号] [本期|下期|版本末|日期] [零氪|小月卡|大小月卡] [--已清] —— 估算可获得抽数和保底缺口",
-            "  /ef 版本资源 [版本号|全部] [--含额外|--含信用|--含月签] —— 查看版本奖励与开服累计",
+            "  /ef 攒抽 [账号] [本期|下期|版本末|日期] [零氪|小月卡|大小月卡] [--已清] —— 估算可用抽数和保底缺口，默认算到版本末",
+            "  /ef 攒抽 --玉 N --源石 N --特许 N --限时 N --垫抽 N —— 按需填写库存和小保底进度，--已清 排除进行中活动",
+            "  /ef 版本资源 [版本号|全部] [--含额外|--含信用|--含月签] —— 查看版本奖励与开服累计，信用商店和月签单列，不计入合计",
             "  /ef 版本日历 —— 查看当前版本各项活动与关卡开放日程表",
             "  /ef 公告 帮助 —— 订阅国服活动公告，多活动合并成一张图并提前提醒（开始/结束/维护）",
             "",

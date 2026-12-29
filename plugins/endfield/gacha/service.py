@@ -323,7 +323,7 @@ class EndfieldGachaService:
         pool_banners: dict[str, tuple[GachaPoolBanner, ...]] | None = None,
     ) -> GachaAnalysis:
         records = self.store.list_gacha_records(role, limit=100000)
-        states = self.store.list_sync_states(role)
+        states = self.store.list_sync_states(role, gacha_only=True)
         pool_totals = self.store.list_gacha_pool_totals(role)
         xhh_import = self.store.get_xhh_gacha_import(role)
         return build_gacha_analysis(
