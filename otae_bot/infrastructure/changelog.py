@@ -264,6 +264,8 @@ def _tag_releases() -> list[Release]:
         "for-each-ref", "--merged=HEAD",
         "--format=%(refname:strip=2) %(objecttype) %(taggerdate:short)%00%(contents)%00",
         "refs/tags/v*",
+        timeout=10,
+        warning="[changelog] 读取 Git 标签失败，本次运行仅使用历史记录",
     )
     fields = output.split("\0")
     releases = []

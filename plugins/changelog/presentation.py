@@ -434,7 +434,7 @@ def stats_pages(changelog: Changelog) -> tuple[ChangelogPage, ...]:
                  justify="between", padding=[4, 2, 0, 2])
     count = len(changelog.releases)
     average = f"平均每版 {changelog.highlight_count / count:.1f} 条" if count else ""
-    peak_note = f"{peak.version} 最多，共 {tallest} 条" if peak else ""
+    peak_note = f"从早到晚 · 最多的是 {peak.version}（{tallest} 条）" if peak else "从早到晚"
     body = p.column(
         _strip(
             _cell("版本", count, "个", f"{changelog.first_date} ~ {changelog.last_date}"),

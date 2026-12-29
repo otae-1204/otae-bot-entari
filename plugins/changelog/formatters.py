@@ -40,7 +40,10 @@ def format_release(release: Release, *, number: int, total: int) -> list[str]:
 
 def format_latest(changelog: Changelog) -> list[str]:
     lines = format_release(changelog.latest, number=1, total=len(changelog.releases))
-    lines.append(f"输入 /更新日志 列表 可浏览全部 {len(changelog.releases)} 个版本。")
+    lines.append(
+        f"/更新日志 列表：浏览全部 {len(changelog.releases)} 个版本"
+        f"；/更新日志 {changelog.latest.version} 或 /更新日志 2：按版本或序号查看"
+    )
     return lines
 
 
