@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -10,7 +12,8 @@ from loguru import logger
 import plugins.endfield.account.binding as account_binding
 import plugins.endfield.gacha.handlers as gacha_handlers
 import plugins.endfield.handlers as endfield
-from otae_bot.hypergryph import captcha as hypergryph_captcha
+from otae_bot.config import settings
+from otae_bot.hypergryph import auto_signin as auto_signin_module, captcha as hypergryph_captcha
 from otae_bot.pipeline import message_log
 from plugins.endfield.account.client import ACCOUNT_PROVIDER_CN
 from plugins.endfield.account.store import RoleCandidate
@@ -58,6 +61,14 @@ class SelectionParsingTests(unittest.TestCase):
 
 class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        auto_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(auto_tmp.cleanup)
+        self.addAsyncCleanup(auto_signin_module.close_auto_signin)
+        self.enterContext(
+            settings.override(
+                {"otae": {"auto_signin": {"db_path": str(Path(auto_tmp.name) / "auto_signin.sqlite3")}}}
+            )
+        )
         self.logs = []
         sink = logger.add(lambda message: self.logs.append(message.record["message"]), format="{message}")
         self.addCleanup(logger.remove, sink)

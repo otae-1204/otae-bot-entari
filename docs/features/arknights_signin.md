@@ -35,7 +35,7 @@
 `/ak 解绑` 不接受空选择器，也不接受“全部”，因此不会误删主账号。
 
 签到默认“全部”。单角色失败（凭据失效、网络错误、并发重复请求、数据库异常）只影响它自己，
-其余角色继续签到。命令不会注册任何自动签到定时任务。
+其余角色继续签到。手动签到本身不注册定时任务；自动签到由核心统一调度，见 [森空岛自动签到](auto_signin.md)。
 同一 QQ 还绑定了终末地时，`/ak 签到` 会一并签到终末地的全部角色（选择器只作用于明日方舟），
 两款游戏的结果卡上下合成一张图片，明日方舟在上；未绑定终末地或本群关闭了终末地时仅发送明日方舟卡片。
 `/ef 签到` 同理会一并签到这里的全部角色，并与 `/ak 签到` 共用同一把角色防重锁，因此同一角色只提交一次请求。
@@ -101,9 +101,9 @@ plugins:
 
 1. `POST https://as.hypergryph.com/user/oauth2/v2/grant`
    `{"appCode":"4ca99fa6b56cc2ba","token":<账号Token>,"type":0}` → `data.code`。
-2. `POST https://zonai.skland.com/api/v1/user/auth/generate_cred_by_code`
+2. `POST https://zonai.skland.com/web/v1/user/auth/generate_cred_by_code`
    `{"code":<授权码>,"kind":1}` → `data.cred` + `data.token`（签名密钥）。
-   授权码一次性使用：`/api/v1/...` 路由缺失时重新获取授权码并改用 `/web/v1/...`；
+   授权码一次性使用：优先走 `/web/v1/...`（与 `/api/v1/*` 的 WAF 熔断域隔离），路由缺失时重新获取授权码并回退 `/api/v1/...`；
    两条路由均不可用时沿用第三方客户端做法，将授权码作为 `cred`，再通过
    `GET /web/v1/auth/refresh` 获取签名密钥。
 3. `GET /api/v1/game/player/binding`（签名）→ `data.list` 中 **仅取 `appCode == "arknights"`**

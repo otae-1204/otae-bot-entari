@@ -45,6 +45,7 @@
 | [features/McWikiQuery.md](features/McWikiQuery.md) | Minecraft Wiki 查询（plugins/McWikiQuery） | 现行 |
 | [features/ai_radar_matrix_ui.md](features/ai_radar_matrix_ui.md) | AI 智商雷达 · 模型档位矩阵 | 现行 |
 | [features/arknights_signin.md](features/arknights_signin.md) | 明日方舟森空岛签到 | 现行 |
+| [features/auto_signin.md](features/auto_signin.md) | 森空岛自动签到（双游戏统一调度） | 现行 |
 | [features/bilibili_cards.md](features/bilibili_cards.md) | B 站视频与直播卡片 | 现行 |
 | [features/bilibili_endfield_lottery_filter.md](features/bilibili_endfield_lottery_filter.md) | 动态抽奖的过滤规则 | 现行 |
 | [features/bilibilibot.md](features/bilibilibot.md) | B 站订阅（plugins/bilibilibot） | 现行 |

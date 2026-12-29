@@ -332,6 +332,15 @@ class ArknightsStore:
 
     # ------------------------------------------------------------------- reads
 
+    def credential_fingerprints(self, qq_user_id: str) -> dict[int, str]:
+        with self._lock:
+            assert self.conn is not None
+            rows = self.conn.execute(
+                "SELECT id, token_fingerprint FROM credentials WHERE qq_user_id = ?",
+                (str(qq_user_id),),
+            ).fetchall()
+            return {int(row["id"]): str(row["token_fingerprint"] or "") for row in rows}
+
     def list_roles(self, qq_user_id: str) -> list[ArknightsRole]:
         with self._lock:
             assert self.conn is not None

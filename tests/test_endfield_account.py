@@ -1306,7 +1306,7 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
                     "status": 0,
                     "data": {"code": "oauth-code"},
                 })
-            if request.url.path == "/api/v1/user/auth/generate_cred_by_code":
+            if request.url.path == "/web/v1/user/auth/generate_cred_by_code":
                 return httpx.Response(200, json={
                     "code": 0,
                     "timestamp": 1000,

@@ -32,7 +32,23 @@ from urllib.parse import urlencode
 
 import httpx
 
+from email.utils import parsedate_to_datetime
 from otae_bot.hypergryph.captcha import CaptchaChallenge, captcha_challenge, captcha_result_body
+from otae_bot.hypergryph.skland_coordinator import (
+    SKLAND_SYSTEMIC_CODES,
+    SKLAND_SYSTEMIC_OPERATIONS,
+    SklandCircuitOpenError,
+    SklandContext as _SklandContext,
+    SklandCoordinator,
+    is_skland_already_signed_message,
+    is_skland_auth_or_device_error,
+    is_skland_rate_limit_error,
+    is_skland_waf_block,
+    shared_skland_coordinator,
+    skland_account_fingerprint,
+    skland_path_domain,
+    usable_skland_context,
+)
 from otae_bot.infrastructure.http.tls import shared_ssl_context
 
 from .store import RoleCandidate
@@ -53,8 +69,8 @@ PHONE_CODE_PATH = "/general/v1/send_phone_code"
 PHONE_TOKEN_PATH = "/user/auth/v1/token_by_phone_code"
 # OAuth codes are single-use, so the second route needs a freshly granted code.
 CREDENTIAL_PATHS = (
-    "/api/v1/user/auth/generate_cred_by_code",
     "/web/v1/user/auth/generate_cred_by_code",
+    "/api/v1/user/auth/generate_cred_by_code",
 )
 
 # The phone-code request type is a Hypergryph passport parameter; ``1`` is the
@@ -116,11 +132,19 @@ class ArknightsAPIError(RuntimeError):
         operation: str = "",
         code: str = "",
         already_signed: bool = False,
+        retry_after_seconds: float = 0.0,
+        rate_limited: bool = False,
+        waf_blocked: bool = False,
+        auth_failed: bool = False,
     ):
         super().__init__(message)
         self.operation = operation
         self.code = code
         self.already_signed = already_signed
+        self.retry_after_seconds = max(0.0, float(retry_after_seconds))
+        self.rate_limited = bool(rate_limited)
+        self.waf_blocked = bool(waf_blocked) or is_skland_waf_block(code)
+        self.auth_failed = bool(auth_failed)
 
 
 class HypergryphCaptchaRequired(ArknightsAPIError):
@@ -177,13 +201,7 @@ class AttendanceResult:
     daily_progress: tuple[bool, ...] = ()
 
 
-@dataclass(slots=True)
-class _SklandContext:
-    cred: str
-    sign_token: str
-    server_time: int
-    client_time: int
-    expires_at: float
+# _SklandContext is aliased from otae_bot.hypergryph.skland_coordinator.SklandContext.
 
 
 # --------------------------------------------------------------------- signing
@@ -651,6 +669,7 @@ class ArknightsClient:
         *,
         timeout: float = 25.0,
         context_ttl_seconds: float = CONTEXT_TTL_SECONDS,
+        coordinator: SklandCoordinator | None = None,
     ):
         # A shared TLS context: httpx would otherwise read the CA bundle
         # synchronously for this client.  Callers on the event loop build it
@@ -662,8 +681,14 @@ class ArknightsClient:
             verify=shared_ssl_context(trust_env=False),
         )
         self._owns_http = http is None
-        self._contexts: dict[str, _SklandContext] = {}
-        self._context_lock = asyncio.Lock()
+        if coordinator is not None:
+            self._coordinator = coordinator
+        elif http is None:
+            self._coordinator = shared_skland_coordinator()
+        else:
+            self._coordinator = SklandCoordinator(exchange_interval_seconds=0.0)
+        self._contexts = self._coordinator.cache
+        self._context_lock = self._coordinator.exchange_lock
         self._context_ttl_seconds = max(30.0, float(context_ttl_seconds))
 
     async def close(self) -> None:
@@ -710,7 +735,9 @@ class ArknightsClient:
 
     # ------------------------------------------------------------ attendance
 
-    async def attendance(self, account_token: str, role: Any) -> AttendanceResult:
+    async def attendance(
+        self, account_token: str, role: Any, *, background: bool = False
+    ) -> AttendanceResult:
         """Sign one character in and report ``success``/``already``/``failed``.
 
         A best-effort ``GET /api/v1/game/attendance`` probe runs first so the
@@ -729,7 +756,9 @@ class ArknightsClient:
         therefore always an error and is never reported as already signed.
         """
         return await self._with_context(
-            account_token, lambda context: self._attendance(context, role)
+            account_token,
+            lambda context: self._attendance(context, role),
+            background=background,
         )
 
     async def _attendance(self, context: _SklandContext, role: Any) -> AttendanceResult:
@@ -801,27 +830,36 @@ class ArknightsClient:
     # --------------------------------------------------------- skland context
 
     async def _with_context(
-        self, account_token: str, call: Callable[[_SklandContext], Awaitable[_T]]
+        self,
+        account_token: str,
+        call: Callable[[_SklandContext], Awaitable[_T]],
+        *,
+        background: bool = False,
     ) -> _T:
         """Run signed requests, exchanging a rejected context once.
 
         A second rejection means the stored login itself no longer works, so
         the user is told to bind again instead of seeing a bare business code.
         """
-        context = await self._context(account_token)
+        context = await self._context(account_token, background=background)
         try:
             return await call(context)
         except ArknightsAPIError as exc:
             if not _should_refresh_context(exc):
                 raise
-        fresh = await self._context(account_token, refresh=True, stale=context)
+        fresh = await self._context(
+            account_token, refresh=True, stale=context, background=background
+        )
         try:
             return await call(fresh)
         except ArknightsAPIError as exc:
             if not _should_refresh_context(exc):
                 raise
             raise ArknightsAPIError(
-                CREDENTIAL_EXPIRED_MESSAGE, operation=exc.operation, code=exc.code
+                CREDENTIAL_EXPIRED_MESSAGE,
+                operation=exc.operation,
+                code=exc.code,
+                auth_failed=True,
             ) from None
 
     async def _context(
@@ -830,6 +868,7 @@ class ArknightsClient:
         *,
         refresh: bool = False,
         stale: _SklandContext | None = None,
+        background: bool = False,
     ) -> _SklandContext:
         """Return the cached context, or exchange the account token for one.
 
@@ -837,29 +876,45 @@ class ArknightsClient:
         context: when concurrent requests were all rejected with it, the first
         one exchanges a new context and the others reuse it.
         """
-        key = hashlib.sha256(str(account_token).encode("utf-8")).hexdigest()[:24]
-        cached = self._usable_context(key, refresh=refresh, stale=stale)
-        if cached is not None:
-            return cached
-        async with self._context_lock:
-            cached = self._usable_context(key, refresh=refresh, stale=stale)
-            if cached is not None:
-                return cached
-            # A rejected context must not be reused even if the exchange fails.
-            self._contexts.pop(key, None)
-            context = await self._create_context(account_token)
-            self._contexts[key] = context
-            return context
+        raw = extract_account_token(account_token) or str(account_token)
+        key = skland_account_fingerprint(raw, "hypergryph")
+        domain = skland_path_domain(CREDENTIAL_PATHS[0], host=SKLAND_BASE)
+
+        def classify(exc: Exception) -> tuple[str, str, float] | None:
+            if (
+                isinstance(exc, ArknightsAPIError)
+                and exc.operation in SKLAND_SYSTEMIC_OPERATIONS
+                and str(exc.code) in SKLAND_SYSTEMIC_CODES
+            ):
+                return (exc.operation, str(exc.code), exc.retry_after_seconds)
+            return None
+
+        try:
+            return await self._coordinator.get_or_exchange(
+                key,
+                lambda: self._create_context(account_token),
+                domain=domain,
+                refresh=refresh,
+                stale_context=stale,
+                background=background,
+                classify_failure=classify,
+            )
+        except SklandCircuitOpenError as exc:
+            raise ArknightsAPIError(
+                "官方请求过于频繁，请稍候再试。",
+                operation=exc.operation,
+                code=exc.code,
+                retry_after_seconds=exc.retry_after_seconds,
+                rate_limited=(exc.code == "429"),
+                waf_blocked=(exc.code == "405"),
+            ) from None
 
     def _usable_context(
         self, key: str, *, refresh: bool, stale: _SklandContext | None
     ) -> _SklandContext | None:
-        cached = self._contexts.get(key)
-        if cached is None or cached.expires_at <= time.monotonic():
-            return None
-        if refresh and (stale is None or cached is stale):
-            return None
-        return cached
+        return self._contexts.get(key) if usable_skland_context(
+            self._contexts.get(key), refresh=refresh, stale_context=stale
+        ) else None
 
     async def _create_context(self, account_token: str) -> _SklandContext:
         raw_token = extract_account_token(account_token)
@@ -972,9 +1027,30 @@ class ArknightsClient:
         if method == "GET" and query:
             url = f"{url}?{query}"
         content = raw_body.encode("utf-8") if method == "POST" else None
-        return await self._json_request(
-            operation, method, url, headers=headers, content=content
-        )
+        domain = skland_path_domain(path, host=SKLAND_BASE)
+        try:
+            self._coordinator.check_domain(domain)
+        except SklandCircuitOpenError as exc:
+            raise ArknightsAPIError(
+                "官方请求过于频繁，请稍候再试。",
+                operation=exc.operation,
+                code=exc.code,
+                retry_after_seconds=exc.retry_after_seconds,
+                rate_limited=(exc.code == "429"),
+                waf_blocked=(exc.code == "405"),
+            ) from None
+        try:
+            result = await self._json_request(
+                operation, method, url, headers=headers, content=content
+            )
+        except ArknightsAPIError as exc:
+            if str(exc.code) in {"405", "429"}:
+                self._coordinator.record_domain_failure(
+                    domain, exc.operation, exc.code, retry_after_seconds=exc.retry_after_seconds
+                )
+            raise
+        self._coordinator.record_domain_success(domain)
+        return result
 
     async def _json_request(
         self,
@@ -1022,12 +1098,16 @@ class ArknightsClient:
             payload = response.json()
         except ValueError:
             payload = None
+        retry_after = _response_retry_after(response)
         if payload is None:
             if response.status_code >= 400:
                 raise ArknightsAPIError(
                     f"官方服务暂时不可用（HTTP {response.status_code}）。",
                     operation=operation,
                     code=str(response.status_code),
+                    retry_after_seconds=retry_after,
+                    rate_limited=(response.status_code == 429),
+                    waf_blocked=(response.status_code == 405),
                 )
             raise ArknightsAPIError("官方接口返回了无法解析的数据。", operation=operation)
         if not isinstance(payload, Mapping):
@@ -1035,33 +1115,103 @@ class ArknightsClient:
         return response, dict(payload)
 
     def _check_payload(self, operation: str, response: httpx.Response, payload: Mapping[str, Any]) -> None:
+        retry_after = _response_retry_after(response)
+        raw_message = str(payload.get("message") or payload.get("msg") or "")
         code = payload.get("code")
         status = payload.get("status")
         if code not in (None, 0, "0"):
-            raise self._business_error(operation, code)
+            raise self._business_error(
+                operation, code, raw_message=raw_message, retry_after=retry_after
+            )
         if status not in (None, 0, "0"):
-            raise self._business_error(operation, status)
+            raise self._business_error(
+                operation, status, raw_message=raw_message, retry_after=retry_after
+            )
         if response.status_code >= 400:
             raise ArknightsAPIError(
                 f"官方服务暂时不可用（HTTP {response.status_code}）。",
                 operation=operation,
                 code=str(response.status_code),
+                retry_after_seconds=retry_after,
+                rate_limited=(response.status_code == 429),
+                waf_blocked=(response.status_code == 405),
+                auth_failed=(response.status_code in {401, 403}),
             )
 
     @staticmethod
-    def _business_error(operation: str, code: Any) -> ArknightsAPIError:
+    def _business_error(
+        operation: str,
+        code: Any,
+        *,
+        raw_message: str = "",
+        retry_after: float = 0.0,
+    ) -> ArknightsAPIError:
         safe = safe_business_code(code)
-        if safe == ALREADY_SIGNED_CODE and operation == OPERATION_ATTENDANCE:
+        if is_skland_rate_limit_error(safe, raw_message):
+            return ArknightsAPIError(
+                "官方请求过于频繁，请稍后再试。",
+                operation=operation,
+                code=safe,
+                retry_after_seconds=retry_after,
+                rate_limited=True,
+            )
+        if is_skland_waf_block(safe):
+            return ArknightsAPIError(
+                f"官方服务暂时不可用（HTTP {safe}）。",
+                operation=operation,
+                code=safe,
+                retry_after_seconds=retry_after,
+                waf_blocked=True,
+            )
+        if is_skland_auth_or_device_error(safe, raw_message):
+            return ArknightsAPIError(
+                CREDENTIAL_EXPIRED_MESSAGE, operation=operation, code=safe, auth_failed=True
+            )
+        if (
+            safe == ALREADY_SIGNED_CODE
+            and operation == OPERATION_ATTENDANCE
+            and (not raw_message.strip() or is_skland_already_signed_message(raw_message))
+        ):
             return ArknightsAPIError(
                 "今日已签到。", operation=operation, code=safe, already_signed=True
             )
         if safe in CREDENTIAL_INVALID_CODES:
-            return ArknightsAPIError(CREDENTIAL_EXPIRED_MESSAGE, operation=operation, code=safe)
+            return ArknightsAPIError(
+                CREDENTIAL_EXPIRED_MESSAGE, operation=operation, code=safe, auth_failed=True
+            )
         return ArknightsAPIError(
-            f"{operation}失败（{safe or '未知'}）。", operation=operation, code=safe
+            f"{operation}失败（{safe or '未知'}）。",
+            operation=operation,
+            code=safe,
+            retry_after_seconds=retry_after,
+            auth_failed=(
+                operation in SKLAND_SYSTEMIC_OPERATIONS
+                and safe not in SKLAND_SYSTEMIC_CODES
+            ),
         )
+
+
+def _response_retry_after(response: httpx.Response) -> float:
+    value = str(response.headers.get("Retry-After") or "").strip()
+    if not value:
+        return 0.0
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return max(0.0, moment.timestamp() - time.time())
 
 
 def _should_refresh_context(error: ArknightsAPIError) -> bool:
     """Retry only failures that a fresh signing context can actually repair."""
-    return error.operation in SIGNED_OPERATIONS and error.code in CONTEXT_RETRY_CODES
+    if error.rate_limited or error.waf_blocked:
+        return False
+    return error.operation in SIGNED_OPERATIONS and (
+        error.code in CONTEXT_RETRY_CODES or (error.code == "10002" and error.auth_failed)
+    )

@@ -8,6 +8,7 @@ import unicodedata
 
 from arclet.entari import Session
 from loguru import logger
+from otae_bot.hypergryph.auto_signin import notify_account_rebound
 
 from otae_bot.hypergryph.captcha import (
     CAPTCHA_GIVE_UP,
@@ -143,6 +144,9 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
     previous_roles = await asyncio.to_thread(account_store.list_roles, qq_user_id)
     previous_keys = {(role.role_id, role.server_id) for role in previous_roles}
     bound_roles = await asyncio.to_thread(account_store.bind_roles, qq_user_id, account_token, selected, cipher)
+    await notify_account_rebound(
+        qq_user_id, "endfield", role_keys=[f"{r.server_id}:{r.role_id}" for r in selected]
+    )
     added_count = sum(
         (role.role_id, role.server_id) not in previous_keys for role in selected
     )

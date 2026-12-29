@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from arclet.entari.event.plugin import PluginUnloaded
@@ -81,6 +81,127 @@ def signed_outcome(game: str, *, png: bytes | None, text: str) -> AttendanceOutc
     return AttendanceOutcome(game, game_label(game), SIGNED, text, png)
 
 
+@dataclass(frozen=True, slots=True)
+class AutoSigninRole:
+    """Lightweight bound-role descriptor exposed to the shared auto-signin scheduler.
+
+    ``account_group`` is an opaque credential fingerprint (never a raw token) so
+    the scheduler can group Endfield and Arknights roles that share one Hypergryph
+    account and execute them back-to-back under a single cached signing context.
+    """
+
+    game: str
+    role_key: str
+    nickname: str
+    server_label: str
+    masked_uid: str
+    account_group: str = ""
+    path_domain: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class AutoSigninRoleOutcome:
+    """Structured result of signing one role during a scheduled auto-signin run."""
+
+    game: str
+    role_key: str
+    nickname: str
+    server_label: str
+    masked_uid: str
+    status: str  # "success" | "already" | "failed"
+    message: str = ""
+    rewards_text: str = ""
+    monthly_count: int | None = None
+    error_kind: str = ""  # "" | "rate_limit" | "waf_405" | "auth_expired" | "busy" | "network" | "config" | "other"
+    retry_after_seconds: float = 0.0
+    card_data: dict[str, Any] = field(default_factory=dict)
+
+
+def format_attendance_summary_text(
+    status: str,
+    *,
+    rewards_text: str = "",
+    monthly_count: int | None = None,
+    message: str = "",
+) -> str:
+    """Format one role's single-line sign-in result summary for digests and logs."""
+    if status == "success":
+        text = f"签到成功（{rewards_text}）" if rewards_text else "签到成功"
+        if monthly_count is not None:
+            text += f"，本月累签 {monthly_count} 天"
+        return text
+    if status == "already":
+        text = "今日已签到"
+        if monthly_count is not None:
+            text += f"，本月累签 {monthly_count} 天"
+        return text
+    return (message or "").strip() or "签到失败"
+
+
+def serialize_attendance_card_data(
+    item: Any,
+    *,
+    nickname: str = "",
+    server_label: str = "",
+    masked_uid: str = "",
+) -> tuple[str, dict[str, Any]]:
+    """Serialize a role result or rendered view item into reusable card payload JSON."""
+    rewards_list = getattr(item, "rewards", ()) or ()
+    rewards_text = "、".join(f"{r.name} × {r.count}" for r in rewards_list)
+    rewards: list[dict[str, Any]] = []
+    for r in rewards_list:
+        entry: dict[str, Any] = {
+            "name": str(getattr(r, "name", "") or ""),
+            "count": int(getattr(r, "count", 0) or 0),
+        }
+        icon_url = str(getattr(r, "icon_url", "") or "")
+        if icon_url:
+            entry["icon_url"] = icon_url
+        rewards.append(entry)
+
+    milestones: list[dict[str, Any]] = []
+    for m in getattr(item, "milestones", ()) or ():
+        if hasattr(m, "reward"):
+            reward = getattr(m, "reward", None)
+            milestones.append({
+                "day": int(getattr(m, "day", 0) or 0),
+                "count": int(getattr(reward, "count", getattr(m, "count", 0)) or 0),
+                "icon_url": str(getattr(reward, "icon_url", getattr(m, "icon_url", "")) or ""),
+            })
+        elif hasattr(m, "day") and hasattr(m, "count"):
+            m_entry: dict[str, Any] = {
+                "day": int(getattr(m, "day", 0) or 0),
+                "count": int(getattr(m, "count", 0) or 0),
+            }
+            if hasattr(m, "icon_url"):
+                m_entry["icon_url"] = str(getattr(m, "icon_url", "") or "")
+            if hasattr(m, "name"):
+                m_entry["name"] = str(getattr(m, "name", "") or "")
+            if hasattr(m, "done"):
+                m_entry["done"] = bool(getattr(m, "done", False))
+            if hasattr(m, "available"):
+                m_entry["available"] = bool(getattr(m, "available", False))
+            milestones.append(m_entry)
+
+    data: dict[str, Any] = {
+        "nickname": nickname or str(getattr(item, "nickname", "") or ""),
+        "server_label": server_label,
+        "masked_uid": masked_uid,
+        "message": str(getattr(item, "message", "") or ""),
+        "rewards_text": rewards_text,
+        "rewards": rewards,
+        "monthly_count": getattr(item, "monthly_count", None),
+        "milestones": milestones,
+    }
+    calendar_days = getattr(item, "calendar_days", None)
+    if calendar_days is not None:
+        data["calendar_days"] = calendar_days
+    daily_progress = getattr(item, "daily_progress", None)
+    if daily_progress is not None:
+        data["daily_progress"] = [bool(x) for x in daily_progress]
+    return rewards_text, data
+
+
 @dataclass(frozen=True)
 class AttendanceCapability:
     """What one game offers when *another* game's sign-in command runs.
@@ -102,6 +223,10 @@ class AttendanceCapability:
     sign: Callable[..., Awaitable[AttendanceResult]]
     label: str = ""
     feature_key: str = ""
+    auto_roles: Callable[[str], Sequence[AutoSigninRole]] | None = None
+    sign_role: Callable[[str, str], Awaitable[AutoSigninRoleOutcome]] | None = None
+    render_auto_card: Callable[[str, Sequence[AutoSigninRoleOutcome]], Awaitable[bytes | None]] | None = None
+    path_domain: str = ""
 
     @property
     def display_label(self) -> str:
@@ -148,6 +273,14 @@ class AttendanceRegistry:
 
     def get(self, game: str) -> AttendanceCapability | None:
         return self._items.get(game)
+
+    def auto_capabilities(self) -> tuple[AttendanceCapability, ...]:
+        items: list[AttendanceCapability] = []
+        for game in self.games():
+            cap = self._items.get(game)
+            if cap is not None and cap.auto_roles is not None and cap.sign_role is not None:
+                items.append(cap)
+        return tuple(items)
 
     def games(self) -> tuple[str, ...]:
         known = [game for game in GAME_ORDER if game in self._items]
@@ -295,13 +428,17 @@ __all__ = [
     "UNAVAILABLE",
     "UNBOUND",
     "AttendanceCapability",
+    "AutoSigninRole",
+    "AutoSigninRoleOutcome",
     "AttendanceOutcome",
     "AttendanceRegistry",
     "AttendanceResult",
     "build_notice",
     "collect_companion_outcomes",
     "collect_outcomes",
+    "format_attendance_summary_text",
     "game_label",
+    "serialize_attendance_card_data",
     "on_plugin_unloaded",
     "register_attendance_capability",
     "registry",

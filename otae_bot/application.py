@@ -11,6 +11,8 @@ from otae_bot.command_usage import close_command_usage, install_command_usage_re
 from otae_bot.config.settings import core_settings, loaded_config, server_declaration
 from otae_bot.groups.seen_members import close_seen_members, record_group_member
 from otae_bot.hypergryph.attendance_registry import on_plugin_unloaded
+from otae_bot.hypergryph.auto_signin import close_auto_signin, install_auto_signin
+from otae_bot.hypergryph.skland_coordinator import close_shared_skland_coordinator
 from otae_bot.identity import close_identity
 from otae_bot.identity.commands import install_identity_commands
 from otae_bot.identity.registry import on_identity_plugin_unloaded
@@ -64,6 +66,7 @@ def create_app() -> EventLoginEntari:
     install_group_feature_gates()
     install_command_usage_recorders()
     install_identity_commands()
+    install_auto_signin()
     listen(MessageCreatedEvent, priority=0)(record_group_member)
     listen(Startup)(start_loop_watchdog)
     # The render-server is a separate long-lived process: a missing one only costs a warning.
@@ -73,6 +76,8 @@ def create_app() -> EventLoginEntari:
     listen(Cleanup)(close_command_usage)
     listen(Cleanup)(close_seen_members)
     listen(Cleanup)(close_identity)
+    listen(Cleanup)(close_auto_signin)
+    listen(Cleanup)(close_shared_skland_coordinator)
     # A game plugin that is unloaded for good must stop advertising its
     # attendance capability to the other game's /ak 签到 or /ef 签到.
     listen(PluginUnloaded)(on_plugin_unloaded)
