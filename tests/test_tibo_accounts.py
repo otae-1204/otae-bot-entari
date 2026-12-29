@@ -40,7 +40,8 @@ def radar(tmp_path, monkeypatch):
     store.subscribe(GROUP, GROUP)  # Legacy row: no bound account.
     store.upsert_post(post(1))
     monkeypatch.setattr(handlers, "store", store)
-    monkeypatch.setattr(handlers, "render_xfeed", AsyncMock(return_value=b"\x89PNG\r\n\x1a\nfixture"))
+    monkeypatch.setattr(handlers.service, "store", store)
+    monkeypatch.setattr(handlers, "render_alert_card", AsyncMock(return_value=b"\x89PNG\r\n\x1a\nfixture"))
     monkeypatch.setattr(handlers, "_notification_lock", asyncio.Lock())
     monkeypatch.setattr(handlers, "_delivery_accounts", {})
     yield store

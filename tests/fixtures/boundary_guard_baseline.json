@@ -33,6 +33,5 @@
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "matches = _store.find_instance_by_name(group_id, alias)", "count": 5},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "matches = _store.find_instance_by_name(group_id, text)", "count": 1},
 {"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "panel = _store.get_panel(group_id)", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "status_bind_info = {**info, \"admins\": _store.get_admins(group_id)}", "count": 1},
-{"rule": "sync-io-in-async", "file": "plugins/tibo_radar/handlers.py", "snippet": "store.close()", "count": 1}
+{"rule": "sync-io-in-async", "file": "plugins/mcsm/handlers.py", "snippet": "status_bind_info = {**info, \"admins\": _store.get_admins(group_id)}", "count": 1}
 ]

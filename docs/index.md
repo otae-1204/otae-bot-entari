@@ -78,8 +78,6 @@
 | [features/status_and_usage_stats.md](features/status_and_usage_stats.md) | 运行状态与指令统计 | 现行 |
 | [features/steamInfo.md](features/steamInfo.md) | Steam（plugins/steamInfo） | 现行 |
 | [features/tibo_radar.md](features/tibo_radar.md) | Tibo 雷达（plugins/tibo_radar） | 现行 |
-| [features/tibo_radar_draw_v2_usage.md](features/tibo_radar_draw_v2_usage.md) | Tibo 雷达 · 浅色图片渲染（draw_v2）使用说明 | 现行 |
-| [features/tibo_radar_x_usage.md](features/tibo_radar_x_usage.md) | Tibo 雷达 · X 动态卡（draw_xfeed）与通用卡（draw_scope）说明 | 现行 |
 | [features/unified_signin.md](features/unified_signin.md) | 双游戏签到合并（`/ak 签到` 与 `/ef 签到`） | 现行 |
 
 ## 计划
