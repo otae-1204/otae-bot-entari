@@ -65,6 +65,7 @@
 | [features/endfield_notification_rules.md](features/endfield_notification_rules.md) | 终末地内容分类与跨来源去重 | 现行 |
 | [features/endfield_ownership_stats_renderer.md](features/endfield_ownership_stats_renderer.md) | 终末地干员持有率展示层接口 | 现行 |
 | [features/endfield_random_wiki.md](features/endfield_random_wiki.md) | 随机 Wiki 资料 | 现行 |
+| [features/endfield_resource_stats.md](features/endfield_resource_stats.md) | 终末地资源统计与攒抽估算 | 计划（未实现） |
 | [features/endfield_version_calendar.md](features/endfield_version_calendar.md) | Endfield 版本日历 | 现行 |
 | [features/forkout.md](features/forkout.md) | 叉出去（plugins/forkout） | 现行 |
 | [features/group_features.md](features/group_features.md) | 群内功能管理 | 现行 |

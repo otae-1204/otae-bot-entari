@@ -1,0 +1,119 @@
+"""资源卡展示契约。"""
+
+from dataclasses import replace
+from datetime import date
+
+from plugins.endfield.rendering.resource_models import (
+    Exploration,
+    PeriodicRewards,
+    PersonalBudget,
+    ResourceHistory,
+    Resources,
+    Reward,
+    UnboundBudget,
+    VersionResources,
+)
+from plugins.endfield.rendering.resources import resource_document
+
+
+def texts(view, **options) -> list[str]:
+    def walk(node):
+        if node["type"] == "Text":
+            yield node["content"]
+        for child in node.get("children", ()):
+            yield from walk(child)
+
+    return list(walk(resource_document(view, **options).to_dict()["root"]))
+
+
+def test_budget_range_and_clear_keep_standard_tickets_and_exploration_out_of_pity():
+    view = PersonalBudget(
+        version="1.7", nickname="管理员", server="国服", uid="12345678", target="本期结束",
+        stock=Resources(diamond=249, originium=3, special_ticket=1, limited_ticket=2),
+        remaining_guaranteed=(Reward(label="签到", diamond=25, standard_ticket=20),),
+        remaining_ongoing_unverified=(Reward(label="活动商店", diamond=1500),),
+        exploration=Exploration((), Resources(diamond=5000)),
+        small_pity_pulls=75, up_pity_pulls=12,
+    )
+    # 499 玉只差 1 玉即可再抽一次，不能用表头四舍五入后的数值判定保底。
+    content = texts(view)
+    assert "3.998～6.998" in content
+    assert "预计累计 78～81 抽" in content
+    assert "还差 102～105 抽" in content
+    assert "活动商店" in content
+    assert "20" in content
+    assert "****5678" in " ".join(content)
+    assert view.uid not in " ".join(content)
+    cleared = texts(replace(view, cleared_ongoing=True), reveal_uid=True)
+    assert view.uid in " ".join(cleared)
+    assert "活动商店" not in cleared
+    assert "进行中待自核" not in cleared
+    assert "还差 2 抽" in cleared
+    assert "还差 105 抽" in cleared
+
+
+def test_missing_stock_hides_pity_but_zero_balance_is_known():
+    view = PersonalBudget(
+        version="1.7", nickname="管理员", server="亚服", uid="12345678", target="下一池",
+        remaining_guaranteed=(Reward(label="签到", diamond=500, limited_ticket=5),),
+        small_pity_pulls=0, cross_pool=True,
+    )
+    content = texts(view)
+    assert "1.0" in content
+    assert "80 抽小保底" not in content
+    assert "ENDFIELD / SKLAND" in content
+    assert "官方资源流水" not in " ".join(content)
+    assert "还差 79 抽" in texts(replace(view, stock=Resources()))
+
+
+def test_stock_attribution_changes_without_changing_budget_or_pity():
+    view = PersonalBudget(
+        version="1.7", nickname="管理员", server="国服", uid="12345678", target="本期结束",
+        remaining_guaranteed=(Reward(label="签到", diamond=500),),
+        stock=Resources(diamond=12000, originium=30), small_pity_pulls=11,
+    )
+    official = texts(view)
+    assert official == texts(replace(view, stock_source="official"))
+    assert "ENDFIELD / OFFICIAL" in official
+    assert "官方资源流水" in " ".join(official)
+    assert "手动" not in " ".join(official)
+
+    manual = texts(replace(view, server="亚服", stock_source="manual"))
+    assert "ENDFIELD / SKLAND" in manual
+    assert "手动输入库存" in " ".join(manual)
+    assert "官方资源流水" not in " ".join(manual)
+    assert "暂无余额" not in " ".join(manual)
+    assert {"29.5", "还差 40 抽"} <= set(manual) & set(official)
+
+    mixed = texts(replace(view, stock=Resources(diamond=12000, originium=30, special_ticket=5),
+                          stock_source="mixed"))
+    assert "ENDFIELD / OFFICIAL" in mixed
+    assert "官方资源流水" in " ".join(mixed)
+    assert "手动补充库存" in " ".join(mixed)
+    assert {"34.5", "还差 35 抽"} <= set(mixed)
+
+
+def test_optional_rewards_are_consistent_across_public_cards_and_personal_projection():
+    version = VersionResources(
+        version="1.7", name="穿越甚大蘑境与你相逢", start=date(2026, 11, 25), end=date(2027, 1, 7),
+        fixed=(Reward(label="日常与公告", diamond=18314, originium=3, standard_ticket=6),),
+        activities=(Reward(label="活动与常驻", diamond=11720, originium=9, limited_ticket=10, standard_ticket=6),),
+        extra_periodic=PeriodicRewards(credit_shop_diamond=1075, skland_signin_diamond=340),
+    )
+    for view in (version, ResourceHistory((version,)), UnboundBudget(version)):
+        default = texts(view)
+        assert {"30,034", "70.1", "71.9", "83.9"} <= set(default)
+        assert "信用商店" not in default and "森空岛月签" not in default
+        with_details = texts(view, include_periodic=True)
+        assert {"30,034", "70.1", "71.9", "83.9", "1,075 玉", "340 玉"} <= set(with_details)
+        assert "31,449" not in with_details
+
+    personal = PersonalBudget(
+        version="1.7", nickname="管理员", server="国服", uid="12345678", target="本期结束",
+        stock=Resources(), remaining_guaranteed=(Reward(label="日常", diamond=1000),),
+        extra_periodic=PeriodicRewards(credit_shop_diamond=100, skland_signin_diamond=100),
+    )
+    assert "2.0" in texts(personal)
+    with_details = texts(personal, include_periodic=True)
+    assert {"2.0", "信用商店", "森空岛月签"} <= set(with_details)
+    assert "2.4" not in with_details
