@@ -1543,6 +1543,42 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
             await client.currency_balances(credential, mock.Mock())
         http.request.assert_not_awaited()
 
+    async def test_skport_refreshes_expired_session_once_for_the_same_role(self):
+        grants = 0
+
+        async def handler(request: httpx.Request):
+            nonlocal grants
+            if request.url.host == "as.gryphline.com":
+                grants += 1
+                return httpx.Response(200, json={"status": 0, "data": {"code": f"code-{grants}"}})
+            self.assertEqual(request.url.host, "zonai.skport.com")
+            if request.url.path.endswith("/generate_cred_by_code"):
+                return httpx.Response(200, json={"code": 0, "data": {"cred": f"cred-{grants}", "token": "salt"}})
+            self.assertEqual(request.headers["sk-game-role"], "3_game-uid_2")
+            if request.headers["cred"] == "cred-1":
+                return httpx.Response(401, json={"code": 10002, "message": "User is not logged in"})
+            return httpx.Response(200, json={"code": 0, "data": {"warEchoes": {"seasons": [{"id": "s"}]}}})
+
+        credential = client_module.encode_account_credential("global-account", client_module.ACCOUNT_PROVIDER_SKPORT)
+        role = store_module.RoleCandidate("owner", "game-uid", "2", "甲")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = client_module.EndfieldOfficialClient(http, community_exchange_interval_seconds=0)
+            self.assertEqual(await client.war_echoes(credential, role), {"seasons": [{"id": "s"}]})
+        self.assertEqual(grants, 2)
+
+    async def test_attendance_needs_a_receipt_or_calendar_confirmation(self):
+        client = client_module.EndfieldOfficialClient(mock.AsyncMock())
+        client._skland_context = mock.AsyncMock(return_value=object())
+        role = store_module.RoleCandidate("owner", "game-uid", "2", "甲")
+        for today in (True, False):
+            client._signed_skland_request = mock.AsyncMock(side_effect=[{}, {"data": {"hasToday": today}}])
+            if today:
+                self.assertEqual((await client.attendance("token", role)).status, "already")
+            else:
+                with self.assertRaises(client_module.EndfieldAPIError) as caught:
+                    await client.attendance("token", role)
+                self.assertFalse(client_module.is_authentication_error(caught.exception))
+
     async def test_attendance_reads_object_award_ids(self):
         client = client_module.EndfieldOfficialClient(mock.AsyncMock())
         client._skland_context = mock.AsyncMock(return_value=object())

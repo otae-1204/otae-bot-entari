@@ -56,11 +56,26 @@ _ALREADY_SIGNED_MARKERS = (
     "already signed",
     "already checked",
     "already attended",
+    "do not sign in again",
+    "signed today",
+    "已簽到",
+    "重複簽到",
+)
+
+_SESSION_MARKERS = (
+    "未登录",
+    "未登入",
+    "登录已过期",
+    "登录过期",
+    "登录已失效",
+    "not logged in",
+    "login expired",
+    "session expired",
 )
 
 _AUTH_OR_DEVICE_MARKERS = (
+    *_SESSION_MARKERS,
     "设备信息",
-    "未登录",
     "未授权",
     "凭据",
     "凭证",
@@ -160,8 +175,10 @@ def is_skland_already_signed_message(message: str = "") -> bool:
     return any(marker in lowered for marker in _ALREADY_SIGNED_MARKERS)
 
 
-def is_skland_auth_or_device_error(code: str | int = "", message: str = "") -> bool:
-    """True when the response signals an invalid device/credential/login state."""
+def is_skland_auth_or_device_error(
+    code: str | int = "", message: str = "", *, session_only: bool = False
+) -> bool:
+    """换签重试只处理会话失效，设备错误直接交给签到任务处理。"""
     normalized = str(code or "").strip()
     lowered = str(message or "").casefold()
     if is_skland_rate_limit_error(normalized, lowered) or is_skland_waf_block(normalized):
@@ -169,7 +186,8 @@ def is_skland_auth_or_device_error(code: str | int = "", message: str = "") -> b
     if normalized in {"401", "10000", "10003"}:
         return True
     if normalized in {"403", "10001", "10002", "10004"}:
-        return any(marker in lowered for marker in _AUTH_OR_DEVICE_MARKERS)
+        markers = _SESSION_MARKERS if session_only else _AUTH_OR_DEVICE_MARKERS
+        return any(marker in lowered for marker in markers)
     return False
 
 

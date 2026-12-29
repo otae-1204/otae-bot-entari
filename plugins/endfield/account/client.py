@@ -27,7 +27,6 @@ from otae_bot.hypergryph.skland_coordinator import (
     is_skland_already_signed_message,
     is_skland_auth_or_device_error,
     is_skland_rate_limit_error,
-    is_skland_waf_block,
     shared_skland_coordinator,
     skland_path_domain,
 )
@@ -59,7 +58,7 @@ SKLAND_CONTEXT_TTL_SECONDS = 540
 SKLAND_EXCHANGE_INTERVAL_SECONDS = 2.0
 # 一次换签排队（等锁 + 等间隔）超过它，说明至少两个冷 token 在排队，换签日志升为 warning。
 SKLAND_EXCHANGE_QUEUE_WARN_SECONDS = 4.0
-_SKLAND_CONTEXT_RETRY_CODES = {"401", "10000", "10003"}
+_SKLAND_CONTEXT_RETRY_CODES = {"401", "10000", "10001", "10002", "10003"}
 _SKLAND_SYSTEMIC_OPERATIONS = {"账号授权", "获取社区凭据", "刷新社区签名"}
 _SKLAND_SYSTEMIC_CODES = {"405", "429", "502", "503", "504"}
 ACCOUNT_PROVIDER_CN = "hypergryph"
@@ -173,6 +172,7 @@ class EndfieldAPIError(RuntimeError):
         detail = f"（{code}）" if code else ""
         super().__init__(f"{operation}失败{detail}{'：' + safe_message if safe_message else ''}")
         self.operation = operation
+        self.message = safe_message
         self.code = code
         self.retry_after_seconds = max(0.0, float(retry_after_seconds))
 
@@ -181,21 +181,17 @@ class EndfieldConnectionError(EndfieldAPIError):
     """请求未到达服务，或服务返回了非接口错误页。"""
 
 
-# Steps that exchange the stored account token for community credentials. A failure
-# here (e.g. code 3 from the grant: the login expired) will not heal by retrying soon.
-CREDENTIAL_OPERATIONS = frozenset({"账号授权", "获取社区凭据", "刷新社区签名"})
-_AUTHENTICATION_CODES = frozenset({"401", "403", "10001", "10002", "10003", "10004"})
-
-
-def is_authentication_error(error: EndfieldAPIError) -> bool:
-    """The stored credential itself is rejected: back off for hours, not minutes."""
-    code = str(error.code or "").casefold()
-    text = str(error)
-    if is_skland_waf_block(code) or is_skland_rate_limit_error(code, text):
+def is_authentication_error(error: EndfieldAPIError, *, session_only: bool = False) -> bool:
+    """仅在明确拒绝登录凭证时暂停账号，连接失败或接口缺失可以重试。"""
+    if isinstance(error, EndfieldConnectionError):
         return False
-    if error.operation in CREDENTIAL_OPERATIONS:
-        return code not in _SKLAND_SYSTEMIC_CODES
-    return code in _AUTHENTICATION_CODES
+    if str(error.code) == "10000":
+        # 终末地的请求异常可换签重试，但不能据此判定账号失效。
+        return session_only
+    if error.operation == "账号授权" and str(error.code) == "3":
+        return not session_only
+    # 操作名“获取社区凭据”本身就含有“凭据”，只让协调器判读服务端的消息。
+    return is_skland_auth_or_device_error(error.code, error.message, session_only=session_only)
 
 
 class HypergryphCaptchaRequired(EndfieldAPIError):
@@ -486,10 +482,7 @@ class EndfieldOfficialClient:
                 text = str(exc)
                 if is_skland_rate_limit_error(exc.code, text):
                     raise
-                stale_login = (exc.code in _SKLAND_CONTEXT_RETRY_CODES) or (
-                    exc.code == "10002" and "未登录" in text
-                )
-                if stale_login and attempt == 0:
+                if attempt == 0 and _should_refresh_skland_context(exc):
                     context = await self._skland_context(
                         account_token,
                         refresh=True,
@@ -497,16 +490,18 @@ class EndfieldOfficialClient:
                         background=background,
                     )
                     continue
-                if is_skland_auth_or_device_error(exc.code, text):
+                if is_authentication_error(exc):
                     raise
                 if is_skland_already_signed_message(text):
                     status = "already"
                     message = "今日已签到"
                     break
                 raise
+        confirmed = status == "already"
         if payload is not None:
             data = payload.get("data") or {}
             if isinstance(data, dict):
+                confirmed = isinstance(data.get("awardIds"), list) or bool(data.get("ts"))
                 award_entries = _attendance_award_entries(data.get("awardIds"))
                 reward_maps.append(data.get("resourceInfoMap"))
                 rewards = _attendance_rewards(award_entries, reward_maps)
@@ -530,6 +525,8 @@ class EndfieldOfficialClient:
             calendar_data = calendar_payload.get("data") or {}
             calendar = calendar_data.get("calendar") if isinstance(calendar_data, dict) else None
             if isinstance(calendar_data, dict):
+                if not confirmed and calendar_data.get("hasToday") is True:
+                    status, message, confirmed = "already", "今日已签到", True
                 # Some responses omit names from the POST result but include them
                 # in the resource table returned by the subsequent calendar GET.
                 reward_maps.append(calendar_data.get("resourceInfoMap"))
@@ -542,6 +539,8 @@ class EndfieldOfficialClient:
                 )
                 calendar_days = len(calendar)
                 milestones = _attendance_diamond_milestones(calendar, reward_maps)
+        if not confirmed:
+            raise EndfieldAPIError("终末地签到", message="未能确认今日签到结果，请在官方签到页核对。")
         logger.info(
             f"[endfield-community] attendance status={status} post={post_seconds:.3f} "
             f"calendar={time.perf_counter() - calendar_started:.3f} "
@@ -1206,6 +1205,11 @@ class EndfieldOfficialClient:
         allowed_statuses: set[int | str] | None = None,
     ) -> None:
         retry_after = _response_retry_after(response)
+        if response.status_code in {405, 429}:
+            raise EndfieldAPIError(
+                operation, str(response.status_code), "官方接口暂时拒绝请求，请稍后重试。",
+                retry_after_seconds=retry_after,
+            )
         code = payload.get("code")
         if code not in (None, 0, "0"):
             raise EndfieldAPIError(
@@ -1798,4 +1802,8 @@ def _sanitize_message(value: str) -> str:
 
 def _should_refresh_skland_context(error: EndfieldAPIError) -> bool:
     """Retry only failures that a fresh signing context can actually repair."""
-    return error.operation == "社区请求" and str(error.code) in _SKLAND_CONTEXT_RETRY_CODES
+    return (
+        error.operation == "社区请求"
+        and error.code in _SKLAND_CONTEXT_RETRY_CODES
+        and is_authentication_error(error, session_only=True)
+    )
