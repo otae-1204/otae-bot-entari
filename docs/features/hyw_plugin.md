@@ -18,8 +18,8 @@ plugins:
     credentials_file: ""
     vertex_location: global
     vertex_base_url: ""
-    proxy: direct
-    search_proxy: direct
+    proxy: ""
+    search_proxy: ""
     render: true
     search_provider: ddgs
     search_mode: turbo
@@ -35,11 +35,15 @@ plugins:
     render_max_images: 16
     render_max_edge: 1024
     home: data/hyw-frontier
+    isolate_worker: true
+    worker_idle_seconds: 180.0
 ```
 
-`reasoning_mode: auto` 从 `medium` 开始。有档位映射的模型可根据任务难度调整下一轮的思考强度。对 `deepseek-flash`，HYW 的 `off`、`low`、`medium`、`high` 分别对应 DeepSeek 的关闭思考、`low`、`high`、`max`。指定固定档位会全程使用该档。
+`reasoning_mode: auto` 从 `medium` 开始。有档位映射的模型可根据任务难度调整下一轮的思考强度。对 `deepseek-flash`，HYW 的 `off`、`low`、`medium`、`high` 分别对应 DeepSeek 的关闭思考、`low`、`high`、`max`。指定固定档位会全程使用该档。当 `base_url` 指向 `api.mistral.ai` 且未使用服务账号模式时，插件自动切换为 `mistral` 提供商并按会话启用提示词缓存。
 
-`proxy: direct` 与 `search_proxy: direct` 表示模型、用户图片和 DuckDuckGo 都直连，不继承全局代理（`.env` 的 `HTTP_PROXY` / `HTTPS_PROXY`）。留空才继承。
+`proxy` 与 `search_proxy` 默认留空，分别继承全局代理（`.env` 的 `HTTP_PROXY` / `HTTPS_PROXY`）与 `proxy` 的结果；填写 `direct` 时表示模型、用户图片或搜索直连，不继承全局代理。
+
+`isolate_worker` 默认为 `true`，插件通过 `plugins/hyw/worker.py` 在独立的可复用子进程中运行 `hyw-frontier` 与 `md2png` 卡片渲染，子进程连续闲置超过 `worker_idle_seconds`（默认 180 秒，设为 `0` 时每次请求后立即退出）自动退出以释放常驻内存；设为 `false` 时回退为主进程内运行。
 
 重试参数由 hyw-frontier 自行从进程环境读取，仍配置于 `.env`：`HYW_RETRY_ATTEMPTS`、`HYW_RETRY_BASE_DELAY`、`HYW_RETRY_MAX_DELAY`、`HYW_RETRY_BUDGET`；`jina` / `parallel` 的 `JINA_API_KEY` / `PARALLEL_API_KEY` 同理。
 

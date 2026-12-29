@@ -24,7 +24,15 @@
 | `/broadcastinterval [时间 / reset]` | `/Broadcastinterval`、`/broadcast_interval`、`/bi`、`/BI`、`/播报间隔` | 查看或设置本群播报间隔，60 秒到 24 小时；`reset`/`default`/`默认`/`重置` 恢复默认 |
 | `/online [服务器] [-a]` | `/Online`、`/ol`、`/在线`、`/排行榜`、`/rank` | 在线时长排行图，默认前 10，`-a` 全部 |
 
-完整别名见 `plugins/minecraft_plugin/handlers.py:113-127`。
+完整别名见 `plugins/minecraft_plugin/handlers.py` 的命令定义段。
+
+## 卡片渲染
+
+服务器列表、在线玩家与在线时长排行榜由 `plugins/minecraft_plugin/rendering/mc_cards.py` 经 Afterglow Frame 的 `render-server` 渲染，画布为 740 逻辑宽，全图采用本地 `Minecraft AE` 像素字体（`assets/font/mc.ttf`），无需发起字体请求：
+
+- 卡片顶部随当前时段自动切换五种 Minecraft 体素群系景观（早晨樱花林、午后平原、傍晚日落森林、夜间按整点交替雪峰极光与繁茂洞穴），并与对应色调底板平滑衔接。
+- 服务器卡片将服务端核心与游戏版本分栏展示，展开 JSON 格式 MOTD 的色彩片段；信号格、服务器图标与本地像素头像均作为缓存后的 `data:` 地址内联。
+- 在线玩家卡片在短预算内为正版玩家获取皮肤头像，未获取到或离线玩家继续使用确定性本地像素头像；`render-server` 不可用时提示稍后再试。
 
 ## 配置
 
