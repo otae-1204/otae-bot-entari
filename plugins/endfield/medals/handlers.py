@@ -9,9 +9,10 @@ from loguru import logger
 
 from ..account.client import EndfieldAPIError
 from ..account.crypto import CredentialCipher, CredentialKeyError
-from ..account.i18n import server_label
+from ..account.i18n import role_server_label
 from ..catalog.commands import ParsedEndfieldCommand
 from ..catalog.refresh import SnapshotPersistenceError
+from ..catalog.service import PlayerProgressUnavailable
 from ..cold_start import cold_start_command
 from ..gacha.service import ROLE_TASKS
 from ..providers.warfarin import WarfarinAPIError
@@ -94,10 +95,14 @@ async def _handle_medal_missing(
         logger.exception(f"[endfield-medal] progress query failed: {exc}")
         await session.send("奖章进度查询异常，请稍后再试。")
         return
-    view = service.build_medal_missing_view(
-        raw_progress, snapshot,
-        nickname=role.nickname, uid=role.masked_uid, server_name=server_label(role.server_name or role.server_id),
-    )
+    try:
+        view = service.build_medal_missing_view(
+            raw_progress, snapshot,
+            nickname=role.nickname, uid=role.masked_uid, server_name=role_server_label(role),
+        )
+    except PlayerProgressUnavailable as exc:
+        await session.send(str(exc))
+        return
     try:
         pngs = await draw_medal_missing_card(view)
     except ExitState:
@@ -106,4 +111,7 @@ async def _handle_medal_missing(
         logger.exception(f"[endfield-medal] missing card failed: {exc}")
         await session.send("缺章统计图生成失败，请稍后再试。")
         return
-    return await _finish_pngs(session, pngs)
+    note = ""
+    if view.skipped_count:
+        note = f"有 {view.skipped_count} 条奖章记录无法识别，缺章列表可能包含已获得的奖章。"
+    return await _finish_pngs(session, pngs, note=note)

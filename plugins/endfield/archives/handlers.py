@@ -9,9 +9,10 @@ from loguru import logger
 
 from ..account.client import EndfieldAPIError
 from ..account.crypto import CredentialCipher, CredentialKeyError
-from ..account.i18n import server_label
+from ..account.i18n import role_server_label
 from ..catalog.commands import ParsedEndfieldCommand
 from ..catalog.refresh import SnapshotPersistenceError
+from ..catalog.service import PlayerProgressUnavailable
 from ..cold_start import cold_start_command
 from ..gacha.service import ROLE_TASKS
 from ..rendering.cards import draw_archive_progress_card, draw_archive_stats_card
@@ -89,10 +90,14 @@ async def _handle_archive_progress(
         logger.exception(f"[endfield-archive] progress query failed: {exc}")
         await session.send("档案进度查询异常，请稍后再试。")
         return
-    view = service.build_archive_progress_view(
-        raw_detail, snapshot,
-        nickname=role.nickname, uid=role.masked_uid, server_name=server_label(role.server_name or role.server_id),
-    )
+    try:
+        view = service.build_archive_progress_view(
+            raw_detail, snapshot,
+            nickname=role.nickname, uid=role.masked_uid, server_name=role_server_label(role),
+        )
+    except PlayerProgressUnavailable as exc:
+        await session.send(str(exc))
+        return
     try:
         pngs = await draw_archive_progress_card(view)
     except ExitState:

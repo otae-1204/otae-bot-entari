@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 import threading
 import time
@@ -892,23 +893,20 @@ class EndfieldStore:
         value = str(selector or "").strip()
         if not value or value.casefold() in {"主账号", "主账户", "primary", "main"}:
             return next((role for role in roles if role.is_primary), roles[0])
-        if len(value) >= 4:
-            suffix_matches = [role for role in roles if role.role_id.endswith(value[-4:])]
-            if len(suffix_matches) == 1:
-                return suffix_matches[0]
-            if len(value) == 4:
-                return None
-        if value.isdigit():
+        if value.isdecimal() and len(value) <= 3:
             index = int(value) - 1
             if 0 <= index < len(roles):
                 return roles[index]
-        lowered = value.casefold()
-        exact = [role for role in roles if role.nickname.casefold() == lowered]
-        if len(exact) == 1:
-            return exact[0]
-        suffix = value[-4:]
-        matches = [role for role in roles if role.role_id.endswith(suffix)]
-        return matches[0] if len(matches) == 1 else None
+        # 群聊中的 UID 会遮住前几位。优先匹配完整 UID，尾号只接受唯一匹配。
+        match = re.fullmatch(r"(?:UID\s*)?(?:\*{4})?(\d{4,})", value, re.IGNORECASE)
+        uid = match[1] if match else value
+        exact = [role for role in roles if role.role_id == uid]
+        if not exact:
+            exact = [role for role in roles if role.nickname.casefold() == value.casefold()]
+        if not exact and match:
+            exact = [role for role in roles if role.role_id.endswith(uid)]
+        return exact[0] if len(exact) == 1 else None
+
 
     def resolve_roles(self, qq_user_id: str, selector: str = "全部") -> list[EndfieldRole]:
         if str(selector or "").strip().casefold() in {"", "全部", "all"}:

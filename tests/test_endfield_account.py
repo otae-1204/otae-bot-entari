@@ -734,6 +734,32 @@ class EndfieldCredentialAndStoreTests(unittest.TestCase):
         self.assertEqual(removed.nickname, "乙")
         self.assertTrue(self.store.list_roles("qq")[0].is_primary)
 
+    def test_account_selector_accepts_copied_uid_labels_and_long_suffixes(self):
+        roles = [
+            store_module.RoleCandidate("a", "1700001234", "1", "甲"),
+            store_module.RoleCandidate("b", "1700038884", "1", "乙"),
+        ]
+        self.store.bind_roles("qq", "token", roles, self.cipher)
+        for value in ("****1234", "UID1234", "UID 1700001234"):
+            with self.subTest(value=value):
+                self.assertEqual(self.store.resolve_role("qq", value).role_id, "1700001234")
+        self.assertEqual(self.store.resolve_role("qq", "38884").role_id, "1700038884")
+
+    def test_rebind_keeps_owner_and_exact_selection_across_servers_with_shared_suffix(self):
+        asia = store_module.RoleCandidate("owner", "20001234", "2", "测试亚服")
+        cn = store_module.RoleCandidate("cn", "10001234", "1", "主号")
+        credential = client_module.encode_account_credential("global", client_module.ACCOUNT_PROVIDER_SKPORT)
+        self.store.bind_roles("qq", "cn", [cn], self.cipher)
+        self.store.bind_roles("qq", credential, [asia], self.cipher)
+        self.store.bind_roles("qq", credential, [replace(asia, binding_uid="")], self.cipher)
+        self.assertIsNone(self.store.resolve_role("qq", "1234"))
+        self.assertIsNone(self.store.resolve_role("qq", "****1234"))
+        self.assertIsNone(self.store.resolve_role("qq", "UID1234"))
+        self.assertEqual(self.store.resolve_role("qq", "UID 20001234").server_id, "2")
+        self.assertEqual(self.store.resolve_role("qq", "测试亚服").binding_uid, "owner")
+        self.assertEqual(self.store.resolve_role("qq", "20001234").server_id, "2")
+        self.assertEqual(self.store.resolve_role("qq", "10001234").server_id, "1")
+
     def test_one_user_can_bind_multiple_login_accounts(self):
         first = self.store.bind_roles(
             "qq", "token-a", [store_module.RoleCandidate("bind-a", "10001234", "1", "甲")], self.cipher

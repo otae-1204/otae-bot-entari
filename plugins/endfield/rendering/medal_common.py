@@ -133,9 +133,9 @@ def paragraph(content: str, size: float, *, line: float, margin: list[float], **
 def copy(description: str, condition: str, *, first_margin: float):
     """``.medal-desc`` 17/1.55，``.medal-cond`` 15/1.55 --text-2（上一段之后 2px）。"""
     return [
-        description and paragraph(description, 17, line=1.55, margin=[first_margin, 0, 0, 0]),
-        condition and paragraph(condition, 15, color="text2", line=1.55,
-                                margin=[2 if description else first_margin, 0, 0, 0]),
+        paragraph(description, 17, line=1.55, margin=[first_margin, 0, 0, 0]) if description else None,
+        paragraph(condition, 15, color="text2", line=1.55,
+                  margin=[2 if description else first_margin, 0, 0, 0]) if condition else None,
     ]
 
 
@@ -155,7 +155,7 @@ def meta(medal: MedalItemView, *, tags: bool = True):
         tags and medal.can_be_plated and tag("可镀层", PLATE_TAG),
     ]
     return (medal.category_name or any(shown)) and b.stack(
-        medal.category_name and ef.text(medal.category_name, 15, color="text2"),
+        ef.text(medal.category_name, 15, color="text2") if medal.category_name else None,
         *shown, direction="row", wrap=True, style={"gap": 8, "align": "center", "margin": [4, 0, 0, 0]},
     )
 
