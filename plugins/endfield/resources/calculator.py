@@ -97,7 +97,7 @@ class UnknownVersion(ValueError):
 
 
 def select_view(history: ResourceHistory, version: str, today: date, *,
-                credit: bool, signin: bool) -> VersionResources | ResourceHistory:
+                credit: bool, signin: bool, tier: str = "零氪") -> VersionResources | ResourceHistory:
     current = next((v.version for v in history.versions if v.start <= today < v.end), history.current_version)
     rows = []
     for row in history.versions:
@@ -105,9 +105,9 @@ def select_view(history: ResourceHistory, version: str, today: date, *,
             row.extra_periodic.credit_shop_diamond if credit else 0,
             row.extra_periodic.skland_signin_diamond if signin else 0,
         )
-        rows.append(replace(row, extra_periodic=extra, as_of=today if current == row.version else None))
+        rows.append(replace(row, tier=tier, extra_periodic=extra, as_of=today if current == row.version else None))
     if version in {"历史", "全部", "all"}:
-        return ResourceHistory(tuple(rows), current, history.permanent)
+        return replace(history, versions=tuple(rows), current_version=current, tier=tier)
     for row in rows:
         if row.version == (version or current):
             return row

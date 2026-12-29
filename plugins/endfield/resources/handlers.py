@@ -19,7 +19,7 @@ async def handle_resources(session, command: ParsedEndfieldCommand) -> None:
     try:
         if await resource_service.loading_required(permanent=command.query == "常驻"):
             await session.send("首次查询需要核算历次版本奖励，完成后会自动发送卡片。")
-        view = await resource_service.query(command.query, command.args)
+        view = await resource_service.query(command.query, command.args, tier=command.resource_tier)
         images = await draw_resource_cards(view, include_periodic=bool(command.args))
     except (ExitState, asyncio.CancelledError):
         raise

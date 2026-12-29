@@ -247,7 +247,7 @@ def test_public_queries_share_one_refresh_and_isolate_optional_rewards(tmp_path)
 
     async def query(service, text):
         cmd = parse_command(text)
-        return await service.query(cmd.query, cmd.args)
+        return await service.query(cmd.query, cmd.args, tier=cmd.resource_tier)
 
     async def exercise():
         with patch("plugins.endfield.resources.service.refresh_snapshot", return_value=snapshot) as refresh:
@@ -261,6 +261,18 @@ def test_public_queries_share_one_refresh_and_isolate_optional_rewards(tmp_path)
             assert credit.extra_periodic == PeriodicRewards(1075, 0)
             assert first.baseline == second.versions[0].baseline == credit.baseline
             assert (await query(ResourceService(path), "版本玉")).extra_periodic == PeriodicRewards()
+            original = await query(service, "版本资源 全部")
+            combined, monthly = await asyncio.gather(
+                query(service, "版本资源 全部 大小月卡"), query(service, "版本玉 --含信用 1.7 小月卡"),
+            )
+            assert combined.tier == "大小月卡"
+            assert combined.permanent == history.permanent
+            assert combined.versions[0].for_tier(combined.tier) == total((first.baseline, first.paid_extras[1]))
+            assert combined.versions[0].extra_periodic == PeriodicRewards()
+            assert monthly.tier == "小月卡" and monthly.extra_periodic == PeriodicRewards(1075, 0)
+            assert monthly.for_tier(monthly.tier) == total((first.baseline, first.paid_extras[0]))
+            assert original.tier == "零氪"
+            assert await query(service, "版本资源 全部") == original
             refresh.assert_awaited_once()
         with pytest.raises(UnknownVersion):
             await query(service, "版本资源 9.8")
@@ -360,3 +372,18 @@ def test_old_paid_tier_is_recalculated_before_first_reply_even_with_recent_cache
             refresh.assert_awaited_once_with(None)
 
     asyncio.run(exercise())
+
+def test_public_tier_selection_keeps_periodic_flags_separate():
+    for text, version, tier, flags in (
+        ("版本资源 全部 大小月卡", "全部", "大小月卡", ()),
+        ("资源统计 历史 --含额外 小月卡", "历史", "小月卡", ("--含额外",)),
+        ("resources ALL 零氪", "all", "零氪", ()),
+        ("版本玉 小月卡", "", "小月卡", ()),
+        ("版本资源 1.7", "1.7", "零氪", ()),
+        ("版本资源 大小月卡 1.7 --含月签", "1.7", "大小月卡", ("--含月签",)),
+    ):
+        cmd = parse_command(text)
+        assert (cmd.action, cmd.query, cmd.resource_tier, cmd.args) == ("resources", version, tier, flags)
+    for params in ("全部 小月卡 大小月卡", "1.7 1.6 零氪", "全部 大月卡", "零氪 零氪"):
+        assert parse_command("版本资源 " + params).error
+    assert "不区分" in parse_command("版本资源 常驻 大小月卡").error

@@ -188,3 +188,45 @@ def test_permanent_card_identifies_beginner_pulls_and_excludes_them_from_limited
     )
     content = texts(view)
     assert {"常驻资源分布", "16.0", "60", "76.0", "普池一栏含 40 抽新手池专用券"} <= set(content)
+
+
+def test_paid_history_uses_one_tier_for_all_versions_without_changing_permanent_rewards():
+    permanent = Resources(diamond=1000, originium=2)
+    first = VersionResources(
+        version="1.0", name="零号委托", start=date(2026, 1, 22), end=date(2026, 3, 12),
+        fixed=(Reward(label="日常活跃", diamond=10000),),
+        activities=(Reward(label="地图探索", diamond=1000, originium=2),),
+        paid_extras=(Reward(label="小月卡", diamond=9800, originium=20),
+                     Reward(label="大小月卡", diamond=10339, originium=56)),
+    )
+    second = replace(first, version="1.1", name="新潮起", start=first.end, end=date(2026, 4, 17),
+                     activities=(), paid_extras=(Reward(label="大小月卡", diamond=7526, originium=50),
+                                                 Reward(label="小月卡", diamond=7200, originium=14)))
+    history = ResourceHistory((first, second), permanent=permanent)
+    free = texts(history)
+    assert free == texts(replace(history, tier="零氪"))
+    assert "42.3" in free
+    paid = texts(replace(history, tier="大小月卡"))
+    assert "1.0～1.1 · 2 个版本 · 85 天 · 大小月卡" in paid
+    assert "93.9" in paid[:paid.index("开服累计")]
+    assert {"38,865", "108", "93.9"} <= set(paid[paid.index("开服累计"):paid.index("新账号常驻")])
+    assert paid[paid.index("新账号常驻"):paid.index("各版本限定抽数")] == free[
+        free.index("新账号常驻"):free.index("各版本限定抽数")
+    ]
+    assert {"大小月卡 · 含源石", "51.4", "42.6"} <= set(paid[paid.index("各版本限定抽数"):paid.index("逐版本明细")])
+    assert {"大小月卡", "21,339", "17,526", "51.4", "42.6", "93.9"} <= set(paid[paid.index("逐版本明细"):])
+
+
+def test_selected_version_tier_sets_headline_and_marks_free_breakdown():
+    view = VersionResources(
+        version="1.7", name="穿越甚大蘑境与你相逢", start=date(2026, 11, 25), end=date(2027, 1, 7),
+        fixed=(Reward(label="周期奖励", diamond=30534, originium=12),),
+        activities=(Reward(label="签到", limited_ticket=10, standard_ticket=12),),
+        paid_extras=(Reward(label="小月卡", diamond=8600, originium=17),
+                     Reward(label="大小月卡", diamond=9094, originium=53)),
+    )
+    for tier, expected in (("零氪", "72.9"), ("小月卡", "92.6"), ("大小月卡", "99.0")):
+        content = texts(replace(view, tier=tier))
+        header = content[:content.index("版本资源对比")]
+        assert expected in header and any(line.endswith(f"· {tier}") for line in header)
+        assert {"零氪资源分布", "零氪奖励明细", "84.9", "104.6", "111.0"} <= set(content)

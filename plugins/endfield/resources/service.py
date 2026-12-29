@@ -153,7 +153,9 @@ class ResourceService:
             raise RuntimeError("尚未完成当期资源核算")
         return snapshot.budget
 
-    async def query(self, version: str, flags: tuple[str, ...]) -> VersionResources | ResourceHistory | PermanentResources:
+    async def query(
+        self, version: str, flags: tuple[str, ...], *, tier: str = "零氪",
+    ) -> VersionResources | ResourceHistory | PermanentResources:
         if version == "常驻":
             details = (await self._current(permanent=True)).permanent_details
             if details is None:
@@ -161,7 +163,7 @@ class ResourceService:
             return details
         history = await self.history()
         return select_view(
-            history, version, datetime.now(BEIJING).date(),
+            history, version, datetime.now(BEIJING).date(), tier=tier,
             credit="--含额外" in flags or "--含信用" in flags,
             signin="--含额外" in flags or "--含月签" in flags,
         )

@@ -324,14 +324,13 @@ def _table_row(label: str, amount: Resources | None = None, *, current: bool = F
 
 
 def _tiers(view: VersionResources):
-    baseline = view.baseline
+    tiers = ("零氪", *(item.label for item in view.paid_extras))
     return ef.panel(
         ef.section_title("版本资源对比"),
         ef.column(
             _table_row("档位"),
-            _table_row("零氪", baseline, current=True),
-            *(_table_row(item.label, total((baseline, item)), alt=i % 2 == 1)
-              for i, item in enumerate(view.paid_extras)),
+            *(_table_row(tier, view.for_tier(tier), current=tier == view.tier, alt=i % 2 == 0)
+              for i, tier in enumerate(tiers)),
             gap=6,
         ),
     )
@@ -350,21 +349,22 @@ def _pool(period: PoolPeriod, view: VersionResources):
         )
     dates = f"{period.start:%m-%d}～{period.end:%m-%d}"
     cumulative = period.cumulative
+    caption = "累计" if view.tier == "零氪" else "零氪累计"
     return ef.row(
         badge, ef.text(period.name, 19, weight=700, grow=1, minWidth=0),
         ef.text(dates, 16, color="text2"),
-        ef.text(f"累计 {cumulative.limited_pulls_with_ori:,.1f} 抽", 19, weight=700)
+        ef.text(f"{caption} {cumulative.limited_pulls_with_ori:,.1f} 抽", 19, weight=700)
         if cumulative is not None else None,
         gap=16, padding=[12, 16], radius=10, background="hlRow" if current else "block",
     )
 
 
 def version_resources_document(view: VersionResources, *, include_periodic: bool = False) -> PortableDocument:
-    baseline = view.baseline
+    selected = view.for_tier(view.tier)
     header = ef.header(
         f"版本资源 · {view.version}", source="AKEDATA", watermark="RESOURCES", align="end",
-        subtitle=f"{view.name} · {view.start}～{view.end} · {view.days} 天 · 零氪",
-        side=_headline(f"{baseline.limited_pulls_with_ori:,.1f}"),
+        subtitle=f"{view.name} · {view.start}～{view.end} · {view.days} 天 · {view.tier}",
+        side=_headline(f"{selected.limited_pulls_with_ori:,.1f}"),
     )
     groups = ef.row(_group("周期奖励与公告", view.fixed), _group("活动与常驻", view.activities),
                     gap=16, align="stretch")
@@ -413,8 +413,8 @@ def permanent_resources_document(view: PermanentResources) -> PortableDocument:
     )
 
 
-def _trend(view: ResourceHistory):
-    amounts = [version.baseline.limited_pulls_with_ori for version in view.versions]
+def _trend(view: ResourceHistory, selected: Sequence[Resources]):
+    amounts = [amount.limited_pulls_with_ori for amount in selected]
     peak = max(amounts) or 1
     columns = []
     for version, value in zip(view.versions, amounts, strict=True):
@@ -431,7 +431,8 @@ def _trend(view: ResourceHistory):
             align="center", gap=8, grow=1, width=0, minWidth=0,
         ))
     rows = [ef.row(*columns[i:i + 10], align="end") for i in range(0, len(columns), 10)]
-    return ef.panel(ef.section_title("各版本限定抽数", "含源石"), *rows)
+    caption = "含源石" if view.tier == "零氪" else f"{view.tier} · 含源石"
+    return ef.panel(ef.section_title("各版本限定抽数", caption), *rows)
 
 
 def _history_summary(baseline: Resources, permanent: Resources | None):
@@ -476,24 +477,25 @@ def resource_history_document(view: ResourceHistory, *, include_periodic: bool =
     if not versions:
         header = ef.header("版本资源", source="AKEDATA", watermark="HISTORY", slim=True)
         return ef.page(ef.empty_block("暂无历史版本数据"), header=header, grid_src=grid_src(), title="终末地版本资源")
-    baseline = total(v.baseline for v in versions)
+    selected = tuple(v.for_tier(view.tier) for v in versions)
+    cumulative = total(selected)
     period = f"{versions[0].version}～{versions[-1].version}" if len(versions) > 1 else versions[0].version
     header = ef.header(
         "版本资源 · 开服至今", source="AKEDATA", watermark="HISTORY", align="end",
-        subtitle=f"{period} · {len(versions)} 个版本 · {sum(v.days for v in versions):,} 天 · 零氪",
-        side=_headline(f"{baseline.limited_pulls_with_ori:,.1f}"),
+        subtitle=f"{period} · {len(versions)} 个版本 · {sum(v.days for v in versions):,} 天 · {view.tier}",
+        side=_headline(f"{cumulative.limited_pulls_with_ori:,.1f}"),
     )
     return ef.page(
-        _history_summary(baseline, view.permanent),
-        _trend(view) if len(versions) > 1 else None,
+        _history_summary(cumulative, view.permanent),
+        _trend(view, selected) if len(versions) > 1 else None,
         ef.panel(
-            ef.section_title("逐版本明细"),
+            ef.section_title("逐版本明细", view.tier if view.tier != "零氪" else None),
             ef.column(
                 _table_row("版本"),
-                *(_table_row(f"{v.version}  {v.name}", v.baseline,
+                *(_table_row(f"{v.version}  {v.name}", amount,
                              current=v.version == view.current_version, alt=i % 2 == 1)
-                  for i, v in enumerate(versions)),
-                _table_row("合计", baseline, summary=True),
+                  for i, (v, amount) in enumerate(zip(versions, selected, strict=True))),
+                _table_row("合计", cumulative, summary=True),
                 gap=6,
             ),
         ),

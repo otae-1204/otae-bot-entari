@@ -144,6 +144,7 @@ class VersionResources:
     pools: tuple[PoolPeriod, ...] = ()
     as_of: date | None = None
     extra_periodic: PeriodicRewards = PeriodicRewards()
+    tier: str = "零氪"
 
     @property
     def days(self) -> int:
@@ -153,12 +154,22 @@ class VersionResources:
     def baseline(self) -> Resources:
         return total((*self.fixed, *self.activities))
 
+    def for_tier(self, tier: str) -> Resources:
+        """每个付费档只叠加自己相对零氪的增量。"""
+        if tier == "零氪":
+            return self.baseline
+        for extra in self.paid_extras:
+            if extra.label == tier:
+                return total((self.baseline, extra))
+        raise ValueError(f"{self.version} 缺少{tier}档奖励")
+
 
 @dataclass(frozen=True, slots=True)
 class ResourceHistory:
     versions: tuple[VersionResources, ...]
     current_version: str = ""
     permanent: Resources | None = None
+    tier: str = "零氪"
 
 
 @dataclass(frozen=True, slots=True)
