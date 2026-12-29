@@ -159,7 +159,7 @@ def shared_gallery(path: Path = GALLERY_PATH) -> Gallery:
 #: stays a candidate while at least this much of it survives into the window. The blurred
 #: backdrop sits behind a frosted panel and tolerates heavy cropping, so it never filters -
 #: it only orders the pool, best match first.
-WINDOW_VISIBILITY_FLOOR = 0.15
+WINDOW_VISIBILITY_FLOOR = 0.12
 
 #: Card metrics of ``frame_document``: the card is inset from the page, and the panel is inset
 #: from the card again. Keep in sync with its paddings.

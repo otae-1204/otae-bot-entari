@@ -171,6 +171,51 @@
         0.27
       ],
       "credit": "用户提供 2026-10-28：旗袍与扇子"
+    },
+    {
+      "id": "compose",
+      "file": "compose.jpg",
+      "focus": [
+        0.48,
+        0.3
+      ],
+      "credit": "用户提供 2026-12-29：窗边托腮写谱"
+    },
+    {
+      "id": "ramune",
+      "file": "ramune.jpg",
+      "focus": [
+        0.61,
+        0.31
+      ],
+      "credit": "用户提供 2026-12-29：海边眨眼波子汽水"
+    },
+    {
+      "id": "pout",
+      "file": "pout.jpg",
+      "focus": [
+        0.48,
+        0.22
+      ],
+      "credit": "用户提供 2026-12-29：秋夜红围巾鼓嘴"
+    },
+    {
+      "id": "butterfly",
+      "file": "butterfly.jpg",
+      "focus": [
+        0.68,
+        0.28
+      ],
+      "credit": "用户提供 2026-12-29：红叶庭院指尖蝴蝶"
+    },
+    {
+      "id": "train",
+      "file": "train.jpg",
+      "focus": [
+        0.54,
+        0.33
+      ],
+      "credit": "用户提供 2026-12-29：夕阳电车困倦靠窗"
     }
   ]
 }
