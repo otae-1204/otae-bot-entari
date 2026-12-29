@@ -14,6 +14,8 @@ class Period:
     name: str
     start: date
     end: date
+    start_at: int = 0
+    end_at: int = 0
 
 
 @dataclass(frozen=True, slots=True)

@@ -117,7 +117,7 @@ async def _persist_detail_quietly(role: EndfieldRole, detail: dict) -> None:
         pass
 
 
-async def _fetch_card_detail(token: str, role: EndfieldRole) -> tuple[dict, bool]:
+async def fetch_card_detail(token: str, role: EndfieldRole) -> tuple[dict, bool]:
     """card/detail through the 60 s cache; True when no new request was made.
 
     Concurrent queries for one role share a single request. The role lock is
@@ -138,7 +138,7 @@ async def _forget_card_detail(role: EndfieldRole) -> int:
 
 
 async def _card_detail_with_snapshot(token: str, role: EndfieldRole) -> dict:
-    detail, reused = await _fetch_card_detail(token, role)
+    detail, reused = await fetch_card_detail(token, role)
     if reused:
         # 同一份 detail 的快照与预取在第一次取到时已经做过。
         return detail
@@ -647,7 +647,7 @@ async def _handle_daily(
             token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
             # card_detail 返回已解包的 data.detail；endfield_card_detail 是完整响应，
             # 仅供奖章/档案等自行解包的视图使用。与账号查询共用 60 秒缓存，没取新数据就不再预取。
-            detail, reused = await _fetch_card_detail(token, role)
+            detail, reused = await fetch_card_detail(token, role)
             if not reused:
                 prefetch_detail_assets(detail, source="daily")
             return build_daily_account_view(

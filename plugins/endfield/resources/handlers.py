@@ -34,3 +34,26 @@ async def handle_resources(session, command: ParsedEndfieldCommand) -> None:
         await session.send("版本资源暂不可用，请稍后再试。")
         return
     await send_image_pages(session, [png(page) for page in images])
+
+
+async def handle_budget(session, user_id: str, command: ParsedEndfieldCommand, *, group: bool) -> None:
+    from ..account.handlers import fetch_card_detail
+    from ..state import account_store, official_client
+    from .budget_options import BudgetError, parse_budget
+    from .budget_service import BudgetService
+
+    try:
+        options = parse_budget(command.args)
+        service = BudgetService(resource_service, account_store, official_client, fetch_card_detail)
+        if await resource_service.loading_required(budget=True):
+            await session.send("首次查询需要核算历次版本奖励，完成后会自动发送卡片。")
+        view = await service.query(user_id, options)
+        extra = any(flag in options.flags for flag in ("--含额外", "--含信用", "--含月签"))
+        images = await draw_resource_cards(view, reveal_uid=not group, include_periodic=extra)
+    except BudgetError as exc:
+        await session.send(str(exc))
+        return
+    except RenderUnavailable:
+        await session.send("出图服务暂时不可用，请稍后再试。")
+        return
+    await send_image_pages(session, [png(page) for page in images])

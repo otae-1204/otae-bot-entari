@@ -24,6 +24,7 @@ SEARCH_ALIASES = {"搜索", "search", "s"}
 HELP_ALIASES = {"帮助", "help", "h", "?"}
 RANDOM_WIKI_ALIASES = {"随机", "随机wiki", "随机百科", "random", "rand"}
 SOURCE_ALIASES = {"数据源", "source", "sources"}
+BUDGET_ALIASES = {"攒抽", "攒抽估算", "存抽", "budget"}
 RESOURCE_ALIASES = {"版本资源", "版本玉", "资源统计", "resources"}
 CALENDAR_ALIASES = {"版本日历", "日历", "calendar", "schedule"}
 DEV_ALIASES = {"dev"}
@@ -429,6 +430,8 @@ def _parse_quick_calc_command(parts: list[str]) -> ParsedEndfieldCommand:
 
 def _parse_personal_command(parts: list[str]) -> ParsedEndfieldCommand | None:
     head = parts[0].lower()
+    if head in BUDGET_ALIASES:
+        return ParsedEndfieldCommand("budget", args=tuple(parts[1:]))
     if head in OWNERSHIP_ALIASES:
         return _parse_ownership_command(parts[1:])
     if head in USAGE_ALIASES:
@@ -1219,6 +1222,7 @@ def format_help() -> str:
             "  /ef 持有率 [群内|全局] —— 统计匿名干员持有率（群聊默认统计本群，私聊默认全局）",
             "  /ef 持有率 刷新 [群内|全局] —— 手动更新持有率快照（管理员可刷新本群，机器人管理员可刷新全局）",
             "  /ef 速算 2腐蚀 200 —— 计算异常效果与技艺强度的伤害数值（支持腐蚀、导电、碎甲）",
+            "  /ef 攒抽 [账号] [本期|下期|版本末|日期] [零氪|小月卡|大小月卡] [--已清] —— 估算可获得抽数和保底缺口",
             "  /ef 版本资源 [版本号|全部] [--含额外|--含信用|--含月签] —— 查看版本奖励与开服累计",
             "  /ef 版本日历 —— 查看当前版本各项活动与关卡开放日程表",
             "  /ef 公告 帮助 —— 订阅国服活动公告，多活动合并成一张图并提前提醒（开始/结束/维护）",
@@ -1832,7 +1836,7 @@ def usage_subcommand_labels() -> dict[str, str]:
         ("物品", ENCYCLOPEDIA_SCOPE_ALIASES["item"]), ("道具", ENCYCLOPEDIA_SCOPE_ALIASES["prop"]),
         ("敌人", ENCYCLOPEDIA_SCOPE_ALIASES["enemy"]), ("词条", ENCYCLOPEDIA_SCOPE_ALIASES["term"]),
         ("配装", LOADOUT_ALIASES), ("速算", QUICK_CALC_ALIASES), ("搜索", SEARCH_ALIASES),
-        ("版本资源", RESOURCE_ALIASES),
+        ("版本资源", RESOURCE_ALIASES), ("攒抽", BUDGET_ALIASES),
         ("随机", RANDOM_WIKI_ALIASES), ("版本日历", CALENDAR_ALIASES), ("公告", {"公告", "活动提醒", "announcements"}),
         ("数据源", SOURCE_ALIASES), ("别名", ALIAS_COMMAND_ALIASES), ("帮助", HELP_ALIASES), ("dev", DEV_ALIASES),
     )

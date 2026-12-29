@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
+import httpx
 from loguru import logger
 
 from ..announcements.models import BEIJING, digest
@@ -20,9 +21,10 @@ from ..providers.akedata import (
 from ..rendering.resource_models import ResourceHistory, VersionResources
 from . import oem_client
 from .akedata_extractor import VERSION_TABLES
+from .budget_rules import BUDGET_TABLES, BudgetRules
 from .bulletin_extractor import fetch_bulletins, releases
 from .cache import SNAPSHOT_PATH, Snapshot, load_snapshot, save_snapshot
-from .calculator import calculate, select_view
+from .calculator import calculate_with_rules, select_view
 from .fetch import fetch_retry
 from .models import Tables
 from .periodic import PASS_TABLES
@@ -35,10 +37,16 @@ async def fetch_builds(entries: tuple[dict, ...]) -> tuple[Tables, ...]:
 
     async def table(path, name):
         async with limit:
-            return await fetch_retry(fetch_akedata_table, path, name)
+            try:
+                return await fetch_retry(fetch_akedata_table, path, name)
+            except (httpx.HTTPError, OSError, ValueError):
+                if name not in BUDGET_TABLES:
+                    raise
+                logger.warning("[endfield] 个人估算缺少 {}，下次刷新重试", name)
+                return {}
 
     async def build(index, entry) -> Tables:
-        names = VERSION_TABLES + (PASS_TABLES if index == len(entries) - 1 else ())
+        names = VERSION_TABLES + (PASS_TABLES + BUDGET_TABLES if index == len(entries) - 1 else ())
         rows = await asyncio.gather(*(table(entry["tableCfgPath"], name) for name in names))
         return dict(zip(names, rows, strict=True))
 
@@ -53,10 +61,11 @@ async def refresh_snapshot(previous: Snapshot | None) -> Snapshot:
     entries = major_version_entries(manifest)
     versions = tuple(game_version_label(entry["id"]) for entry in entries)
     revision = digest([
+        BUDGET_TABLES,
         [entry["id"] for entry in entries], manifest.get("sharedRevision"),
         [(row["cid"], row["title"], row["displayTime"]) for row in first], channels,
     ])
-    if previous and previous.revision == revision:
+    if previous and previous.budget and previous.revision == revision:
         return replace(previous, checked_at=time.time())
 
     articles, builds, counts = await asyncio.gather(
@@ -65,8 +74,10 @@ async def refresh_snapshot(previous: Snapshot | None) -> Snapshot:
     )
     timeline = releases(versions, articles)
     robots = oem_client.robot_deltas(versions, channels, counts)
-    history = await asyncio.to_thread(calculate, timeline, builds, robots)
-    return Snapshot(revision, time.time(), history, counts)
+    history, budget = await asyncio.to_thread(calculate_with_rules, timeline, builds, robots)
+    if not all(builds[-1][name] for name in BUDGET_TABLES):
+        revision = ""
+    return Snapshot(revision, time.time(), history, counts, budget)
 
 
 class ResourceService:
@@ -86,8 +97,9 @@ class ResourceService:
                     self._loaded = True
         return self.snapshot
 
-    async def loading_required(self) -> bool:
-        return await self.cached() is None and time.monotonic() >= self._retry_at
+    async def loading_required(self, *, budget: bool = False) -> bool:
+        snapshot = await self.cached()
+        return (snapshot is None or (budget and snapshot.budget is None)) and time.monotonic() >= self._retry_at
 
     async def _refresh(self) -> Snapshot:
         try:
@@ -119,6 +131,18 @@ class ResourceService:
         if snapshot:
             return snapshot.history
         return (await asyncio.shield(self._task)).history
+
+    async def rules(self) -> BudgetRules:
+        await self.history()
+        snapshot = self.snapshot
+        if snapshot and snapshot.budget is None and time.monotonic() >= self._retry_at:
+            # 旧快照只有汇总，首次个人查询补齐活动与等级明细。
+            if self._task is None or self._task.done():
+                self._task = asyncio.create_task(self._refresh())
+            snapshot = await asyncio.shield(self._task)
+        if snapshot is None or snapshot.budget is None:
+            raise RuntimeError("尚未完成当期资源核算")
+        return snapshot.budget
 
     async def query(self, version: str, flags: tuple[str, ...]) -> VersionResources | ResourceHistory:
         history = await self.history()

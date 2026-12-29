@@ -39,10 +39,11 @@ def total(items: Iterable[Resources], *, cross_pool: bool = False) -> Resources:
         diamond += item.diamond
         originium += item.originium
         special += item.special_ticket
-        limited += item.limited_ticket
+        if not cross_pool or (isinstance(item, Reward) and item.for_target_pool):
+            limited += item.limited_ticket
         standard += item.standard_ticket
     return Resources(diamond=diamond, originium=originium, special_ticket=special,
-                     limited_ticket=0 if cross_pool else limited, standard_ticket=standard)
+                     limited_ticket=limited, standard_ticket=standard)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -52,6 +53,7 @@ class Reward(Resources):
     source: Literal["akedata", "skland", "official", "estimated"] | None = None
     end_at: str = ""
     estimated: bool = False
+    for_target_pool: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +99,7 @@ class PersonalBudget:
     small_pity_pulls: int | None = None
     up_pity_pulls: int | None = None
     tier: str = "零氪"
+    detail_unavailable: bool = False
     cleared_ongoing: bool = False
     cross_pool: bool = False
     exploration: Exploration | None = None
@@ -108,8 +111,9 @@ class PersonalBudget:
 
     @property
     def projected_range(self) -> tuple[Resources, Resources]:
-        low = total((self.stock or Resources(), *self.remaining_guaranteed), cross_pool=self.cross_pool)
-        high = total((low, *self.ongoing), cross_pool=self.cross_pool)
+        guaranteed = (self.stock or Resources(), *self.remaining_guaranteed)
+        low = total(guaranteed, cross_pool=self.cross_pool)
+        high = total((*guaranteed, *self.ongoing), cross_pool=self.cross_pool)
         return low, high
 
 

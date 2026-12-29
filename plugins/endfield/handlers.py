@@ -285,7 +285,7 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
     if command.action in {"ownership_stats", "ownership_refresh"}:
         _ensure("_handle_ownership_stats")
         return await _handle_ownership_stats(session, event, command, bot=bot)
-    if command.action in {"build", "build_rank", "build_refresh", "bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
+    if command.action in {"budget", "build", "build_rank", "build_refresh", "bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
         return await _handle_personal_command(session, event, command, bot=bot)
     if command.action == "loadout":
         _ensure("_handle_loadout")
@@ -485,6 +485,10 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
         if command.action in {"build", "build_rank", "build_refresh"}:
             _ensure("_handle_build")
             return await _handle_build(session, event, qq_user_id, command, bot=bot)
+        if command.action == "budget":
+            from .resources.handlers import handle_budget
+
+            return await handle_budget(session, qq_user_id, command, group=is_group(event))
         if command.action == "accounts":
             cipher = CredentialCipher.from_settings()
             return await _handle_accounts(session, qq_user_id, command, cipher, group=is_group(event))

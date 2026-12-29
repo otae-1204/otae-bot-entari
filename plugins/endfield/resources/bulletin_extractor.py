@@ -160,6 +160,8 @@ def releases(versions: tuple[str, ...], articles: list[Announcement]) -> tuple[R
         schedule = [update] if update else [a for a in articles if "公测庆典" in a.title]
         events = []
         for article in schedule:
+            for title in re.findall(r"(「[^」]+」[^·\n]{0,15}活动)\s*·\s*活动时间[：:]「[^」]+」版本期间", article.content_text):
+                events.append(Period(title, start, end))
             # 「更新时间」和「赛季更新」在公告中独立于「活动时间」。
             for span in re.findall(r"「密境行者」[^\n]{0,24}\s*·\s*(?:更新|开放)时间[：:]([^\n·]+)", article.content_text):
                 openings = _dates(span)
@@ -169,12 +171,16 @@ def releases(versions: tuple[str, ...], articles: list[Announcement]) -> tuple[R
                 openings = _dates(span)
                 first = start if "版本更新后" in span or not openings else openings[0]
                 if start <= first < end:
-                    events.append(Period("战争回响赛季", first, end))
+                    last = openings[-1] if openings and "维护前" not in span else end
+                    if first < last:
+                        events.append(Period("战争回响赛季", first, min(end, last),
+                                             int(datetime(first.year, first.month, first.day, 12, tzinfo=BEIJING).timestamp()),
+                                             int(datetime(last.year, last.month, last.day, 12, tzinfo=BEIJING).timestamp())))
             for window in article.windows:
                 first = local_date(window.start_at) if window.start_at else start
                 last = local_date(window.end_at) if window.end_at else end
                 if window.kind != "maintenance" and start <= first < last <= end:
-                    events.append(Period(window.title, first, last))
+                    events.append(Period(window.title, first, last, window.start_at, window.end_at))
         result.append(Release(
             version, name, start, end, _periods(schedule, start, end),
             _mail(articles, name, start, end), tuple(events), estimated,

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from ..rendering.resource_models import Resources, Reward, total
-from .models import Release, Tables
+from .models import Period, Release, Tables
 from .periodic import DIAMOND, bundles, resources, reward
 
 VERSION_TABLES = (
@@ -90,6 +90,7 @@ class Grant:
     reward: Reward
     available: date
     permanent: bool = False
+    event: Period | None = None
 
 
 class Extractor:
@@ -119,12 +120,12 @@ class _VersionLedger:
         self.release = release
         self.tables = tables
         self.rewards = tables["RewardTable"]
-        self.groups: dict[tuple[str, date, bool, bool], list[Resources]] = defaultdict(list)
+        self.groups: dict[tuple[str, date, bool, bool, Period | None], list[Resources]] = defaultdict(list)
 
     def add(self, label: str, amount: Resources, permanent: bool = False, *,
-            available: date | None = None, estimated: bool = False) -> None:
+            available: date | None = None, estimated: bool = False, event: Period | None = None) -> None:
         if amount != Resources():
-            key = (label, available or self.release.start, permanent, estimated)
+            key = (label, available or (event or self.release).start, permanent, estimated, event)
             self.groups[key].append(amount)
 
     def record(self, rid: str | None) -> None:
@@ -134,18 +135,30 @@ class _VersionLedger:
         if amount == Resources():
             return
         label, permanent, keyword = _category(rid)
-        when = self.release.event(keyword).start if keyword else self.release.start
-        self.add(label, amount, permanent, available=when)
+        event = self.release.event(keyword) if keyword else None
+        if rid.startswith("reward_wonder_construct_task"):
+            event = self.release.event("建设活动")
+        if "chartrial" in rid and self.release.pools:
+            prefix = "special_" + self.release.version.replace(".", "_") + "_"
+            for key, pool in self.tables.get("GachaCharPoolTable", {}).items():
+                if key.startswith(prefix) and key.removeprefix(prefix).isdigit() and any(
+                    f"_{uid.rsplit('_', 1)[-1]}_" in rid for uid in pool.get("upCharIds") or ()
+                ):
+                    event = self.pool(int(key.rsplit("_", 1)[-1]) - 1)
+                    break
+            if event is None:
+                event = self.release.pools[0]
+        self.add(label, amount, permanent, event=event)
 
-    def pool_start(self, index: int) -> date:
+    def pool(self, index: int) -> Period:
         if 0 <= index < len(self.release.pools):
-            return self.release.pools[index].start
-        return self.release.start
+            return self.release.pools[index]
+        return Period("", self.release.start, self.release.end)
 
     def grants(self) -> tuple[Grant, ...]:
         return tuple(
-            Grant(reward(label, total(amounts), estimated=estimated, source="akedata"), day, permanent)
-            for (label, day, permanent, estimated), amounts in self.groups.items()
+            Grant(reward(label, total(amounts), estimated=estimated, source="akedata"), day, permanent, event)
+            for (label, day, permanent, estimated, event), amounts in self.groups.items()
         )
 
     def permanent_and_dungeons(self, robots: int) -> None:
@@ -187,12 +200,11 @@ class _VersionLedger:
             elif shop == "shop_pay_green_1":
                 index = _pool_index(items)
                 if index is not None:
-                    day = self.pool_start(index)
                     self.add("签到与配额商店", Resources(limited_ticket=resources(items).limited_ticket * count),
-                        available=day)
+                        event=self.pool(index))
             elif shop.startswith(("shop_activity_", "shop_inn_")):
-                day = self.release.event("趣味活动" if "card" in shop else "危机合约").start
-                self.add("活动商店", Resources(diamond=items[DIAMOND] * count), available=day)
+                event = self.release.event("趣味活动" if "card" in shop else "危机合约")
+                self.add("活动商店", Resources(diamond=items[DIAMOND] * count), event=event)
 
     def signins(self, latest: bool) -> None:
         end_id = "activity_checkin_v" + self.release.version.replace(".", "d") + "_end"
@@ -210,8 +222,7 @@ class _VersionLedger:
                 amount = replace(amount, diamond=min(6000, amount.diamond))
             index = _pool_index(items)
             if index is not None:
-                day = self.pool_start(index)
-                self.add("签到与配额商店", amount, available=day)
+                self.add("签到与配额商店", amount, event=self.pool(index))
             elif key == end_id:
                 self.add("版本末签到", amount, available=last_signin)
             elif key == "activity_checkin_1":
@@ -227,8 +238,11 @@ class _VersionLedger:
                 rid = stage["rewardId"]
                 if rid and self.extractor.new("stage", (key, stage_id)) and eligible(rid):
                     keyword = "影拓丰碑" if "high_difficulty" in key else "引入活动"
-                    self.add("版本活动与玩法", resources(bundles(self.rewards.get(rid, {}))),
-                        available=self.release.event(keyword).start)
+                    event = self.release.event(keyword)
+                    if keyword == "影拓丰碑":
+                        event = min((p for p in self.release.events if keyword in p.name),
+                                    key=lambda p: (p.end, p.start), default=event)
+                    self.add("版本活动与玩法", resources(bundles(self.rewards.get(rid, {}))), event=event)
         for key, row in self.tables["ActivityTable"].items():
             if not self.extractor.new("activity", key) or row.get("panelId") not in {
                 "ActivityWEBCommon", "ActivityWEBFool", "ActivityWEBMergeGame",
@@ -237,10 +251,10 @@ class _VersionLedger:
             amount = resources(bundles(self.rewards.get(row.get("rewardId"), {})))
             if amount.diamond:
                 events = [event for event in self.release.events if "趣味活动" in event.name]
-                day = events[-1].start if events else self.release.start
+                event = events[-1] if events else None
                 estimate = amount.diamond == 1
                 self.add("网页活动", Resources(diamond=300 if estimate else amount.diamond),
-                    available=day, estimated=estimate)
+                    event=event, estimated=estimate)
 
     def remaining(self) -> None:
         season_rewards = []
@@ -254,7 +268,7 @@ class _VersionLedger:
         if season_rewards and seasons and len(season_rewards) % len(seasons) == 0:
             for index, rid in enumerate(sorted(season_rewards)):
                 season = seasons[index * len(seasons) // len(season_rewards)]
-                self.add("版本活动与玩法", resources(bundles(self.rewards[rid])), True, available=season.start)
+                self.add("版本活动与玩法", resources(bundles(self.rewards[rid])), True, event=season)
         else:
             for rid in season_rewards:
                 self.add("版本活动与玩法", resources(bundles(self.rewards[rid])), True)

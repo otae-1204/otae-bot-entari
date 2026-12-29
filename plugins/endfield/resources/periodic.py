@@ -61,36 +61,68 @@ class PassResult:
     overflow: int
 
 
-def pass_rewards(config: Tables, rewards: Table, season: str, days: int,
-                 daily_xp: int, *, paid: bool = False, elapsed: int | None = None) -> PassResult:
+@dataclass(frozen=True, slots=True)
+class PassLevel:
+    xp: int
+    recurring: bool
+    items: dict[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class PassTrack:
+    bonus: int
+    levels: tuple[PassLevel, ...]
+
+    def earn(self, xp: int, *, current: int = 0, purchase: int = 0) -> PassResult:
+        xp = xp * (1000 + self.bonus) // 1000
+        items = Counter()
+        overflow = 0
+        for index, level in enumerate(self.levels, 1):
+            if not level.recurring and index <= current:
+                continue
+            if xp < level.xp:
+                break
+            count = 1
+            if level.recurring:
+                overflow = count = xp // level.xp
+            xp -= level.xp * count
+            for item, qty in level.items.items():
+                items[item] += qty * count
+        items[DIAMOND] += _box_value(items)
+        items[ORIGINIUM] -= purchase
+        return PassResult(resources(items), overflow)
+
+
+def pass_track(config: Tables, rewards: Table, season: str, *, paid: bool) -> PassTrack:
     group = config["BattlePassSeasonTable"][season]["levelGroupId"]
     levels = config["BattlePassLevelTable"][group]["levelInfos"].values()
-    task_xp = sum(
-        row["addexp"] for key, row in config["BattlePassTaskTable"].items()
-        if key.startswith(season + "_") and "catchup" not in row["groupId"]
-    )
     tracks = ("free", "originium", "pay") if paid else ("free", "originium")
     bonus = sum(config["BattlePassTrackTable"]["bp_track_" + track]["bpExpUpRatio"] for track in tracks)
-    # 单池截止时，未指定开放时间的周期任务按已过天数估计进度。
-    done = days if elapsed is None else elapsed
-    xp = (task_xp * done // days + daily_xp * done) * (1000 + bonus) // 1000
-    items = Counter()
-    overflow = 0
+    result = []
     for level in sorted(levels, key=lambda row: row["level"]):
-        cost = level["levelExp"]
-        if xp < cost:
-            break
-        count = 1
-        if level["isRecurring"]:
-            overflow = count = xp // cost
-        xp -= cost * count
+        items = Counter()
         for track in tracks:
             if rid := level[track + "RewardId"]:
-                for item, qty in bundles(rewards[rid]).items():
-                    items[item] += qty * count
-    items[DIAMOND] += _box_value(items)
-    items[ORIGINIUM] -= config["BattlePassConst"]["buyOriginiumTrackMoneyCnt"]
-    return PassResult(resources(items), overflow)
+                items.update(bundles(rewards[rid]))
+        result.append(PassLevel(level["levelExp"], level["isRecurring"], dict(items)))
+    return PassTrack(bonus, tuple(result))
+
+
+def task_groups(config: Tables, season: str) -> dict[str, int]:
+    xp = Counter()
+    for key, row in config["BattlePassTaskTable"].items():
+        if key.startswith(season + "_") and "catchup" not in row["groupId"]:
+            xp[row["groupId"]] += row["addexp"]
+    return dict(xp)
+
+
+def pass_rewards(config: Tables, rewards: Table, season: str, days: int,
+                 daily_xp: int, *, paid: bool = False, elapsed: int | None = None) -> PassResult:
+    # 单池截止时，未指定开放时间的周期任务按已过天数估计进度。
+    done = days if elapsed is None else elapsed
+    xp = sum(task_groups(config, season).values()) * done // days + daily_xp * done
+    track = pass_track(config, rewards, season, paid=paid)
+    return track.earn(xp, purchase=config["BattlePassConst"]["buyOriginiumTrackMoneyCnt"])
 
 
 def fixed_rewards(release: Release, config: Tables, rewards: Table, season: str,

@@ -196,12 +196,12 @@ plugins/endfield/
 |---|---|---|---|
 | `draw_resource_cards` | `view, *, reveal_uid=False, include_periodic=False` | 群聊传 `reveal_uid=False`，私聊传 `True`；命中 `--含额外/--含信用/--含月签` 时传 `include_periodic=True` | 已对齐 |
 | `PeriodicRewards` | `credit_shop_diamond`, `skland_signin_diamond` | 默认不展示且始终不入合计；用户仅选 `--含信用` 时将 `skland_signin_diamond` 置 `0` 即可单独展示（`rows()` 自动过滤零值） | 已对齐 |
-| `Reward` | `label`, `note`, `source`, `end_at`, `estimated` + 5 项资源 | `estimated=True` 或 `source="estimated"` 时自动附加 `· 预估`；同组内来源严格互斥，防止重复入账 | 已对齐 |
+| `Reward` | `label`, `note`, `source`, `end_at`, `estimated`, `for_target_pool` + 5 项资源 | `estimated=True` 或 `source="estimated"` 时自动附加 `· 预估`；同组内来源严格互斥，防止重复入账 | 已对齐 |
 | `VersionResources` | `version`, `name`, `start`, `end`, `fixed`, `activities`, `paid_extras`, `pools`, `as_of`, `extra_periodic` | `fixed` 与 `activities` 互斥且求和等于零氪（含源石配给）；**历史版本传 `as_of=None`**，仅当期版本传今日日期 | 已对齐 |
 | `VersionResources.paid_extras` | `tuple[Reward, ...]` | `resources.py:307` 对每项独立执行 `total((baseline, item))`，故 `小月卡` 传相对零氪增量，**`大小月卡` 必须传 `小月卡 + 协议定制` 相对零氪的合计增量** | 已核对（需后端严格遵守） |
 | `PoolPeriod` | `name`, `start`, `end`, `cumulative` | `cumulative` 为该版本开服截至 `period.end` 的零氪累计可获资源；当期版本 `as_of` 自动渲染等宽状态标签（`已结束`/`进行中`/`未开放`） | 已对齐 |
 | `ResourceHistory` | `versions`, `current_version`, `permanent` | `versions` 按版本升序；`current_version` 高亮对应柱与明细行；`permanent` 传常驻一次性总产出 | 已对齐 |
-| `PersonalBudget` | `version`, `nickname`, `server`, `uid`, `target`, `remaining_guaranteed`, `remaining_ongoing_unverified`, `stock`, `stock_source`, `small_pity_pulls`, `up_pity_pulls`, `tier`, `cleared_ongoing`, `cross_pool`, `exploration`, `extra_periodic` | 余额未知传 `stock=None`（区别于 `Resources()` 零余额）；`stock_source` 取 `"official"` / `"manual"` / `"mixed"` / `None`；`up_pity_pulls` 在已消耗或跨池时传 `None`；跨池时保留当前池 `limited_ticket` 可自动触发提示且从合计剔除 | 已对齐 |
+| `PersonalBudget` | `version`, `nickname`, `server`, `uid`, `target`, `remaining_guaranteed`, `remaining_ongoing_unverified`, `stock`, `stock_source`, `small_pity_pulls`, `up_pity_pulls`, `tier`, `detail_unavailable`, `cleared_ongoing`, `cross_pool`, `exploration`, `extra_periodic` | 余额未知传 `stock=None`（区别于 `Resources()` 零余额）；`stock_source` 取 `"official"` / `"manual"` / `"mixed"` / `None`；`up_pity_pulls` 在已消耗或跨池时传 `None`；跨池时保留当前池 `limited_ticket` 可自动触发提示且从合计剔除 | 已对齐 |
 | `Exploration` / `ExplorationItem` | `items: tuple[ExplorationItem, ...]`（含 `label`, `count`, `estimate: Resources`） | 按项传入未收集数量与分项预估奖励，总预估由 `Exploration.estimate` 自动汇总，不计入抽数与保底 | 已对齐 |
 | `UnboundBudget` | `public: VersionResources \| None` | 未绑定用户传入当期 `VersionResources`，自动展示绑定引导错误块与当期三档速览 | 已对齐 |
 

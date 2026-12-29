@@ -17,6 +17,7 @@ from ..rendering.resource_models import (
     total,
 )
 from .akedata_extractor import Extractor, Grant
+from .budget_rules import BUDGET_TABLES, BudgetRules, budget_rules
 from .models import Release, Tables
 from .periodic import fixed_rewards, periodic_rewards, reward
 
@@ -34,6 +35,11 @@ def grouped(grants: tuple[Grant, ...]) -> tuple[Reward, ...]:
 
 def calculate(timeline: tuple[Release, ...], builds: tuple[Tables, ...],
               robots: dict[str, int]) -> ResourceHistory:
+    return calculate_with_rules(timeline, builds, robots)[0]
+
+
+def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ...],
+                         robots: dict[str, int]) -> tuple[ResourceHistory, BudgetRules | None]:
     patch = json.loads(Path(__file__).with_name("historical_patch.json").read_text(encoding="utf-8"))
     if patch.keys() - {f"1.{i}" for i in range(6)}:
         raise ValueError("历史补录仅适用于 1.0～1.5")
@@ -66,7 +72,11 @@ def calculate(timeline: tuple[Release, ...], builds: tuple[Tables, ...],
             fixed=(*fixed, *grouped(mail)), activities=grouped(activities), paid_extras=extras,
             pools=tuple(pools), extra_periodic=periodic_rewards(release, tables),
         ))
-    return ResourceHistory(tuple(versions), versions[-1].version, total(permanent))
+    history = ResourceHistory(tuple(versions), versions[-1].version, total(permanent))
+    rules = None
+    if all(name in config for name in BUDGET_TABLES):
+        rules = budget_rules(timeline[-1], versions[-1], activities, config, seasons[len(versions) - 1])
+    return history, rules
 
 
 class UnknownVersion(ValueError):

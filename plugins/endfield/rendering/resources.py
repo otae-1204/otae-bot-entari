@@ -24,6 +24,7 @@ from .resource_models import (
     VersionResources,
     total,
 )
+from .stage_common import fade_line
 
 DIAMOND = CURRENCY_COLORS[2]
 ORIGINIUM = CURRENCY_COLORS[1]
@@ -250,7 +251,12 @@ def personal_budget_document(view: PersonalBudget, *, reveal_uid: bool = False,
         notices.append(f"{view.server}暂无余额数据，仅统计剩余收益。")
     elif stock_source == "manual":
         notices.append("本次估算使用手动输入的库存。")
-    if view.cross_pool and any(item.limited_ticket for item in (view.stock, *view.remaining_guaranteed, *view.ongoing) if item):
+    if view.detail_unavailable:
+        notices.append("档案暂不可用，未计今日活跃、本周事务和通行证余量。")
+    if view.cross_pool and any(
+        item.limited_ticket and not (isinstance(item, Reward) and item.for_target_pool)
+        for item in (view.stock, *view.remaining_guaranteed, *view.ongoing) if item
+    ):
         notices.append("当前池限时券无法跨池使用。")
     if view.cleared_ongoing:
         note = "进行中活动已清"
@@ -416,18 +422,16 @@ def _history_summary(baseline: Resources, permanent: Resources | None):
 
     blocks = []
     for title, pulls, items in rows:
-        if blocks:
-            blocks.append(ef.hline("line"))
-        heading = ef.row(
-            ef.text(title, 22, weight=700), ef.spacer(),
+        figure = ef.row(
             ef.text("限定（含源石）", 16, weight=700, color="text2"),
             ef.text(f"{pulls:,.1f}", 22, weight=700, color=LIMITED_COLOR),
             ef.text("抽", 16, color="text2"),
-            gap=8, align="baseline", padding=[0, 4],
+            gap=8, align="baseline",
         )
+        heading = ef.row(ef.text(title, 22, weight=700), fade_line(), figure, gap=16, padding=[0, 4])
         cells = [_stat(label, value, color, unit=unit, size=size) for label, value, unit, color in items]
         blocks.append(ef.column(heading, _stats(cells), gap=12))
-    return ef.panel(*blocks, gap=12)
+    return ef.panel(*blocks, gap=24)
 
 
 def resource_history_document(view: ResourceHistory, *, include_periodic: bool = False) -> PortableDocument:
