@@ -381,6 +381,86 @@ class TiboRadarTests(unittest.TestCase):
         self.assertIsNone(book.get(ch, "msg-99", owner="other_plugin"))
 
 
+
+    def test_llm_response_parser_and_cryptic_x_rss_enrichment(self):
+        from plugins.tibo_radar.client import CollectionResult, SourceCollection
+        from plugins.tibo_radar.llm import LlmEnrichment, parse_llm_response
+
+        parsed = parse_llm_response(
+            '```json\n{"relevance":"direct","translation":"今天 PST 下午 4 点按下了按钮。","analysis":"Tibo 用按下按钮暗指新一轮重置已触发。","phrases":["4pm PST","something was pressed"]}\n```'
+        )
+        self.assertEqual(parsed.relevance, RELEVANCE_DIRECT)
+        self.assertEqual(parsed.translation, "今天 PST 下午 4 点按下了按钮。")
+        self.assertEqual(parsed.phrases, "4pm PST · something was pressed")
+
+        # Invalid relevance gracefully falls back
+        parsed2 = parse_llm_response('{"relevance":"bogus","translation":"测试","analysis":"解读"}', fallback_relevance=RELEVANCE_INDIRECT)
+        self.assertEqual(parsed2.relevance, RELEVANCE_INDIRECT)
+
+        class FakeClient:
+            async def collect(self, *, force: bool = False):
+                now = datetime.now(timezone.utc)
+                return CollectionResult(
+                    [
+                        SourceCollection(
+                            SOURCE_X_RSS,
+                            [
+                                TiboPost(
+                                    "88801",
+                                    "At 4pm PST today, something was pressed. It takes 10-15 minutes for the world to notice.",
+                                    "https://x.com/thsottiaux/status/88801",
+                                    source_time=now,
+                                    relevance=RELEVANCE_NONE,
+                                    source_names=(SOURCE_X_RSS,),
+                                )
+                            ],
+                            [],
+                            SourceState(SOURCE_X_RSS, last_success_at=now, last_attempt_at=now),
+                        )
+                    ]
+                )
+
+        class FakeLlm:
+            enabled = True
+            max_per_refresh = 6
+            calls = 0
+
+            async def analyze_post(self, post: TiboPost):
+                self.calls += 1
+                return LlmEnrichment(
+                    relevance=RELEVANCE_DIRECT,
+                    translation="今天太平洋时间下午 4 点按下了开关，10–15 分钟后生效。",
+                    analysis="Tibo 以按下开关暗指本轮重置已触发。",
+                    phrases="4pm PST · something was pressed",
+                )
+
+        with TemporaryDirectory() as tmp:
+            store = TiboStore(Path(tmp) / "llm.db")
+            llm = FakeLlm()
+            svc = TiboRadarService(store, FakeClient(), llm=llm)  # type: ignore[arg-type]
+            try:
+                store.subscribe("g1", "g1")
+                # First refresh: x-rss cryptic post is analyzed by LLM and promoted to direct!
+                self.assertTrue(asyncio.run(svc.refresh()))
+                self.assertEqual(llm.calls, 1)
+                saved = store.post_by_id("88801")
+                self.assertEqual(saved.relevance, RELEVANCE_DIRECT)
+                self.assertIn("按下开关", saved.analysis)
+                self.assertIn("4 点", saved.translation)
+
+                # Eligible for reset-only subscription push immediately!
+                sub = store.subscription("g1")
+                items, _, _ = svc.pending_alerts_for_subscription(sub)
+                self.assertEqual([it.item_id for it in items], ["88801"])
+
+                # Second refresh: same post from x-rss does NOT call LLM again and does NOT downgrade relevance!
+                self.assertTrue(asyncio.run(svc.refresh()))
+                self.assertEqual(llm.calls, 1)
+                self.assertEqual(store.post_by_id("88801").relevance, RELEVANCE_DIRECT)
+            finally:
+                store.close()
+
+
 TIBO_SCENARIOS = r"""
 import io
 import tempfile

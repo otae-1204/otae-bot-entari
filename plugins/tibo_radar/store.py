@@ -220,6 +220,13 @@ class TiboStore:
             );
             """
         )
+        post_columns = {
+            str(row[1])
+            for row in self.conn.execute("PRAGMA table_info(tibo_posts)").fetchall()
+        }
+        if "llm_analyzed_at" not in post_columns:
+            self.conn.execute("ALTER TABLE tibo_posts ADD COLUMN llm_analyzed_at TEXT NOT NULL DEFAULT ''")
+
         subscription_columns = {
             str(row[1])
             for row in self.conn.execute("PRAGMA table_info(tibo_subscriptions)").fetchall()
@@ -285,9 +292,10 @@ class TiboStore:
             else str(existing["phrases"])
         )
         existing_rel = str(existing["relevance"] or "none")
+        had_llm = bool(str(existing["llm_analyzed_at"] or "").strip())
         if from_codexradar:
             relevance = post.relevance
-        elif had_codexradar:
+        elif had_codexradar or had_llm:
             relevance = existing_rel
         elif RELEVANCE_RANK.get(post.relevance, 0) > RELEVANCE_RANK.get(existing_rel, 0):
             relevance = post.relevance
@@ -324,6 +332,66 @@ class TiboStore:
         )
         self.conn.commit()
         return False
+
+    @_locked
+    def posts_needing_llm(self, *, limit: int = 6, max_age_days: int = 14) -> list[TiboPost]:
+        """Return newest posts missing translation or analysis that have not been analyzed by LLM."""
+
+        limit = max(1, min(int(limit), 30))
+        cutoff = _ts(_now() - timedelta(days=max(1, int(max_age_days))))
+        rows = self.conn.execute(
+            f"""
+            SELECT * FROM tibo_posts
+            WHERE llm_analyzed_at = ''
+              AND (translation = '' OR analysis = '')
+              AND {_POST_DISPLAY_TIME_EXPR} >= ?
+            ORDER BY {_POST_DISPLAY_TIME_EXPR} DESC, post_id DESC
+            LIMIT ?
+            """,
+            (cutoff, limit),
+        ).fetchall()
+        return [self._post_from_row(row) for row in rows]
+
+    @_locked
+    def apply_llm_enrichment(
+        self,
+        post_id: str,
+        *,
+        translation: str = "",
+        analysis: str = "",
+        relevance: str = "",
+        phrases: str = "",
+    ) -> bool:
+        """Persist LLM translation/analysis/relevance once per post without clobbering CodexRadar."""
+
+        existing = self.conn.execute("SELECT * FROM tibo_posts WHERE post_id = ?", (str(post_id).strip(),)).fetchone()
+        if existing is None:
+            return False
+        current_sources = _tuple(existing["source_names"])
+        had_codexradar = SOURCE_CODEXRADAR in current_sources
+        new_translation = str(existing["translation"] or "")
+        if not new_translation and translation:
+            new_translation = translation
+        new_analysis = str(existing["analysis"] or "")
+        if not new_analysis and analysis:
+            new_analysis = analysis
+        new_phrases = str(existing["phrases"] or "")
+        if not new_phrases and phrases:
+            new_phrases = phrases
+        new_relevance = str(existing["relevance"] or "none")
+        if not had_codexradar and relevance in RELEVANCE_RANK:
+            new_relevance = relevance
+        now_ts = _ts(_now())
+        self.conn.execute(
+            """
+            UPDATE tibo_posts
+            SET translation=?, analysis=?, relevance=?, phrases=?, llm_analyzed_at=?, updated_at=?
+            WHERE post_id=?
+            """,
+            (new_translation, new_analysis, new_relevance, new_phrases, now_ts, now_ts, str(post_id).strip()),
+        )
+        self.conn.commit()
+        return True
 
     @staticmethod
     def _post_values(

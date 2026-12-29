@@ -39,10 +39,16 @@
 | `codexradar_url` | `https://codexradar.com/` | codexradar 页面地址 |
 | `feed_url` | `https://codex-reset.com/api/feed?locale=zh` | 动态 feed 接口 |
 | `timeline_url` | `https://codex-reset.com/api/timeline?locale=zh` | 重置时间线接口 |
+| `llm_api_key` | 留空 | 可选 OpenAI 兼容 LLM 密钥（经 `.env` 的 `TIBO_LLM_API_KEY` 注入；留空关闭） |
+| `llm_base_url` | `https://api.deepseek.com` | 可选 LLM 接口基址 |
+| `llm_model` | `deepseek-v4-flash` | 可选 LLM 模型名 |
+| `llm_timeout_seconds` | 20 | 单次 LLM 调用超时秒数（5–60） |
+| `llm_max_per_refresh` | 6 | 每轮采集最多补全的新帖条数（1–30） |
 
 ## 数据与推送
 
 - `data/tibo_radar/tibo_radar.db`（SQLite）保存动态、重置事件、来源健康、元信息、群订阅游标与事件状态标记。
+- 配置 `llm_api_key` 后，采集入库阶段会对缺少译文或解读的新帖（含自建 X 兜底源）调用一次 LLM 补齐中文翻译、语境解读与语义级重置判定，并落库去重避免重复调用；未配置或调用失败时自动降级为规则判定。
 - 三源合并优先级：`codexradar`（中文译文与模型解读） > `codex-reset`（中文摘要与时间线） > `x-rss`（自建 RSSHub 兜底原帖）。
 - 群订阅**仅推送与重置相关的内容**，自动过滤日常无关帖；同一推文同时关联新帖与重置事件时合并为一条告警卡，并在事件状态升级（如预告窗口变为实测/确认完成）时再次推送。
 - 卡片使用 Afterglow 渲染服务生成（`plugins/tibo_radar/rendering.py`），渲染服务不可用或发送失败时自动降级为纯文本。本地预览可执行 `.venv/bin/python scripts/preview/preview_tibo_radar.py --live`。

@@ -72,9 +72,10 @@ def _format_duration(delta: timedelta) -> str:
 
 
 class TiboRadarService:
-    def __init__(self, store: TiboStore, client: TiboRadarClient):
+    def __init__(self, store: TiboStore, client: TiboRadarClient, llm: Any | None = None):
         self.store = store
         self.client = client
+        self.llm = llm
         self._refresh_lock = asyncio.Lock()
         self._refresh_count = 0
 
@@ -98,16 +99,47 @@ class TiboRadarService:
                 tuple((name, tuple(items)) for name, items in grouped.items()),
                 result.metadata,
             )
+            enriched = await self._enrich_pending_posts()
             self._refresh_count += 1
             logger.info(
-                "[tibo_radar] refresh finished success={} force={} posts={} events={} cycle={}",
+                "[tibo_radar] refresh finished success={} force={} posts={} events={} llm_enriched={} cycle={}",
                 success,
                 force,
                 sum(len(source.posts) for source in result.sources),
                 sum(len(source.events) for source in result.sources),
+                enriched,
                 self._refresh_count,
             )
             return success
+
+    async def _enrich_pending_posts(self) -> int:
+        if self.llm is None or not getattr(self.llm, "enabled", False):
+            return 0
+        limit = int(getattr(self.llm, "max_per_refresh", 6) or 6)
+        candidates = await asyncio.to_thread(self.store.posts_needing_llm, limit=limit)
+        if not candidates:
+            return 0
+        results = await asyncio.gather(
+            *(self.llm.analyze_post(post) for post in candidates),
+            return_exceptions=True,
+        )
+        updated = 0
+        for post, outcome in zip(candidates, results):
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
+            if isinstance(outcome, BaseException) or outcome is None:
+                continue
+            ok = await asyncio.to_thread(
+                self.store.apply_llm_enrichment,
+                post.post_id,
+                translation=outcome.translation,
+                analysis=outcome.analysis,
+                relevance=outcome.relevance,
+                phrases=outcome.phrases,
+            )
+            if ok:
+                updated += 1
+        return updated
 
     @staticmethod
     def _merge_source_states(source_name: str, states: Iterable[SourceState]) -> SourceState:

@@ -241,3 +241,8 @@ plugins:
     codexradar_url: "https://codexradar.com/"   # codexradar 页面地址
     feed_url: "https://codex-reset.com/api/feed?locale=zh"   # 动态 feed 接口
     timeline_url: "https://codex-reset.com/api/timeline?locale=zh"   # 重置时间线接口
+    llm_api_key: "${{ env.TIBO_LLM_API_KEY :- }}"   # 可选 LLM 的 API Key（用于自建 X 与缺解读新帖的翻译、解读与语义信号判定；留空关闭）（密钥）
+    llm_base_url: "https://api.deepseek.com"   # 可选 LLM 的 OpenAI 兼容接口基址
+    llm_model: "deepseek-v4-flash"   # 可选 LLM 的模型名
+    llm_timeout_seconds: 20   # 单次 LLM 调用超时秒数（5–60）
+    llm_max_per_refresh: 6   # 每轮采集最多调用 LLM 补全的新帖条数（1–30）

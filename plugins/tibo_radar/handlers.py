@@ -35,6 +35,7 @@ from otae_bot.scheduling.jobs import timer
 
 from plugins.tibo_radar.client import TiboRadarClient
 from plugins.tibo_radar.config import tibo_radar_settings
+from plugins.tibo_radar.llm import TiboLlmAnalyzer
 from plugins.tibo_radar.models import (
     SENSITIVITY_ALL,
     SENSITIVITY_DIRECT,
@@ -88,7 +89,18 @@ client = TiboRadarClient(
     rss_fallback_enabled=RSS_FALLBACK_ENABLED,
     rss_fallback_only_when_stale=RSS_FALLBACK_ONLY_WHEN_STALE,
 )
-service = TiboRadarService(store, client)
+llm_analyzer = (
+    TiboLlmAnalyzer(
+        api_key=_settings.llm_api_key,
+        base_url=_settings.llm_base_url,
+        model=_settings.llm_model,
+        timeout_seconds=_clamp(_settings.llm_timeout_seconds, 5, 60),
+        max_per_refresh=_clamp(_settings.llm_max_per_refresh, 1, 30),
+    )
+    if _settings.llm_api_key.strip()
+    else None
+)
+service = TiboRadarService(store, client, llm=llm_analyzer)
 
 _notification_lock = asyncio.Lock()
 _refresh_notify_lock = asyncio.Lock()
