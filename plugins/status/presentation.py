@@ -189,10 +189,28 @@ def _plugins(snapshot: StatusSnapshot, detail: bool):
     return _section(p.heading("插件" if detail else "功能插件", note), p.chips(chips))
 
 
+def _auto_signin_summary(stats: dict[str, int] | None) -> str:
+    if not stats:
+        return ""
+    paused = stats.get("paused_accounts", 0)
+    paused_part = f" · 暂停 {paused} 账号" if paused else ""
+    return (
+        f"订阅 {stats.get('active_subscriptions', 0)} 人{paused_part} · "
+        f"今日成功 {stats.get('today_ok', 0)} / 重试 {stats.get('today_retry', 0)} / 失败 {stats.get('today_failed', 0)}"
+    )
+
+
 def _jobs(snapshot: StatusSnapshot):
-    if not snapshot.jobs:
+    if not snapshot.jobs and not snapshot.auto_signin:
         return _section(p.heading("后台任务"), p.empty("没有注册的定时任务。"))
     rows = []
+    if snapshot.auto_signin is not None:
+        summary = _auto_signin_summary(snapshot.auto_signin)
+        failed = snapshot.auto_signin.get("today_failed", 0)
+        paused = snapshot.auto_signin.get("paused_accounts", 0)
+        badge = "需关注" if (failed or paused) else "正常"
+        kind = "bad" if (failed or paused) else "ok"
+        rows.append(_row("森空岛自动签到", summary, badge, kind))
     for job in snapshot.jobs[:8]:
         if job.running:
             badge, kind = "运行中", "ok"
@@ -276,5 +294,7 @@ def format_text(snapshot: StatusSnapshot, *, detail: bool) -> list[str]:
     if detail:
         failing = [job for job in snapshot.jobs if job.last_ok is False]
         lines.append(f"后台任务 {len(snapshot.jobs)} 个，上次失败 {len(failing)} 个")
+        if snapshot.auto_signin is not None:
+            lines.append(f"森空岛自动签到：{_auto_signin_summary(snapshot.auto_signin)}")
         lines += [f"[{alert.at:%H:%M}] {alert.message}" for alert in snapshot.alerts]
     return lines

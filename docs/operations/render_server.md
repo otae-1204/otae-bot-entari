@@ -1,8 +1,10 @@
 # 出图服务（Afterglow render-server）
 
-卡片图片渲染正从 Playwright 截图迁移到 Afterglow Frame：插件使用 `afterglow_frame.builders` 组装结构化文档，
+仓库内绝大多数卡片由 Afterglow Frame 渲染：插件使用 `afterglow_frame.builders` 组装结构化文档，
 交给独立常驻的 render-server（takumi 后端）生成 PNG。render-server 与 LLBot 同样独立运行，不随 bot 启停，
-使字体仅解析一次，缓存在 bot 重启与热重载期间保持有效。迁移期间两条管线并存，未迁移的卡片仍使用 Playwright。
+使字体仅解析一次，缓存在 bot 重启与热重载期间保持有效。目前仅 MC Wiki 网页截图（`plugins/McWikiQuery`）、
+终末地官网版本日历拼图（`plugins/endfield/calendar/official_draw.py`）、AI 智商雷达卡片（`plugins/radar`）
+以及终末地抽卡分析的 `v1` 回退模式仍使用共享 Playwright 浏览器截图。
 
 ```text
 bot 进程 ── POST /render（文档 + 主题 + 内联图片）──▶ render-server ── 字体、素材缓存、Composite 缓存

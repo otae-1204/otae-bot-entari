@@ -5,7 +5,7 @@
 | 命令 | 插件 | 说明 |
 | --- | --- | --- |
 | `/status`、`/状态` | `plugins/status` | Bot 运行状态。群聊返回公开版；**仅超级管理员私聊**返回详细版 |
-| `/指令统计`、`/统计` | `plugins/usage_stats` | 指令调用统计，默认本群近 7 天；私聊默认全局 |
+| `/指令统计`、`/统计`、`/stats` | `plugins/usage_stats` | 指令调用统计，默认本群近 7 天；私聊默认全局 |
 
 ## `/统计` 的参数
 
@@ -32,10 +32,13 @@
 | 插件列表 | 只列登记过中文名的功能插件 | 全部，管理插件标黄 |
 | 后台任务（定时任务的周期、上次结果、错误） | ✗ | ✓ |
 | 最近告警（最近 5 条 WARNING 及以上，只取首行，手机号打码） | ✗ | ✓ |
-| 运行环境（版本、分支与提交、Python、框架版本、启动时间） | ✗ | ✓ |
+| 机器人版本号 | ✓ | ✓ |
+| 分支与提交、Python、框架版本、启动时间 | ✗ | ✓ |
 
 管理插件指 `group_features.PROTECTED_PLUGINS` 加上 `peek`，见 `plugins/status/collect.py` 的 `ADMIN_PLUGINS`。
 超级管理员在群聊中发送 `/status` 时同样仅返回公开版。
+
+核对发布结果时，使用超级管理员账号私聊发送 `/status`。版本号应与 [`/更新日志`](changelog_plugin.md) 一致，“代码”一栏显示当前分支和提交。
 
 ## 指令记录机制
 
@@ -49,12 +52,12 @@
   向订阅者的退出栈注册回调：正常返回和 `STOP` 记为成功，其他异常记为失败，取消操作不记录。
 - **只存指令头和登记过的子命令词，不存参数。** 插件通过 `describe_command(names, display=..., subcommands=..., default_sub=...)`
   登记显示名和子命令表；第一个参数不在表中时记为 `default_sub`（终末地为“资料查询”），绝不原样落库。
-  目前完成登记的有终末地（`/ef`）和明日方舟（`/ak`），其余指令按 Alconna 主名显示。
+  目前完成登记的有终末地（`/ef`）、明日方舟（`/ak`）和跨平台账号关联（`/账号关联`），其余指令按 Alconna 主名显示。
 - 记录先缓存在内存中，每 5 秒（或累计满 200 条）在线程中批量写入 `data/command_usage/usage.sqlite3`，
   写入失败仅记录日志，不影响指令执行。原始记录保留 90 天，每天清理一次。
 
-运行状态使用的其他数据同样取自本进程：事件循环延迟（`loop_watchdog.loop_lag_snapshot`）、浏览器出图耗时
-（`browser.render_timing_snapshot`）、定时任务结果（`timer.snapshot()`）、最近告警（`recent_alerts`），
+运行状态使用的其他数据同样取自本进程：事件循环延迟（`loop_watchdog.loop_lag_snapshot`）、Afterglow 出图服务与浏览器队列及当日两条出图管线合计耗时
+（`afterglow.render_queue_snapshot`、`browser.browser_queue_snapshot`、`render_stats.render_timing_snapshot`）、定时任务结果（`timer.snapshot()`）、最近告警（`recent_alerts`），
 CPU / 内存 / 磁盘通过 `psutil` 和 `shutil.disk_usage` 读取，不发起网络请求。
 
 ## 预览

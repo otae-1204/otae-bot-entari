@@ -18,7 +18,7 @@
 | `group_manager` | `/功能 列表`、`/功能 关闭 <插件>` | [群内功能管理](docs/features/group_features.md) |
 | `help_plugin` | `/help`、`/help <主题>` | [帮助](docs/features/help_plugin.md) |
 | `hyw` | `/q <问题>`（`/hyw`、`/何意味`） | [HYW 搜索问答](docs/features/hyw_plugin.md) |
-| `McModQuery` | `/mod <模组名>`、`/资料 <资料名>` | [MC 百科](docs/features/McModQuery.md) |
+| `McModQuery` | `/mod <模组名>`（`/模组`） | [Minecraft 模组查询](docs/features/McModQuery.md) |
 | `McWikiQuery` | `/wiki <内容>` | [MC Wiki](docs/features/McWikiQuery.md) |
 | `mcsm` | `/mcsm`、`/mcsm <子命令>` | [MCSM 面板](docs/features/mcsm.md) |
 | `minecraft_plugin` | `/ping`、`/pinglist`、`/addserver` | [Minecraft](docs/features/minecraft_plugin.md) |
@@ -28,7 +28,7 @@
 | `status` | `/status`（`/状态`） | [运行状态与指令统计](docs/features/status_and_usage_stats.md) |
 | `steamInfo` | `/steambind`、`/steaminfo`、`/steamcheck` | [Steam](docs/features/steamInfo.md) |
 | `tibo_radar` | `/tibo`（`/雷达`） | [Tibo 雷达](docs/features/tibo_radar.md) |
-| `usage_stats` | `/指令统计`（`/统计`） | [运行状态与指令统计](docs/features/status_and_usage_stats.md) |
+| `usage_stats` | `/指令统计`（`/统计`、`/stats`） | [运行状态与指令统计](docs/features/status_and_usage_stats.md) |
 
 ## 快速开始
 
@@ -60,14 +60,15 @@
 
 ## 连接方式
 
-系统支持两种连接方式，且可以同时启用，详见 [连接](docs/operations/connections.md)。
+系统支持三种连接方式，且可以同时启用，详见 [连接](docs/operations/connections.md)。
 
 - 原生 Satori 连接配置在 `entari.yml` 的 `basic.network` 段，每个条目对应一条 WebSocket 连接（如 LLBot 的 Satori 服务、Ir 面板）；使用 `wss` 连接时需添加 `secure: true`（连接 Ir 面板时需要）。
 - QQ 经 OneBot 11 边界连接配置在 `plugins.server.adapters` 段，由进程内的边界适配器连接 LLBot 的 OneBot 11 WebSocket，内部仍统一使用 Satori。切换为该接入方式后平台名会改变，切换前需要先迁移数据（见 [切换上线](docs/operations/cutover.md)）。
+- QQ 官方机器人连接同样配置在 `plugins.server.adapters` 段，由进程内的边界适配器（`otae_bot.boundary.qqbot:QQBotBoundaryAdapter`）连接 QQ 开放平台 WebSocket 网关，按 `otae.accounts` 声明被动回复额度与主动推送限制；多端个人绑定可通过私聊 `/账号关联` 合并。
 
 ## 文档
 
-- 运维文档包括 [安装](docs/operations/setup.md)、[配置](docs/operations/configuration.md)、[连接](docs/operations/connections.md)、[出图服务](docs/operations/render_server.md)、[切换上线](docs/operations/cutover.md)、[部署脚本](docs/operations/deploy.md)、[排障](docs/operations/troubleshooting.md) 与 [实测](docs/operations/live_testing.md)。
+- 运维文档包括 [安装](docs/operations/setup.md)、[配置](docs/operations/configuration.md)、[连接](docs/operations/connections.md)、[出图服务](docs/operations/render_server.md)、[切换上线](docs/operations/cutover.md)、[发布与部署](docs/operations/deploy.md)、[排障](docs/operations/troubleshooting.md) 与 [实测](docs/operations/live_testing.md)。
 - 开发文档包括 [架构规范](docs/development/architecture_conventions.md)、[代码结构](docs/development/code_structure.md)、[新增插件](docs/development/adding_a_plugin.md)、[测试](docs/development/testing.md) 与 [中文文档与界面文案规范](docs/development/ux_writing.md)。
 - 测试命令、守卫与已知失败用例见 [测试](docs/development/testing.md)；协作约定见 [CLAUDE.md](CLAUDE.md)。
 

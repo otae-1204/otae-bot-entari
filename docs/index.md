@@ -11,7 +11,7 @@
 | [operations/configuration.md](operations/configuration.md) | 配置 | 现行 |
 | [operations/connections.md](operations/connections.md) | 连接 | 现行 |
 | [operations/cutover.md](operations/cutover.md) | 从旧版切换到 v2 | 现行 |
-| [operations/deploy.md](operations/deploy.md) | 部署脚本（scripts/deploy.ps1） | 现行 |
+| [operations/deploy.md](operations/deploy.md) | 发布与部署 | 现行 |
 | [operations/endfield_gacha_batch_scripts.md](operations/endfield_gacha_batch_scripts.md) | 终末地寻访批量脚本使用说明 | 现行 |
 | [operations/endfield_ownership_stats_operations.md](operations/endfield_ownership_stats_operations.md) | 终末地持有率刷新运维日志 | 现行 |
 | [operations/live_testing.md](operations/live_testing.md) | 实测（双向限制的测试 bot） | 现行 |
@@ -41,27 +41,28 @@
 
 | 文档 | 内容 | 状态 |
 |---|---|---|
-| [features/McModQuery.md](features/McModQuery.md) | MC 百科搜索（plugins/McModQuery） | 现行 |
+| [features/McModQuery.md](features/McModQuery.md) | Minecraft 模组查询（plugins/McModQuery） | 现行 |
 | [features/McWikiQuery.md](features/McWikiQuery.md) | Minecraft Wiki 查询（plugins/McWikiQuery） | 现行 |
 | [features/ai_radar_matrix_ui.md](features/ai_radar_matrix_ui.md) | AI 智商雷达 · 模型档位矩阵 | 现行 |
 | [features/arknights_signin.md](features/arknights_signin.md) | 明日方舟森空岛签到 | 现行 |
+| [features/auto_signin.md](features/auto_signin.md) | 森空岛自动签到（双游戏统一调度） | 现行 |
 | [features/bilibili_cards.md](features/bilibili_cards.md) | B 站视频与直播卡片 | 现行 |
 | [features/bilibili_endfield_lottery_filter.md](features/bilibili_endfield_lottery_filter.md) | 动态抽奖的过滤规则 | 现行 |
 | [features/bilibilibot.md](features/bilibilibot.md) | B 站订阅（plugins/bilibilibot） | 现行 |
 | [features/changelog_plugin.md](features/changelog_plugin.md) | 更新日志插件（plugins/changelog） | 现行 |
-| [features/eft_helper.md](features/eft_helper.md) | 逃离塔科夫弹药查询（plugins/eft_helper） | 现行 |
+| [features/eft_helper.md](features/eft_helper.md) | 逃离塔科夫弹药查询（plugins/eft_helper，已删除） | 历史 |
 | [features/endfield.md](features/endfield.md) | 明日方舟：终末地（plugins/endfield） | 现行 |
 | [features/endfield_announcements.md](features/endfield_announcements.md) | 终末地活动公告提醒 | 现行 |
 | [features/endfield_archive_guide.md](features/endfield_archive_guide.md) | 终末地“档案库收集检查”功能指南 | 现行 |
 | [features/endfield_attendance_card.md](features/endfield_attendance_card.md) | 终末地签到卡片 | 现行 |
 | [features/endfield_binding.md](features/endfield_binding.md) | 终末地账号绑定流程 | 现行 |
-| [features/endfield_card_design.md](features/endfield_card_design.md) | 终末地卡片设计规范（草案） | 草案 |
+| [features/endfield_card_design.md](features/endfield_card_design.md) | 终末地卡片设计规范 | 现行 |
 | [features/endfield_cold_start_notice.md](features/endfield_cold_start_notice.md) | 终末地冷启动提醒 | 现行 |
 | [features/endfield_daily_dashboard_ui.md](features/endfield_daily_dashboard_ui.md) | 终末地日常仪表盘 UI 优化交接文档 | 现行 |
 | [features/endfield_exploration.md](features/endfield_exploration.md) | 终末地地区探索查询 | 现行 |
 | [features/endfield_gacha_card_v3.md](features/endfield_gacha_card_v3.md) | 终末地抽卡分析图 v3 与消息投递 | 现行 |
-| [features/endfield_gacha_akegf_plan.md](features/endfield_gacha_akegf_plan.md) | 终末地抽卡记录 AKEGF 导入导出方案 | 计划（未实现） |
-| [features/endfield_medal_guide.md](features/endfield_medal_guide.md) | 终末地 · 蚀刻章/奖章模块（贡献说明） | 现行 |
+| [features/endfield_gacha_akegf_plan.md](features/endfield_gacha_akegf_plan.md) | 终末地抽卡记录 AKEGF 导入导出方案 | 现行 |
+| [features/endfield_medal_guide.md](features/endfield_medal_guide.md) | 终末地蚀刻章统计与个人缺章 | 现行 |
 | [features/endfield_notification_rules.md](features/endfield_notification_rules.md) | 终末地内容分类与跨来源去重 | 现行 |
 | [features/endfield_ownership_stats_renderer.md](features/endfield_ownership_stats_renderer.md) | 终末地干员持有率展示层接口 | 现行 |
 | [features/endfield_random_wiki.md](features/endfield_random_wiki.md) | 随机 Wiki 资料 | 现行 |

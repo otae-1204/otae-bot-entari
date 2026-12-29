@@ -23,12 +23,12 @@
 | `ak`、`明日方舟`、`arknights`、`森空岛` | ak |
 | `mcsm` | mcsm |
 
-以下主题回复纯文字（定义于 `plugins/help_plugin/handlers.py` 的 `TEXT_TOPICS`）：`hyw`、`q`、`何意味`；`功能`、`插件`、`plugin`；`更新`、`更新日志`、`changelog`、`版本`；`签到`、`checkin`。
+以下主题回复纯文字（定义于 `plugins/help_plugin/handlers.py` 的 `TEXT_TOPICS`）：`hyw`、`q`、`何意味`；`功能`、`插件`、`plugin`；`更新`、`更新日志`、`changelog`、`版本`；`签到`、`checkin`；`账号关联`、`关联账号`。
 
 ## 图片来源
 
 - 页面内容定义于 `scripts/help_pages.json`（页面 id 包括 main、endfield、ak、tibo、steam、minecraft、bili、mcsm）。
-- 发送时由 `otae_bot/infrastructure/rendering/help_runtime.py` 随机选取一张插画实时渲染，缓存到 `otae.help_cache_path`（默认 `data/cache/help-cards`）；渲染不可用时回退到 `assets/image/help/<页面>.png`。
+- 发送时由 `otae_bot/infrastructure/rendering/help_runtime.py` 随机选取一张插画交由 Afterglow `render-server` 实时渲染，缓存到 `otae.help_cache_path`（默认 `data/cache/help-cards`）；出图服务不可用时回退到 `assets/image/help/<页面>.png`。
 - 修改文案与重新出图的方式见 [帮助图片生成框架](../development/help_cards.md)。
 - `scripts/tibo_help_pages.json` 目前没有任何代码读取（不参与 `/help`）；`/help tibo` 使用的是 `help_pages.json` 中的 `tibo` 页。
 

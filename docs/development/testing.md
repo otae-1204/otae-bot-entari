@@ -107,13 +107,7 @@ A1 基线里保留的条目均为确认无需移入线程的操作，原因如�
 
 ## 已知失败与不稳定用例
 
-下表列出全量运行时与具体改动无关的已知失败用例：
-
-| 用例 | 情况 |
-|---|---|
-| `tests/test_changelog.py::DataIntegrityTests` 的 3 个 | 分支上有未被 `plugins/changelog/changelog.json` 收录的提交时，`test_git_history_is_fully_covered_by_the_data` 与 `test_draft_is_empty_when_nothing_is_uncovered` 会失败，提交日期落在最新版本区间之外时 `test_version_windows_cover_every_commit_date` 也会失败。合并前使用 `python scripts/generate_changelog.py --check` 核对 |
-
-当前没有已知的不稳定用例。
+新工作树首次并行收集测试时，多个进程可能同时初始化 Minecraft 插件的数据文件。如果 `tests/test_minecraft_avatars.py` 在收集阶段出现 `JSONDecodeError`，先单独运行该文件，确认通过后再运行全量测试。
 
 出现失败时应单独重跑确认，并在提交说明里写明失败用例名称以及单独重跑是否通过。不要不作记录而反复重跑直至通过；新发现的不稳定用例应登记到本节。
 

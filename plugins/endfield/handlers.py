@@ -19,9 +19,20 @@ from otae_bot.hypergryph.attendance_delivery import build_delivery, deliver
 from otae_bot.hypergryph.attendance_registry import (
     AttendanceCapability,
     AttendanceResult,
+    AutoSigninRole,
+    AutoSigninRoleOutcome,
     collect_companion_outcomes,
     register_attendance_capability,
     signed_outcome,
+)
+from otae_bot.hypergryph.auto_signin import (
+    handle_auto_signin_command,
+    notify_account_rebound,
+    record_manual_card_view,
+)
+from otae_bot.hypergryph.skland_coordinator import (
+    SKLAND_DOMAIN_WEB_V1,
+    SKPORT_DOMAIN_WEB_V1,
 )
 from otae_bot.groups.features import feature_store, scope_from_event
 from otae_bot.accounts.ready import on_ready
@@ -87,6 +98,10 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     'OfficialCalendarDiscoveryError': ('.calendar.official', 'OfficialCalendarDiscoveryError'),
     'format_attendance_report': ('.attendance', 'format_attendance_report'),
     'sign_attendance_roles': ('.attendance', 'sign_roles'),
+    'sign_endfield_auto_role': ('.attendance', 'sign_one_auto'),
+    'build_endfield_auto_card_view': ('.attendance', 'build_auto_card_view'),
+    'endfield_is_asia_role': ('.account.client', 'is_asia_role'),
+    'endfield_server_label': ('.account.i18n', 'server_label'),
     'AkeDataIncomplete': ('.providers.repository', 'AkeDataIncomplete'),
     'PropEffectIncomplete': ('.encyclopedia.props', 'PropEffectIncomplete'),
     'account_store': ('.state', 'account_store'),
@@ -285,7 +300,7 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
     if command.action in {"ownership_stats", "ownership_refresh"}:
         _ensure("_handle_ownership_stats")
         return await _handle_ownership_stats(session, event, command, bot=bot)
-    if command.action in {"budget", "build", "build_rank", "build_refresh", "bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
+    if command.action in {"budget", "build", "build_rank", "build_refresh", "bind", "accounts", "account_base", "account_investment", "currency_log", "primary", "unbind", "attendance", "auto_attendance", "daily", "exploration", "gacha", "gacha_history", "gacha_sync", "gacha_import", "gacha_export", "medal_missing", "archive_progress", "challenge"}:
         return await _handle_personal_command(session, event, command, bot=bot)
     if command.action == "loadout":
         _ensure("_handle_loadout")
@@ -511,10 +526,21 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
             role = await asyncio.to_thread(account_store.unbind, qq_user_id, command.account_selector)
             if role is not None:
                 await _forget_card_detail(role)
+                await notify_account_rebound(
+                    qq_user_id, "endfield", role_keys=(f"{role.server_id}:{role.role_id}",)
+                )
             await session.send(
                 f"已解除绑定角色：{role.nickname}（{role.role_id}）。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
             )
             return
+        if command.action == "auto_attendance":
+            return await handle_auto_signin_command(
+                session,
+                qq_user_id,
+                command.account_selector,
+                raw_user_id=raw_id,
+                command_prefix="/ef",
+            )
         if command.action == "attendance":
             cipher = CredentialCipher.from_settings()
             return await _handle_attendance(session, event, qq_user_id, command, cipher, bot=bot)
@@ -665,6 +691,7 @@ async def _handle_attendance(
         await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")
         return
     view = await sign_attendance_roles(account_store, official_client, cipher, roles)
+    await _sync_manual_endfield_attendance(qq_user_id, roles, view)
     outcomes = [
         signed_outcome(
             "endfield", png=await _attendance_png(view), text=format_attendance_report(view)
@@ -722,6 +749,7 @@ async def _companion_attendance(user_id: str, *, group: bool) -> AttendanceResul
     except CredentialKeyError as exc:
         return AttendanceResult(ok=False, text=str(exc))
     view = await sign_attendance_roles(account_store, official_client, cipher, roles)
+    await _sync_manual_endfield_attendance(user_id, roles, view)
     return AttendanceResult(
         png=await _attendance_png(view),
         text=format_attendance_report(view),
@@ -744,6 +772,80 @@ identity_registry.register(IdentityParticipant(
 ))
 
 
+async def _sync_manual_endfield_attendance(user_id: str, roles, view) -> None:
+    _ensure("account_store")
+    fps = await asyncio.to_thread(account_store.credential_fingerprints, user_id)
+    await record_manual_card_view(
+        user_id,
+        "endfield",
+        roles,
+        view,
+        role_key_fn=lambda role: f"{role.server_id}:{role.role_id}",
+        fingerprints=fps,
+    )
+
+
+def _auto_roles(user_id: str) -> list[AutoSigninRole]:
+    _ensure("account_store", "endfield_is_asia_role", "endfield_server_label")
+    roles = account_store.list_roles(user_id)
+    if not roles:
+        return []
+    fps = account_store.credential_fingerprints(user_id)
+    return [
+        AutoSigninRole(
+            game="endfield",
+            role_key=f"{role.server_id}:{role.role_id}",
+            nickname=role.nickname,
+            server_label=(
+                getattr(role, "channel_name", "")
+                or endfield_server_label(role.server_name or role.server_id)
+            ),
+            masked_uid=role.masked_uid,
+            account_group=fps.get(int(role.credential_id), ""),
+            path_domain=(
+                SKPORT_DOMAIN_WEB_V1 if endfield_is_asia_role(role) else SKLAND_DOMAIN_WEB_V1
+            ),
+        )
+        for role in roles
+    ]
+
+
+async def _auto_sign_role(user_id: str, role_key: str) -> AutoSigninRoleOutcome:
+    _ensure("account_store", "CredentialCipher", "CredentialKeyError", "official_client", "sign_endfield_auto_role")
+    roles = await asyncio.to_thread(account_store.list_roles, user_id)
+    target = next((r for r in roles if f"{r.server_id}:{r.role_id}" == role_key), None)
+    if target is None:
+        return AutoSigninRoleOutcome(
+            game="endfield",
+            role_key=role_key,
+            nickname="",
+            server_label="",
+            masked_uid="",
+            status="failed",
+            message="角色已解绑",
+            error_kind="config",
+        )
+    try:
+        cipher = CredentialCipher.from_settings()
+    except CredentialKeyError as exc:
+        return AutoSigninRoleOutcome(
+            game="endfield",
+            role_key=role_key,
+            nickname=target.nickname,
+            server_label=getattr(target, "channel_name", "") or target.server_name or target.server_id,
+            masked_uid=target.masked_uid,
+            status="failed",
+            message=str(exc),
+            error_kind="config",
+        )
+    return await sign_endfield_auto_role(account_store, official_client, cipher, target)
+
+
+async def _auto_render_card(user_id: str, outcomes: list[AutoSigninRoleOutcome]) -> bytes | None:
+    _ensure("build_endfield_auto_card_view")
+    return await _attendance_png(build_endfield_auto_card_view(outcomes))
+
+
 register_attendance_capability(
     AttendanceCapability(
         game="endfield",
@@ -751,6 +853,10 @@ register_attendance_capability(
         module=sys.modules[__name__],
         roles=_companion_roles,
         sign=_companion_attendance,
+        auto_roles=_auto_roles,
+        sign_role=_auto_sign_role,
+        render_auto_card=_auto_render_card,
+        path_domain=SKLAND_DOMAIN_WEB_V1,
     )
 )
 

@@ -19,7 +19,7 @@
 | 层 | 目录 | 可以依赖 | 不可以依赖 |
 |---|---|---|---|
 | 插件 | `plugins/<名字>/` | Entari 公开接口、`otae_bot` 下除 `boundary` 之外的包 | 其他插件；`otae_bot.boundary`；任何平台协议（守卫） |
-| 核心业务 | `otae_bot/groups`、`hypergryph`、`command_usage`、`delivery`、`pipeline`、`accounts`、`messaging`、`scheduling` | Entari 公开接口、`infrastructure`、`config` | `plugins`；`boundary`（守卫） |
+| 核心业务 | `otae_bot/groups`、`hypergryph`、`command_usage`、`delivery`、`pipeline`、`accounts`、`identity`、`messaging`、`scheduling` | Entari 公开接口、`infrastructure`、`config` | `plugins`；`boundary`（守卫） |
 | 基础设施 | `otae_bot/infrastructure`、`config` | 标准库和第三方库；`config` 另可用 `arclet.entari.config`（Entari 的配置接口） | 其余 Entari；`plugins`；其他核心包（守卫） |
 | 边界层 | `otae_bot/boundary` | satori-python 的适配器和服务端 | `plugins`；核心业务包 |
 
@@ -80,7 +80,7 @@
 ## 7. 配置
 
 1. **设置存放在 `entari.yml`，密钥存放在 `.env`。** `entari.yml` 不纳入 Git（从 `entari.example.yml` 复制）；`.env` 只放令牌、API Key、Cookie、加密密钥，由 `entari.yml` 使用 `"${{ env.名字 :- }}"` 引用。第三方代码自行从进程环境读取的变量（代理、证书、hyw-frontier）是唯一例外，登记在 `otae_bot/config/settings.py` 的 `PROCESS_ENV` 中。
-2. **配置段落固定。** `basic:` 归属 Entari（连接、前缀、管理员、日志）；`otae:` 是核心设置（`otae_bot/config/core.py`）；`plugins: plugins.<目录名>:` 是插件设置；`plugins: server:` 声明 OneBot 接入。
+2. **配置段落固定。** `basic:` 归属 Entari（连接、前缀、管理员、日志）；`otae:` 是核心设置（`otae_bot/config/core.py`）；`plugins: plugins.<目录名>:` 是插件设置；`plugins: server:` 声明进程内边界接入（OneBot 11 或 QQ 官方机器人）。
 3. **每个配置段定义为一个类型化模型。** 模型继承 `otae_bot.config.model.Settings`，每项声明默认值和一句中文说明，通过 `plugin_settings(<目录名>, 模型)` 或 `core_settings()` 读取。新增或改动配置项须同步更新 `entari.example.yml`（由测试核对）。
 4. **不直接读取环境变量。** `otae_bot/config/` 之外不得调用 `os.getenv` 或读取 `os.environ`。（守卫 R8）
 5. **缺少配置也能导入和加载。** 模块导入时可以读取配置，但不得因为缺少配置而失败；缺少密钥时插件照常加载，被调用时提示“未配置”。
@@ -114,7 +114,7 @@
 2. **一个提交只做一件事。** 移动文件和修改逻辑分开提交；文件移动提交中不夹带行为变化。
 3. **提交说明使用中文**，标题采用 `类型(范围): 摘要` 格式，正文说明改了什么、为什么改以及如何验证。
 4. **提交说明不带署名**，不加 `Co-Authored-By` 或任何工具生成的标注。
-5. **每个提交都要被更新日志收录。** 合并前在 `plugins/changelog/changelog.json` 中补齐对应的版本条目。
+5. **发布时填写更新说明。** 在正式版本的 [Git 附注标签](../operations/deploy.md)中说明用户能感知的变化。历史版本保留原记录。
 6. **提交说明只写已验证的事项。** 未经实测的要写明“未实测”。
 
 ## 11. 依赖升级

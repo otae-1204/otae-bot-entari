@@ -13,7 +13,7 @@ from arclet.letoderea import ExitState
 from loguru import logger
 
 from otae_bot.accounts.runtime import account_profile
-from otae_bot.infrastructure.changelog import ChangelogDataError, load_changelog
+from otae_bot.infrastructure.changelog import current_version
 from otae_bot.messaging.media import PartialPageDelivery, download, file, png
 from otae_bot.messaging.prompts import prompt
 
@@ -352,7 +352,7 @@ async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfield
         doc = akegf.export_document(
             exports,
             signing_key=endfield_settings().akegf_signing_key,
-            app_version=await asyncio.to_thread(_app_version),
+            app_version=await asyncio.to_thread(current_version),
             timestamp_ms=int(time.time() * 1000),
         )
     except akegf.SigningKeyError as exc:
@@ -369,13 +369,6 @@ async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfield
         lines.append(f"{'、'.join(stale)} 同步失败，导出的是此前已保存的记录。")
     lines.append(f"AKEGF 格式说明与支持导入的工具：{akegf.HOMEPAGE}")
     await session.send("\n".join(lines))
-
-
-def _app_version() -> str:
-    try:
-        return load_changelog().latest.version
-    except ChangelogDataError:
-        return ""
 
 
 async def _prompt_text(session: Session, message: str, *, timeout: int) -> str | None:
