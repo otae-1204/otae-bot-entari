@@ -333,6 +333,9 @@ def _redact_worker_error(error: BaseException, secrets: list[str]) -> str:
 
 
 async def _worker_main() -> None:
+    # Match the parent protocol even when Windows defaults to GBK for pipes.
+    sys.stdin.reconfigure(encoding="utf-8", errors="strict")
+    sys.stdout.reconfigure(encoding="utf-8", errors="strict")
     # Reserve real stdout exclusively for protocol JSON lines; redirect print() to stderr.
     proto_out = sys.stdout
     sys.stdout = sys.stderr

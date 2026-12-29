@@ -12,6 +12,7 @@ from time import perf_counter
 from arclet.letoderea import ExitState
 from loguru import logger
 
+from otae_bot.identity import resolve_user_id
 from otae_bot.infrastructure.http.asset_policy import asset_render_budget
 from otae_bot.messaging.prompts import prompt_silently
 
@@ -30,6 +31,7 @@ from ..rendering.health import track_render_health
 from ..rendering.investment import draw_account_investment_cards
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
 from ..state import account_store, official_client, ownership_stats_service
+from ..usage.handlers import _challenge_mention_targets
 from .base.service import build_account_base_view
 from .build.estimator import estimate_investment
 from .build.service import persist_build
@@ -303,7 +305,25 @@ async def _handle_account_currency(
     cipher: CredentialCipher,
     *,
     group: bool,
+    event,
+    bot,
 ) -> None:
+    active_bot = bot or getattr(session, "account", None)
+    mentioned_users = _challenge_mention_targets(event, active_bot)
+    if mentioned_users and not group:
+        await session.send("通过 @群友 查询他人资源流水仅限在群聊中使用。")
+        return
+    if len(mentioned_users) > 1:
+        await session.send("单次查询仅支持 @ 一位群友。")
+        return
+    if mentioned_users:
+        target_user_id = await resolve_user_id(active_bot, mentioned_users[0])
+        role = await asyncio.to_thread(account_store.resolve_role, target_user_id, "")
+        if role is None:
+            await session.send("所选群友暂未绑定终末地账号。")
+            return
+        return await _render_account_currency(session, role, command, cipher, group=group)
+
     roles = await asyncio.to_thread(account_store.list_roles, qq_user_id)
     if not roles:
         await session.send("尚未绑定终末地账号，请先私聊发送 /ef 绑定 进行添加。")
