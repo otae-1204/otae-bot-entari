@@ -18,6 +18,18 @@ import httpx
 from loguru import logger
 
 from otae_bot.hypergryph.captcha import CaptchaChallenge, captcha_challenge, captcha_result_body
+from otae_bot.hypergryph.skland_coordinator import (
+    SklandCircuitOpenError,
+    SklandContext as _SklandContext,
+    SklandCoordinator,
+    is_skland_already_signed_message,
+    is_skland_auth_or_device_error,
+    is_skland_rate_limit_error,
+    is_skland_waf_block,
+    shared_skland_coordinator,
+    skland_path_domain,
+    usable_skland_context as _usable_skland_context,
+)
 from otae_bot.infrastructure.http.tls import shared_ssl_context
 
 from .store import GachaRecord, RoleCandidate
@@ -125,7 +137,7 @@ _PROVIDER_CONFIGS = {
         gacha_base=GACHA_BASE,
         community_app_code=SKLAND_APP_CODE,
         gacha_app_code=GACHA_APP_CODE,
-        credential_path="/api/v1/user/auth/generate_cred_by_code",
+        credential_path="/web/v1/user/auth/generate_cred_by_code",
         origin="https://game.skland.com",
         referer="https://game.skland.com/",
         language="zh-cn",
@@ -170,9 +182,13 @@ _AUTHENTICATION_CODES = frozenset({"401", "403", "10001", "10002", "10003", "100
 
 def is_authentication_error(error: EndfieldAPIError) -> bool:
     """The stored credential itself is rejected: back off for hours, not minutes."""
+    code = str(error.code or "").casefold()
+    text = str(error)
+    if is_skland_waf_block(code) or is_skland_rate_limit_error(code, text):
+        return False
     if error.operation in CREDENTIAL_OPERATIONS:
-        return True
-    return str(error.code).casefold() in _AUTHENTICATION_CODES
+        return code not in _SKLAND_SYSTEMIC_CODES
+    return code in _AUTHENTICATION_CODES
 
 
 class HypergryphCaptchaRequired(EndfieldAPIError):
@@ -253,14 +269,7 @@ class QrLoginStatus:
     scan_code: str = ""
 
 
-@dataclass(slots=True)
-class _SklandContext:
-    cred: str
-    sign_token: str
-    server_time: int
-    client_time: int
-    expires_at: float
-    provider: str = ACCOUNT_PROVIDER_CN
+# _SklandContext is aliased from otae_bot.hypergryph.skland_coordinator.SklandContext.
 
 
 class EndfieldOfficialClient:
@@ -270,6 +279,7 @@ class EndfieldOfficialClient:
         *,
         timeout: float = 25.0,
         community_exchange_interval_seconds: float = SKLAND_EXCHANGE_INTERVAL_SECONDS,
+        coordinator: SklandCoordinator | None = None,
     ):
         self.http = http or httpx.AsyncClient(
             timeout=timeout,
@@ -278,29 +288,18 @@ class EndfieldOfficialClient:
             verify=shared_ssl_context(trust_env=False),
         )
         self._owns_http = http is None
-        self._skland_cache: dict[str, _SklandContext] = {}
-        self._skland_exchange_lock = asyncio.Lock()
-        self._skland_foreground_waiters = 0
-        self._skland_foreground_ready = asyncio.Event()
-        self._skland_foreground_ready.set()
+        if coordinator is not None:
+            self._coordinator = coordinator
+        elif http is None:
+            self._coordinator = shared_skland_coordinator()
+        else:
+            self._coordinator = SklandCoordinator(
+                exchange_interval_seconds=community_exchange_interval_seconds,
+            )
+        self._skland_cache = self._coordinator.cache
+        self._skland_exchange_lock = self._coordinator.exchange_lock
         self._skland_exchange_interval_seconds = max(0.0, float(community_exchange_interval_seconds))
-        self._next_skland_exchange_at = 0.0
-        self._skland_exchange_blocked_until = 0.0
-        self._skland_exchange_blocked_error: tuple[str, str] | None = None
-        self._skland_metrics = {
-            "cache_hits": 0,
-            "singleflight_reuses": 0,
-            "exchange_attempts": 0,
-            "exchange_succeeded": 0,
-            "exchange_failed": 0,
-            "circuit_rejections": 0,
-            # 等待锁：排在别的换签（或前台换签）后面；等待间隔：拿到锁后按换签间隔睡。
-            "lock_waits": 0,
-            "lock_wait_ms": 0,
-            "interval_waits": 0,
-            "interval_wait_ms": 0,
-            "exchange_ms": 0,
-        }
+        self._skland_metrics = self._coordinator.metrics
         self._u8_cache: dict[tuple[str, str], tuple[str, float]] = {}
 
     async def close(self) -> None:
@@ -429,8 +428,14 @@ class EndfieldOfficialClient:
         payload = await self._signed_skland_request(context, "GET", "/api/v1/game/player/binding")
         return _extract_endfield_roles(payload)
 
-    async def attendance(self, account_token: str, role: RoleCandidate | Any) -> AttendanceResult:
-        context = await self._skland_context(account_token, refresh=True)
+    async def attendance(
+        self,
+        account_token: str,
+        role: RoleCandidate | Any,
+        *,
+        background: bool = False,
+    ) -> AttendanceResult:
+        context = await self._skland_context(account_token, background=background)
         headers = {"sk-game-role": f"3_{role.role_id}_{role.server_id}"}
         status = "success"
         message = "签到成功"
@@ -438,17 +443,36 @@ class EndfieldOfficialClient:
         award_entries: list[tuple[Any, dict[str, Any]]] = []
         reward_maps: list[Any] = []
         post_started = time.perf_counter()
-        try:
-            payload = await self._signed_skland_request(
-                context, "POST", "/web/v1/game/endfield/attendance", raw_body="", extra_headers=headers
-            )
-        except EndfieldAPIError as exc:
-            if exc.code in {"10001", "10002", "10012", "10013"} or "已签到" in str(exc):
-                status = "already"
-                message = "今日已签到"
-            else:
+        payload: dict[str, Any] | None = None
+        for attempt in range(2):
+            try:
+                payload = await self._signed_skland_request(
+                    context, "POST", "/web/v1/game/endfield/attendance", raw_body="", extra_headers=headers
+                )
+                break
+            except EndfieldAPIError as exc:
+                text = str(exc)
+                if is_skland_rate_limit_error(exc.code, text):
+                    raise
+                stale_login = (exc.code in _SKLAND_CONTEXT_RETRY_CODES) or (
+                    exc.code == "10002" and "未登录" in text
+                )
+                if stale_login and attempt == 0:
+                    context = await self._skland_context(
+                        account_token,
+                        refresh=True,
+                        stale_context=context,
+                        background=background,
+                    )
+                    continue
+                if is_skland_auth_or_device_error(exc.code, text):
+                    raise
+                if is_skland_already_signed_message(text):
+                    status = "already"
+                    message = "今日已签到"
+                    break
                 raise
-        else:
+        if payload is not None:
             data = payload.get("data") or {}
             if isinstance(data, dict):
                 award_entries = _attendance_award_entries(data.get("awardIds"))
@@ -899,127 +923,46 @@ class EndfieldOfficialClient:
         provider = decode_account_credential(account_token)[0]
         config = _PROVIDER_CONFIGS[provider]
         key = account_credential_fingerprint(account_token)
-        cached = self._skland_cache.get(key)
-        if _usable_skland_context(cached, refresh=refresh, stale_context=stale_context):
-            self._skland_metrics["cache_hits"] += 1
-            if refresh and stale_context is not None and cached is not stale_context:
-                self._skland_metrics["singleflight_reuses"] += 1
-            return cached
-        foreground_registered = False
-        lock_acquired = False
-        if not background:
-            self._skland_foreground_waiters += 1
-            self._skland_foreground_ready.clear()
-            foreground_registered = True
+        domain = skland_path_domain(config.credential_path, host=config.community_base)
+
+        def classify(exc: Exception) -> tuple[str, str, float] | None:
+            if isinstance(exc, EndfieldAPIError) and _skland_systemic_cooldown(exc) > 0:
+                return (exc.operation, str(exc.code), float(exc.retry_after_seconds or 0.0))
+            return None
+
+        def log_exchange(
+            result: str, lock_wait: float, interval_wait: float, exchange: float, fg_waiters: int
+        ) -> None:
+            log = (
+                logger.warning
+                if lock_wait + interval_wait > SKLAND_EXCHANGE_QUEUE_WARN_SECONDS
+                else logger.info
+            )
+            log(
+                f"[endfield-community] exchange result={result} lock_wait={lock_wait:.3f} "
+                f"interval_wait={interval_wait:.3f} exchange={exchange:.3f} "
+                f"foreground_waiters={fg_waiters}"
+            )
+
         try:
-            # 只把真的排了队的算作「等待锁」：锁空闲时 acquire 立刻返回，不计次数。
-            lock_started = time.monotonic()
-            queued = False
-            while True:
-                if background:
-                    queued = queued or not self._skland_foreground_ready.is_set()
-                    await self._skland_foreground_ready.wait()
-                queued = queued or self._skland_exchange_lock.locked()
-                await self._skland_exchange_lock.acquire()
-                lock_acquired = True
-                if not background or self._skland_foreground_waiters == 0:
-                    break
-                self._skland_exchange_lock.release()
-                lock_acquired = False
-                queued = True
-                await asyncio.sleep(0)
-            lock_wait = time.monotonic() - lock_started
-            if queued:
-                self._skland_metrics["lock_waits"] += 1
-                self._skland_metrics["lock_wait_ms"] += int(lock_wait * 1000)
-
-            # Another role using the same binding may have filled the cache while
-            # this coroutine was waiting for the exchange gate.  For a forced
-            # refresh, a context newer than the caller's stale generation is also
-            # reusable, preventing duplicate credential exchanges.
-            cached = self._skland_cache.get(key)
-            if _usable_skland_context(cached, refresh=refresh, stale_context=stale_context):
-                self._skland_metrics["cache_hits"] += 1
-                if refresh and stale_context is not None and cached is not stale_context:
-                    self._skland_metrics["singleflight_reuses"] += 1
-                return cached
-            blocked_for = self._skland_exchange_blocked_until - time.monotonic()
-            if blocked_for > 0 and self._skland_exchange_blocked_error is not None:
-                self._skland_metrics["circuit_rejections"] += 1
-                operation, code = self._skland_exchange_blocked_error
-                raise EndfieldAPIError(
-                    operation,
-                    code,
-                    "官方请求过于频繁，请稍候再试。",
-                    retry_after_seconds=blocked_for,
-                )
-            interval_wait = max(0.0, self._next_skland_exchange_at - time.monotonic())
-            if interval_wait > 0:
-                self._skland_metrics["interval_waits"] += 1
-                self._skland_metrics["interval_wait_ms"] += int(interval_wait * 1000)
-                await asyncio.sleep(interval_wait)
-            self._next_skland_exchange_at = (
-                time.monotonic() + self._skland_exchange_interval_seconds
+            return await self._coordinator.get_or_exchange(
+                key,
+                lambda: self._create_skland_context(account_token, provider, config),
+                domain=domain,
+                refresh=refresh,
+                stale_context=stale_context,
+                background=background,
+                queue_warn_seconds=SKLAND_EXCHANGE_QUEUE_WARN_SECONDS,
+                classify_failure=classify,
+                on_log=log_exchange,
             )
-            self._skland_metrics["exchange_attempts"] += 1
-            exchange_started = time.monotonic()
-            try:
-                context = await self._create_skland_context(account_token, provider, config)
-            except EndfieldAPIError as exc:
-                self._skland_metrics["exchange_failed"] += 1
-                self._log_skland_exchange(
-                    "failed", lock_wait, interval_wait, time.monotonic() - exchange_started
-                )
-                cooldown = _skland_systemic_cooldown(exc)
-                if cooldown > 0:
-                    self._skland_exchange_blocked_until = time.monotonic() + cooldown
-                    self._skland_exchange_blocked_error = (exc.operation, str(exc.code))
-                    logger.warning(
-                        "[endfield-community] exchange circuit opened "
-                        f"operation={exc.operation} code={exc.code or 'unknown'} "
-                        f"cooldown_seconds={int(cooldown)}"
-                    )
-                raise
-            self._skland_metrics["exchange_succeeded"] += 1
-            self._log_skland_exchange(
-                "ok", lock_wait, interval_wait, time.monotonic() - exchange_started
-            )
-            recovered_from = self._skland_exchange_blocked_error
-            self._skland_exchange_blocked_until = 0.0
-            self._skland_exchange_blocked_error = None
-            if recovered_from is not None:
-                logger.info(
-                    "[endfield-community] exchange circuit recovered "
-                    f"previous_operation={recovered_from[0]} previous_code={recovered_from[1]}"
-                )
-            self._skland_cache[key] = context
-            return context
-        finally:
-            if lock_acquired:
-                self._skland_exchange_lock.release()
-            if foreground_registered:
-                self._skland_foreground_waiters = max(
-                    0,
-                    self._skland_foreground_waiters - 1,
-                )
-                if self._skland_foreground_waiters == 0:
-                    self._skland_foreground_ready.set()
-
-    def _log_skland_exchange(
-        self, result: str, lock_wait: float, interval_wait: float, exchange: float
-    ) -> None:
-        """Count exchange time and log one line per exchange; never logs token-derived values."""
-        self._skland_metrics["exchange_ms"] += int(exchange * 1000)
-        log = (
-            logger.warning
-            if lock_wait + interval_wait > SKLAND_EXCHANGE_QUEUE_WARN_SECONDS
-            else logger.info
-        )
-        log(
-            f"[endfield-community] exchange result={result} lock_wait={lock_wait:.3f} "
-            f"interval_wait={interval_wait:.3f} exchange={exchange:.3f} "
-            f"foreground_waiters={self._skland_foreground_waiters}"
-        )
+        except SklandCircuitOpenError as exc:
+            raise EndfieldAPIError(
+                exc.operation,
+                exc.code,
+                "官方请求过于频繁，请稍候再试。",
+                retry_after_seconds=exc.retry_after_seconds,
+            ) from None
 
     async def _create_skland_context(
         self,
@@ -1039,10 +982,9 @@ class EndfieldOfficialClient:
                 json_body={"code": oauth_code, "kind": 1},
             )
         except EndfieldAPIError as exc:
-            if provider != ACCOUNT_PROVIDER_SKPORT or exc.code != "404":
+            if exc.code != "404":
                 raise
-            # SKPORT currently selects /web or /api according to its runtime.
-            # OAuth codes are single-use, so obtain a fresh code before retrying.
+            # OAuth codes are single-use, so obtain a fresh code before retrying the fallback route.
             oauth_code = await self._oauth_token(
                 account_token, config.community_app_code, grant_type=0, field="code"
             )
@@ -1054,7 +996,7 @@ class EndfieldOfficialClient:
                     json_body={"code": oauth_code, "kind": 1},
                 )
             except EndfieldAPIError as fallback_exc:
-                if fallback_exc.code != "404":
+                if provider != ACCOUNT_PROVIDER_SKPORT or fallback_exc.code != "404":
                     raise
                 # Current third-party SKPORT clients use the OAuth code itself as
                 # cred when the credential-exchange route is unavailable.
@@ -1141,10 +1083,29 @@ class EndfieldOfficialClient:
             "sk-language": config.language,
         }
         headers.update(extra_headers or {})
-        return await self._json_request(
-            "社区请求", method, f"{config.community_base}{path}", params=params, headers=headers,
-            content=raw_body.encode("utf-8") if method == "POST" else None,
-        )
+        domain = skland_path_domain(path, host=config.community_base)
+        try:
+            self._coordinator.check_domain(domain)
+        except SklandCircuitOpenError as exc:
+            raise EndfieldAPIError(
+                exc.operation,
+                exc.code,
+                "官方请求过于频繁，请稍候再试。",
+                retry_after_seconds=exc.retry_after_seconds,
+            ) from None
+        try:
+            result = await self._json_request(
+                "社区请求", method, f"{config.community_base}{path}", params=params, headers=headers,
+                content=raw_body.encode("utf-8") if method == "POST" else None,
+            )
+        except EndfieldAPIError as exc:
+            if str(exc.code) in {"405", "429"}:
+                self._coordinator.record_domain_failure(
+                    domain, exc.operation, exc.code, retry_after_seconds=exc.retry_after_seconds
+                )
+            raise
+        self._coordinator.record_domain_success(domain)
+        return result
 
     async def _json_request(
         self,
@@ -1793,17 +1754,7 @@ def _as_bool(value: Any) -> bool:
     return bool(value)
 
 
-def _usable_skland_context(
-    context: _SklandContext | None,
-    *,
-    refresh: bool,
-    stale_context: _SklandContext | None,
-) -> bool:
-    if context is None or context.expires_at <= time.monotonic():
-        return False
-    if not refresh:
-        return True
-    return stale_context is not None and context is not stale_context
+
 
 
 def _skland_systemic_cooldown(error: EndfieldAPIError) -> float:

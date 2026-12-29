@@ -26,7 +26,9 @@ from unittest import mock
 from PIL import Image
 from satori import ChannelType
 
+from otae_bot.config import settings
 from otae_bot.hypergryph import attendance_delivery as delivery_module
+from otae_bot.hypergryph import auto_signin as auto_signin_module
 from otae_bot.hypergryph import attendance_registry as registry_module
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -417,7 +419,7 @@ class _FakeEndfieldClient:
         self.results = results
         self.calls: list[str] = []
 
-    async def attendance(self, token, role):
+    async def attendance(self, token, role, *, background: bool = False):
         self.calls.append(role.role_id)
         result = self.results[token]
         if isinstance(result, Exception):
@@ -592,6 +594,14 @@ class CrossGameCommandTests(unittest.IsolatedAsyncioTestCase):
         self.images: list[bytes] = []
         self.enterContext(mock.patch.object(delivery_module, "png", self._image))
         self.features = _FakeFeatureStore()
+        auto_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(auto_tmp.cleanup)
+        self.addAsyncCleanup(auto_signin_module.close_auto_signin)
+        self.enterContext(
+            settings.override(
+                {"otae": {"auto_signin": {"db_path": str(Path(auto_tmp.name) / "auto_signin.sqlite3")}}}
+            )
+        )
 
     def _image(self, data: bytes) -> str:
         self.images.append(data)
@@ -633,7 +643,7 @@ class CrossGameCommandTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.calls: list[str] = []
 
-            async def attendance(self, token, role):
+            async def attendance(self, token, role, *, background: bool = False):
                 self.calls.append(role.uid)
                 return arknights_client.AttendanceResult("success", "签到成功", ())
 
@@ -733,6 +743,9 @@ class CrossGameCommandTests(unittest.IsolatedAsyncioTestCase):
             def decrypt_token(self, item, _cipher):
                 return "token-ef"
 
+            def credential_fingerprints(self, user_id):
+                return {}
+
         endfield_client = mock.Mock(
             attendance=mock.AsyncMock(return_value=self.endfield_result("already", "今日已签到"))
         )
@@ -750,7 +763,7 @@ class CrossGameCommandTests(unittest.IsolatedAsyncioTestCase):
             await self._ak(_FakeMatcher(), "签到 5678")
 
         self.assertEqual(client.calls, ["20005678"])
-        endfield_client.attendance.assert_awaited_once_with("token-ef", role)
+        endfield_client.attendance.assert_awaited_once_with("token-ef", role, background=False)
         self.assertEqual(_rows(self.images[0])[:2], (RED, BLUE))
 
     # ------------------------------------------------------------ /ef 签到
@@ -767,6 +780,9 @@ class CrossGameCommandTests(unittest.IsolatedAsyncioTestCase):
                 if not selector:
                     return list(roles)
                 return [roles[int(selector) - 1]] if selector.isdigit() else []
+
+            def credential_fingerprints(self, user_id):
+                return {}
 
             def decrypt_token(self, item, _cipher):
                 return f"token-{item.role_id}"
@@ -852,6 +868,16 @@ class CrossGameCommandTests(unittest.IsolatedAsyncioTestCase):
 class GameCapabilityWiringTests(unittest.IsolatedAsyncioTestCase):
     """The two game plugins must register themselves while they load."""
 
+    def setUp(self):
+        auto_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(auto_tmp.cleanup)
+        self.addAsyncCleanup(auto_signin_module.close_auto_signin)
+        self.enterContext(
+            settings.override(
+                {"otae": {"auto_signin": {"db_path": str(Path(auto_tmp.name) / "auto_signin.sqlite3")}}}
+            )
+        )
+
     @classmethod
     def setUpClass(cls):
         from plugins import arknights, endfield
@@ -896,7 +922,7 @@ class GameCapabilityWiringTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.calls: list[str] = []
 
-            async def attendance(self, token, role):
+            async def attendance(self, token, role, *, background: bool = False):
                 self.calls.append(role.uid)
                 return arknights_client.AttendanceResult("already", "今日已签到", ())
 
@@ -941,7 +967,7 @@ class GameCapabilityWiringTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.calls = 0
 
-            async def attendance(self, token, role):
+            async def attendance(self, token, role, *, background: bool = False):
                 self.calls += 1
                 return arknights_client.AttendanceResult("success", "签到成功", ())
 
@@ -981,11 +1007,14 @@ class GameCapabilityWiringTests(unittest.IsolatedAsyncioTestCase):
             def decrypt_token(self, item, _cipher):
                 return "token-a"
 
+            def credential_fingerprints(self, user_id):
+                return {}
+
         class _Client:
             def __init__(self):
                 self.calls = 0
 
-            async def attendance(self, token, item):
+            async def attendance(self, token, item, *, background: bool = False):
                 self.calls += 1
                 return AttendanceResult("success", "签到成功", (), 2)
 

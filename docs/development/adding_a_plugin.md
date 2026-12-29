@@ -143,7 +143,6 @@ timer.add_job(_push, "interval", minutes=weather_settings().push_minutes,
 | `entari.example.yml`、`.env.example` | 见上文“配置”一节 |
 | `tests/test_config.py` 的 `ExampleFileTests.models()` | 插件含 `Settings` 子类时加入该列表 |
 | `scripts/help_pages.json`、`plugins/help_plugin/handlers.py` 的 `TOPIC_MAP` | 需要 `/help weather` 帮助图片时补充页面配置和主题映射并重新出图，见 [帮助卡片](help_cards.md) |
-| `plugins/changelog/changelog.json` | 合并前收录本次提交（运行 `python scripts/generate_changelog.py --check` 核对） |
 
 `otae_bot/plugin_registry.py` 无需修改。
 

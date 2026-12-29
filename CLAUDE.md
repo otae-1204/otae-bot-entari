@@ -30,7 +30,7 @@
 
 - 运行全量测试使用 `.venv/bin/python -m pytest -q -p no:cacheprovider -n auto`（并行约 40 秒；不加 `-n` 串行约 4 分钟）。
 - 检查守卫使用 `.venv/bin/python -m tests.support.boundary_guard --report` 查看清单，使用 `--write` 重写基线 `tests/fixtures/boundary_guard_baseline.json`。基线只许缩小，不能靠 `--write` 放行新违规。规则 R1–R7 约束协议边界，R8 禁止在 `otae_bot/config/` 之外直接读取环境变量，R9 禁止媒体带本地路径与管线外直接上传，L1–L4 约束分层，C1 禁止 `import` 已删除的兼容层 `otae_bot.compat`，A1 禁止在 `async def` 里直接执行同步文件、SQLite、子进程 I/O 或调用未 `await` 的 `store` 方法（改用 `await asyncio.to_thread(...)`）。
-- 已知失败与不稳定用例的唯一清单位于 `docs/development/testing.md`。存在未收录提交时，全量测试中的 `tests/test_changelog.py::DataIntegrityTests` 会失败；出现失败时应单独重跑确认，并在提交说明里写明。
+- 已知失败与不稳定用例的唯一清单位于 `docs/development/testing.md`。出现失败时应单独重跑确认，并在提交说明里写明。
 - 执行启动冒烟验证时，先运行 `cp entari.example.yml entari.yml` 并把 `basic.network` 唯一连接项的端口改为 `1`，随后运行 `timeout -s INT 25 .venv/bin/python bot.py`。程序应加载 19 个插件，除连接失败外无 `ERROR` 或 `Traceback`；验证完毕后删除 `entari.yml`（该文件不纳入 Git）。
 
 ## 配置
@@ -56,14 +56,13 @@
 - 一个提交只做一件事；移动文件与修改逻辑分开提交，移动提交不夹带行为变化。
 - 提交说明使用中文，格式为 `类型(范围): 摘要`，正文写明改了什么、为什么改以及如何验证（通过数、仍失败的已知用例）；未经实测的写明“未实测”。
 - 提交说明不加 `Co-Authored-By` 或任何 AI、工具署名。
-- 合并前每个提交都要被 `plugins/changelog/changelog.json` 收录，使用 `python scripts/generate_changelog.py --check` 或 `--draft` 核对。
 - 临时分支与 `git worktree` 在合入或废弃后应及时清理，避免在主仓外残留过期工作树与已合入分支。
 - 避免将大体积二进制字体、设计源文件（如 `.psd`）或临时构建产物直接纳入 Git 历史。
-- 仅在正式推上生产的版本节点打轻量 Git 标签（`git tag vX.Y.Z` 并推送标签），不维护 GitHub Releases，不为零碎补丁打标签。
+- `plugins/changelog/changelog.json` 仅保留历史记录，禁止新增条目或修改文件内容。面向用户的更新说明只写在正式发布的 Git 附注标签中。经仓库所有者确认发布后，才可创建标签（`git tag -a vX.Y.Z`），核对后推送该标签。不维护 GitHub Releases，不为零碎补丁打标签。
 
 ## 实测与线上安全
 
 - 改动收发消息路径必须实测，只使用测试账号、只在指定测试群内进行，并开启双向白名单限制（只接收测试群消息、只向测试群发送，做法见 `docs/operations/live_testing.md`）。
 - 线上环境默认只读，除非收到明确要求才执行变更，且须逐步确认、不批量执行。
-- 生产环境通过 Git 同步代码：改动应先合入 `main` 并推送至 `origin/main`，再在生产目录拉取更新，避免长期绕过上游打包覆盖或在线上保留未提交补丁。
+- 生产环境通过 Git 同步代码。先按[发布步骤](docs/operations/deploy.md)将正式版本合入并推送至 `origin/main`，再推送附注标签。确认生产目录无本地改动后，运行 `git pull --ff-only --tags origin main`，核对标签和当前提交后重启机器人。避免长期绕过上游打包覆盖或在线上保留未提交补丁。
 - 开发与排查过程不复制凭据存储到开发机或其他位置；需要了解存储结构时只远程查询记录条数和键名形状。

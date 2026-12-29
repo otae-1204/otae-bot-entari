@@ -2,8 +2,8 @@
 
 `/zmd 签到` 与 `/ef 签到` 使用 `plugins/endfield/rendering/cards.py` 的
 `draw_attendance_card()`，该函数转调 `plugins/endfield/rendering/attendance.py`，经 Afterglow
-render-server 出图（公共外壳 `rendering/shell.py`，设计规范 v0.4，定稿
-`style_audit/out/restyle_v04/A_attendance_r4.png`）。卡片保留单账号单面板的结构，以及
+render-server 出图（公共外壳 `otae_bot/hypergryph/card_shell.py` 与 `plugins/endfield/rendering/shell.py`，与明日方舟签到卡共用基础布局，设计规范 v0.4；离线定稿位于开发机
+`/home/otae/style_audit/out/restyle_v04/A_attendance_r4.png`，不纳入仓库）。卡片保留单账号单面板的结构，以及
 昵称、服务器、脱敏 UID、签到状态、奖励名称/数量、当月累签等原有信息。
 
 版式采用精简档表头（小标 `ENDFIELD / SKLAND`，水印 `SIGN-IN`，右侧为生成时间，底线 7px 强调色（规范 §5；定稿图 r4 为 8px，按规范统一））；

@@ -39,6 +39,7 @@ ACCOUNT_BASE_ALIASES = {"基建", "帝江号", "base", "infrastructure"}
 PRIMARY_ALIASES = {"主账号", "主账户", "primary"}
 UNBIND_ALIASES = {"解绑", "unbind"}
 ATTENDANCE_ALIASES = {"签到", "checkin", "attendance"}
+AUTO_ATTENDANCE_ALIASES = {"自动签到", "auto-signin", "autosignin", "auto-checkin", "autocheckin", "auto-attendance"}
 DASHBOARD_ALIASES = {"日常", "每日", "仪表盘", "实时数据", "dashboard", "daily"}
 EXPLORATION_ALIASES = {"探索", "地区探索", "探索统计", "exploration", "explore"}
 GACHA_ALIASES = {"抽卡", "gacha"}
@@ -451,6 +452,8 @@ def _parse_personal_command(parts: list[str]) -> ParsedEndfieldCommand | None:
     if head in UNBIND_ALIASES:
         selector = " ".join(parts[1:]).strip()
         return ParsedEndfieldCommand("unbind", account_selector=selector, error="请提供目标账号编号。" if not selector else "")
+    if head in AUTO_ATTENDANCE_ALIASES:
+        return ParsedEndfieldCommand("auto_attendance", account_selector=" ".join(parts[1:]).strip())
     if head in ATTENDANCE_ALIASES:
         return ParsedEndfieldCommand("attendance", account_selector=" ".join(parts[1:]).strip() or "全部")
     if head in DASHBOARD_ALIASES:
@@ -1195,6 +1198,7 @@ def format_help() -> str:
             "  /ef 账号 基建 [账号] —— 查看集成工业据点产出效率、票据库存与干员心情",
             "  /ef 主账号 <编号> | /ef 解绑 <编号> —— 设定默认主账号或解除绑定（限私聊）",
             "  /ef 签到 [全部|编号|昵称|UID后四位] —— 执行森空岛每日签到并获取奖励；若还绑定了明日方舟，会顺带签到其全部角色并合成一张图",
+            "  /ef 自动签到 [开启|关闭|状态|通知 简报|仅失败|卡片|静默] —— 每日自动错峰签到已绑定的终末地与明日方舟角色（默认每日私聊文字简报）",
             "  /ef 日常 [全部|编号|昵称|UID后四位] —— 展示理智回复、日常活跃、每周事务及通行证进度看板",
             "  /ef 探索 [编号|昵称|UID后四位] —— 全部地区六类收集进度，默认主账号；/zmd 探索 同效",
             "  /ef 抽卡 [账号] | /ef 抽卡同步 [账号] [--full] —— 统计抽卡记录与欧气分析（超 3 张图合并转发）",
@@ -1813,7 +1817,7 @@ def usage_subcommand_labels() -> dict[str, str]:
         ("持有率", OWNERSHIP_ALIASES), ("使用率", USAGE_ALIASES), ("影拓", MONUMENT_ALIASES),
         ("回响", WAR_ECHO_ALIASES), ("抽卡", GACHA_ALIASES), ("抽卡记录", GACHA_HISTORY_ALIASES - {"history"}),
         ("抽卡同步", GACHA_SYNC_ALIASES), ("抽卡导入", GACHA_IMPORT_ALIASES),
-        ("抽卡导出", GACHA_EXPORT_ALIASES), ("签到", ATTENDANCE_ALIASES),
+        ("抽卡导出", GACHA_EXPORT_ALIASES), ("签到", ATTENDANCE_ALIASES), ("自动签到", AUTO_ATTENDANCE_ALIASES),
         ("日常", DASHBOARD_ALIASES), ("探索", EXPLORATION_ALIASES), ("奖章", MEDAL_ALIASES),
         ("档案", ARCHIVE_ALIASES), ("练度", BUILD_ALIASES), ("养成统计", INVESTMENT_ALIASES), ("资源流水", CURRENCY_LOG_ALIASES),
         ("基建", ACCOUNT_BASE_ALIASES), ("绑定", BIND_ALIASES), ("账号", ACCOUNT_ALIASES),

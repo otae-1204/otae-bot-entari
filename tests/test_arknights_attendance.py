@@ -392,9 +392,9 @@ class ArknightsClientFlowTests(unittest.IsolatedAsyncioTestCase):
             if request.url.host == "as.hypergryph.com":
                 grants += 1
                 return httpx.Response(200, json={"status": 0, "data": {"code": f"oauth-{grants}"}})
-            if request.url.path == "/api/v1/user/auth/generate_cred_by_code":
-                return httpx.Response(200, json={"code": 404, "message": "Not Found"})
             if request.url.path == "/web/v1/user/auth/generate_cred_by_code":
+                return httpx.Response(200, json={"code": 404, "message": "Not Found"})
+            if request.url.path == "/api/v1/user/auth/generate_cred_by_code":
                 self.assertEqual(json.loads(request.content)["code"], "oauth-2")
                 return httpx.Response(200, json={"code": 0, "timestamp": 1000, "data": {"cred": "c", "token": "t"}})
             raise AssertionError(str(request.url))
@@ -409,7 +409,7 @@ class ArknightsClientFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(grants, 2)
         self.assertEqual(paths[:3], [
             "/user/oauth2/v2/grant",
-            "/api/v1/user/auth/generate_cred_by_code",
+            "/web/v1/user/auth/generate_cred_by_code",
             "/user/oauth2/v2/grant",
         ])
 
@@ -1114,7 +1114,7 @@ class _FakeClient:
         self.results = results
         self.calls: list[str] = []
 
-    async def attendance(self, token, item):
+    async def attendance(self, token, item, *, background: bool = False):
         self.calls.append(item.uid)
         outcome = self.results[token]
         if isinstance(outcome, Exception):
@@ -1327,7 +1327,7 @@ class ArknightsHandlerTests(unittest.IsolatedAsyncioTestCase):
         cls.handlers = handlers
 
     def setUp(self):
-        from otae_bot.hypergryph import attendance_delivery, attendance_registry
+        from otae_bot.hypergryph import attendance_delivery, attendance_registry, auto_signin
 
         # No other game is registered here, so /ak 签到 only signs Arknights;
         # tests/test_signin_registry.py covers the combined reply.
@@ -1336,6 +1336,14 @@ class ArknightsHandlerTests(unittest.IsolatedAsyncioTestCase):
         )
         self.images: list[bytes] = []
         self.enterContext(mock.patch.object(attendance_delivery, "png", self._image))
+        auto_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(auto_tmp.cleanup)
+        self.addAsyncCleanup(auto_signin.close_auto_signin)
+        self.enterContext(
+            settings.override(
+                {"otae": {"auto_signin": {"db_path": str(Path(auto_tmp.name) / "auto_signin.sqlite3")}}}
+            )
+        )
 
     def _image(self, data: bytes) -> str:
         self.images.append(data)
@@ -1703,11 +1711,16 @@ def sent_to(user):
 
 
 async def dialog(user, first, *answers):
-    # 第一条指令在后台等待 prompt，之后的消息逐条回答
+    # 第一条指令在后台等待 prompt，之后的消息逐条回答（等待提示发出，避免 Gen-2 GC 抖动）
     before = len(sent_to(user))
     task = asyncio.create_task(say(first, private=True, user=user))
     for answer in answers:
-        await asyncio.sleep(0.1)
+        sent_before = len(sent_to(user))
+        for _ in range(50):
+            if len(sent_to(user)) > sent_before:
+                break
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.02)
         await say(answer, private=True, user=user)
     await asyncio.wait_for(task, 5)
     return sent_to(user)[before:]

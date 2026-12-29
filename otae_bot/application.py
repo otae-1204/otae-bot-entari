@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from arclet.entari import Cleanup, MessageCreatedEvent, Startup, listen, load_plugin
 from arclet.entari.event.plugin import PluginUnloaded
 from loguru import logger
@@ -11,9 +13,12 @@ from otae_bot.command_usage import close_command_usage, install_command_usage_re
 from otae_bot.config.settings import core_settings, loaded_config, server_declaration
 from otae_bot.groups.seen_members import close_seen_members, record_group_member
 from otae_bot.hypergryph.attendance_registry import on_plugin_unloaded
+from otae_bot.hypergryph.auto_signin import close_auto_signin, install_auto_signin
+from otae_bot.hypergryph.skland_coordinator import close_shared_skland_coordinator
 from otae_bot.identity import close_identity
 from otae_bot.identity.commands import install_identity_commands
 from otae_bot.identity.registry import on_identity_plugin_unloaded
+from otae_bot.infrastructure.changelog import ChangelogDataError, load_changelog
 from otae_bot.infrastructure.http.tls import prewarm_shared_ssl_context
 from otae_bot.infrastructure.loop_watchdog import (
     close_loop_watchdog,
@@ -30,6 +35,12 @@ from otae_bot.pipeline.outbound_policy import install_outbound_policy
 from otae_bot.pipeline.quote_fallback import install_quote_fetch_fallback
 from otae_bot.plugin_registry import discover_plugins
 
+
+async def _preload_changelog() -> None:
+    try:
+        await asyncio.to_thread(load_changelog)
+    except ChangelogDataError as error:
+        logger.warning("[changelog] data unavailable: {}", error)
 
 def create_app() -> EventLoginEntari:
     # Connections, log level and prefix come from entari.yml (see bot.py, which loads it
@@ -64,8 +75,10 @@ def create_app() -> EventLoginEntari:
     install_group_feature_gates()
     install_command_usage_recorders()
     install_identity_commands()
+    install_auto_signin()
     listen(MessageCreatedEvent, priority=0)(record_group_member)
     listen(Startup)(start_loop_watchdog)
+    listen(Startup)(_preload_changelog)
     # The render-server is a separate long-lived process: a missing one only costs a warning.
     listen(Startup)(probe_render_server)
     listen(Cleanup)(close_loop_watchdog)
@@ -73,6 +86,8 @@ def create_app() -> EventLoginEntari:
     listen(Cleanup)(close_command_usage)
     listen(Cleanup)(close_seen_members)
     listen(Cleanup)(close_identity)
+    listen(Cleanup)(close_auto_signin)
+    listen(Cleanup)(close_shared_skland_coordinator)
     # A game plugin that is unloaded for good must stop advertising its
     # attendance capability to the other game's /ak 签到 or /ef 签到.
     listen(PluginUnloaded)(on_plugin_unloaded)

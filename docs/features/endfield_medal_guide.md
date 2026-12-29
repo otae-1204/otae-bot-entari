@@ -1,6 +1,6 @@
-# 终末地 · 蚀刻章/奖章模块（贡献说明）
+# 终末地蚀刻章统计与个人缺章
 
-> 面向 otae-bot-entari 维护者。本模块新增两张卡片：**F1 蚀刻章统计**（版本对比 + 新增详情）与 **F2 个人缺章**（未获得 / 未升满 / 未镀层）。
+本模块提供两张终末地蚀刻章卡片：**F1 蚀刻章统计**（版本对比与新增详情）与 **F2 个人缺章**（未获得、未升满与未镀层）。
 
 ---
 
@@ -11,10 +11,14 @@
 | **F1 蚀刻章统计** | `/zmd 奖章` | 蚀刻章总数 + 三级（金/银/灰）分布 + 相较上一游戏版本的新增奖章详情（双列） |
 | **F2 个人缺章** | `/zmd 奖章 缺章` | 玩家未获得 / 未升满 / 未镀层；未升满显示“当前档 → 升级后”左右双卡（各带图标 + 描述 + 条件）；页头右侧展示本人**奖章墙**（名片展示位的 10 枚） |
 
-**F1、F2 均通过 Afterglow 出图**（设计规范 v0.4，共用部件在 `rendering/medal_common.py`：古铜强调色、统计格、奖章块、分页、取图与缩放）。
+**F1、F2 均通过 Afterglow 出图**（设计规范 v0.4，1280 逻辑宽、1.5 倍缩放，共用部件在 `rendering/medal_common.py`：古铜强调色、统计格、奖章块、分页、取图与缩放）。
 
-- **F1**（`rendering/medal_stats.py`，定稿 `style_audit/out/restyle_A/A_medal_stats_real_r3.png`）采用标准表头（小标 `ENDFIELD / AKEDATA`，副标题“版本 X”，水印 `MEDALS`，底线 7px 蚀刻章古铜 `#b39a5e`）；统计面板两行（总数 + 金/银/铁三档 / 可镀层·可升级·本版本新增）；“新增蚀刻章”面板在 ≥6 枚时按两列等宽、同行等高排布，每格 88px 章图 + 名称、分类与标签（“可镀层”古铜浅底）、描述、条件；页脚写“数据来源 AKEData”，分页时右侧写“1 / 3”。
-- **F2**（`rendering/medal_missing.py`，定稿 `style_audit/out/restyle_A/A_medal_missing_real_r5.png`）表头包含小标 `ENDFIELD / SKLAND`、副标题“昵称 · 服务器 · UID”、古铜底线与 `MEDALS` 水印；有奖章墙时右侧是十格蜂窝，左侧副标题下设三枚计数小块（未获得 / 未升满 / 未镀层，4px 色条，为 0 时弱化），无墙或续页时采用紧凑表头。统计面板单行展示已拥有 / 总数 + 6px 进度细条，金 / 银 / 铁三档。下方按未获得（两列）、未升满、未镀层各设一块面板；后两组每枚是“当前档位 → 升级后”/“镀层前 → 镀层后”左右两卡夹一个灰色三角。条目已按小节分组，不加逐条分类色条。页脚左侧显示 `进度：森空岛 SDK · 元数据：AKEData`，右侧显示“快照版本 X · 已展示 N”，分页时再加“1 / 3”。
+- **F1**（`rendering/medal_stats.py`，开发机离线定稿 `/home/otae/style_audit/out/restyle_A/A_medal_stats_real_r3.png`，不纳入仓库）采用标准表头（小标 `ENDFIELD / AKEDATA`，副标题“版本 X”，水印 `MEDALS`，底线 7px 蚀刻章古铜 `#b39a5e`）；统计面板两行（总数 + 金/银/铁三档 / 可镀层·可升级·本版本新增）；“新增蚀刻章”面板在 ≥6 枚时按两列等宽、同行等高排布，每格 88px 章图 + 名称、分类与标签（“可镀层”古铜浅底）、描述、条件；页脚写“数据来源 AKEData”，分页时右侧写“1 / 3”。
+- **F2**（`rendering/medal_missing.py`，开发机离线定稿 `/home/otae/style_audit/out/restyle_A/A_medal_missing_real_r5.png`，不纳入仓库）表头包含小标 `ENDFIELD / SKLAND`、副标题“昵称 · 服务器 · UID”、古铜底线与 `MEDALS` 水印；有奖章墙时右侧是十格蜂窝，左侧副标题下设三枚计数小块（未获得 / 未升满 / 未镀层，4px 色条，为 0 时弱化），无墙或续页时采用紧凑表头。统计面板单行展示已拥有 / 总数 + 6px 进度细条，金 / 银 / 铁三档。下方按未获得（两列）、未升满、未镀层各设一块面板；后两组每枚是“当前档位 → 升级后”/“镀层前 → 镀层后”左右两卡夹一个灰色三角。条目已按小节分组，不加逐条分类色条。页脚左侧显示 `进度：森空岛 SDK · 元数据：AKEData`，右侧显示“快照版本 X · 已展示 N”，分页时再加“1 / 3”。
+
+![蚀刻章统计卡片预览](../images/endfield-medals/stats.png)
+
+![蚀刻章缺章与奖章墙预览](../images/endfield-medals/missing.png)
 
 游戏文案里的 `<image=…>` 等行内标记在构建快照与读取快照时清除（线上“洗尽浊蓝”条件曾露出原始标记）；文案里的换行（`white-space: pre-wrap`）按行分开排。每条显示 **描述**（17px）+ **获取条件**（15px 弱色），分别取自 AKEData 的 `completeDesc` 与 `conditions`，不显示 Lv 标签，也不加“获取条件”“镀层条件”前缀。
 
@@ -54,7 +58,7 @@ AKEData 只在游戏发布新版本或热更时变化，检测只取最新 manif
 | `plugins/endfield/rendering/medal_missing.py` | F2 `draw_medal_missing_card`（Afterglow；`cards.draw_medal_missing_card` 转调），含奖章墙 SVG |
 | `plugins/endfield/rendering/medal_common.py` | F1/F2 共用部件：古铜强调色、统计格、奖章块、分页、奖章图与档位徽记的缩放内联 |
 | `plugins/endfield/catalog/commands.py` | 奖章命令解析（`MEDAL_ALIASES` / `MEDAL_REFRESH_ALIASES` / `MEDAL_MISSING_ALIASES`） |
-| `plugins/endfield/handlers.py` | `_handle_medal` / `_handle_medal_missing` |
+| `plugins/endfield/medals/handlers.py` | `_handle_medal` / `_handle_medal_missing`（由 `plugins/endfield/handlers.py` 分发） |
 | `plugins/endfield/catalog/refresh.py` | 公共快照按需/手动刷新、成功检查冷却、失败指数退避、修订检测 |
 | `plugins/endfield/catalog/snapshot_store.py` | current/baseline/修订指纹的原子持久化 |
 
@@ -154,25 +158,9 @@ pytest tests/test_endfield_medal.py tests/test_endfield.py   # 全绿
 
 ---
 
-## 7. 贡献整合（与 upstream 新卡片共存）
+## 7. 依赖
 
-upstream 的 `draw.py` / `service.py` 后续新增了日历 / 心情 / 账号等卡片。本模块的奖章函数（`draw_medal_*` / `_medal_*` / `build_medal_*` / `fetch_akedata_*`）均为**独立新增**，与 upstream 卡片函数不重名，可共存。逐文件整合要点：
-
-- **`models.py`** 追加 `Medal*` 相关 view，无冲突。
-- **`commands.py`** 追加 `MEDAL_*_ALIASES` 与解析分支。
-- **`service.py`** 在 `EndfieldService` 中追加奖章方法（独立），共享的 `_i18n_text` / `_to_int` 等已是模块级工具。
-- **`akedata_client.py`** 与 **`medal_store.py`** 为新文件，直接加入。
-- **`draw.py`** 追加奖章渲染函数；共享的 `_draw_neutral_card` / `_prepare_assets` / `_image_data_urls` / `_local_image_data_url` 复用现有实现。
-- **`__init__.py`** 在 `dispatch` 中追加 `medal_view` / `medal_refresh` / `medal_missing` 分支，并逐行合并主要冲突所在的 `import` 区。
-- **`assets/image/endfield/medal_grade*.png`** 为新增资源，直接加入。
-
-建议逐文件 `merge`，冲突基本集中在 `__init__.py` 的 import / dispatch 与 `draw.py` / `service.py` 的 import 区。
-
----
-
-## 8. 依赖
-
-- AKEData 直连访问 `zonai.skland.com`。
-- 森空岛通过 `as.hypergryph.com`（发码 / 绑定）与 `zonai.skland.com`（查询）访问。
-- 卡片截图依赖 Playwright Chromium。
-- 运行环境要求 Python ≥3.10（<3.14）。
+- AKEData 通过 `data.akedata.wiki` 直连获取公开表与图标素材。
+- 森空岛通过 `as.hypergryph.com`（发码与绑定）与 `zonai.skland.com`（角色进度查询）访问。
+- 卡片出图依赖独立常驻的 Afterglow `render-server`（`otae.render.url`，见 `docs/operations/render_server.md`）。
+- 运行环境要求 Python ≥ 3.10（< 3.14）。

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `/steambind <Steam ID 或好友代码>` | `/绑定steam` | 绑定或更新自己的账号（只接受数字） |
 | `/steamunbind` | `/解绑steam` | 解除绑定 |
-| `/steaminfo [@成员 / Steam ID / 好友代码]` | `/steam信息` | 个人主页图；不带参数时查询本人 |
+| `/steaminfo [@成员 / Steam ID / 好友代码]` | `/steam信息` | 个人主页图；不带参数时查询本人，未在本群绑定时可跨群复用个人绑定 |
 | `/steamcheck` | `/查看steam`、`/查steam` | 本群已绑定成员的在线状态图；带参数时不回复 |
 | `/steamgame <游戏名或 AppID>` | `/steam游戏`、`/steam时长` | 本群成员在该游戏的时长、成就；需要 Steam API Key |
 | `/steamnickname <昵称>` | `/steam昵称` | 设置本人在播报中的昵称 |
@@ -18,7 +18,7 @@
 | `/steamdisable` | `/禁用steam` | 停用本群播报 |
 | `/steamupdate <群名> + 图片` | `/更新群信息`、`/steam_update_parent` | 设置播报图中的群名和头像，两项均须提供 |
 | `/steamcache ...` | `/steam缓存` | 仅超级用户：`refresh`；`alias list/set/del`；`lookup list/set/del`；`ambiguous list/del` |
-| `/steamhelp` | `/steam帮助` | 见已知问题 |
+| `/steamhelp` | `/steam帮助` | 发送文字命令说明 |
 
 ## 配置
 
@@ -36,7 +36,7 @@
 
 ## 数据
 
-`data/steam_info_entari/` 目录存放 `bind_data.json`（绑定）、`steam_info.json`（上次状态）、`parent_data.json`（群名与头像）、`disable_parent_data.json`（停用播报的群）及 `cache/`（头像、应用列表等缓存）。启动时会从旧目录 `data/steam_info` 补回缺失记录。
+`data/steam_info_entari/` 目录存放 `bind_data.json`（绑定）、`steam_info.json`（上次状态）、`parent_data.json`（群名与头像）、`disable_parent_data.json`（停用播报的群）及 `cache/`（头像、应用列表等缓存）。启动时会从旧目录 `data/steam_info` 补回缺失记录。通过私聊 `/账号关联` 合并多端身份后，`/steaminfo` 优先读取当前群绑定，未在本群绑定时可跨群复用同一身份在其他群的绑定记录，但跨群复用不会将该用户加入本群定时播报名单。
 
 ## 定时播报
 
@@ -44,6 +44,4 @@
 
 ## 已知问题
 
-- `/steamhelp` 与 `/steam帮助` 没有回复，原因是处理函数引用了未定义的 `__plugin_meta__`（`handlers.py:816`），抛出 NameError。
-- `/steaminfo @成员` 没有回复，原因是代码读取 `At.target`（`handlers.py:985`），而 satori 的 `At` 只有 `id`，抛出 AttributeError。
 - `/steamgame`、`/steamnickname`、`/steamcache` 的格式提示和 `/steaminfo` 的未绑定提示中 `<…>` 会被当作消息元素解析，导致尖括号内容丢失（原因见 [帮助](help_plugin.md) 的已知问题）。

@@ -9,7 +9,7 @@
 | `bot.py` | 启动入口，调用 `otae_bot.launcher.run()` |
 | `otae_bot/__main__.py` | 包级入口，支持 `python -m otae_bot` 启动 |
 | `otae_bot/launcher.py` | 先调用 `load_config()` 读取 `entari.yml`，再 `import` `application`（插件在 `import` 时即读取配置）；缺少 `entari.yml` 时输出提示并返回状态码 2 |
-| `otae_bot/application.py` | 负责应用装配，依次创建 `EventLoginEntari`、在配置含 `plugins: server:` 时加载内嵌 OneBot 服务端、安装全局钩子，并按目录加载全部插件 |
+| `otae_bot/application.py` | 负责应用装配，依次创建 `EventLoginEntari`、在配置含 `plugins: server:` 时加载进程内边界适配器（OneBot 11 或 QQ 官方机器人）、安装全局钩子与跨平台账号关联命令，并按目录加载全部插件 |
 | `otae_bot/lifecycle.py` | 管理单实例锁 `.runtime/bot.lock`，并在退出时释放共享资源 |
 | `otae_bot/plugin_registry.py` | 提供 `discover_plugins()`，扫描 `plugins/` 下含 `__init__.py` 的子目录并按名字排序 |
 
@@ -19,17 +19,18 @@
 
 | 目录 | 层 | 内容 |
 |---|---|---|
-| `boundary/` | 边界 | 承载进程内 OneBot 11 接入。`__init__.py` 生成 `entari-plugin-server` 的配置（POSIX 下只创建 unix socket、令牌每次随机）；`onebot11.py` 继承上游 OneBot 11 适配器，只替换对 LLBot 实测有问题的部分 |
+| `boundary/` | 边界 | 承载进程内边界接入。`__init__.py` 生成 `entari-plugin-server` 的配置（POSIX 下只创建 unix socket、令牌每次随机）；`onebot11.py` 继承上游 OneBot 11 适配器，只替换对 LLBot 实测有问题的部分；`qqbot.py` 实现 QQ 官方机器人 WebSocket 接入与被动回复额度控制 |
 | `pipeline/` | 核心 | 所有事件和订阅器共经的全局钩子，见下节 |
 | `delivery/` | 核心 | 提供主动消息唯一出口 `deliver(Target, message)`，负责选择发送账号、应用群开关并返回 `DeliveryResult`（不直接抛异常）；`target.py` 的 `Target` 只封装不透明 ID |
 | `accounts/` | 核心 | `runtime.py` 维护在线账号登记（按 platform + self_id）与各账号所在群；`ready.py` 处理 `on_ready` 和后台选号；`event_login.py` 见下文 |
-| `messaging/` | 核心 | `media.py`（`png` / `image` / `file` / `image_file`，只从字节构造媒体）；`inbound.py` 封装事件取值；`prompts.py` 处理多步对话；`forward.py` 构造合并转发 |
+| `identity/` | 核心 | 提供私聊 `/账号关联` 跨平台账号关联（`commands.py`、`store.py`），合并终末地、明日方舟与 Steam 个人绑定并解析主账号身份 |
+| `messaging/` | 核心 | `media.py`（`png` / `image` / `file` / `image_file` / `download`，只从字节构造或读取媒体）；`inbound.py` 封装事件取值；`prompts.py` 处理多步对话；`forward.py` 构造合并转发 |
 | `scheduling/` | 核心 | `jobs.py` 提供 `timer`，管理定时任务的 ID、重叠跳过、运行统计与关停 |
 | `groups/` | 核心 | `features.py` 按账号和群保存插件开关，`PLUGIN_NAMES` 维护插件中文名与别名；`permissions.py` 核验群管理员；`superusers.py` 核验超级管理员 |
-| `hypergryph/` | 核心 | `/ak` 与 `/ef` 共用模块，含跨游戏签到（`attendance_registry.py`、`attendance_delivery.py`）、通行证极验（`captcha.py`）、终末地官方内容分类与推送回执（`endfield_notifications/`） |
+| `hypergryph/` | 核心 | `/ak` 与 `/ef` 共用模块，含双游戏卡片外壳（`card_shell.py`）、森空岛换签协调器（`skland_coordinator.py`）、跨游戏手动与自动签到（`attendance_registry.py`、`attendance_delivery.py`、`auto_signin.py`、`auto_signin_store.py`）、通行证极验（`captcha.py`）、终末地官方内容分类与推送回执（`endfield_notifications/`） |
 | `command_usage/` | 核心 | 负责指令调用统计，由 `recorder.py` 挂载到每个订阅器上记录，由 `store.py` 存入 SQLite，供 `/指令统计` 和 `/status` 读取 |
 | `config/` | 基础设施 | `settings.py`（`load_config`、`plugin_settings`、`core_settings`、测试用 `override`）；`model.py` 的 `Settings` 基类；`core.py` 的 `otae:` 段；`root.py` 资源根目录；`paths.py` 旧资源路径常量 |
-| `infrastructure/` | 基础设施 | `storage/`（`JsonStore`、`SQLiteHelper`、`Plugin_Data`）；`http/`（共享 HTTP 客户端 `fetch_json` / `fetch_bytes`、素材通道、磁盘缓存、TLS）；`rendering/`（共享浏览器与渲染队列、渲染线程池、帮助卡片与插画外框）；`cache.py`、`changelog.py`、`loop_watchdog.py`、`recent_alerts.py`、`redaction.py` |
+| `infrastructure/` | 基础设施 | `storage/`（`JsonStore`、`Plugin_Data`）；`http/`（共享 HTTP 客户端 `fetch_json` / `fetch_bytes`、素材通道、磁盘缓存、TLS）；`rendering/`（Afterglow 客户端 `afterglow.py`、共享浏览器与渲染队列、渲染线程池、帮助卡片与插画外框 `art_frame.py` / `art_card.py` / `art_panel.py`）；`cache.py`、`changelog.py`、`loop_watchdog.py`、`recent_alerts.py`、`redaction.py` |
 
 自 satori-python 1.3.10 起，框架改为按 `Login.identifier` 匹配账号，而符合 Satori 规范的服务端在非登录事件里只提供不完整的 `login`，导致事件会被当成未知账号丢弃；`accounts/event_login.py` 中的 `EventLoginEntari` 在同一连接上找回对应账号后再交给原有 `post` 处理。
 
@@ -58,13 +59,13 @@ request_handler  status  steamInfo  tibo_radar  usage_stats
 
 - 各插件 `__init__.py` 只有 `from .handlers import *`（由 `tests/test_architecture.py` 检查）。
 - 已拆出独立 `service.py` 的只有 `bilibilibot`、`endfield`（按子功能各设一个）、`radar`、`tibo_radar`。
-- `endfield/` 按功能划分为 `account/`、`announcements/`、`catalog/`、`encyclopedia/`、`gacha/`、`medals/`、`ownership/`、`stages/`、`usage/`、`providers/` 等子包。
+- `endfield/` 按功能划分为 `account/`、`announcements/`、`archives/`、`calendar/`、`catalog/`、`encyclopedia/`、`gacha/`、`medals/`、`ownership/`、`providers/`、`rendering/`、`stages/`、`usage/` 等子包。
 
 ## 其他目录
 
 | 目录 | 内容 |
 |---|---|
-| `scripts/` | 根目录包含 `convert_config.py`（旧部署转换）、`generate_changelog.py`、`migrate_platform.py`、`help_pages.json`、`tibo_help_pages.json` 及 Windows 启停与部署脚本 |
+| `scripts/` | 根目录包含 `convert_config.py`（旧部署转换）、`migrate_platform.py`、`help_pages.json`、`tibo_help_pages.json` 及 Windows 启停与部署脚本 |
 | `scripts/ops/` | 运维工具（`smoke_bilibili_tick.py`、`_probe_dispatch.py`、`_regroup_changelog.py` 等） |
 | `scripts/render/` | 出图脚本（`render_help_cards.py`、各类终末地卡片预览） |
 | `scripts/preview/` | 卡片预览与回放（雷达、B 站、状态、更新日志等） |
