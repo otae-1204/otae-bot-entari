@@ -11,7 +11,7 @@
 | [operations/configuration.md](operations/configuration.md) | 配置 | 现行 |
 | [operations/connections.md](operations/connections.md) | 连接 | 现行 |
 | [operations/cutover.md](operations/cutover.md) | 从旧版切换到 v2 | 现行 |
-| [operations/deploy.md](operations/deploy.md) | 部署脚本（scripts/deploy.ps1） | 现行 |
+| [operations/deploy.md](operations/deploy.md) | 发布与部署 | 现行 |
 | [operations/endfield_gacha_batch_scripts.md](operations/endfield_gacha_batch_scripts.md) | 终末地寻访批量脚本使用说明 | 现行 |
 | [operations/endfield_ownership_stats_operations.md](operations/endfield_ownership_stats_operations.md) | 终末地持有率刷新运维日志 | 现行 |
 | [operations/live_testing.md](operations/live_testing.md) | 实测（双向限制的测试 bot） | 现行 |

@@ -7,8 +7,8 @@
     python scripts/preview/preview_changelog.py --version v1.13.0
 
 渲染与线上同一条路径（``plugins.changelog.rendering.render_page``），
-输出到 ``output/``，文件名形如 ``cl-<类型>.png``。本脚本不发任何消息、
-不连任何网络，只读 ``plugins/changelog/changelog.json``。
+输出到 ``output/``，文件名形如 ``cl-<类型>.png``。预览使用本地 Git 标签和
+历史记录 ``plugins/changelog/changelog.json``。
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from plugins.changelog import presentation as views
 from otae_bot.infrastructure.changelog import load_changelog
+from plugins.changelog import presentation as views
 from plugins.changelog.presentation import ChangelogPage
 from plugins.changelog.rendering import render_page
 
@@ -82,7 +82,7 @@ async def main() -> int:
 
     names = args.only or sorted(BUILDERS)
 
-    data = load_changelog()
+    data = await asyncio.to_thread(load_changelog)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for name in names:
         await _render(name, BUILDERS[name](data, args), args.output_dir)

@@ -1,15 +1,4 @@
-"""更新日志的命令面。
-
-职责边界与 ``plugins/radar/handlers.py`` 一致——这里只做四件事：
-
-1. 解析参数（子命令 → 数据查询）；
-2. 从 ``otae_bot.infrastructure.changelog.load_changelog()`` 取数据（本地 JSON，无网络）；
-3. 调 ``formatters`` / ``presentation``；
-4. 发送图片卡片，渲染或图片发送失败时回退到分段文本。
-
-**不做**：不在 import 期读 ``.env``、不发网络请求、不注册定时任务
-（``tests/test_architecture.py`` 会在无 ``.env`` 的临时沙箱里 import 本模块）。
-"""
+"""查询版本记录，优先发送卡片，出图失败时回复文字。"""
 
 from __future__ import annotations
 
@@ -132,7 +121,7 @@ async def handle_changelog(rest: Match[tuple[str, ...]], session: Session) -> No
     """``/更新日志`` 总入口：默认给最新版本。"""
     _ensure('formatters', 'views')
     try:
-        changelog = load_changelog()
+        changelog = await asyncio.to_thread(load_changelog)
     except ChangelogDataError as error:
         logger.warning("[changelog] data unavailable: {}", error)
         await session.send("更新日志暂不可用，请稍后再试。")
