@@ -765,7 +765,7 @@ def _event_row(
     )
 
 
-def _footer_strip(source_states: Sequence[SourceState], *, page: str = ""):
+def _footer_strip(source_states: Sequence[SourceState], *, page: str = "", has_links: bool = False):
     items: list[Any] = []
     for state in source_states:
         ok = state.last_success_at is not None and not state.last_error
@@ -779,7 +779,13 @@ def _footer_strip(source_states: Sequence[SourceState], *, page: str = ""):
                 align="center",
             )
         )
-    right_text = f"第 {page} 页 · UTC+8" if page else "UTC+8"
+    right_parts: list[str] = []
+    if has_links:
+        right_parts.append("引用回复 /link 取链接")
+    if page:
+        right_parts.append(f"第 {page} 页")
+    right_parts.append("UTC+8")
+    right_text = " · ".join(right_parts)
     return _row(
         _row(*items, gap=14, align="center") if items else b.text("--", style={"font_size": 12, "color": TEXT_MUTED}),
         _spacer(),
@@ -913,7 +919,7 @@ def build_overview_document(
         kpi_panel,
         rhythm_panel,
         signals_panel,
-        _footer_strip(source_states),
+        _footer_strip(source_states, has_links=bool(posts or (status.event and status.event.url))),
     )
 
 
@@ -947,7 +953,7 @@ def build_feed_document(
         "Tibo 动态",
         header,
         _panel(*rows, gap=16, padding=[20, 24]),
-        _footer_strip(source_states, page=page),
+        _footer_strip(source_states, page=page, has_links=bool(posts)),
     )
 
 
@@ -1004,7 +1010,7 @@ def build_status_document(
     if not panels:
         panels.append(_panel(b.text("暂无重置事件记录", style={"font_size": 14, "color": TEXT_MUTED}), padding=[20, 22]))
 
-    return _wrap_page("Tibo 重置状态", header, *panels, _footer_strip(source_states))
+    return _wrap_page("Tibo 重置状态", header, *panels, _footer_strip(source_states, has_links=bool(status.event or latest_completed or latest_confirmed)))
 
 
 # ---------------------------------------------------------------------------
@@ -1039,7 +1045,7 @@ def build_history_document(
         "Codex 重置历史",
         header,
         _panel(*rows, gap=15, padding=[20, 24]),
-        _footer_strip(source_states, page=page),
+        _footer_strip(source_states, page=page, has_links=bool(events)),
     )
 
 
@@ -1091,7 +1097,7 @@ def build_alert_document(
         "Tibo 重置推送",
         header,
         _panel(*rows, gap=16, padding=[20, 24]),
-        _footer_strip(source_states, page=page),
+        _footer_strip(source_states, page=page, has_links=bool(items)),
     )
 
 

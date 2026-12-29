@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from otae_bot.messaging.link_book import channel_key_from_session, link_book
+
 import asyncio
 import base64
 import binascii
@@ -690,6 +692,8 @@ async def handle_link(session: Session, result: Arparma):
         return
     listed = sources.get(channel_for(scope_for(session)), quoted_id)
     if not listed:
+        if link_book.has(channel_key_from_session(session), quoted_id):
+            return
         await send_text(session, "该条消息暂无可查询的参考来源记录，请确认引用的确为 HYW 的回答。")
         return
     lines = ["参考资料："]

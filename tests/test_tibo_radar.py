@@ -364,6 +364,23 @@ class TiboRadarTests(unittest.TestCase):
         self.assertIn("https://x.com/thsottiaux/status/101", alert_txt)
 
 
+
+    def test_quoted_link_book_lookup_and_hyw_yield(self):
+        from otae_bot.messaging.link_book import LinkBook, LinkEntry
+
+        book = LinkBook(ttl=60)
+        ch = ("onebot", "3525876051", "183643844", "183643844")
+        book.put(ch, "msg-99", [LinkEntry("我们明天会再次重置", "https://x.com/thsottiaux/status/101")], owner="tibo_radar")
+        self.assertTrue(book.has(ch, "msg-99"))
+        rec = book.get(ch, "msg-99", owner="tibo_radar")
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec.items[0].url, "https://x.com/thsottiaux/status/101")
+        # Fallback match even if guild_id omitted
+        rec2 = book.get(("onebot", "3525876051", "", "183643844"), "msg-99", owner="tibo_radar")
+        self.assertIsNotNone(rec2)
+        self.assertIsNone(book.get(ch, "msg-99", owner="other_plugin"))
+
+
 TIBO_SCENARIOS = r"""
 import io
 import tempfile
@@ -442,7 +459,7 @@ async def main():
         with patch.object(service, 'latest_completed', lambda: events(1)[0]):
             for text in ('/tibo 状态', '/tibo reset', '/tibo 最近', '/tibo last'):
                 sent = await say(text)
-                assert len(sent) == 1 and is_img(sent[0], 'https://x.com/thsottiaux/status/0') and renders[-1] == ('status',), (text, sent)
+                assert len(sent) == 1 and is_img(sent[0]) and 'https://x.com/' not in sent[0] and renders[-1] == ('status',), (text, sent)
 
         # 历史
         err = await say('/tibo 历史 0')

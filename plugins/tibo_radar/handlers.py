@@ -22,6 +22,13 @@ from otae_bot.groups.permissions import can_manage
 from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
 from otae_bot.infrastructure.rendering.afterglow import RenderError, RenderUnavailable
 from otae_bot.messaging.inbound import event_user_id, get_channel_id, get_group_id, get_rest
+from otae_bot.messaging.link_book import (
+    LinkEntry,
+    channel_key_from_session,
+    extract_receipt_ids,
+    link_book,
+    quoted_message_id,
+)
 from otae_bot.messaging.media import png as png_image
 from otae_bot.pipeline.feature_gate import allow_group_delivery
 from otae_bot.scheduling.jobs import timer
@@ -282,12 +289,50 @@ async def _ensure_fresh_cache() -> None:
         logger.warning("[tibo_radar] on-demand refresh failed error_type={}", type(exc).__name__)
 
 
+def _entries_from_posts(posts: Iterable[TiboPost]) -> list[LinkEntry]:
+    result: list[LinkEntry] = []
+    seen: set[str] = set()
+    for post in posts:
+        if not post.url or post.url in seen:
+            continue
+        seen.add(post.url)
+        raw = " ".join(str(post.translation or post.text or "").split())
+        title = (raw[:56] + "…") if len(raw) > 56 else (raw or f"Tibo 动态 {post.post_id}")
+        result.append(LinkEntry(title=title, url=post.url))
+    return result
+
+
+def _entries_from_events(events: Iterable[ResetEvent | None]) -> list[LinkEntry]:
+    result: list[LinkEntry] = []
+    seen: set[str] = set()
+    for ev in events:
+        if ev is None or not ev.url or ev.url in seen:
+            continue
+        seen.add(ev.url)
+        raw = " ".join(str(ev.localized_summary or ev.summary or "").split())
+        title = (raw[:56] + "…") if len(raw) > 56 else (raw or f"重置事件 {ev.event_id}")
+        result.append(LinkEntry(title=title, url=ev.url))
+    return result
+
+
+def _merge_link_entries(*groups: Iterable[LinkEntry]) -> list[LinkEntry]:
+    result: list[LinkEntry] = []
+    seen: set[str] = set()
+    for group in groups:
+        for entry in group:
+            if not entry.url or entry.url in seen:
+                continue
+            seen.add(entry.url)
+            result.append(entry)
+    return result
+
+
 async def _send_card_or_text(
     session: Session,
     render_fn: Callable[[], Awaitable[bytes]],
     fallback_fn: Callable[[], str],
     *,
-    links: Iterable[str] = (),
+    link_entries: Iterable[LinkEntry] = (),
 ) -> None:
     try:
         png = await render_fn()
@@ -302,11 +347,12 @@ async def _send_card_or_text(
         await session.send(fallback_fn())
         return
 
-    segments = [png_image(png)]
-    compact = _compact_links(links)
-    if compact:
-        segments.append(Text("原帖链接：\n" + "\n".join(compact)))
-    await session.send(MessageChain(segments))
+    receipts = await session.send(MessageChain([png_image(png)]))
+    entries = list(link_entries)
+    if entries:
+        ch_key = channel_key_from_session(session)
+        for mid in extract_receipt_ids(receipts):
+            link_book.put(ch_key, mid, entries, owner="tibo_radar", heading="原帖链接：")
 
 
 def _parse_count(value: str | None, default: int, maximum: int = 20) -> tuple[int | None, str | None]:
@@ -363,7 +409,8 @@ def _help_text() -> str:
         "/tibo 订阅 [全部|直接] —— 开启本群重置推送（仅推送重置相关内容，默认含疑似/间接信号）\n"
         "/tibo 灵敏度 <全部|直接> —— 切换本群推送灵敏度（仅限群管理员或群主）\n"
         "/tibo 取消订阅 —— 关闭本群重置推送\n"
-        "/tibo 订阅状态 —— 查看本群推送开关、灵敏度与投递状态"
+        "/tibo 订阅状态 —— 查看本群推送开关、灵敏度与投递状态\n"
+        "引用任意雷达卡片并回复 /link —— 提取该卡片对应的 X 原帖链接"
     )
 
 
@@ -377,7 +424,7 @@ async def _send_overview(session: Session) -> None:
     events_by_id = await asyncio.to_thread(service.events_map, [p.post_id for p in posts])
     source_states = await asyncio.to_thread(service.source_states)
     health_lines = await asyncio.to_thread(service.source_health_lines)
-    focus_links = [status.event.url] if status.event and status.event.url else []
+    link_entries = _merge_link_entries(_entries_from_events([status.event]), _entries_from_posts(posts))
 
     await _send_card_or_text(
         session,
@@ -398,7 +445,7 @@ async def _send_overview(session: Session) -> None:
             source_health_lines=health_lines,
             now=now,
         ),
-        links=focus_links,
+        link_entries=link_entries,
     )
 
 
@@ -618,7 +665,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
                     page=f"{idx}/{total}" if total > 1 else "",
                 ),
                 lambda batch=page_posts: format_feed_text(batch, mode_label=mode_label),
-                links=(p.url for p in page_posts[:3]),
+                link_entries=_entries_from_posts(page_posts),
             )
         return
 
@@ -631,14 +678,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
         ev_ids = [ev.event_id for ev in (current.event, latest_completed, latest_confirmed) if ev is not None]
         posts_by_id = await asyncio.to_thread(service.posts_map, ev_ids)
         source_states = await asyncio.to_thread(service.source_states)
-        links = [
-            url
-            for url in (
-                current.event.url if current.event else "",
-                latest_completed.url if latest_completed else "",
-            )
-            if url
-        ]
+        link_entries = _entries_from_events([current.event, latest_completed, latest_confirmed])
         await _send_card_or_text(
             session,
             lambda: render_status_card(
@@ -650,7 +690,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
                 now=now,
             ),
             lambda: format_status_text(status=current, latest_completed=latest_completed, now=now),
-            links=links,
+            link_entries=link_entries,
         )
         return
 
@@ -681,11 +721,28 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
                     now=now,
                 ),
                 lambda batch=page_events: format_history_text(batch, now=now),
-                links=(ev.url for ev in page_events[:2]),
+                link_entries=_entries_from_events(page_events),
             )
         return
 
     await session.send("未识别的子命令。\n\n" + _help_text())
+
+
+tibo_link_cmd = Alconna("link")
+
+
+@command.on(tibo_link_cmd)
+async def handle_tibo_link(session: Session):
+    quoted_id = quoted_message_id(session)
+    if not quoted_id:
+        return
+    record = link_book.get(channel_key_from_session(session), quoted_id, owner="tibo_radar")
+    if record is None:
+        return
+    lines = [record.heading]
+    for index, item in enumerate(record.items, 1):
+        lines.append(f"[{index}] {item.title}\n{item.url}")
+    await session.send(MessageChain([Text("\n".join(lines))]))
 
 
 _startup_started = False
