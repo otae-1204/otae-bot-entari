@@ -14,6 +14,8 @@ from ..rendering.resource_models import PermanentResources, ResourceHistory
 from .budget_rules import BudgetRules
 
 SNAPSHOT_PATH = Path("data/endfield/resource_snapshot.json")
+# 核算口径改变时升级。旧快照即使还在有效期内也要先重算。
+SNAPSHOT_VERSION = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +35,10 @@ def load_snapshot(path: Path) -> Snapshot | None:
     if not path.is_file():
         return None
     try:
-        snapshot = SCHEMA.validate_python(JsonStore(path).get("snapshot"))
+        store = JsonStore(path)
+        if store.get("version") != SNAPSHOT_VERSION:
+            return None
+        snapshot = SCHEMA.validate_python(store.get("snapshot"))
         if snapshot.history.versions:
             return snapshot
     except (OSError, ValueError, TypeError, AttributeError) as exc:
@@ -45,5 +50,7 @@ def save_snapshot(path: Path, snapshot: Snapshot) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as directory:
         new = Path(directory) / path.name
-        JsonStore(new).set("snapshot", SCHEMA.dump_python(snapshot, mode="json"))
+        store = JsonStore(new)
+        store.setdefault("version", SNAPSHOT_VERSION)
+        store.set("snapshot", SCHEMA.dump_python(snapshot, mode="json"))
         new.replace(path)

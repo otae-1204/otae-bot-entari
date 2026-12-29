@@ -9,9 +9,11 @@ from datetime import date
 from ..rendering.resource_models import PeriodicRewards, Resources, Reward, total
 from .models import Release, Table, Tables, dates
 
+PURCHASE_TABLES = ("BattlePassConst", "CashShopGoodsTable")
 PASS_TABLES = (
+    *PURCHASE_TABLES,
     "BattlePassSeasonTable", "BattlePassLevelTable", "BattlePassTaskTable",
-    "BattlePassTrackTable", "BattlePassConst", "DailyActivationRewardTable",
+    "BattlePassTrackTable", "DailyActivationRewardTable",
     "ShopMonthlyPassRewardTable",
 )
 SIGN_IN = {4: 80, 12: 80, 20: 100}
@@ -39,6 +41,11 @@ def resources(items: Counter[str]) -> Resources:
         )),
         standard_ticket=items["item_ticketgacha_standard_single"] + 10 * items["item_ticketgacha_beginner_ten"],
     )
+
+
+def pass_purchase_reward_id(config: Tables) -> str:
+    goods = config["BattlePassConst"]["buyPayTrackCashGoodsId"]
+    return config["CashShopGoodsTable"][goods]["rewardId"]
 
 
 def weekly_resets(start: date, end: date, *, launch: bool = False) -> int:
@@ -73,8 +80,8 @@ class PassTrack:
     bonus: int
     levels: tuple[PassLevel, ...]
 
-    def earn(self, xp: int, *, current: int = 0, purchase: int = 0) -> PassResult:
-        xp = xp * (1000 + self.bonus) // 1000
+    def earn(self, xp: int, *, current: int = 0, purchase: int = 0, instant_xp: int = 0) -> PassResult:
+        xp = xp * (1000 + self.bonus) // 1000 + instant_xp
         items = Counter()
         overflow = 0
         for index, level in enumerate(self.levels, 1):
@@ -122,7 +129,13 @@ def pass_rewards(config: Tables, rewards: Table, season: str, days: int,
     done = days if elapsed is None else elapsed
     xp = sum(task_groups(config, season).values()) * done // days + daily_xp * done
     track = pass_track(config, rewards, season, paid=paid)
-    return track.earn(xp, purchase=config["BattlePassConst"]["buyOriginiumTrackMoneyCnt"])
+    const = config["BattlePassConst"]
+    # 购买奖励按期发放一次。个人估算直接用当前等级和库存，不再次计入。
+    instant = bundles(rewards[pass_purchase_reward_id(config)]) if paid else Counter()
+    result = track.earn(xp, purchase=const["buyOriginiumTrackMoneyCnt"], instant_xp=instant[const["bpExpItem"]])
+    if paid:
+        return PassResult(total((result.amount, resources(instant))), result.overflow)
+    return result
 
 
 def fixed_rewards(release: Release, config: Tables, rewards: Table, season: str,

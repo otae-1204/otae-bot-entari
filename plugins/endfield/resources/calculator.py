@@ -20,7 +20,7 @@ from ..rendering.resource_models import (
 from .akedata_extractor import Extractor, Grant
 from .budget_rules import BUDGET_TABLES, BudgetRules, budget_rules
 from .models import Release, Tables
-from .periodic import fixed_rewards, periodic_rewards, reward
+from .periodic import PURCHASE_TABLES, fixed_rewards, periodic_rewards, reward
 
 
 def grouped(grants: tuple[Grant, ...]) -> tuple[Reward, ...]:
@@ -52,7 +52,9 @@ def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ..
     permanent_labels = {"版本活动与玩法": "常驻玩法与挑战", "干员剧情与试用": "干员剧情"}
     for index, (release, tables) in enumerate(zip(timeline, builds, strict=True)):
         season = seasons[index]
-        fixed, extras = fixed_rewards(release, config, tables["RewardTable"], season)
+        # 等级组与任务按赛季索引，商城商品和购买奖励取当期版本的配置。
+        period_config = config | {name: tables[name] for name in PURCHASE_TABLES}
+        fixed, extras = fixed_rewards(release, period_config, tables["RewardTable"], season)
         mail = tuple(
             Grant(Reward(label=item.label, diamond=item.diamond, source="official"), item.issued)
             for item in release.mail
@@ -69,7 +71,7 @@ def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ..
                 permanent[permanent_labels.get(label, label)].append(grant.reward)
         pools = []
         for pool in release.pools:
-            earned, _ = fixed_rewards(release, config, tables["RewardTable"], season, until=pool.end)
+            earned, _ = fixed_rewards(release, period_config, tables["RewardTable"], season, until=pool.end)
             available = (grant.reward for grant in (*mail, *activities) if grant.available < pool.end)
             pools.append(PoolPeriod(pool.name, pool.start, pool.end, total((*earned, *available))))
         versions.append(VersionResources(

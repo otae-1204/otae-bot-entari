@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -40,7 +41,8 @@ def build():
         "reward_monthlycard_immediately": bundle(item_originium_recharge=12),
         "reward_bp_free": bundle(item_diamond=600, item_case_bp_random_2=26, item_ticketgacha_standard_single=2),
         "reward_bp_ori": bundle(item_originium_recharge=32, item_ticketgacha_standard_single=4),
-        "reward_bp_pay": bundle(item_originium_recharge=16),
+        "reward_bp_pay": bundle(item_originium_recharge=20, item_cbp_exp=12500),
+        "reward_bp_level_pay": bundle(item_originium_recharge=16),
         "reward_bp_medium": bundle(item_case_bp_random_new_2=1),
         "reward_bp_large": bundle(item_case_bp_random_new_3=1),
     })
@@ -51,12 +53,16 @@ def build():
         "ShopMonthlyPassRewardTable": {"payshop_giftpack_monthlycard": {
             "rewardId1": "item_diamond", "rewardCount1": 200,
         }},
-        "BattlePassConst": {"bpExpItem": "item_cbp_exp", "buyOriginiumTrackMoneyCnt": 29},
+        "BattlePassConst": {
+            "bpExpItem": "item_cbp_exp", "buyOriginiumTrackMoneyCnt": 29,
+            "buyPayTrackCashGoodsId": "bp_pay_track",
+        },
+        "CashShopGoodsTable": {"bp_pay_track": {"rewardId": "reward_bp_pay"}},
         "BattlePassSeasonTable": {"bp_01": {"levelGroupId": "regular"}},
         "BattlePassLevelTable": {"regular": {"levelInfos": {
             "60": {"level": 60, "levelExp": 157900, "isRecurring": False,
                    "freeRewardId": "reward_bp_free", "originiumRewardId": "reward_bp_ori",
-                   "payRewardId": "reward_bp_pay"},
+                   "payRewardId": "reward_bp_level_pay"},
             "61": {"level": 61, "levelExp": 6500, "isRecurring": True,
                    "freeRewardId": "", "originiumRewardId": "reward_bp_medium",
                    "payRewardId": "reward_bp_large"},
@@ -138,7 +144,7 @@ def test_current_version_separates_repeatable_rewards_pass_tiers_and_ticket_type
     view, = history.versions
     assert view.baseline == Resources(diamond=30534, originium=12, limited_ticket=10, standard_ticket=12)
     assert view.extra_periodic == PeriodicRewards(1075, 340)
-    assert [(row.diamond, row.originium) for row in view.paid_extras] == [(8600, 17), (9026, 33)]
+    assert [(row.diamond, row.originium) for row in view.paid_extras] == [(8600, 17), (9094, 53)]
     assert history.permanent.originium == 9
     assert history.permanent.limited_ticket == 0
     assert view.pools[0].cumulative.standard_ticket == 10
@@ -313,3 +319,44 @@ def test_permanent_breakdown_counts_only_once_and_upgrades_summary_cache(tmp_pat
     assert total(view.items) == history.permanent == Resources(diamond=700, special_ticket=5, standard_ticket=10)
     assert dict(view.special_sources) == {"唤醒签到": 2, "新手特许赠礼": 3}
     assert {r.label: r.standard_ticket for r in view.items if r.standard_ticket} == {"新手寻访（仅新手池）": 10}
+
+
+def test_paid_pass_uses_each_seasons_shop_reward_only_on_public_paid_tier():
+    old, new = build(), build()
+    old["BattlePassConst"]["buyPayTrackCashGoodsId"] = "old_pass"
+    old["CashShopGoodsTable"] = {"old_pass": {"rewardId": "instant_purchase"}}
+    old["RewardTable"]["instant_purchase"] = bundle(item_originium_recharge=7)
+    new["BattlePassSeasonTable"]["bp_02"] = {"levelGroupId": "regular"}
+    new["BattlePassTaskTable"]["bp_02_normal"] = {"groupId": "normal", "addexp": 174250}
+    previous = replace(current_period(), version="1.6")
+    history = calculate((previous, current_period()), (old, new), {})
+    first, second = history.versions
+    assert first.baseline.originium == second.baseline.originium == 3
+    assert first.paid_extras[0] == second.paid_extras[0]
+    # 两期等级奖励相同，商品立得源石和经验分别按当期商品核算。
+    assert first.paid_extras[1].originium - first.paid_extras[0].originium == 16 + 7
+    assert second.paid_extras[1].originium - second.paid_extras[0].originium == 16 + 20
+    assert second.paid_extras[1].diamond - first.paid_extras[1].diamond == 68
+    assert history.permanent == Resources()
+
+
+def test_old_paid_tier_is_recalculated_before_first_reply_even_with_recent_cache(tmp_path):
+    path = tmp_path / "resources.json"
+    history = calculate((current_period(),), (build(),), {})
+    version, = history.versions
+    small, paid = version.paid_extras
+    old = replace(version, paid_extras=(small, replace(paid, originium=33, diamond=9026)))
+    current = Snapshot("same-upstream", time.time(), history, {})
+    save_snapshot(path, replace(current, history=replace(history, versions=(old,))))
+    # 旧格式没有核算版本号，上游构建号和时间仍与新快照相同。
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({"snapshot": payload["snapshot"]}), encoding="utf-8")
+
+    async def exercise():
+        with patch("plugins.endfield.resources.service.refresh_snapshot", return_value=current) as refresh:
+            service = ResourceService(path)
+            assert (await service.query("1.7", ())).paid_extras == (small, paid)
+            assert (await ResourceService(path).query("1.7", ())).paid_extras == (small, paid)
+            refresh.assert_awaited_once_with(None)
+
+    asyncio.run(exercise())

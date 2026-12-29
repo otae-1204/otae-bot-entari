@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 from ..rendering.resource_models import Resources, Reward, total
 from .models import Period, Release, Tables
-from .periodic import DIAMOND, bundles, resources, reward
+from .periodic import DIAMOND, bundles, pass_purchase_reward_id, resources, reward
 
 VERSION_TABLES = (
     "RewardTable", "ActivityTable", "ActivityConditionalMultiStageTable",
@@ -40,6 +40,7 @@ def referenced_rewards(builds: tuple[Tables, ...]) -> set[str]:
     """部分奖励在关卡或商品开放前已经进入表，跨版本预留给专表。"""
     ids = set()
     for tables in builds:
+        ids.add(pass_purchase_reward_id(tables))
         for dungeon in tables["DungeonTable"].values():
             ids.update(dungeon.get(field) for field in DUNGEON_REWARDS)
         ids.update(g["rewardId"] for g in tables["ShopGoodsTable"].values())

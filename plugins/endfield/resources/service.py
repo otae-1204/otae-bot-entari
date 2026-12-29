@@ -31,7 +31,7 @@ from .cache import SNAPSHOT_PATH, Snapshot, load_snapshot, save_snapshot
 from .calculator import calculate_with_rules, select_view
 from .fetch import fetch_retry
 from .models import Tables
-from .periodic import PASS_TABLES
+from .periodic import PASS_TABLES, PURCHASE_TABLES
 
 REFRESH_SECONDS = 600
 
@@ -50,7 +50,7 @@ async def fetch_builds(entries: tuple[dict, ...]) -> tuple[Tables, ...]:
                 return {}
 
     async def build(index, entry) -> Tables:
-        names = VERSION_TABLES + (PASS_TABLES + BUDGET_TABLES if index == len(entries) - 1 else ())
+        names = VERSION_TABLES + (PASS_TABLES + BUDGET_TABLES if index == len(entries) - 1 else PURCHASE_TABLES)
         rows = await asyncio.gather(*(table(entry["tableCfgPath"], name) for name in names))
         return dict(zip(names, rows, strict=True))
 
