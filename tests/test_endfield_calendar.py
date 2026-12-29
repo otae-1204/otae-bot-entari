@@ -9,6 +9,7 @@ from arclet.letoderea.exceptions import ExitState
 import plugins.endfield.account.binding as account_binding
 import plugins.endfield.account.handlers as account_handlers
 import plugins.endfield.handlers as endfield
+from plugins.endfield.account.store import EndfieldRole
 from plugins.endfield.catalog import commands as commands_module
 
 
@@ -57,6 +58,83 @@ class EndfieldCurrencyLogCommandTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         session.send.assert_awaited_once()
+
+    async def test_currency_mention_in_group_queries_target_primary_account(self):
+        from types import SimpleNamespace
+        from arclet.entari import At, MessageChain, Text
+
+        session = mock.AsyncMock()
+        session.account = SimpleNamespace(self_id="10000")
+        event = SimpleNamespace(
+            content=MessageChain([Text("/ef 流水 -d 7 --资源 嵌晶玉 "), At("10000"), Text(" "), At("1231")]),
+            guild=SimpleNamespace(id="group-1"),
+            user=SimpleNamespace(id="sender-1"),
+        )
+        session.event = event
+        target_primary = EndfieldRole(2, 1, "1231", "owner", "1700005678", "1", "乙主", "国服", True)
+        match = SimpleNamespace(available=True, result=('流水', '2', '-d', '7', '--资源', '嵌晶玉', '<at id="1231"/>'))
+
+        with (
+            mock.patch.object(endfield.CredentialCipher, "from_settings", return_value=mock.Mock()),
+            mock.patch.object(account_handlers, "resolve_user_id", new=mock.AsyncMock(return_value="resolved-1231")) as resolve_uid,
+            mock.patch.object(endfield, "resolve_user_id", new=mock.AsyncMock(return_value="sender-1")),
+            mock.patch.object(account_handlers.account_store, "resolve_role", return_value=target_primary) as resolve_role,
+            mock.patch.object(account_handlers, "_render_account_currency", new=mock.AsyncMock()) as render,
+        ):
+            await endfield.handle_endfield(session, match)
+
+        resolve_uid.assert_awaited_once_with(session.account, "1231")
+        resolve_role.assert_called_once_with("resolved-1231", "")
+        render.assert_awaited_once()
+        rendered_role = render.await_args.args[1]
+        rendered_cmd = render.await_args.args[2]
+        self.assertIs(rendered_role, target_primary)
+        self.assertEqual(rendered_cmd.days, 7)
+        self.assertEqual(rendered_cmd.currency_types, (2,))
+        self.assertEqual(rendered_cmd.account_selector, "2")
+        self.assertTrue(render.await_args.kwargs["group"])
+
+    async def test_currency_mention_unbound_multiple_and_private_guards(self):
+        from types import SimpleNamespace
+        from arclet.entari import At, MessageChain, Text
+
+        bot = SimpleNamespace(self_id="10000")
+        cmd = commands_module.parse_command("流水")
+
+        # 1. 私聊 @群友 被拒绝
+        session = mock.AsyncMock(account=bot)
+        private_event = SimpleNamespace(content=MessageChain([Text("/ef 流水 "), At("1231")]))
+        await account_handlers._handle_account_currency(
+            session, "sender-1", cmd, mock.Mock(), group=False, event=private_event, bot=bot
+        )
+        session.send.assert_awaited_once_with("通过 @群友 查询他人资源流水仅限在群聊中使用。")
+
+        # 2. 群聊 @ 多位群友 被拒绝
+        session = mock.AsyncMock(account=bot)
+        multi_event = SimpleNamespace(
+            content=MessageChain([Text("/ef 流水 "), At("1231"), Text(" "), At("1232")]),
+            guild=SimpleNamespace(id="group-1"),
+        )
+        await account_handlers._handle_account_currency(
+            session, "sender-1", cmd, mock.Mock(), group=True, event=multi_event, bot=bot
+        )
+        session.send.assert_awaited_once_with("单次查询仅支持 @ 一位群友。")
+
+        # 3. 群聊 @ 未绑定群友 返回文字提示
+        session = mock.AsyncMock(account=bot)
+        group_event = SimpleNamespace(
+            content=MessageChain([Text("/ef 流水 "), At("1231")]),
+            guild=SimpleNamespace(id="group-1"),
+        )
+        with (
+            mock.patch.object(account_handlers, "resolve_user_id", new=mock.AsyncMock(return_value="1231")),
+            mock.patch.object(account_handlers.account_store, "resolve_role", return_value=None) as resolve_role,
+        ):
+            await account_handlers._handle_account_currency(
+                session, "sender-1", cmd, mock.Mock(), group=True, event=group_event, bot=bot
+            )
+        resolve_role.assert_called_once_with("1231", "")
+        session.send.assert_awaited_once_with("所选群友暂未绑定终末地账号。")
 
 
 class OfficialOnlyVersionCalendarTests(unittest.IsolatedAsyncioTestCase):

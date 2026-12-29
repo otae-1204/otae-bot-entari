@@ -211,7 +211,7 @@ endfield_search_shortcut = Alconna(["efs", "efsearch", "终末地搜索"], Args[
 async def handle_endfield(session: Session, rest: Match[tuple[str, ...]]):
     command_rest = _rest(rest)
     command = parse_command(command_rest)
-    if command.action in {"challenge", "build"}:
+    if command.action in {"challenge", "build", "currency_log"}:
         command = parse_command(strip_message_mentions(command_rest))
     await _handle_command(session, session.event, command, bot=session.account)
 
@@ -515,7 +515,9 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
             return await _handle_account_investment(session, qq_user_id, command, cipher, group=is_group(event))
         if command.action == "currency_log":
             cipher = CredentialCipher.from_settings()
-            return await _handle_account_currency(session, qq_user_id, command, cipher, group=is_group(event))
+            return await _handle_account_currency(
+                session, qq_user_id, command, cipher, group=is_group(event), event=event, bot=bot
+            )
         if command.action == "primary":
             role = await asyncio.to_thread(account_store.set_primary, qq_user_id, command.account_selector)
             await session.send(
