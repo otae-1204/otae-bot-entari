@@ -17,10 +17,12 @@ from ..account.client import (
     CHARACTER_POOL_TYPES,
     EndfieldAPIError,
     EndfieldOfficialClient,
+    RoleQueries,
+    unsupported_pool,
     decode_account_credential,
 )
 from ..account.crypto import CredentialCipher
-from ..account.i18n import server_label
+from ..account.i18n import role_server_label
 from ..account.store import EndfieldRole, EndfieldStore, GachaRecord, XhhGachaImport, XhhGachaPool, XhhSixStar
 from .assets import GachaItemMetadata, GachaPoolBanner, GachaPoolRule, apply_gacha_metadata
 from .models import (
@@ -185,7 +187,7 @@ class EndfieldGachaService:
             raise
         except Exception as exc:
             logger.warning(f"[endfield] gacha export region fallback role={role.id}: {type(exc).__name__}")
-            return "global" if server_label(role.server_name or role.server_id) == "亚服" else "cn"
+            return "global" if role_server_label(role) == "亚服" else "cn"
         return "global" if provider == ACCOUNT_PROVIDER_SKPORT else "cn"
 
     async def sync(
@@ -198,8 +200,10 @@ class EndfieldGachaService:
         async with ROLE_TASKS.claim(role):
             account_token = await asyncio.to_thread(self.store.decrypt_token, role, self.cipher)
             provider, _raw_account_token = decode_account_credential(account_token)
-            u8_token = await self.client.get_u8_token(account_token, role.binding_uid)
-            character_names = await self.client.character_pool_names(u8_token, role.server_id)
+            queries = RoleQueries(self.client, account_token, role)
+            character_names = await queries.request(
+                lambda token: self.client.character_pool_names(token, role.server_id)
+            )
             pool_types = resolve_character_pool_types(character_names)
             api_types = {key for key in character_names if str(key).startswith(ENUM_PREFIX)}
             ignored = [key for key in character_names if key not in api_types]
@@ -209,6 +213,25 @@ class EndfieldGachaService:
                 "[endfield] gacha char pool types api={} synced={}", sorted(api_types), list(pool_types),
             )
             semaphore = asyncio.Semaphore(3)
+            # 先读取目录，避免目录失败时丢弃已经创建的角色同步任务。
+            directory_failure = None
+            if provider == ACCOUNT_PROVIDER_SKPORT:
+                try:
+                    weapon_pools = await queries.request(
+                        lambda token: self.client.weapon_pools(token, role.server_id)
+                    )
+                except EndfieldAPIError as exc:
+                    weapon_pools = []
+                    directory_failure = StreamSyncResult("weapon:all", "武器池列表", 0, 0, False, str(exc))
+                state = await asyncio.to_thread(self.store.get_sync_state, role, "weapon:all")
+                if directory_failure or state.last_error:
+                    await asyncio.to_thread(
+                        self.store.save_sync_state, role, "weapon:all",
+                        error=directory_failure.error if directory_failure else "",
+                    )
+            else:
+                weapon_pools = [("", "武器申领")]
+
             jobs: list[Awaitable[StreamSyncResult]] = []
             for pool_type in pool_types:
                 label = character_names.get(pool_type) or _stream_label(pool_type)
@@ -221,31 +244,20 @@ class EndfieldGachaService:
                 jobs.append(
                     self._sync_stream(
                         role, f"char:{pool_type}", label, full, semaphore,
-                        lambda cursor, pool_type=pool_type, label=label: self.client.character_records(
-                            role, u8_token, pool_type, seq_id=cursor, pool_name=label
-                        ),
+                        queries.character_pages(pool_type, label),
                         optional=optional,
                     )
                 )
-            if provider == ACCOUNT_PROVIDER_SKPORT:
-                weapon_pools = await self.client.weapon_pools(u8_token, role.server_id)
-                for pool_id, pool_name in weapon_pools:
-                    jobs.append(
-                        self._sync_stream(
-                            role, f"weapon:{pool_id}", pool_name or pool_id, full, semaphore,
-                            lambda cursor, pool_id=pool_id, pool_name=pool_name: self.client.weapon_records(
-                                role, u8_token, pool_id, seq_id=cursor, pool_name=pool_name
-                            ),
-                        )
-                    )
-            else:
+            for pool_id, pool_name in weapon_pools:
                 jobs.append(
                     self._sync_stream(
-                        role, "weapon:all", "武器申领", full, semaphore,
-                        lambda cursor: self.client.weapon_records(role, u8_token, seq_id=cursor),
+                        role, f"weapon:{pool_id or 'all'}", pool_name or pool_id, full, semaphore,
+                        queries.weapon_pages(pool_id, pool_name),
                     )
                 )
             results = tuple(await asyncio.gather(*jobs))
+            if directory_failure:
+                results += (directory_failure,)
             return SyncResult(role, results, full, int(time.time()))
 
     async def _sync_stream(
@@ -295,7 +307,7 @@ class EndfieldGachaService:
                 )
                 return StreamSyncResult(stream_key, label, inserted, fetched, True)
             except EndfieldAPIError as exc:
-                if optional:
+                if optional and not cursor and not fetched and unsupported_pool(exc):
                     logger.warning("[endfield] optional gacha stream {} unsupported: {}", stream_key, exc)
                     await asyncio.to_thread(
                         self.store.save_sync_state,

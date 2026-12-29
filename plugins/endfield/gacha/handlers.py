@@ -18,7 +18,7 @@ from otae_bot.messaging.media import PartialPageDelivery, download, file, png
 from otae_bot.messaging.prompts import prompt
 
 from ..account.crypto import CredentialCipher
-from ..account.i18n import server_label
+from ..account.i18n import role_server_label
 from ..catalog.commands import ParsedEndfieldCommand
 from ..catalog.models import GachaHistoryItemView, GachaHistoryView
 from ..config import endfield_settings, EndfieldSettings
@@ -134,6 +134,8 @@ async def _handle_gacha(
         gacha_service.analysis,
         role, metadata, pool_rules, xhh_metadata, keepsake_metadata, pool_banners,
     )
+    if result.failed:
+        await session.send(f"有 {len(result.failed)} 项抽卡数据未能更新，分析仅包含本地已保存的记录。")
     pngs = await draw_gacha_analysis_cards(analysis, uid=role.masked_uid)
     return await _finish_gacha_pngs(session, event, bot, pngs)
 
@@ -156,7 +158,7 @@ async def _handle_gacha_history(session, qq_user_id: str, command: ParsedEndfiel
     records = apply_gacha_metadata(records, metadata)
     view = GachaHistoryView(
         nickname=role.nickname, uid=role.masked_uid,
-        server_name=server_label(role.server_name or role.server_id), page=command.page, total_pages=total_pages, total=total,
+        server_name=role_server_label(role), page=command.page, total_pages=total_pages, total=total,
         pool_filter=command.pool_filter,
         items=[
             GachaHistoryItemView(
@@ -335,7 +337,9 @@ async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfield
         # 先增量同步，失败（凭据失效等）时照样导出库里已有的记录。
         try:
             states = await asyncio.to_thread(account_store.list_sync_states, role)
-            await gacha_service.sync(role, full=not states)
+            result = await gacha_service.sync(role, full=not states)
+            if result.failed:
+                stale.append(role.nickname)
         except (ExitState, TaskAlreadyRunning):
             raise
         except Exception as exc:
@@ -366,7 +370,7 @@ async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfield
     gift_note = f"，含赠礼 {gifts} 条" if gifts else ""
     lines = [f"已导出 {len(exports)} 个角色共 {total} 条抽卡记录{gift_note}（AKEGF {version}）。"]
     if stale:
-        lines.append(f"{'、'.join(stale)} 同步失败，导出的是此前已保存的记录。")
+        lines.append(f"{'、'.join(stale)} 存在同步失败的卡池，导出仅包含本地已保存的记录。")
     lines.append(f"AKEGF 格式说明与支持导入的工具：{akegf.HOMEPAGE}")
     await session.send("\n".join(lines))
 

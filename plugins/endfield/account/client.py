@@ -305,6 +305,20 @@ class RoleQueries:
                     raise
             return self._token
 
+    def character_pages(self, pool_type: str, name: str) -> Callable[[str], Awaitable[GachaPage]]:
+        async def page(cursor: str) -> GachaPage:
+            return await self.request(lambda token: self.client.character_records(
+                self.role, token, pool_type, seq_id=cursor, pool_name=name,
+            ))
+        return page
+
+    def weapon_pages(self, pool_id: str, name: str) -> Callable[[str], Awaitable[GachaPage]]:
+        async def page(cursor: str) -> GachaPage:
+            return await self.request(lambda token: self.client.weapon_records(
+                self.role, token, pool_id, seq_id=cursor, pool_name=name if pool_id else "",
+            ))
+        return page
+
     async def request(self, send: Callable[[str], Awaitable[_T]]) -> _T:
         # 第一轮请求被明确拒绝才刷新。其余并发请求复用新凭据。
         while True:
@@ -948,16 +962,17 @@ class EndfieldOfficialClient:
         result: list[tuple[str, str]] = []
         for item in _response_items(payload):
             pool_id = str(item.get("poolId") or item.get("pool_id") or item.get("id") or "")
-            if pool_id:
-                result.append(
-                    (
-                        pool_id,
-                        localized_text(
-                            item.get("poolName") or item.get("pool_name") or item.get("name"),
-                            default=pool_id,
-                        ),
-                    )
+            if not pool_id:
+                raise EndfieldAPIError("查询武器卡池", message="武器池列表不完整，请稍后重试。")
+            result.append(
+                (
+                    pool_id,
+                    localized_text(
+                        item.get("poolName") or item.get("pool_name") or item.get("name"),
+                        default=pool_id,
+                    ),
                 )
+            )
         return result
 
     async def character_records(
@@ -1489,15 +1504,13 @@ def _extract_account_token(value: str) -> str:
 
 
 def _response_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    data: Any = payload.get("data", payload)
-    if isinstance(data, list):
-        return [item for item in data if isinstance(item, dict)]
+    data = payload.get("data", payload)
     if isinstance(data, dict):
-        for key in ("list", "records", "items", "result", "poolList", "pools"):
-            value = data.get(key)
-            if isinstance(value, list):
-                return [item for item in value if isinstance(item, dict)]
-    return []
+        data = next((data[k] for k in ("list", "records", "items", "result", "poolList", "pools")
+                     if isinstance(data.get(k), list)), None)
+    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        raise EndfieldAPIError("查询抽卡记录", message="官方未返回完整列表，请稍后重试。")
+    return data
 
 
 def _response_has_more(payload: dict[str, Any]) -> bool:
