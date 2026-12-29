@@ -507,12 +507,35 @@ def test_report_translates_stored_english_names(tmp_path):
     assert localized.stages[0].stage_name == "长刃记录：应龙"
 
 
-def test_asia_roles_are_excluded_from_usage_stats(tmp_path):
-    from plugins.endfield.usage.service import _challenge_roles
+def test_usage_counts_same_uid_on_different_servers_separately(tmp_path):
+    store = _store(tmp_path)
+    _seed(store)
+    roles = [_role("r1"), _role("r1", server_id="2", server_name="亞洲")]
+    for role in roles:
+        store.replace_challenge_snapshot(
+            role.role_id, role.server_id, FAMILY_MONUMENT,
+            [_overview_row("s1", ("b" * 32,))], fetched_at=1000,
+        )
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    report = service.build_stage_report("group", roles, FAMILY_MONUMENT)
+    assert report.regions == ("cn", "asia")
+    assert report.sample_count == report.bound_role_count == 2
+    assert report.operators[0].used_count == 2
 
-    asia = _role("r9", server_name="asia", server_id="5")
-    kept = _challenge_roles([_role("r1"), asia])
-    assert [role.role_id for role in kept] == ["r1"]
+
+def test_cross_region_periods_match_only_when_times_and_stage_agree(tmp_path):
+    from dataclasses import replace
+
+    store = _store(tmp_path)
+    _seed(store)
+    roles = [_role("r1"), _role("r2", server_id="2")]
+    row = replace(_overview_row("stage", ("b" * 32,)), activity_start_ts=100, activity_end_ts=200)
+    store.replace_challenge_snapshot("r1", "1", FAMILY_MONUMENT, [row], fetched_at=150)
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    for revision, (start, end, expected) in enumerate(((100, 200, 2), (1, 99, 1))):
+        asia = replace(row, activity_id="global", activity_start_ts=start, activity_end_ts=end)
+        store.replace_challenge_snapshot("r2", "2", FAMILY_MONUMENT, [asia], fetched_at=150 + revision)
+        assert service.build_stage_report("group", roles, FAMILY_MONUMENT, now=150).sample_count == expected
 
 
 def test_snapshot_write_is_stale_safe(tmp_path):
@@ -950,6 +973,46 @@ def test_refresh_writes_snapshot_and_records_failure(tmp_path):
     state = store.list_challenge_snapshots([("r2", "1")], family=FAMILY_MONUMENT)[0]
     assert state.failure_count == 1
     assert state.next_attempt_at > 0
+
+
+def test_skport_cooldown_does_not_stop_cn_challenge_refresh(tmp_path):
+    from plugins.endfield.account.client import EndfieldAPIError
+
+    class Client(_StubClient):
+        async def indie_hard(self, token, role):
+            if role.server_id == "2":
+                raise EndfieldAPIError("社区请求", "429")
+            return {"indieHardGroups": []}
+
+    store = _store(tmp_path)
+    roles = [_role("r1", server_id="2"), _role("r2", qq="10002")]
+    for role in roles:
+        _bind(store, role)
+    store.decrypt_token = lambda role, cipher: "test-token"  # type: ignore[assignment]
+    service = UsageStatsService(store, Client({}), concurrency=1, systemic_failure_threshold=1)
+    result = asyncio.run(service.refresh_roles(roles, cipher=None))  # type: ignore[arg-type]
+    assert (result.succeeded, result.failed, result.skipped) == (2, 1, 1)
+    assert {row.server_id for row in store.list_challenge_snapshots([("r2", "1")])} == {"1"}
+
+
+def test_failed_refresh_preserves_last_confirmed_record_until_explicit_empty_list(tmp_path):
+    from plugins.endfield.account.client import EndfieldAPIError
+
+    store = _store(tmp_path)
+    _seed(store)
+    role = _role("r1", server_id="2")
+    _bind(store, role)
+    store.decrypt_token = lambda role, cipher: "token"  # type: ignore[assignment]
+    store.replace_challenge_snapshot(
+        role.role_id, role.server_id, FAMILY_MONUMENT, [_overview_row("stage", ("b" * 32,))], fetched_at=100,
+    )
+    client = _StubClient({}, error=EndfieldAPIError("查询影拓丰碑"))
+    service = UsageStatsService(store, client)
+    asyncio.run(service.refresh_roles([role], cipher=None, now=200))  # type: ignore[arg-type]
+    report = service.build_stage_report("group", [role], FAMILY_MONUMENT, now=200)
+    assert (report.sample_count, report.snapshot_updated_at) == (1, 100)
+    asyncio.run(service.persist_raw(role, FAMILY_MONUMENT, {"indieHardGroups": []}, fetched_at=300))
+    assert not service.has_records([role], FAMILY_MONUMENT)
 
 
 def test_expired_login_backs_off_for_hours(tmp_path):

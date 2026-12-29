@@ -549,8 +549,7 @@ class OwnershipStatsService:
         self._catalog_lock = asyncio.Lock()
         self._refresh_lock = asyncio.Lock()
         self._next_catalog_check_at = 0.0
-        self._circuit_open_until = 0.0
-        self._circuit_reason = ""
+        self._region_cooldowns: dict[str, tuple[float, str]] = {}
         self._batch_sequence = 0
 
     async def refresh_catalog(self, *, force: bool = False) -> bool:
@@ -708,8 +707,11 @@ class OwnershipStatsService:
                 eligible_items.append((key, candidates))
 
             eligible = len(eligible_items) + retry_deferred
+            # 冷却中的区服不占用另一区服的批次配额。
+            now_mono = time.monotonic()
             eligible_items.sort(
                 key=lambda item: (
+                    self._region_cooldowns.get(_region(item[1]), (0.0, ""))[0] > now_mono,
                     snapshots[item[0]].fetched_at if item[0] in snapshots else -1,
                     snapshots[item[0]].last_attempt_at if item[0] in snapshots else 0,
                     item[0],
@@ -770,41 +772,6 @@ class OwnershipStatsService:
                     deferred=deferred,
                     catalog_checked=catalog_checked,
                     catalog_error=catalog_error or "干员目录数据为空",
-                    issues=(issue,),
-                )
-                return self._finalize_refresh_result(
-                    result,
-                    metrics_before,
-                    batch_id=batch_id,
-                    trigger=trigger,
-                    force=force,
-                    batch_started=batch_started,
-                    lock_wait_seconds=lock_wait_seconds,
-                )
-
-            circuit_delay = self._circuit_open_until - time.monotonic()
-            if selected and circuit_delay > 0:
-                issue = OwnershipRefreshIssue(
-                    "community-circuit-open",
-                    "官方社区接口冷却中",
-                    len(selected),
-                )
-                await asyncio.to_thread(self.store.cleanup_orphan_operator_snapshots)
-                result = OwnershipRefreshResult(
-                    attempted=len(selected),
-                    succeeded=0,
-                    failed=0,
-                    skipped=len(selected),
-                    catalog_updated=catalog_updated,
-                    started_at=started,
-                    finished_at=int(time.time()),
-                    stopped_early=True,
-                    stop_reason=self._circuit_reason or "官方社区接口处于调用冷却中",
-                    eligible=eligible,
-                    requested=0,
-                    deferred=deferred,
-                    catalog_checked=catalog_checked,
-                    catalog_error=catalog_error,
                     issues=(issue,),
                 )
                 return self._finalize_refresh_result(
@@ -887,88 +854,52 @@ class OwnershipStatsService:
     ) -> tuple[list[_RefreshRoleOutcome], int, bool, str]:
         if not selected:
             return [], 0, False, ""
-        queue: asyncio.Queue[
-            tuple[tuple[str, str], tuple[EndfieldRole, ...]]
-        ] = asyncio.Queue()
-        for item in selected:
-            queue.put_nowait(item)
+        pending = iter(selected)
         results: list[_RefreshRoleOutcome] = []
-        state_lock = asyncio.Lock()
-        stop_event = asyncio.Event()
-        systemic_window: deque[str] = deque(maxlen=self.systemic_failure_window)
-        backoff_until = 0.0
-        stop_reason = ""
+        windows: dict[str, deque[str]] = defaultdict(lambda: deque(maxlen=self.systemic_failure_window))
+        backoff: dict[str, float] = defaultdict(float)
+        stopped: dict[str, str] = {}
+        skipped = 0
 
         async def worker() -> None:
-            nonlocal backoff_until, stop_reason
-            while not stop_event.is_set():
-                try:
-                    key, candidates = queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    return
-                try:
-                    async with state_lock:
-                        delay = max(0.0, backoff_until - time.monotonic())
-                    if delay:
-                        await asyncio.sleep(delay)
-                    if stop_event.is_set():
-                        queue.put_nowait((key, candidates))
-                        return
-                    outcome = await self._refresh_one(
-                        candidates,
-                        cipher,
-                        catalog,
-                        snapshots.get(key),
-                        fixed_timestamp=fixed_timestamp,
+            nonlocal skipped
+            for key, candidates in pending:
+                region = _region(candidates)
+                delay = backoff[region] - time.monotonic()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                deadline, reason = self._region_cooldowns.get(region, (0.0, ""))
+                if deadline > time.monotonic():
+                    stopped[region] = reason
+                    skipped += 1
+                    continue
+                outcome = await self._refresh_one(
+                    candidates, cipher, catalog, snapshots.get(key), fixed_timestamp=fixed_timestamp,
+                )
+                results.append(outcome)
+                # 同一事件循环中连续更新，窗口、退避和停止条件都按区服独立计算。
+                code = _systemic_community_error_code(outcome.error)
+                window = windows[region]
+                window.append(code)
+                if not code:
+                    continue
+                matches = window.count(code)
+                retry_after = _error_retry_after(outcome.error)
+                if matches >= self.systemic_failure_threshold:
+                    delay = max(self.systemic_circuit_seconds, retry_after)
+                    reason = f"{region}社区接口多次返回 {code}，该区服已暂停刷新。"
+                    self._region_cooldowns[region] = (time.monotonic() + delay, reason)
+                    stopped[region] = reason
+                    logger.warning(
+                        f"[endfield-ownership] circuit opened batch_id={batch_id} region={region} "
+                        f"code={code} matches={matches} window={len(window)} cooldown_seconds={int(delay)}"
                     )
-                    results.append(outcome)
-                    async with state_lock:
-                        systemic_code = _systemic_community_error_code(outcome.error)
-                        systemic_window.append(systemic_code)
-                        if not systemic_code:
-                            continue
-                        matching_failures = sum(
-                            code == systemic_code for code in systemic_window
-                        )
-                        retry_after = _error_retry_after(outcome.error)
-                        if matching_failures >= self.systemic_failure_threshold:
-                            stop_reason = (
-                                f"官方社区接口近期频繁返回 {systemic_code}，"
-                                "已触发保护机制停止剩余刷新"
-                            )
-                            self._circuit_open_until = time.monotonic() + max(
-                                self.systemic_circuit_seconds,
-                                retry_after,
-                            )
-                            self._circuit_reason = stop_reason
-                            logger.warning(
-                                "[endfield-ownership] refresh circuit opened "
-                                f"batch_id={batch_id} code={systemic_code} "
-                                f"matches={matching_failures} window={len(systemic_window)} "
-                                f"cooldown_seconds={int(max(self.systemic_circuit_seconds, retry_after))} "
-                                f"queue_remaining={queue.qsize()}"
-                            )
-                            stop_event.set()
-                        else:
-                            backoff_seconds = max(
-                                retry_after,
-                                self.systemic_backoff_base_seconds
-                                * (2 ** (matching_failures - 1)),
-                            )
-                            backoff_until = max(
-                                backoff_until,
-                                time.monotonic() + backoff_seconds,
-                            )
-                finally:
-                    queue.task_done()
+                else:
+                    delay = max(retry_after, self.systemic_backoff_base_seconds * 2 ** (matches - 1))
+                    backoff[region] = max(backoff[region], time.monotonic() + delay)
 
-        workers = [
-            asyncio.create_task(worker())
-            for _ in range(min(self.concurrency, len(selected)))
-        ]
-        await asyncio.gather(*workers)
-        queue_skipped = queue.qsize()
-        return results, queue_skipped, stop_event.is_set(), stop_reason
+        await asyncio.gather(*(worker() for _ in range(min(self.concurrency, len(selected)))))
+        return results, skipped, bool(stopped), "".join(stopped.values())
 
     async def _refresh_one(
         self,
@@ -1382,6 +1313,10 @@ async def is_group_manager(bot: Any, event: Any, guild_id: str, user_id: str) ->
     if not scope or scope.group_id != guild_id or user_id != event_user_id(event):
         return False
     return await can_manage(bot, event, scope)
+
+
+def _region(candidates: Sequence[EndfieldRole]) -> str:
+    return "亚服" if any(is_asia_role(role) for role in candidates) else "国服"
 
 
 def _group_roles(roles: Sequence[EndfieldRole]) -> dict[tuple[str, str], tuple[EndfieldRole, ...]]:

@@ -1077,6 +1077,17 @@ class OwnershipRefreshAndGroupTests(unittest.TestCase):
         self.assertIn("405", result.stop_reason)
         self.assertEqual(len(self.store.list_operator_snapshots()), 3)
 
+    def test_cn_cooldown_still_allows_asia_ownership_refresh(self):
+        cn = self.store.bind_roles("one", "cn", [RoleCandidate("b", "1", "1", "国服")], self.cipher)
+        asia = self.store.bind_roles("two", "global", [RoleCandidate("c", "2", "2", "亚服")], self.cipher)
+        client = _RosterClient(raise_for=lambda t, _: EndfieldAPIError("获取社区凭据", "405") if t == "cn" else None)
+        service = OwnershipStatsService(self.store, client, concurrency=1, systemic_failure_threshold=1)
+        with mock.patch.object(service, "refresh_catalog", mock.AsyncMock(return_value=False)):
+            result = asyncio.run(service.refresh_roles(cn + asia, self.cipher, now=NOW, force=True))
+            self.assertEqual((result.failed, result.succeeded), (1, 1))
+            next_batch = asyncio.run(service.refresh_roles(cn + asia, self.cipher, now=NOW+1, force=True, limit=1))
+            self.assertEqual(next_batch.succeeded, 1)
+
     def test_systemic_failure_window_is_not_reset_by_interleaved_success(self):
         for index in range(8):
             self.store.bind_roles(
