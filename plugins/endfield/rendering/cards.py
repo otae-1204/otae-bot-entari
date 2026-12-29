@@ -26,6 +26,7 @@ from otae_bot.infrastructure.http.asset_policy import asset_render_budget, asset
 from otae_bot.infrastructure.http.client import fetch_many_resilient
 
 from ..cold_start import note_remote_assets, shared_image_namespaces
+from otae_bot.infrastructure.rendering.afterglow import sniff_image_type
 from otae_bot.infrastructure.rendering.executor import run_image_render
 from otae_bot.infrastructure.rendering.browser import (
     BrowserResource,
@@ -826,7 +827,8 @@ def _portrait_render_budget() -> float:
 async def _prepare_assets(urls: Iterable[str], *, inline: bool) -> _PreparedAssets:
     started = perf_counter()
     unique = tuple(dict.fromkeys(str(url) for url in urls if url))
-    direct = {url: url for url in unique if url.startswith("data:")}
+    direct = {url: url for url in unique if url.startswith("data:")
+              and not (inline and re.match(r"data:image/svg\+xml[;,]", url, re.IGNORECASE))}
     remote_urls = [url for url in unique if not url.startswith("data:")]
     # 图床（hycdn / assets.fz.wiki）的 404 与超时都是间歇的，交给共享的
     # fetch_many_resilient 退避重试；成功的走缓存命中，避免单次抖动导致渲染「无图」。
@@ -859,6 +861,10 @@ async def _prepare_assets(urls: Iterable[str], *, inline: bool) -> _PreparedAsse
         mime = resource.content_type
         if not mime or mime == "application/octet-stream":
             mime = mimetypes.guess_type(url)[0] or "image/webp"
+        if inline and (mime.partition(";")[0].strip().lower() == "image/svg+xml"
+                       or sniff_image_type(resource.content) == "image/svg+xml"):
+            output[url] = ""
+            continue
         contents[url] = resource.content
         # Disk hits and fresh downloads already carry the digest; hash only when it is needed.
         if known := getattr(resource, "digest", ""):
@@ -873,22 +879,6 @@ async def _prepare_assets(urls: Iterable[str], *, inline: bool) -> _PreparedAsse
     record_assets(unique, (url for url, mapped in output.items() if mapped))
     record_asset_seconds(perf_counter() - started)
     return _PreparedAssets(output, browser_resources, contents, failures, digests)
-
-
-def _asset_ready(assets: _PreparedAssets, url: str) -> bool:
-    if not url:
-        return False
-    if url.startswith("data:"):
-        return True
-    return bool(assets.urls.get(url))
-
-
-def _mapped_asset(assets: _PreparedAssets, url: str) -> str:
-    if not url:
-        return ""
-    if url.startswith("data:"):
-        return assets.urls.get(url, url)
-    return assets.urls.get(url, "")
 
 
 def _merge_prepared_assets(left: _PreparedAssets, right: _PreparedAssets) -> _PreparedAssets:
@@ -946,7 +936,7 @@ async def _resolve_asset_groups_within_budget(
     retry_keys: list[str] = []
     for key, candidates in pending.items():
         source = candidates[0]
-        if _asset_ready(assets, source):
+        if assets.urls.get(source):
             chosen_source[key] = source
             continue
         rest = candidates[1:]
@@ -960,8 +950,8 @@ async def _resolve_asset_groups_within_budget(
         extra = await _prepare_assets(retry_urls, inline=inline)
         assets = _merge_prepared_assets(assets, extra)
         for key in retry_keys:
-            chosen_source[key] = next((url for url in pending[key] if _asset_ready(assets, url)), "")
-    mapped = {key: _mapped_asset(assets, source) for key, source in chosen_source.items()}
+            chosen_source[key] = next((url for url in pending[key] if assets.urls.get(url)), "")
+    mapped = {key: assets.urls.get(source, "") for key, source in chosen_source.items()}
     for key, candidates in normalized.items():
         if mapped.get(key):
             record_fallback_success(candidates)

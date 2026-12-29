@@ -46,6 +46,7 @@ from otae_bot.infrastructure.rendering.art_frame import (  # noqa: F401
     load_gallery,
     window_ratio,
 )
+from otae_bot.infrastructure.rendering.executor import run_image_render
 from otae_bot.infrastructure.rendering.help_images import VARIANT_DIR_NAME
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -383,7 +384,7 @@ async def render_page(page: HelpPage, art: Artwork, theme: HelpTheme = HelpTheme
     from PIL import Image
 
     png = await render_png(
-        page_document(page, art, theme),
+        await run_image_render(page_document, page, art, theme),
         theme=afterglow_theme(),
         profile=afterglow_profile(theme),
         label=f"help {page.id}.{art.id}",

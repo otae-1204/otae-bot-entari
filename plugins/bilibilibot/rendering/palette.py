@@ -178,7 +178,7 @@ _STATUS_GLYPHS = {
 def status_icon(card_type: str, background: str) -> str:
     glyph = _STATUS_GLYPHS.get(card_type, _STATUS_GLYPHS["dynamic"])
     return svg_uri(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="46" height="46" viewBox="0 0 48 48">'
         f'<rect width="48" height="48" rx="13" fill="{background}"/>{glyph}</svg>'
     )
 
@@ -186,7 +186,7 @@ def status_icon(card_type: str, background: str) -> str:
 @lru_cache(maxsize=8)
 def tv_icon(color: str) -> str:
     return svg_uri(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="22" viewBox="0 0 24 22">'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="18" viewBox="0 0 24 22">'
         f'<path d="M7.2 2.2 L10.2 5.4 M16.8 2.2 L13.8 5.4" stroke="{color}" stroke-width="1.9" stroke-linecap="round"/>'
         f'<rect x="2.2" y="5.4" width="19.6" height="14.2" rx="4" fill="none" stroke="{color}" stroke-width="1.9"/>'
         f'<line x1="8" y1="11" x2="8" y2="14" stroke="{color}" stroke-width="2.1" stroke-linecap="round"/>'
@@ -210,7 +210,7 @@ def missing_image_icon(color: str) -> str:
 @lru_cache(maxsize=8)
 def quote_icon(color: str) -> str:
     return svg_uri(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16">'
         '<path d="M3 5 H10.5 M8 2.5 L10.5 5 L8 7.5 M13 11 H5.5 M8 8.5 L5.5 11 L8 13.5" '
         f'fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
         "</svg>"

@@ -4,12 +4,14 @@ import asyncio
 import base64
 import collections
 import functools
+import io
 import json
 import unittest
 from unittest.mock import patch
 
 import httpx
 from afterglow_frame import builders as b
+from PIL import Image
 
 from otae_bot.config import settings
 from otae_bot.infrastructure.rendering import afterglow, render_stats
@@ -137,7 +139,7 @@ class AssetSourceTests(unittest.TestCase):
             afterglow.local_src("plugins/endfield/assets/fonts/a.ttf"), "/plugins/endfield/assets/fonts/a.ttf"
         )
         self.assertEqual(afterglow.local_src(afterglow.REPO_ROOT / "assets" / "image" / "x.png"), "/assets/image/x.png")
-        for path in ("data/cache/x.png", ".env", "plugins/endfield/config.py", "../outside.png", "/etc/passwd"):
+        for path in ("data/cache/x.png", ".env", "plugins/endfield/config.py", "../outside.png", "/etc/passwd", "assets/icon.svg"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 afterglow.local_src(path)
 
@@ -145,9 +147,25 @@ class AssetSourceTests(unittest.TestCase):
         self.assertEqual(afterglow.data_uri(PNG), "data:image/png;base64," + base64.b64encode(PNG).decode())
         self.assertTrue(afterglow.data_uri(b"\xff\xd8\xff\xe0rest").startswith("data:image/jpeg;"))
         self.assertTrue(afterglow.data_uri(b"RIFF\0\0\0\0WEBPVP8 ").startswith("data:image/webp;"))
-        self.assertTrue(afterglow.svg_uri('<svg xmlns="http://www.w3.org/2000/svg"/>').startswith("data:image/svg+xml;"))
         with self.assertRaises(ValueError):
             afterglow.data_uri(b"<html>")
+
+    def test_inline_svg_is_rasterized_at_the_card_scale(self):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">'
+               '<path d="M0 0H1V40H0Z" fill="#112233"/></svg>')
+        for ratio, side in ((2, 80), (1.5, 60), (1, 40)):
+            uri = afterglow.svg_uri(svg, pixel_ratio=ratio)
+            header, payload = uri.split(",", 1)
+            self.assertEqual(header, "data:image/png;base64")
+            with Image.open(io.BytesIO(base64.b64decode(payload))) as tile:
+                self.assertEqual(tile.size, (side, side))
+                self.assertEqual(tile.getpixel((0, 0)), (17, 34, 51, 255))
+                self.assertEqual(tile.getpixel((side - 1, 0))[3], 0)
+
+    def test_raw_svg_is_not_an_inline_raster_asset(self):
+        for mime in (None, "image/svg+xml", "image/png"):
+            with self.assertRaises(ValueError):
+                afterglow.data_uri(b'<svg xmlns="http://www.w3.org/2000/svg"/>', mime)
 
 
 if __name__ == "__main__":

@@ -465,7 +465,7 @@ def _skill_marker(skill: AccountSkillView):
         return b.stack(ef.text(skill_level_label(skill.level), 14, weight=700, color="#ffffff", line=1),
                        style={"width": 48, "height": 25, "radius": 12.5, "background": "#555b5e", "gap": 0,
                               "align": "center", "justify": "center", "margin": [3, 0, 0, 0]})
-    return b.image(svg_uri(mastery_svg(skill.mastery_level)), alt=skill_level_label(skill.level),
+    return b.image(svg_uri(mastery_svg(skill.mastery_level), pixel_ratio=PIXEL_RATIO), alt=skill_level_label(skill.level),
                    style={"width": 48, "height": 25, "margin": [3, 0, 0, 0]})
 
 

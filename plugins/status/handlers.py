@@ -15,6 +15,7 @@ from nepattern import AnyString
 
 from otae_bot.groups.superusers import is_superuser
 from otae_bot.infrastructure.rendering.art_card import render_card
+from otae_bot.infrastructure.rendering.executor import run_image_render
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import get_group_id
 
@@ -40,7 +41,8 @@ async def handle_status(session: Session) -> None:
     detail = wants_detail(session.event)
     snapshot = await collect(detail=detail)
     try:
-        png = await render_card(build_card(snapshot, detail=detail))
+        card = await run_image_render(build_card, snapshot, detail=detail)
+        png = await render_card(card)
         await session.send(MessageChain([media.png(png)]))
         return
     except asyncio.CancelledError:

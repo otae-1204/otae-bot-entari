@@ -298,7 +298,7 @@ def frame_document(
         background=[
             b.color_layer(theme.accent),
             b.image_layer(
-                svg_uri(_banner_ornament(theme)),
+                svg_uri(_banner_ornament(theme), pixel_ratio=PIXEL_RATIO),
                 size=BANNER_ORNAMENT_WIDTH,
                 position={"x": "end", "y": "start", "offsetX": 23, "offsetY": 5},
             ),

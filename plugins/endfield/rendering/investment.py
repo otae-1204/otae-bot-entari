@@ -330,7 +330,7 @@ def _stack_bar(view: AccountInvestmentView):
     # ``margin: 2px 0 14px``: the 2 collapses into the section title's 18.
     svg = stack_bar_svg(category_shares(view.categories), PANEL_INNER,
                         colors=[category_color(category, index) for index, category in enumerate(view.categories)])
-    return b.image(svg_uri(svg), alt="", fit="fill",
+    return b.image(svg_uri(svg, pixel_ratio=PIXEL_RATIO), alt="", fit="fill",
                    style={"width": PANEL_INNER, "height": 12, "margin": [0, 0, 14, 0], "shrink": 0})
 
 

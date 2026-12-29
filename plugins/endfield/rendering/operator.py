@@ -964,7 +964,7 @@ def prepare_art(contents: dict[str, bytes], portrait: bytes | None) -> OperatorA
     Bytes that are no image leave their slot empty."""
     art = OperatorArt(portrait=portrait)
     for key, content in contents.items():
-        if not content or sniff_image_type(content) is None:
+        if not content or sniff_image_type(content) in (None, "image/svg+xml"):
             continue
         try:
             if key.startswith("term:"):

@@ -262,10 +262,9 @@ def wall_svg(wall: list[MedalWallItemView], icons: dict[str, str]) -> str:
 
 def medal_wall(wall: list[MedalWallItemView], icons: dict[str, str]):
     """账号名片上的奖章墙，十格蜂窝；未设置的格是带刻线的凹槽，已设置但缺图的格是虚线轮廓 +「图标暂缺」。
-    An SVG ``Image`` (rasterised at its drawn device size), not a ``Composite``: composite layers are
-    rasterised at the render server's fixed SVG size, which blurs the 494px backplate."""
+    背板和奖章按本页出图倍率合成一张 PNG，保留相邻奖章的遮挡关系。"""
     width, height = WALL_SIZE
-    image = b.image(svg_uri(wall_svg(wall, icons)), alt="奖章墙", fit="fill",
+    image = b.image(svg_uri(wall_svg(wall, icons), pixel_ratio=mc.PIXEL_RATIO), alt="奖章墙", fit="fill",
                     style={"width": width, "height": height, "shrink": 0})
     # The negative margin goes on a wrapper: on the image itself takumi would narrow it to the column.
     return b.stack(image, style={"margin": WALL_MARGIN, "gap": 0, "shrink": 0})
@@ -360,7 +359,8 @@ def _pair_card(medal: MedalItemView, icons: dict[str, str], *, after: bool, plat
 
 def _pair(medal: MedalItemView, icons: dict[str, str], *, plating: bool):
     """``.medal-upgrade``：当前档（镀层前）→ 下一档（镀层后），各带描述与条件。"""
-    arrow = ef.column(b.image(svg_uri(ARROW_SVG), alt="", style={"width": 12, "height": 18, "shrink": 0}),
+    src = svg_uri(ARROW_SVG, pixel_ratio=mc.PIXEL_RATIO)
+    arrow = ef.column(b.image(src, alt="", style={"width": 12, "height": 18, "shrink": 0}),
                       width=ARROW_COLUMN, shrink=0, align="center", justify="center")
     return ef.row(
         _pair_card(medal, icons, after=False, plating=plating), arrow,
