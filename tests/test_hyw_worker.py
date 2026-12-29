@@ -19,6 +19,7 @@ from .errors import FrontierError
 from .rendering import RenderError
 
 async def answer(prompt, *, send=None, on_event=None, **kwargs):
+    prompt.encode("utf-8")  # Model request serialization requires valid Unicode.
     if on_event:
         on_event({"type": "model_start", "round": 1})
     if send:
@@ -69,7 +70,7 @@ class HywWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_runs_in_subprocess_streams_callbacks_and_reclaims_on_idle(self):
         loaded_before = "hyw_frontier" in sys.modules
-        host = HywWorkerHost(extra_env={"PYTHONPATH": self._pythonpath})
+        host = HywWorkerHost(extra_env={"PYTHONPATH": self._pythonpath, "PYTHONIOENCODING": "gbk"})
         self.addAsyncCleanup(host.close)
         sent: list[str] = []
         events: list[dict] = []
@@ -79,7 +80,7 @@ class HywWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         res = await host.run_answer(
             req_id="req1",
-            prompt="hello",
+            prompt="中文测🌟",
             kwargs={},
             send=send,
             on_event=events.append,
@@ -90,11 +91,11 @@ class HywWorkerTests(unittest.IsolatedAsyncioTestCase):
         # Running via isolated worker never imports hyw_frontier into the parent process!
         if not loaded_before:
             self.assertNotIn("hyw_frontier", sys.modules)
-        self.assertEqual(sent, ["progress:hello"])
+        self.assertEqual(sent, ["progress:中文测🌟"])
         self.assertEqual(events, [{"type": "model_start", "round": 1}])
         self.assertEqual(res.kind, "image")
         self.assertEqual(res.png, b"\x89PNG-demo")
-        self.assertEqual(res.display_text, "display:hello")
+        self.assertEqual(res.display_text, "display:中文测🌟")
         self.assertEqual(res.listed_sources, [{"title": "Example Doc", "url": "https://example.test/doc"}])
         self.assertTrue(host.alive)
 
