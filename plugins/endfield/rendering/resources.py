@@ -12,7 +12,8 @@ from afterglow_frame import builders as b
 from ..gacha.pools import SPECIAL
 from . import shell as ef
 from .currency import CURRENCY_COLORS, PANEL_INNER, text_width
-from .resource_distribution import chart_panel, grid_src
+from .donut import grid_src
+from .resource_distribution import chart_panel
 from .resource_models import (
     Exploration,
     PeriodicRewards,
