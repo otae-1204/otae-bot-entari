@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..rendering.resource_models import (
     PeriodicRewards,
+    PermanentResources,
     PoolPeriod,
     ResourceHistory,
     Resources,
@@ -39,7 +40,7 @@ def calculate(timeline: tuple[Release, ...], builds: tuple[Tables, ...],
 
 
 def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ...],
-                         robots: dict[str, int]) -> tuple[ResourceHistory, BudgetRules | None]:
+                         robots: dict[str, int]) -> tuple[ResourceHistory, BudgetRules | None, PermanentResources]:
     patch = json.loads(Path(__file__).with_name("historical_patch.json").read_text(encoding="utf-8"))
     if patch.keys() - {f"1.{i}" for i in range(6)}:
         raise ValueError("历史补录仅适用于 1.0～1.5")
@@ -47,7 +48,8 @@ def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ..
     seasons = sorted(config["BattlePassSeasonTable"], key=lambda key: int(key.split("_")[-1]))
     extractor = Extractor(builds)
     versions = []
-    permanent = []
+    permanent = defaultdict(list)
+    permanent_labels = {"版本活动与玩法": "常驻玩法与挑战", "干员剧情与试用": "干员剧情"}
     for index, (release, tables) in enumerate(zip(timeline, builds, strict=True)):
         season = seasons[index]
         fixed, extras = fixed_rewards(release, config, tables["RewardTable"], season)
@@ -61,7 +63,10 @@ def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ..
         activities = extractor.extract(
             release, tables, latest=index == len(builds) - 1, robots=robots.get(release.version, 0)
         )
-        permanent.extend(grant.reward for grant in activities if grant.permanent)
+        for grant in activities:
+            if grant.permanent:
+                label = grant.reward.label
+                permanent[permanent_labels.get(label, label)].append(grant.reward)
         pools = []
         for pool in release.pools:
             earned, _ = fixed_rewards(release, config, tables["RewardTable"], season, until=pool.end)
@@ -72,11 +77,17 @@ def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ..
             fixed=(*fixed, *grouped(mail)), activities=grouped(activities), paid_extras=extras,
             pools=tuple(pools), extra_periodic=periodic_rewards(release, tables),
         ))
-    history = ResourceHistory(tuple(versions), versions[-1].version, total(permanent))
+    first, last = versions[0].version, versions[-1].version
+    details = PermanentResources(
+        period=first if first == last else f"{first}～{last}",
+        items=tuple(reward(label, total(rows)) for label, rows in sorted(permanent.items())),
+        special_sources=tuple(extractor.permanent_ticket_sources.most_common()),
+    )
+    history = ResourceHistory(tuple(versions), last, total(details.items))
     rules = None
     if all(name in config for name in BUDGET_TABLES):
         rules = budget_rules(timeline[-1], versions[-1], activities, config, seasons[len(versions) - 1])
-    return history, rules
+    return history, rules, details
 
 
 class UnknownVersion(ValueError):

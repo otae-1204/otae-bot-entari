@@ -148,6 +148,20 @@ def test_cross_pool_keeps_only_target_tickets_and_shared_pity():
     assert estimate("本期").small_pity_pulls is None
 
 
+def test_new_pool_after_close_keeps_shared_progress_and_drops_expired_tickets():
+    previous = PoolAnalysis("special_1_7_2", SECOND.name, "角色", 62, 37, is_current=True,
+                            kind_key="special", small_pity_progress=37, large_pity_progress=62,
+                            large_pity_known=True)
+    before = datetime(2026, 12, 29, 11, 59, tzinfo=BEIJING)
+    current = estimate("本期 --限时 3", now=before, pools=(previous,))
+    assert not current.new_pool and current.up_pity_pulls == 62
+    closed = estimate("版本末 --限时 3", now=before.replace(hour=12, minute=0), pools=(previous,))
+    assert not closed.cross_pool and closed.no_active_pool and closed.new_pool
+    assert closed.up_pity_pulls is None and closed.small_pity_pulls == 37
+    assert all(row.limited_ticket == 0 for row in closed.projected_range)
+    assert not estimate("本期", now=before).new_pool
+
+
 def test_future_signin_only_includes_days_available_before_custom_cutoff():
     rules = replace(plan(), checkins={"2": (
         Resources(limited_ticket=2), Resources(limited_ticket=2), Resources(limited_ticket=1),

@@ -16,7 +16,12 @@ from plugins.endfield.rendering.resource_models import PeriodicRewards, Resource
 from plugins.endfield.resources.akedata_extractor import VERSION_TABLES
 from plugins.endfield.resources.bulletin_extractor import releases
 from plugins.endfield.resources.cache import Snapshot, save_snapshot
-from plugins.endfield.resources.calculator import UnknownVersion, calculate, select_view
+from plugins.endfield.resources.calculator import (
+    UnknownVersion,
+    calculate,
+    calculate_with_rules,
+    select_view,
+)
 from plugins.endfield.resources.models import Mail, Period, Release
 from plugins.endfield.resources.oem_client import robot_deltas
 from plugins.endfield.resources.service import ResourceService
@@ -264,3 +269,47 @@ def test_public_queries_share_one_refresh_and_isolate_optional_rewards(tmp_path)
 
     asyncio.run(exercise())
     assert select_view(history, "", date(2026, 12, 3), credit=False, signin=False).as_of == date(2026, 12, 3)
+
+def test_permanent_breakdown_counts_only_once_and_upgrades_summary_cache(tmp_path):
+    first = Release("1.0", "首期", date(2026, 1, 22), date(2026, 3, 12), (), (), ())
+    second = Release("1.1", "次期", first.end, date(2026, 4, 17), (), (), ())
+    old, new = build(), build()
+    for tables in (old, new):
+        tables["RewardTable"].update({
+            "reward_newplayer_checkin_1": bundle(item_ticketgacha_special_single=2),
+            "reward_activity_gacha_beginner_1": bundle(item_ticketgacha_beginner_ten=1),
+            "reward_mission_c1m1": bundle(item_diamond=600),
+            "reward_activity_dung_trial_chartrial": bundle(item_diamond=100),
+            "reward_activity_bonus": bundle(item_diamond=800),
+        })
+        tables["CheckInRewardTable"]["activity_checkin_1"] = {"stageList": [{"rewardId": "reward_newplayer_checkin_1"}]}
+    new["BattlePassSeasonTable"]["bp_02"] = {"levelGroupId": "regular"}
+    new["RewardTable"].update({
+        "reward_newplayer_mission_reward_1": bundle(item_ticketgacha_special_single=3),
+        "reward_mission_c2m2": bundle(item_diamond=100),
+    })
+    history, rules, details = calculate_with_rules((first, second), (old, new), {})
+    path = tmp_path / "resources.json"
+    legacy = Snapshot("old", time.time(), history, {})
+    save_snapshot(path, legacy)
+
+    async def exercise():
+        service = ResourceService(path)
+        query = parse_command("版本资源 常驻")
+        assert query.action == "resources" and query.query == "常驻"
+        updated = Snapshot("new", time.time(), history, {}, rules, details)
+        with patch("plugins.endfield.resources.service.refresh_snapshot", return_value=updated) as refresh:
+            assert (await service.query("全部", ())).permanent == history.permanent
+            refresh.assert_not_awaited()
+            first_view, other = await asyncio.gather(
+                service.query(query.query, query.args), service.query("常驻", ("--含额外",))
+            )
+            assert first_view == other == await ResourceService(path).query("常驻", ())
+            refresh.assert_awaited_once()
+        return first_view
+
+    view = asyncio.run(exercise())
+    assert view.period == "1.0～1.1"
+    assert total(view.items) == history.permanent == Resources(diamond=700, special_ticket=5, standard_ticket=10)
+    assert dict(view.special_sources) == {"唤醒签到": 2, "新手特许赠礼": 3}
+    assert {r.label: r.standard_ticket for r in view.items if r.standard_ticket} == {"新手寻访（仅新手池）": 10}

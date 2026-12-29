@@ -12,9 +12,11 @@ from afterglow_frame import builders as b
 from ..gacha.pools import SPECIAL
 from . import shell as ef
 from .currency import CURRENCY_COLORS, PANEL_INNER, text_width
+from .resource_distribution import chart_panel, grid_src
 from .resource_models import (
     Exploration,
     PeriodicRewards,
+    PermanentResources,
     PersonalBudget,
     PoolPeriod,
     ResourceHistory,
@@ -35,7 +37,7 @@ STAT_UNIT_SIZE = 16
 STAT_UNIT_GAP = 4
 PUBLIC_SOURCE = "数据来源  AKEData · 官网公告"
 MAIL_NOTE = "仅统计有官网公告的补偿邮件"
-ResourceView = PersonalBudget | VersionResources | ResourceHistory | UnboundBudget
+ResourceView = PersonalBudget | VersionResources | ResourceHistory | PermanentResources | UnboundBudget
 
 
 def _pulls(value: float) -> str:
@@ -174,7 +176,7 @@ def _asset(label: str, value: str, unit: str, color: str):
 
 def _budget_summary(view: PersonalBudget, low: Resources, high: Resources):
     def stat(label: str, items: Sequence[Resources]):
-        amount = total(items, cross_pool=view.cross_pool)
+        amount = total(items, cross_pool=view.new_pool)
         return _stat(label, f"{_pulls(amount.limited_pulls_with_ori)} 抽", note=amount)
 
     stats = [stat("当前库存", [view.stock])] if view.stock is not None else []
@@ -185,7 +187,8 @@ def _budget_summary(view: PersonalBudget, low: Resources, high: Resources):
     if view.stock is not None:
         for target, label, pulls in (
             (SPECIAL.small_pity, "小保底", view.small_pity_pulls),
-            (SPECIAL.hard_guarantee_default, "当期 UP 保底", view.up_pity_pulls),
+            (SPECIAL.hard_guarantee_default, "新池大保底" if view.new_pool else "当期 UP 保底",
+             0 if view.new_pool else view.up_pity_pulls),
         ):
             if pulls is not None:
                 pity.append(_pity(target, label, pulls, low, high))
@@ -240,7 +243,7 @@ def personal_budget_document(view: PersonalBudget, *, reveal_uid: bool = False,
     has_stock = view.stock is not None
     stock_source = (view.stock_source or "official") if has_stock else None
     has_official_stock = stock_source in ("official", "mixed")
-    has_pity = view.small_pity_pulls is not None or view.up_pity_pulls is not None
+    has_pity = view.new_pool or view.small_pity_pulls is not None or view.up_pity_pulls is not None
     header = ef.header(
         f"攒抽估算 · {view.version}", source="OFFICIAL" if has_official_stock else "SKLAND", watermark="BUDGET",
         subtitle=identity, align="end",
@@ -253,11 +256,11 @@ def personal_budget_document(view: PersonalBudget, *, reveal_uid: bool = False,
         notices.append("本次估算使用手动输入的库存。")
     if view.detail_unavailable:
         notices.append("档案暂不可用，未计今日活跃、本周事务和通行证余量。")
-    if view.cross_pool and any(
+    if view.new_pool and any(
         item.limited_ticket and not (isinstance(item, Reward) and item.for_target_pool)
         for item in (view.stock, *view.remaining_guaranteed, *view.ongoing) if item
     ):
-        notices.append("当前池限时券无法跨池使用。")
+        notices.append("没有当期 UP 池，已排除往期限时券。" if view.no_active_pool else "当前池限时券无法跨池使用。")
     if view.cleared_ongoing:
         note = "进行中活动已清"
     elif view.ongoing:
@@ -284,7 +287,7 @@ def personal_budget_document(view: PersonalBudget, *, reveal_uid: bool = False,
         ef.panel(ef.section_title("剩余奖励明细", note or None), details),
         _periodic_panel([view.extra_periodic]) if include_periodic else None,
         _exploration(view.exploration) if view.exploration and view.exploration.items else None,
-        header=header, title="终末地攒抽估算", footer_left="数据来源  " + " · ".join(sources),
+        header=header, grid_src=grid_src(), title="终末地攒抽估算", footer_left="数据来源  " + " · ".join(sources),
         footer_right="保底按含源石的整抽数计算" if has_stock and has_pity else "",
     )
 
@@ -367,12 +370,46 @@ def version_resources_document(view: VersionResources, *, include_periodic: bool
                     gap=16, align="stretch")
     return ef.page(
         _tiers(view),
+        chart_panel((*view.fixed, *view.activities)),
         ef.panel(ef.section_title("零氪奖励明细"), groups)
         if view.fixed or view.activities else ef.empty_block("暂无版本奖励明细"),
         ef.panel(ef.section_title("卡池排期"), *(_pool(p, view) for p in view.pools), gap=12)
         if view.pools else None,
         _periodic_panel([view.extra_periodic]) if include_periodic else None,
-        header=header, title="终末地版本资源", footer_left=PUBLIC_SOURCE, footer_right=MAIL_NOTE,
+        header=header, grid_src=grid_src(), title="终末地版本资源", footer_left=PUBLIC_SOURCE, footer_right=MAIL_NOTE,
+    )
+
+
+def permanent_resources_document(view: PermanentResources) -> PortableDocument:
+    items = sorted(view.items, key=lambda row: (-row.diamond, -row.originium, row.label))
+    amount = total(items)
+    header = ef.header(
+        "新账号常驻 · 资源分布", source="AKEDATA", watermark="RESOURCES", align="end",
+        subtitle=f"{view.period} · 零氪 · 已计入开服累计",
+        side=_headline(f"{amount.limited_pulls_with_ori:,.1f}"),
+    )
+    special = None
+    if amount.special_ticket:
+        sources = " · ".join(f"{label} {n:,} 张" for label, n in view.special_sources if n)
+        special = ef.row(
+            ef.text("通用特许券", 18, weight=700), ef.spacer(),
+            ef.text(sources, 17, color="text2") if sources else None,
+            ef.text(f"{amount.special_ticket:,} 张", 19, weight=700, color=LIMITED_COLOR),
+            gap=24, padding=[12, 16], background="block", radius=10,
+        )
+    beginner = sum(row.standard_ticket for row in items if row.label.startswith("新手寻访"))
+    return ef.page(
+        chart_panel(items, permanent=True, extra=special),
+        ef.panel(
+            ef.section_title("常驻奖励明细"),
+            ef.column(
+                _table_row("来源"),
+                *(_table_row(row.label, row, alt=i % 2 == 1) for i, row in enumerate(items)),
+                _table_row("合计", amount, summary=True), gap=4,
+            ),
+        ),
+        header=header, grid_src=grid_src(), title="新账号常驻资源分布", footer_left="数据来源  AKEData · OEM",
+        footer_right=f"普池一栏含 {beginner:,} 抽新手池专用券" if beginner else "",
     )
 
 
@@ -438,7 +475,7 @@ def resource_history_document(view: ResourceHistory, *, include_periodic: bool =
     versions = view.versions
     if not versions:
         header = ef.header("版本资源", source="AKEDATA", watermark="HISTORY", slim=True)
-        return ef.page(ef.empty_block("暂无历史版本数据"), header=header, title="终末地版本资源")
+        return ef.page(ef.empty_block("暂无历史版本数据"), header=header, grid_src=grid_src(), title="终末地版本资源")
     baseline = total(v.baseline for v in versions)
     period = f"{versions[0].version}～{versions[-1].version}" if len(versions) > 1 else versions[0].version
     header = ef.header(
@@ -461,7 +498,7 @@ def resource_history_document(view: ResourceHistory, *, include_periodic: bool =
             ),
         ),
         _periodic_panel([v.extra_periodic for v in versions]) if include_periodic else None,
-        header=header, title="终末地历史版本资源", footer_left=PUBLIC_SOURCE,
+        header=header, grid_src=grid_src(), title="终末地历史版本资源", footer_left=PUBLIC_SOURCE,
         footer_right=f"新账号常驻奖励已计入开服累计 · {MAIL_NOTE}" if view.permanent is not None else MAIL_NOTE,
     )
 
@@ -476,7 +513,7 @@ def unbound_budget_document(view: UnboundBudget, *, include_periodic: bool = Fal
         ef.panel(ef.error_block("尚未绑定终末地账号，请私聊发送 /ef 绑定。")),
         _tiers(public) if public else None,
         _periodic_panel([public.extra_periodic]) if include_periodic and public else None,
-        header=header, title="终末地攒抽估算", footer_left=PUBLIC_SOURCE if public else "",
+        header=header, grid_src=grid_src(), title="终末地攒抽估算", footer_left=PUBLIC_SOURCE if public else "",
         min_height=430,
     )
 
@@ -488,6 +525,8 @@ def resource_document(view: ResourceView, *, reveal_uid: bool = False,
         return personal_budget_document(view, reveal_uid=reveal_uid, include_periodic=include_periodic)
     if isinstance(view, VersionResources):
         return version_resources_document(view, include_periodic=include_periodic)
+    if isinstance(view, PermanentResources):
+        return permanent_resources_document(view)
     if isinstance(view, ResourceHistory):
         return resource_history_document(view, include_periodic=include_periodic)
     return unbound_budget_document(view, include_periodic=include_periodic)

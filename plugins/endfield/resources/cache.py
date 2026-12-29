@@ -10,7 +10,7 @@ from pydantic import TypeAdapter
 
 from otae_bot.infrastructure.storage.json_store import JsonStore
 
-from ..rendering.resource_models import ResourceHistory
+from ..rendering.resource_models import PermanentResources, ResourceHistory
 from .budget_rules import BudgetRules
 
 SNAPSHOT_PATH = Path("data/endfield/resource_snapshot.json")
@@ -23,6 +23,7 @@ class Snapshot:
     history: ResourceHistory
     robot_counts: dict[str, int]
     budget: BudgetRules | None = None
+    permanent_details: PermanentResources | None = None
 
 
 SCHEMA = TypeAdapter(Snapshot)

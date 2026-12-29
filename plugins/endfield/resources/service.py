@@ -18,7 +18,11 @@ from ..providers.akedata import (
     game_version_label,
     major_version_entries,
 )
-from ..rendering.resource_models import ResourceHistory, VersionResources
+from ..rendering.resource_models import (
+    PermanentResources,
+    ResourceHistory,
+    VersionResources,
+)
 from . import oem_client
 from .akedata_extractor import VERSION_TABLES
 from .budget_rules import BUDGET_TABLES, BudgetRules
@@ -65,7 +69,7 @@ async def refresh_snapshot(previous: Snapshot | None) -> Snapshot:
         [entry["id"] for entry in entries], manifest.get("sharedRevision"),
         [(row["cid"], row["title"], row["displayTime"]) for row in first], channels,
     ])
-    if previous and previous.budget and previous.revision == revision:
+    if previous and previous.budget and previous.permanent_details and previous.revision == revision:
         return replace(previous, checked_at=time.time())
 
     articles, builds, counts = await asyncio.gather(
@@ -74,10 +78,15 @@ async def refresh_snapshot(previous: Snapshot | None) -> Snapshot:
     )
     timeline = releases(versions, articles)
     robots = oem_client.robot_deltas(versions, channels, counts)
-    history, budget = await asyncio.to_thread(calculate_with_rules, timeline, builds, robots)
+    history, budget, details = await asyncio.to_thread(calculate_with_rules, timeline, builds, robots)
     if not all(builds[-1][name] for name in BUDGET_TABLES):
         revision = ""
-    return Snapshot(revision, time.time(), history, counts, budget)
+    return Snapshot(revision, time.time(), history, counts, budget, details)
+
+
+def _needs_refresh(snapshot: Snapshot | None, *, budget: bool, permanent: bool) -> bool:
+    return (snapshot is None or (budget and snapshot.budget is None)
+            or (permanent and snapshot.permanent_details is None))
 
 
 class ResourceService:
@@ -97,9 +106,10 @@ class ResourceService:
                     self._loaded = True
         return self.snapshot
 
-    async def loading_required(self, *, budget: bool = False) -> bool:
+    async def loading_required(self, *, budget: bool = False, permanent: bool = False) -> bool:
         snapshot = await self.cached()
-        return (snapshot is None or (budget and snapshot.budget is None)) and time.monotonic() >= self._retry_at
+        missing = _needs_refresh(snapshot, budget=budget, permanent=permanent)
+        return missing and time.monotonic() >= self._retry_at
 
     async def _refresh(self) -> Snapshot:
         try:
@@ -117,34 +127,38 @@ class ResourceService:
             logger.warning("[endfield] 资源快照写入失败，继续使用内存结果：{}", exc)
         return updated
 
-    async def history(self) -> ResourceHistory:
+    async def _current(self, *, budget: bool = False, permanent: bool = False) -> Snapshot:
         snapshot = await self.cached()
-        if snapshot and time.time() - snapshot.checked_at < REFRESH_SECONDS:
-            return snapshot.history
+        missing = _needs_refresh(snapshot, budget=budget, permanent=permanent)
+        if snapshot and not missing and time.time() - snapshot.checked_at < REFRESH_SECONDS:
+            return snapshot
         if time.monotonic() < self._retry_at:
             if snapshot:
-                return snapshot.history
+                return snapshot
             raise RuntimeError("版本资源正在等待重试")
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._refresh())
             self._task.add_done_callback(lambda task: task.cancelled() or task.exception())
-        if snapshot:
-            return snapshot.history
-        return (await asyncio.shield(self._task)).history
+        # 旧版快照只有合计。仅在查询需要新增字段时等待刷新，其余查询可继续使用已有数据。
+        if snapshot and not missing:
+            return snapshot
+        return await asyncio.shield(self._task)
+
+    async def history(self) -> ResourceHistory:
+        return (await self._current()).history
 
     async def rules(self) -> BudgetRules:
-        await self.history()
-        snapshot = self.snapshot
-        if snapshot and snapshot.budget is None and time.monotonic() >= self._retry_at:
-            # 旧快照只有汇总，首次个人查询补齐活动与等级明细。
-            if self._task is None or self._task.done():
-                self._task = asyncio.create_task(self._refresh())
-            snapshot = await asyncio.shield(self._task)
-        if snapshot is None or snapshot.budget is None:
+        snapshot = await self._current(budget=True)
+        if snapshot.budget is None:
             raise RuntimeError("尚未完成当期资源核算")
         return snapshot.budget
 
-    async def query(self, version: str, flags: tuple[str, ...]) -> VersionResources | ResourceHistory:
+    async def query(self, version: str, flags: tuple[str, ...]) -> VersionResources | ResourceHistory | PermanentResources:
+        if version == "常驻":
+            details = (await self._current(permanent=True)).permanent_details
+            if details is None:
+                raise RuntimeError("尚未完成常驻资源核算")
+            return details
         history = await self.history()
         return select_view(
             history, version, datetime.now(BEIJING).date(),

@@ -3,10 +3,12 @@
 from dataclasses import replace
 from datetime import date
 
+from plugins.endfield.rendering.resource_distribution import distribution
 from plugins.endfield.rendering.resource_models import (
     Exploration,
     ExplorationItem,
     PeriodicRewards,
+    PermanentResources,
     PersonalBudget,
     ResourceHistory,
     Resources,
@@ -141,3 +143,48 @@ def test_history_shows_permanent_pulls_separately_without_counting_them_twice():
     permanent_row = content[content.index("新账号常驻"):content.index("逐版本明细")]
     assert {"限定（含源石）", "7.0", "2,700", "12", "19.0"} <= set(cumulative)
     assert {"限定（含源石）", "4.0", "1,200", "10", "14.0"} <= set(permanent_row)
+
+
+def test_new_pool_starts_at_zero_only_when_inactive_or_crossing_pools():
+    view = PersonalBudget(
+        version="1.7", nickname="管理员", server="国服", uid="12345678", target="版本末",
+        stock=Resources(diamond=10000, limited_ticket=5), remaining_guaranteed=(), small_pity_pulls=30,
+    )
+    # 当期垫抽未知或保底已使用，不能由空值推断“新池”。
+    assert "120 抽新池大保底" not in texts(view)
+    current = texts(replace(view, up_pity_pulls=37))
+    assert {"120 抽当期 UP 保底", "已垫 37 抽", "还差 58 抽"} <= set(current)
+    closed = replace(view, no_active_pool=True)
+    assert {"120 抽新池大保底", "已垫 0 抽", "已垫 30 抽", "还差 100 抽"} <= set(texts(closed))
+    assert "120 抽新池大保底" not in texts(replace(closed, stock=None))
+    upcoming = Reward(label="下期签到", limited_ticket=5, for_target_pool=True)
+    cross = replace(view, cross_pool=True, remaining_guaranteed=(upcoming,))
+    assert {"120 抽新池大保底", "还差 95 抽"} <= set(texts(cross))
+
+
+def test_chart_sources_partition_each_currency_and_exclude_limited_tickets():
+    rewards = (
+        Reward(label="日常活跃", diamond=8600),
+        Reward(label="维护补偿", diamond=900),
+        Reward(label="修复补偿", diamond=900),
+        Reward(label="地区建设与醚质", originium=6, standard_ticket=4),
+        Reward(label="活动签到", limited_ticket=10),
+        Reward(label="版本末签到", diamond=500, standard_ticket=2),
+    )
+    jade, stones, standard = distribution(rewards, permanent=False)
+    assert jade == [("日常活跃", 8600), ("公告与补偿", 1800), ("活动与签到", 500)]
+    assert stones == [("地区建设与醚质", 6)]
+    assert standard == [("地区建设与醚质", 4), ("版本末签到", 2)]
+
+
+def test_permanent_card_identifies_beginner_pulls_and_excludes_them_from_limited():
+    view = PermanentResources(
+        period="1.0～1.7",
+        items=(
+            Reward(label="地图探索", diamond=1250, originium=10),
+            Reward(label="新手与等阶奖励", special_ticket=12, standard_ticket=20),
+            Reward(label="新手寻访（仅新手池）", standard_ticket=40),
+        ),
+    )
+    content = texts(view)
+    assert {"常驻资源分布", "16.0", "60", "76.0", "普池一栏含 40 抽新手池专用券"} <= set(content)

@@ -102,6 +102,7 @@ class PersonalBudget:
     detail_unavailable: bool = False
     cleared_ongoing: bool = False
     cross_pool: bool = False
+    no_active_pool: bool = False
     exploration: Exploration | None = None
     extra_periodic: PeriodicRewards = PeriodicRewards()
 
@@ -110,10 +111,14 @@ class PersonalBudget:
         return () if self.cleared_ongoing else self.remaining_ongoing_unverified
 
     @property
+    def new_pool(self) -> bool:
+        return self.cross_pool or self.no_active_pool
+
+    @property
     def projected_range(self) -> tuple[Resources, Resources]:
         guaranteed = (self.stock or Resources(), *self.remaining_guaranteed)
-        low = total(guaranteed, cross_pool=self.cross_pool)
-        high = total((*guaranteed, *self.ongoing), cross_pool=self.cross_pool)
+        low = total(guaranteed, cross_pool=self.new_pool)
+        high = total((*guaranteed, *self.ongoing), cross_pool=self.new_pool)
         return low, high
 
 
@@ -154,6 +159,13 @@ class ResourceHistory:
     versions: tuple[VersionResources, ...]
     current_version: str = ""
     permanent: Resources | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PermanentResources:
+    period: str
+    items: tuple[Reward, ...]
+    special_sources: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

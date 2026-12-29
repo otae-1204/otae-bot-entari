@@ -323,8 +323,8 @@ def parse_command(rest: str) -> ParsedEndfieldCommand:
         flags = {"--含信用", "--含月签", "--含额外"}
         args = tuple(arg for arg in parts[1:] if arg in flags)
         query = [arg.casefold() for arg in parts[1:] if arg not in flags]
-        if len(query) > 1 or (query and not re.fullmatch(r"[0-9]+\.[0-9]+|全部|历史|all", query[0])):
-            return ParsedEndfieldCommand("invalid", error="用法：/ef 版本资源 [版本号|全部] [--含额外|--含信用|--含月签]")
+        if len(query) > 1 or (query and not re.fullmatch(r"[0-9]+\.[0-9]+|全部|历史|all|常驻", query[0])):
+            return ParsedEndfieldCommand("invalid", error="用法：/ef 版本资源 [版本号|全部|常驻] [--含额外|--含信用|--含月签]")
         return ParsedEndfieldCommand("resources", query=query[0] if query else "", args=args)
 
     personal = _parse_personal_command(parts)
@@ -1239,7 +1239,7 @@ def format_help() -> str:
             "  /ef 速算 2腐蚀 200 —— 计算异常效果与技艺强度的伤害数值（支持腐蚀、导电、碎甲）",
             "  /ef 攒抽 [账号] [本期|下期|版本末|日期] [零氪|小月卡|大小月卡] [--已清] —— 估算可用抽数和保底缺口，默认算到版本末",
             "  /ef 攒抽 --玉 N --源石 N --特许 N --限时 N --垫抽 N —— 按需填写库存和小保底进度，--已清 排除进行中活动",
-            "  /ef 版本资源 [版本号|全部] [--含额外|--含信用|--含月签] —— 查看版本奖励与开服累计，信用商店和月签单列，不计入合计",
+            "  /ef 版本资源 [版本号|全部|常驻] [--含额外|--含信用|--含月签] —— 查看版本奖励、开服累计或新账号常驻分布，信用商店和月签不计入合计",
             "  /ef 版本日历 —— 查看当前版本各项活动与关卡开放日程表",
             "  /ef 公告 帮助 —— 订阅国服活动公告，多活动合并成一张图并提前提醒（开始/结束/维护）",
             "",

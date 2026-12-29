@@ -298,6 +298,6 @@ def build_budget(rules: BudgetRules, role: EndfieldRole, options: BudgetOptions,
         tier=tier, stock=stock, stock_source=source,
         remaining_guaranteed=(*fixed, *future), remaining_ongoing_unverified=ongoing,
         cleared_ongoing="--已清" in options.flags, cross_pool=goal.cross_pool,
-        small_pity_pulls=small, up_pity_pulls=up, extra_periodic=periodic,
+        no_active_pool=goal.active is None, small_pity_pulls=small, up_pity_pulls=up, extra_periodic=periodic,
         exploration=exploration_estimate(detail, rules), detail_unavailable=not detail,
     )

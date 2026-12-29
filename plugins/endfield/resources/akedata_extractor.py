@@ -96,6 +96,7 @@ class Grant:
 class Extractor:
     def __init__(self, builds: tuple[Tables, ...]):
         self.reserved = referenced_rewards(builds)
+        self.permanent_ticket_sources: Counter[str] = Counter()
         self.seen: dict[str, set[str | tuple[str, str]]] = defaultdict(set)
 
     def new(self, group: str, key: str | tuple[str, str]) -> bool:
@@ -123,10 +124,13 @@ class _VersionLedger:
         self.groups: dict[tuple[str, date, bool, bool, Period | None], list[Resources]] = defaultdict(list)
 
     def add(self, label: str, amount: Resources, permanent: bool = False, *,
-            available: date | None = None, estimated: bool = False, event: Period | None = None) -> None:
+            available: date | None = None, estimated: bool = False, event: Period | None = None,
+            ticket_source: str = "") -> None:
         if amount != Resources():
             key = (label, available or (event or self.release).start, permanent, estimated, event)
             self.groups[key].append(amount)
+            if permanent and amount.special_ticket:
+                self.extractor.permanent_ticket_sources[ticket_source or label] += amount.special_ticket
 
     def record(self, rid: str | None) -> None:
         if not rid:
@@ -148,7 +152,8 @@ class _VersionLedger:
                     break
             if event is None:
                 event = self.release.pools[0]
-        self.add(label, amount, permanent, event=event)
+        ticket_source = "新手特许赠礼" if rid.startswith("reward_newplayer_mission_reward_") else ""
+        self.add(label, amount, permanent, event=event, ticket_source=ticket_source)
 
     def pool(self, index: int) -> Period:
         if 0 <= index < len(self.release.pools):
@@ -226,7 +231,7 @@ class _VersionLedger:
             elif key == end_id:
                 self.add("版本末签到", amount, available=last_signin)
             elif key == "activity_checkin_1":
-                self.add("新手与等阶奖励", amount, True)
+                self.add("新手与等阶奖励", amount, True, ticket_source="唤醒签到")
             else:
                 self.add("活动签到", amount)
         if latest and end_id not in self.tables["CheckInRewardTable"]:
