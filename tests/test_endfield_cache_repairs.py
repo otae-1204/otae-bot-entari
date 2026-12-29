@@ -627,13 +627,13 @@ class PersonalQueryCredentialTests(unittest.IsolatedAsyncioTestCase):
         client._skland_context = AsyncMock(return_value=context)
         client._signed_skland_request = AsyncMock(
             side_effect=[
-                {"data": {"indieHard": {"value": 1}}},
-                {"data": {"indieHard": {"value": 2}}},
+                {"data": {"indieHard": {"indieHardGroups": [{"id": "1"}]}}},
+                {"data": {"indieHard": {"indieHardGroups": [{"id": "2"}]}}},
             ]
         )
         role = SimpleNamespace(role_id="role", server_id="1")
-        self.assertEqual(await client.indie_hard("test-only", role), {"value": 1})
-        self.assertEqual(await client.indie_hard("test-only", role), {"value": 2})
+        self.assertEqual(await client.indie_hard("test-only", role), {"indieHardGroups": [{"id": "1"}]})
+        self.assertEqual(await client.indie_hard("test-only", role), {"indieHardGroups": [{"id": "2"}]})
         self.assertEqual(client._signed_skland_request.await_count, 2)
         self.assertTrue(
             all(not call.kwargs for call in client._skland_context.await_args_list)
@@ -654,12 +654,12 @@ class PersonalQueryCredentialTests(unittest.IsolatedAsyncioTestCase):
         client._signed_skland_request = AsyncMock(
             side_effect=[
                 EndfieldAPIError("社区请求", "401"),
-                {"data": {"warEchoes": {"ok": True}}},
+                {"data": {"warEchoes": {"seasons": [{"id": "3"}]}}},
             ]
         )
         role = SimpleNamespace(role_id="role", server_id="2")
         self.assertEqual(
-            await client.war_echoes("test-only", role, season_id="3"), {"ok": True}
+            await client.war_echoes("test-only", role, season_id="3"), {"seasons": [{"id": "3"}]}
         )
         client._skland_context.assert_awaited_with(
             "test-only", refresh=True, stale_context=old

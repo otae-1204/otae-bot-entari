@@ -307,6 +307,9 @@ def build_account_investment_view(
         all_cost.add(result.weapon)
         _split_operator_cost(raw, catalog, result, category_costs)
 
+    declared = _int(base.get("charNum"))
+    if declared and declared != len(operators):
+        missing.append(f"干员档案不完整（已返回 {len(operators)} 人，共 {declared} 人）")
     operators.sort(key=lambda item: (-catalog.stamina_for(_sum_cost(item.body, item.skills, item.weapon)), item.name))
     contributions = tuple(
         InvestmentContributionView(
@@ -342,6 +345,7 @@ def build_account_investment_view(
         saved_at=format_timestamp(_int(base.get("saveTime")) or 0),
         source_revision=catalog.version,
         operator_count=len(operators),
+        declared_operator_count=declared,
         equipped_weapon_count=equipped_weapon_count,
         character_exp=all_cost.character_exp,
         weapon_exp=all_cost.weapon_exp,

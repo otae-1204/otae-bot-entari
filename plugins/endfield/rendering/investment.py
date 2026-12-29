@@ -269,7 +269,9 @@ def _section(title: str, count: str, count_lift: float = COUNT_LIFT):
 def _stats(view: AccountInvestmentView):
     """``.x-stats`` with the card's overrides: cells 18 / 18, label 16 (600, Bold) --text-2, value 32/700 at line
     height 1.05 (units 16px Regular --text-3, 4 after), note 14 --text-3, each 6 under the one above."""
-    if view.expected_components > 0:
+    if view.declared_operator_count and view.declared_operator_count != view.operator_count:
+        coverage = (f"{view.operator_count} / {view.declared_operator_count}", "人", "已返回干员")
+    elif view.expected_components > 0:
         coverage = (f"{view.covered_components} / {view.expected_components}", "项", "静态成本表映射")
     else:
         coverage = ("--", None, view.coverage_label)

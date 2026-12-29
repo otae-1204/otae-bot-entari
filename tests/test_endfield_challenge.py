@@ -30,7 +30,7 @@ from plugins.endfield.account.challenge.draw import (
     resolve_war_detail,
     resolve_war_season_page,
 )
-from plugins.endfield.account.client import EndfieldOfficialClient
+from plugins.endfield.account.client import EndfieldAPIError, EndfieldOfficialClient
 from plugins.endfield.account.challenge.i18n import build_challenge_locale
 from otae_bot.config import settings
 from otae_bot.infrastructure.http.client import HttpResource
@@ -1020,6 +1020,16 @@ class EndfieldChallengeClientTests(unittest.TestCase):
             self.assertEqual(first_call.args[2], "/api/v1/game/endfield/card/indie-hard")
             self.assertNotIn("seasonId", first["params"])
             self.assertEqual(second["params"]["seasonId"], "2")
+
+        asyncio.run(run())
+
+    def test_missing_challenge_collections_are_not_confirmed_empty_results(self):
+        async def run():
+            client = EndfieldOfficialClient(http=SimpleNamespace())
+            client._personal_card_payload = AsyncMock(return_value={"data": {"warEchoes": {}}})
+            for query in (client.indie_hard, client.war_echoes):
+                with self.assertRaises(EndfieldAPIError):
+                    await query("token", SimpleNamespace(role_id="role", server_id="2"))
 
         asyncio.run(run())
 

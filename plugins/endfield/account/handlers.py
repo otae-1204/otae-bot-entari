@@ -36,15 +36,13 @@ from .build.service import persist_build
 from .challenge.i18n import fetch_challenge_locale
 from .client import (
     account_credential_fingerprint,
-    ACCOUNT_PROVIDER_SKPORT,
     CURRENCY_TYPES,
-    decode_account_credential,
     EndfieldAPIError,
-    is_asia_role,
 )
 from .crypto import CredentialCipher, CredentialKeyError
 from .currency.service import (
     aggregate_currency_logs,
+    currency_name,
     date_bounds as currency_date_bounds,
     earliest_currency_log_date,
     format_all_history_period_label,
@@ -56,7 +54,7 @@ from .detail.names import fetch_account_detail_name_map
 from .detail.service import build_account_detail_view, build_daily_account_view
 from .exploration.service import build_exploration_view
 from .exploration.version import fetch_exploration_version
-from .i18n import server_label
+from .i18n import role_server_label
 from .investment.service import build_account_investment_view, fetch_account_investment_catalog
 from .prefetch import prefetch_detail_assets
 from .store import EndfieldRole
@@ -182,7 +180,7 @@ async def _render_account_detail(
             detail,
             uid=role.masked_uid if group else role.role_id,
             nickname=role.nickname,
-            server_name=role.server_name or role.server_id,
+            server_name=role_server_label(role),
             currency_balances=currency_balances,
             name_map=name_map,
         )
@@ -251,10 +249,6 @@ async def _render_account_investment(
     group: bool,
 ) -> None:
     token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
-    provider, _raw_token = decode_account_credential(token)
-    if provider == ACCOUNT_PROVIDER_SKPORT or is_asia_role(role):
-        await session.send("养成统计功能目前仅支持国服角色，亚服暂未接入。")
-        return
 
     with cold_start_command(session):
         await notice_default_ake_public()
@@ -277,7 +271,7 @@ async def _render_account_investment(
             detail,
             uid=role.masked_uid if group else role.role_id,
             nickname=role.nickname,
-            server_name=role.server_name or role.server_id,
+            server_name=role_server_label(role),
             catalog=catalog,
             name_map=name_map,
         )
@@ -344,10 +338,6 @@ async def _render_account_currency(
     group: bool,
 ) -> None:
     token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
-    provider, _raw_token = decode_account_credential(token)
-    if provider == ACCOUNT_PROVIDER_SKPORT or is_asia_role(role):
-        await session.send("资源流水查询目前仅支持国服角色，亚服暂未接入。")
-        return
 
     try:
         start, end = resolve_query_dates(
@@ -364,10 +354,7 @@ async def _render_account_currency(
         await session.send(str(exc))
         return
 
-    currency_types = command.currency_types or CURRENCY_TYPES
-    # Every query refreshes the complete official history for all resources.
-    # The local table is an incremental, seqId-keyed backup; display filters
-    # are applied only after the refresh has been persisted.
+    # 每次查询都备份三种资源的完整可用历史，资源、日期和收支筛选只影响展示。
     fetched_logs = await official_client.currency_logs(
         token,
         role,
@@ -382,6 +369,15 @@ async def _render_account_currency(
     logger.info(
         f"[endfield] currency log backup role={role.masked_uid} fetched={backed_up}"
     )
+    selected = command.currency_types or CURRENCY_TYPES
+    currency_types = tuple(k for k in selected if k in fetched_logs)
+    failed = [currency_name(k) for k in CURRENCY_TYPES if k not in fetched_logs]
+    note = f"{'、'.join(failed)}流水未能更新。" if failed else ""
+    if not currency_types:
+        await session.send(f"{note}请稍后重试。")
+        return
+    if len(currency_types) < len(selected):
+        note += "本次只统计已更新的资源。"
     if command.all_history:
         backed_up_logs = await asyncio.to_thread(
             account_store.list_currency_logs,
@@ -412,7 +408,7 @@ async def _render_account_currency(
         for currency_type in currency_types
     )
     role_uid = role.masked_uid if group else role.role_id
-    role_label = f"{role.nickname} · CN · UID {role_uid}"
+    role_label = f"{role.nickname} · {role_server_label(role)} · UID {role_uid}"
     try:
         cards = await draw_currency_log_cards(
             summaries,
@@ -423,7 +419,7 @@ async def _render_account_currency(
             period_label=card_period,
             quota_start=quota_start,
         )
-        return await _finish_pngs(session, cards)
+        return await _finish_pngs(session, cards, note=note)
     except ExitState:
         raise
     except Exception:
@@ -436,7 +432,7 @@ async def _render_account_currency(
             change_type=command.change_type,
             period_label=period_label,
         )
-        chunks = split_report(report)
+        chunks = split_report(f"{note}\n{report}" if note else report)
         for chunk in chunks[:-1]:
             await session.send(chunk)
         await session.send(chunks[-1])
@@ -514,7 +510,7 @@ async def _render_account_base(
             role_id=role.role_id,
             server_id=role.server_id,
             nickname=role.nickname,
-            server_name=role.server_name or role.server_id,
+            server_name=role_server_label(role),
             store=account_store,
             name_map=name_map,
         )
@@ -553,7 +549,7 @@ async def _handle_exploration(
             detail,
             uid=role.masked_uid if group else role.role_id,
             nickname=role.nickname,
-            server_name=role.server_name or role.server_id,
+            server_name=role_server_label(role),
             version=game_version,
         )
         data_seconds = perf_counter() - data_started
@@ -653,17 +649,17 @@ async def _handle_daily(
             return build_daily_account_view(
                 detail,
                 nickname=role.nickname, uid=role.masked_uid,
-                server_name=server_label(role.server_name or role.server_id),
+                server_name=role_server_label(role),
             )
         except TaskAlreadyRunning:
             return DailyAccountView(
-                role.nickname, role.masked_uid, role.server_name, status="failed", message="当前任务正在处理中")
+                role.nickname, role.masked_uid, role_server_label(role), status="failed", message="当前任务正在处理中")
         except EndfieldAPIError as exc:
             return DailyAccountView(
-                role.nickname, role.masked_uid, role.server_name, status="failed", message=str(exc))
+                role.nickname, role.masked_uid, role_server_label(role), status="failed", message=str(exc))
         except CredentialKeyError as exc:
             return DailyAccountView(
-                role.nickname, role.masked_uid, role.server_name, status="failed", message=str(exc))
+                role.nickname, role.masked_uid, role_server_label(role), status="failed", message=str(exc))
         except ExitState:
             raise
         except Exception as exc:
@@ -671,7 +667,7 @@ async def _handle_daily(
                 f"[endfield-account] daily dashboard failed: stored_role={role.id} error_type={type(exc).__name__}"
             )
             return DailyAccountView(
-                role.nickname, role.masked_uid, role.server_name, status="failed", message="数据获取失败，请稍后再试")
+                role.nickname, role.masked_uid, role_server_label(role), status="failed", message="数据获取失败，请稍后再试")
 
     # 各账号并行取（每个角色仍各自 claim）；gather 保持绑定顺序。
     accounts = list(await asyncio.gather(*(load(role) for role in roles)))
@@ -688,7 +684,7 @@ def _format_accounts(roles: list[EndfieldRole], *, reveal_uid: bool, detail_hint
     for index, role in enumerate(roles, 1):
         marker = " [主账号]" if role.is_primary else ""
         uid = role.role_id if reveal_uid else role.masked_uid
-        lines.append(f"{index}. {role.nickname}{marker} · {server_label(role.server_name or role.server_id)} · UID {uid}")
+        lines.append(f"{index}. {role.nickname}{marker} · {role_server_label(role)} · UID {uid}")
     if detail_hint:
         lines.append("引用本条消息并回复对应编号即可查看该账号详情，如需放弃请回复“取消”。")
     lines.append("发送 /ef 添加账号 可追加新账号，发送 /ef 主账号 <编号> 或 /ef 解绑 <编号> 可进行管理。")

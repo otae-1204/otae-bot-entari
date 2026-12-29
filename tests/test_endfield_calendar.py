@@ -6,9 +6,10 @@ from unittest import mock
 
 from arclet.letoderea.exceptions import ExitState
 
-import plugins.endfield.account.binding as account_binding
 import plugins.endfield.account.handlers as account_handlers
 import plugins.endfield.handlers as endfield
+from plugins.endfield.account.client import CurrencyLogItem
+from plugins.endfield.account.store import EndfieldRole, EndfieldStore
 from plugins.endfield.catalog import commands as commands_module
 
 
@@ -33,19 +34,17 @@ class EndfieldCurrencyLogCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_currency_finish_stop_is_propagated_without_fallback_error(self):
         session = mock.AsyncMock()
         session.send.side_effect = ExitState.stop
-        role = mock.Mock(masked_uid="****1234", nickname="测试角色", role_id="role")
-        command = commands_module.ParsedEndfieldCommand("currency_log")
+        role = mock.Mock(masked_uid="****1234", nickname="测试角色", role_id="role", server_name="Asia")
+        command = commands_module.ParsedEndfieldCommand("currency_log", currency_types=(2,))
         empty_logs = {1: (), 2: (), 3: ()}
 
         with (
             mock.patch.object(endfield.account_store, "decrypt_token", return_value="token"),
-            mock.patch.object(account_handlers, "decode_account_credential", return_value=(account_binding.ACCOUNT_PROVIDER_CN, "raw")),
-            mock.patch.object(account_handlers, "is_asia_role", return_value=False),
             mock.patch.object(account_handlers, "resolve_query_dates", return_value=(date(2026, 8, 1), date(2026, 8, 12))),
-            mock.patch.object(endfield.official_client, "currency_logs", new=mock.AsyncMock(return_value=empty_logs)),
+            mock.patch.object(endfield.official_client, "currency_logs", new=mock.AsyncMock(return_value=empty_logs)) as fetch,
             mock.patch.object(endfield.account_store, "upsert_currency_logs", return_value=0),
             mock.patch.object(endfield.account_store, "list_currency_logs", return_value=empty_logs),
-            mock.patch.object(account_handlers, "draw_currency_log_cards", new=mock.AsyncMock(return_value=(b"png",))),
+            mock.patch.object(account_handlers, "draw_currency_log_cards", new=mock.AsyncMock(return_value=(b"png",))) as draw,
         ):
             with self.assertRaises(ExitState):
                 await account_handlers._render_account_currency(
@@ -57,6 +56,28 @@ class EndfieldCurrencyLogCommandTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         session.send.assert_awaited_once()
+        self.assertEqual(fetch.await_args.kwargs["currency_types"], (1, 2, 3))
+        self.assertEqual([summary.currency_type for summary in draw.await_args.args[0]], [2])
+        self.assertEqual(draw.await_args.kwargs["role_label"], "测试角色 · 亚服 · UID ****1234")
+
+
+    async def test_currency_query_backs_up_other_resources_even_when_selected_resource_fails(self):
+        session = mock.AsyncMock()
+        role = EndfieldRole(1, 1, "qq", "owner", "1700001234", "1", "甲", "国服", True)
+        store = EndfieldStore(":memory:")
+        self.addCleanup(store.close)
+        command = commands_module.parse_command("流水 --资源 嵌晶玉")
+        fetched = {k: (CurrencyLogItem(k, 1, "13", 5, 30, 1234, 1),) for k in (1, 3)}
+        with (
+            mock.patch.object(account_handlers, "account_store", store),
+            mock.patch.object(store, "decrypt_token", return_value="token"),
+            mock.patch.object(account_handlers.official_client, "currency_logs", mock.AsyncMock(return_value=fetched)),
+        ):
+            await account_handlers._render_account_currency(session, role, command, mock.Mock(), group=True)
+
+        logs = store.list_currency_logs(role, (1, 2, 3))
+        self.assertEqual([len(logs[k]) for k in (1, 2, 3)], [1, 0, 1])
+        self.assertIn("嵌晶玉", session.send.await_args.args[0])
 
 
 class OfficialOnlyVersionCalendarTests(unittest.IsolatedAsyncioTestCase):
