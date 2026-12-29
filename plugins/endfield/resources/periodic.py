@@ -6,7 +6,13 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import date
 
-from ..rendering.resource_models import PeriodicRewards, Resources, Reward, total
+from ..rendering.resource_models import (
+    PeriodicRewards,
+    Resources,
+    Reward,
+    incremental_reward,
+    total,
+)
 from .models import Release, Table, Tables, dates
 
 PURCHASE_TABLES = ("BattlePassConst", "CashShopGoodsTable")
@@ -155,20 +161,12 @@ def fixed_rewards(release: Release, config: Tables, rewards: Table, season: str,
         reward("协议通行证", free.amount, note=f"溢出 {free.overflow} 级", estimated=True),
         Reward(label="版本问卷", diamond=300),
     )
-    if until is not None:
-        return fixed, ()
     monthly = config["ShopMonthlyPassRewardTable"]["payshop_giftpack_monthlycard"]
     per_day = sum(monthly[f"rewardCount{i}"] for i in range(1, 4) if monthly.get(f"rewardId{i}") == DIAMOND)
     purchase = bundles(rewards["reward_monthlycard_immediately"])[ORIGINIUM]
     small = Resources(diamond=days * per_day, originium=round(purchase * days / 30))
-    paid = pass_rewards(config, rewards, season, days, daily_xp, paid=True).amount
-    extra = Resources(
-        diamond=paid.diamond - free.amount.diamond,
-        originium=paid.originium - free.amount.originium,
-        standard_ticket=paid.standard_ticket - free.amount.standard_ticket,
-        special_ticket=paid.special_ticket - free.amount.special_ticket,
-        limited_ticket=paid.limited_ticket - free.amount.limited_ticket,
-    )
+    paid = pass_rewards(config, rewards, season, release.days, daily_xp, paid=True, elapsed=days).amount
+    extra = incremental_reward("协议定制", paid, free.amount)
     return fixed, (
         reward("小月卡", small, note=f"按 {days} 天折算", estimated=True),
         reward("大小月卡", total((small, extra)), estimated=True),

@@ -58,9 +58,11 @@ def grid_src() -> str:
 def _ranked(parts: Counter[str], limit: int) -> Series:
     entries = sorted(((k, v) for k, v in parts.items() if v > 0), key=lambda item: (-item[1], item[0]))
     if len(entries) > limit:
+        # 为所选档位的增量保留独立扇区，避免较小的协议定制奖励被并入“其他”。
+        entries.sort(key=lambda item: item[0] not in {"小月卡", "协议定制"})
         rest = sum(n for _, n in entries[limit - 1:])
         entries = entries[:limit - 1] + [("其他", rest)]
-        entries.sort(key=lambda item: -item[1])
+        entries.sort(key=lambda item: (-item[1], item[0]))
     return entries
 
 
@@ -177,7 +179,7 @@ def _ring(draw, cx, cy, name, unit, entries, palette, number_color, *, main=Fals
             _text(draw, 1146, y, f"{value / total:.1%}", 20, INK, "right")
 
 
-def chart_panel(rows: Sequence[Reward], *, permanent: bool = False, extra=None):
+def chart_panel(rows: Sequence[Reward], *, tier: str = "零氪", permanent: bool = False, extra=None):
     jade, stone, tickets = distribution(rows, permanent=permanent)
     small = []
     if stone:
@@ -203,7 +205,7 @@ def chart_panel(rows: Sequence[Reward], *, permanent: bool = False, extra=None):
     px = ef.device_px(PANEL_INNER), ef.device_px(height)
     buffer = io.BytesIO()
     image.resize(px, Image.Resampling.LANCZOS).save(buffer, "PNG")
-    title = "常驻资源分布" if permanent else "零氪资源分布"
+    title = "常驻资源分布" if permanent else f"{tier}资源分布"
     node = b.image(data_uri(buffer.getvalue(), "image/png"), alt=title,
                    style={"width": PANEL_INNER, "height": height})
     return ef.panel(ef.section_title(title), node, extra)

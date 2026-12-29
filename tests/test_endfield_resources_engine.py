@@ -387,3 +387,35 @@ def test_public_tier_selection_keeps_periodic_flags_separate():
     for params in ("全部 小月卡 大小月卡", "1.7 1.6 零氪", "全部 大月卡", "零氪 零氪"):
         assert parse_command("版本资源 " + params).error
     assert "不区分" in parse_command("版本资源 常驻 大小月卡").error
+
+
+def test_selected_tier_reconciles_detail_and_recomputes_each_pool_at_its_cutoff(tmp_path):
+    period = current_period()
+    cutoff = period.start + timedelta(days=14)
+    period = replace(period, pools=(Period("首期", period.start, cutoff), Period("末期", cutoff, period.end)))
+    history = calculate((period,), (build(),), {})
+    path = tmp_path / "resources.json"
+    save_snapshot(path, Snapshot("sample", time.time(), history, {}))
+
+    async def query():
+        service = ResourceService(path)
+        return await asyncio.gather(*(
+            service.query(period.version, (), tier=tier) for tier in ("大小月卡", "小月卡", "零氪")
+        ))
+
+    paid, monthly, free = asyncio.run(query())
+    assert free.tier_extras == ()
+    assert [item.label for item in monthly.tier_extras] == ["小月卡"]
+    assert [(item.label, item.diamond, item.originium) for item in paid.tier_extras] == [
+        ("小月卡", 8600, 17), ("协议定制", 494, 36),
+    ]
+    for row in (free, monthly, paid):
+        assert row.baseline == free.baseline
+        assert row.paid_extras == free.paid_extras
+        selected = row.for_tier(row.tier)
+        assert total((*row.fixed, *row.tier_extras, *row.activities)) == selected
+        assert row.pools[-1].cumulative == selected
+    # 首池只开 14 天，测试通行证还未达到领奖等级，购买立得 20 颗源石已可用。
+    first = free.pools[0].cumulative
+    assert monthly.pools[0].cumulative == total((first, Resources(diamond=2800, originium=6)))
+    assert paid.pools[0].cumulative == total((first, Resources(diamond=2800, originium=26)))

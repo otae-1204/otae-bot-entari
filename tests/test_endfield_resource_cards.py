@@ -10,6 +10,7 @@ from plugins.endfield.rendering.resource_models import (
     PeriodicRewards,
     PermanentResources,
     PersonalBudget,
+    PoolPeriod,
     ResourceHistory,
     Resources,
     Reward,
@@ -217,7 +218,7 @@ def test_paid_history_uses_one_tier_for_all_versions_without_changing_permanent_
     assert {"大小月卡", "21,339", "17,526", "51.4", "42.6", "93.9"} <= set(paid[paid.index("逐版本明细"):])
 
 
-def test_selected_version_tier_sets_headline_and_marks_free_breakdown():
+def test_selected_version_tier_controls_headline_chart_details_and_pool_caption():
     view = VersionResources(
         version="1.7", name="穿越甚大蘑境与你相逢", start=date(2026, 11, 25), end=date(2027, 1, 7),
         fixed=(Reward(label="周期奖励", diamond=30534, originium=12),),
@@ -225,8 +226,29 @@ def test_selected_version_tier_sets_headline_and_marks_free_breakdown():
         paid_extras=(Reward(label="小月卡", diamond=8600, originium=17),
                      Reward(label="大小月卡", diamond=9094, originium=53)),
     )
-    for tier, expected in (("零氪", "72.9"), ("小月卡", "92.6"), ("大小月卡", "99.0")):
-        content = texts(replace(view, tier=tier))
+    for tier, expected, at_close, caption in (
+        ("零氪", "72.9", Resources(diamond=24963, originium=12, limited_ticket=10), "累计 61.7 抽"),
+        ("小月卡", "92.6", Resources(diamond=30563, originium=23, limited_ticket=10), "小月卡累计 74.6 抽"),
+        ("大小月卡", "99.0", Resources(diamond=30711, originium=59, limited_ticket=10), "大小月卡累计 80.3 抽"),
+    ):
+        pool = PoolPeriod("本期寻访", view.start, date(2026, 12, 23), at_close)
+        content = texts(replace(view, tier=tier, pools=(pool,)))
         header = content[:content.index("版本资源对比")]
         assert expected in header and any(line.endswith(f"· {tier}") for line in header)
-        assert {"零氪资源分布", "零氪奖励明细", "84.9", "104.6", "111.0"} <= set(content)
+        assert {f"{tier}资源分布", f"{tier}奖励明细", caption, "84.9", "104.6", "111.0"} <= set(content)
+        detail = content[content.index(f"{tier}奖励明细"):content.index("卡池排期")]
+        assert ("8,600 玉 · 17 源石" in detail) == (tier != "零氪")
+        assert ("494 玉 · 36 源石" in detail) == (tier == "大小月卡")
+
+
+def test_distribution_keeps_paid_sources_visible_even_when_smaller_than_other_rewards():
+    rows = (
+        Reward(label="小月卡", diamond=8600, originium=17),
+        Reward(label="协议定制", diamond=494, originium=36),
+        *(Reward(label=f"活动 {i}", diamond=1000, originium=20) for i in range(7)),
+    )
+    jade, stones, _ = distribution(rows, permanent=False)
+    assert {("小月卡", 8600), ("协议定制", 494)} <= set(jade)
+    assert {("小月卡", 17), ("协议定制", 36)} <= set(stones)
+    assert sum(value for _, value in jade) == 16094
+    assert sum(value for _, value in stones) == 193

@@ -71,9 +71,13 @@ def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ..
                 permanent[permanent_labels.get(label, label)].append(grant.reward)
         pools = []
         for pool in release.pools:
-            earned, _ = fixed_rewards(release, period_config, tables["RewardTable"], season, until=pool.end)
+            earned, pool_extras = fixed_rewards(
+                release, period_config, tables["RewardTable"], season, until=pool.end,
+            )
             available = (grant.reward for grant in (*mail, *activities) if grant.available < pool.end)
-            pools.append(PoolPeriod(pool.name, pool.start, pool.end, total((*earned, *available))))
+            pools.append(PoolPeriod(
+                pool.name, pool.start, pool.end, total((*earned, *available)), paid_extras=pool_extras,
+            ))
         versions.append(VersionResources(
             version=release.version, name=release.name, start=release.start, end=release.end,
             fixed=(*fixed, *grouped(mail)), activities=grouped(activities), paid_extras=extras,
@@ -105,7 +109,9 @@ def select_view(history: ResourceHistory, version: str, today: date, *,
             row.extra_periodic.credit_shop_diamond if credit else 0,
             row.extra_periodic.skland_signin_diamond if signin else 0,
         )
-        rows.append(replace(row, tier=tier, extra_periodic=extra, as_of=today if current == row.version else None))
+        pools = tuple(replace(pool, cumulative=pool.for_tier(tier)) for pool in row.pools)
+        rows.append(replace(row, tier=tier, pools=pools, extra_periodic=extra,
+                            as_of=today if current == row.version else None))
     if version in {"历史", "全部", "all"}:
         return replace(history, versions=tuple(rows), current_version=current, tier=tier)
     for row in rows:

@@ -349,7 +349,7 @@ def _pool(period: PoolPeriod, view: VersionResources):
         )
     dates = f"{period.start:%m-%d}～{period.end:%m-%d}"
     cumulative = period.cumulative
-    caption = "累计" if view.tier == "零氪" else "零氪累计"
+    caption = "累计" if view.tier == "零氪" else f"{view.tier}累计"
     return ef.row(
         badge, ef.text(period.name, 19, weight=700, grow=1, minWidth=0),
         ef.text(dates, 16, color="text2"),
@@ -366,13 +366,14 @@ def version_resources_document(view: VersionResources, *, include_periodic: bool
         subtitle=f"{view.name} · {view.start}～{view.end} · {view.days} 天 · {view.tier}",
         side=_headline(f"{selected.limited_pulls_with_ori:,.1f}"),
     )
-    groups = ef.row(_group("周期奖励与公告", view.fixed), _group("活动与常驻", view.activities),
+    fixed = (*view.fixed, *view.tier_extras)
+    groups = ef.row(_group("周期奖励与公告", fixed), _group("活动与常驻", view.activities),
                     gap=16, align="stretch")
     return ef.page(
         _tiers(view),
-        chart_panel((*view.fixed, *view.activities)),
-        ef.panel(ef.section_title("零氪奖励明细"), groups)
-        if view.fixed or view.activities else ef.empty_block("暂无版本奖励明细"),
+        chart_panel((*fixed, *view.activities), tier=view.tier),
+        ef.panel(ef.section_title(f"{view.tier}奖励明细"), groups)
+        if fixed or view.activities else ef.empty_block("暂无版本奖励明细"),
         ef.panel(ef.section_title("卡池排期"), *(_pool(p, view) for p in view.pools), gap=12)
         if view.pools else None,
         _periodic_panel([view.extra_periodic]) if include_periodic else None,

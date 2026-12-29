@@ -56,6 +56,25 @@ class Reward(Resources):
     for_target_pool: bool = False
 
 
+def incremental_reward(label: str, amount: Resources, base: Resources) -> Reward:
+    """仅取相邻档位之间的差额，包含通行证箱子的期望收益。"""
+    return Reward(
+        label=label, estimated=True,
+        diamond=amount.diamond - base.diamond,
+        originium=amount.originium - base.originium,
+        standard_ticket=amount.standard_ticket - base.standard_ticket,
+        special_ticket=amount.special_ticket - base.special_ticket,
+        limited_ticket=amount.limited_ticket - base.limited_ticket,
+    )
+
+
+def _tier_extra(extras: tuple[Reward, ...], tier: str) -> Reward:
+    for extra in extras:
+        if extra.label == tier:
+            return extra
+    raise ValueError(f"缺少{tier}档奖励")
+
+
 @dataclass(frozen=True, slots=True)
 class PeriodicRewards:
     credit_shop_diamond: int = 0
@@ -128,6 +147,12 @@ class PoolPeriod:
     start: date
     end: date
     cumulative: Resources | None = None
+    paid_extras: tuple[Reward, ...] = ()
+
+    def for_tier(self, tier: str) -> Resources | None:
+        if tier == "零氪" or self.cumulative is None:
+            return self.cumulative
+        return total((self.cumulative, _tier_extra(self.paid_extras, tier)))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -158,10 +183,18 @@ class VersionResources:
         """每个付费档只叠加自己相对零氪的增量。"""
         if tier == "零氪":
             return self.baseline
-        for extra in self.paid_extras:
-            if extra.label == tier:
-                return total((self.baseline, extra))
-        raise ValueError(f"{self.version} 缺少{tier}档奖励")
+        return total((self.baseline, _tier_extra(self.paid_extras, tier)))
+
+    @property
+    def tier_extras(self) -> tuple[Reward, ...]:
+        """所选档位的独立明细，可与 fixed、activities 直接相加。"""
+        if self.tier == "零氪":
+            return ()
+        small = _tier_extra(self.paid_extras, "小月卡")
+        if self.tier == "小月卡":
+            return (small,)
+        combined = _tier_extra(self.paid_extras, self.tier)
+        return small, incremental_reward("协议定制", combined, small)
 
 
 @dataclass(frozen=True, slots=True)
