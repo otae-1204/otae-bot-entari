@@ -123,3 +123,21 @@ def test_optional_rewards_are_consistent_across_public_cards_and_personal_projec
     with_details = texts(personal, include_periodic=True)
     assert {"2.0", "信用商店", "森空岛月签"} <= set(with_details)
     assert "2.4" not in with_details
+
+
+def test_history_shows_permanent_pulls_separately_without_counting_them_twice():
+    permanent = Reward(label="探索与建设", diamond=1200, originium=4, special_ticket=1, standard_ticket=10)
+    version = VersionResources(
+        version="1.0", name="零号委托", start=date(2026, 1, 22), end=date(2026, 3, 12),
+        fixed=(Reward(label="版本奖励", diamond=1500, standard_ticket=2),),
+        activities=(permanent,),
+    )
+    history = ResourceHistory((version,))
+    missing = texts(history)
+    content = texts(replace(history, permanent=permanent))
+    assert {"7.0", "12", "19.0"} <= set(missing) & set(content)
+    assert "新账号常驻" not in missing
+    cumulative = content[content.index("开服累计"):content.index("新账号常驻")]
+    permanent_row = content[content.index("新账号常驻"):content.index("逐版本明细")]
+    assert {"限定（含源石）", "7.0", "2,700", "12", "19.0"} <= set(cumulative)
+    assert {"限定（含源石）", "4.0", "1,200", "10", "14.0"} <= set(permanent_row)

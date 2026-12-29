@@ -392,24 +392,42 @@ def _trend(view: ResourceHistory):
 
 
 def _history_summary(baseline: Resources, permanent: Resources | None):
-    items = [
-        ("嵌晶玉", f"{baseline.diamond:,}", "", DIAMOND),
-        ("衍质源石", f"{baseline.originium:,}", "颗", ORIGINIUM),
-        ("特许券 / 单池限时券", f"{baseline.special_ticket:,} / {baseline.limited_ticket:,}", "张", LIMITED_COLOR),
-        ("普池", f"{baseline.standard_ticket:,}", "抽", STANDARD_COLOR),
-        ("全池合计", f"{baseline.all_pool_pulls_with_ori:,.1f}", "抽", "text"),
-    ]
-    if permanent is not None:
-        items.append(("新账号常驻奖励", f"约 {permanent.limited_pulls_with_ori:,.1f}", "抽", "text"))
+    def values(amount: Resources):
+        return (
+            ("嵌晶玉", f"{amount.diamond:,}", "", DIAMOND),
+            ("衍质源石", f"{amount.originium:,}", "颗", ORIGINIUM),
+            ("特许券 / 单池限时券", f"{amount.special_ticket:,} / {amount.limited_ticket:,}", "张", LIMITED_COLOR),
+            ("普池", f"{amount.standard_ticket:,}", "抽", STANDARD_COLOR),
+            ("全池合计", f"{amount.all_pool_pulls_with_ori:,.1f}", "抽", "text"),
+        )
 
-    # 扣除列间的 1 px 分隔线、内边距和单位，所有列共用能放下最长数值的字号。
-    width = (PANEL_INNER - len(items) + 1) // len(items) - 2 * STAT_PADDING_X
+    rows = [("开服累计", baseline.limited_pulls_with_ori, values(baseline))]
+    if permanent is not None:
+        rows.append(("新账号常驻", permanent.limited_pulls_with_ori, values(permanent)))
+
+    # 两行共用列宽和字号，给分隔线和单位预留空间。
+    columns = len(rows[0][2])
+    column_width = (PANEL_INNER - columns + 1) // columns
     size = 36
-    for _, value, unit, _ in items:
-        available = width - (STAT_UNIT_SIZE + STAT_UNIT_GAP if unit else 0)
-        size = min(size, available * 36 // text_width(value, 36, 700))
-    cells = [_stat(label, value, color, unit=unit, size=size) for label, value, unit, color in items]
-    return ef.panel(_stats(cells))
+    for _, _, items in rows:
+        for _, value, unit, _ in items:
+            available = column_width - 2 * STAT_PADDING_X - (STAT_UNIT_SIZE + STAT_UNIT_GAP if unit else 0)
+            size = min(size, available * 36 // text_width(value, 36, 700))
+
+    blocks = []
+    for title, pulls, items in rows:
+        if blocks:
+            blocks.append(ef.hline("line"))
+        heading = ef.row(
+            ef.text(title, 22, weight=700), ef.spacer(),
+            ef.text("限定（含源石）", 16, weight=700, color="text2"),
+            ef.text(f"{pulls:,.1f}", 22, weight=700, color=LIMITED_COLOR),
+            ef.text("抽", 16, color="text2"),
+            gap=8, align="baseline", padding=[0, 4],
+        )
+        cells = [_stat(label, value, color, unit=unit, size=size) for label, value, unit, color in items]
+        blocks.append(ef.column(heading, _stats(cells), gap=12))
+    return ef.panel(*blocks, gap=12)
 
 
 def resource_history_document(view: ResourceHistory, *, include_periodic: bool = False) -> PortableDocument:
@@ -439,7 +457,8 @@ def resource_history_document(view: ResourceHistory, *, include_periodic: bool =
             ),
         ),
         _periodic_panel([v.extra_periodic for v in versions]) if include_periodic else None,
-        header=header, title="终末地历史版本资源", footer_left=PUBLIC_SOURCE, footer_right=MAIL_NOTE,
+        header=header, title="终末地历史版本资源", footer_left=PUBLIC_SOURCE,
+        footer_right=f"新账号常驻奖励已计入开服累计 · {MAIL_NOTE}" if view.permanent is not None else MAIL_NOTE,
     )
 
 
