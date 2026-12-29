@@ -236,6 +236,10 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
     if command.action == "random_wiki":
         _ensure("_handle_random_wiki")
         return await _handle_random_wiki(session)
+    if command.action == "resources":
+        from .resources.handlers import handle_resources
+
+        return await handle_resources(session, command)
     if command.action == "calendar":
         _ensure("cold_start_command", "_render_current_version_calendar", "_finish_png", "OfficialCalendarDiscoveryError")
         with cold_start_command(session):
@@ -904,6 +908,9 @@ async def _close_ownership_startup_task() -> None:
         _ensure("close_challenge_locale")
         await g["close_challenge_locale"]()
     caches_to_close = []
+    resources = sys.modules.get(f"{__package__}.resources.service")
+    if resources is not None:
+        caches_to_close.append(resources.resource_service)
     if f"{__package__}.caches" in sys.modules or any(
         k in g
         for k in (

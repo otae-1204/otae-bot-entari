@@ -66,9 +66,19 @@ class PeriodicRewards:
 
 
 @dataclass(frozen=True, slots=True)
-class Exploration:
-    counts: tuple[tuple[str, int], ...]
+class ExplorationItem:
+    label: str
+    count: int
     estimate: Resources
+
+
+@dataclass(frozen=True, slots=True)
+class Exploration:
+    items: tuple[ExplorationItem, ...]
+
+    @property
+    def estimate(self) -> Resources:
+        return total(item.estimate for item in self.items)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -86,7 +96,7 @@ class PersonalBudget:
     stock_source: Literal["official", "manual", "mixed"] | None = None
     small_pity_pulls: int | None = None
     up_pity_pulls: int | None = None
-    tier: str = "零氪（含源石配给）"
+    tier: str = "零氪"
     cleared_ongoing: bool = False
     cross_pool: bool = False
     exploration: Exploration | None = None

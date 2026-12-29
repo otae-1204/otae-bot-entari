@@ -5,6 +5,7 @@ from datetime import date
 
 from plugins.endfield.rendering.resource_models import (
     Exploration,
+    ExplorationItem,
     PeriodicRewards,
     PersonalBudget,
     ResourceHistory,
@@ -32,11 +33,16 @@ def test_budget_range_and_clear_keep_standard_tickets_and_exploration_out_of_pit
         stock=Resources(diamond=249, originium=3, special_ticket=1, limited_ticket=2),
         remaining_guaranteed=(Reward(label="签到", diamond=25, standard_ticket=20),),
         remaining_ongoing_unverified=(Reward(label="活动商店", diamond=1500),),
-        exploration=Exploration((), Resources(diamond=5000)),
+        exploration=Exploration((
+            ExplorationItem("储藏箱", 12, Resources(diamond=360)),
+            ExplorationItem("醚质", 7, Resources(originium=2)),
+            ExplorationItem("故障机器人", 2, Resources(diamond=40)),
+        )),
         small_pity_pulls=75, up_pity_pulls=12,
     )
     # 499 玉只差 1 玉即可再抽一次，不能用表头四舍五入后的数值判定保底。
     content = texts(view)
+    assert {"360 玉", "2 源石", "40 玉", "400 玉 · 2 源石", "约 1.1 抽"} <= set(content)
     assert "3.998～6.998" in content
     assert "预计累计 78～81 抽" in content
     assert "还差 102～105 抽" in content

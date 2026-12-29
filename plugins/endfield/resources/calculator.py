@@ -1,0 +1,91 @@
+"""组装公开资源卡。合计外周期奖励只在选择视图时过滤。"""
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+from ..rendering.resource_models import (
+    PeriodicRewards,
+    PoolPeriod,
+    ResourceHistory,
+    Resources,
+    Reward,
+    VersionResources,
+    total,
+)
+from .akedata_extractor import Extractor, Grant
+from .models import Release, Tables
+from .periodic import fixed_rewards, periodic_rewards, reward
+
+
+def grouped(grants: tuple[Grant, ...]) -> tuple[Reward, ...]:
+    rows = defaultdict(list)
+    for grant in grants:
+        row = grant.reward
+        rows[row.label, row.estimated, row.source].append(row)
+    return tuple(
+        reward(label, total(amounts), estimated=estimate, source=source)
+        for (label, estimate, source), amounts in rows.items()
+    )
+
+
+def calculate(timeline: tuple[Release, ...], builds: tuple[Tables, ...],
+              robots: dict[str, int]) -> ResourceHistory:
+    patch = json.loads(Path(__file__).with_name("historical_patch.json").read_text(encoding="utf-8"))
+    if patch.keys() - {f"1.{i}" for i in range(6)}:
+        raise ValueError("历史补录仅适用于 1.0～1.5")
+    config = builds[-1]
+    seasons = sorted(config["BattlePassSeasonTable"], key=lambda key: int(key.split("_")[-1]))
+    extractor = Extractor(builds)
+    versions = []
+    permanent = []
+    for index, (release, tables) in enumerate(zip(timeline, builds, strict=True)):
+        season = seasons[index]
+        fixed, extras = fixed_rewards(release, config, tables["RewardTable"], season)
+        mail = tuple(
+            Grant(Reward(label=item.label, diamond=item.diamond, source="official"), item.issued)
+            for item in release.mail
+        )
+        if release.version in patch:
+            supplement = reward("早期公告与赠礼", Resources(**patch[release.version]))
+            mail += (Grant(supplement, release.start),)
+        activities = extractor.extract(
+            release, tables, latest=index == len(builds) - 1, robots=robots.get(release.version, 0)
+        )
+        permanent.extend(grant.reward for grant in activities if grant.permanent)
+        pools = []
+        for pool in release.pools:
+            earned, _ = fixed_rewards(release, config, tables["RewardTable"], season, until=pool.end)
+            available = (grant.reward for grant in (*mail, *activities) if grant.available < pool.end)
+            pools.append(PoolPeriod(pool.name, pool.start, pool.end, total((*earned, *available))))
+        versions.append(VersionResources(
+            version=release.version, name=release.name, start=release.start, end=release.end,
+            fixed=(*fixed, *grouped(mail)), activities=grouped(activities), paid_extras=extras,
+            pools=tuple(pools), extra_periodic=periodic_rewards(release, tables),
+        ))
+    return ResourceHistory(tuple(versions), versions[-1].version, total(permanent))
+
+
+class UnknownVersion(ValueError):
+    pass
+
+
+def select_view(history: ResourceHistory, version: str, today: date, *,
+                credit: bool, signin: bool) -> VersionResources | ResourceHistory:
+    current = next((v.version for v in history.versions if v.start <= today < v.end), history.current_version)
+    rows = []
+    for row in history.versions:
+        extra = PeriodicRewards(
+            row.extra_periodic.credit_shop_diamond if credit else 0,
+            row.extra_periodic.skland_signin_diamond if signin else 0,
+        )
+        rows.append(replace(row, extra_periodic=extra, as_of=today if current == row.version else None))
+    if version in {"历史", "全部", "all"}:
+        return ResourceHistory(tuple(rows), current, history.permanent)
+    for row in rows:
+        if row.version == (version or current):
+            return row
+    raise UnknownVersion(f"暂无该版本的资源数据，可查询 {rows[0].version}～{rows[-1].version}。")

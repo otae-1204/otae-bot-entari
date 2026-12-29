@@ -11,7 +11,7 @@ from afterglow_frame import builders as b
 
 from ..gacha.pools import SPECIAL
 from . import shell as ef
-from .currency import CURRENCY_COLORS, text_width
+from .currency import CURRENCY_COLORS, PANEL_INNER, text_width
 from .resource_models import (
     Exploration,
     PeriodicRewards,
@@ -29,6 +29,9 @@ DIAMOND = CURRENCY_COLORS[2]
 ORIGINIUM = CURRENCY_COLORS[1]
 LIMITED_COLOR = "#bd430f"
 STANDARD_COLOR = "info"
+STAT_PADDING_X = 22
+STAT_UNIT_SIZE = 16
+STAT_UNIT_GAP = 4
 PUBLIC_SOURCE = "数据来源  AKEData · 官网公告"
 MAIL_NOTE = "仅统计有官网公告的补偿邮件"
 ResourceView = PersonalBudget | VersionResources | ResourceHistory | UnboundBudget
@@ -78,12 +81,17 @@ def _headline(value: str):
     )
 
 
-def _stat(label: str, value: str, color: str = "text", *, note: Resources | None = None, size: int = 36):
+def _stat(label: str, value: str, color: str = "text", *, note: Resources | None = None, size: int = 36,
+          unit: str = ""):
+    number = ef.text(value, size, weight=700, color=color, line=1.05, wrap=False if unit else None)
+    if unit:
+        number = ef.row(number, ef.text(unit, STAT_UNIT_SIZE, color="text2", wrap=False),
+                        gap=STAT_UNIT_GAP, align="baseline")
     return ef.column(
         ef.text(label, 16, weight=700, color="text2"),
-        ef.text(value, size, weight=700, color=color, line=1.05),
+        number,
         _amounts(note, 14) if note is not None else None,
-        gap=6, padding=[18, 22], width=0, grow=1, minWidth=0,
+        gap=6, padding=[18, STAT_PADDING_X], width=0, grow=1, minWidth=0,
     )
 
 
@@ -202,9 +210,10 @@ def _budget_summary(view: PersonalBudget, low: Resources, high: Resources):
 
 
 def _exploration(view: Exploration):
-    stats = [_stat(label, f"{count:,}", size=32) for label, count in view.counts]
-    stats.append(_stat("探索奖励预估", f"约 {view.estimate.limited_pulls_with_ori:,.1f} 抽",
-                       note=view.estimate, size=32))
+    stats = [_stat(item.label, f"{item.count:,}", note=item.estimate, size=32) for item in view.items]
+    estimate = view.estimate
+    stats.append(_stat("探索奖励预估", f"约 {estimate.limited_pulls_with_ori:,.1f} 抽",
+                       note=estimate, size=32))
     return ef.panel(ef.section_title("大世界探索"), _stats(stats))
 
 
@@ -259,7 +268,7 @@ def personal_budget_document(view: PersonalBudget, *, reveal_uid: bool = False,
     elif stock_source == "mixed":
         sources.append("手动补充库存")
     sources.extend(["森空岛", "AKEData"])
-    if view.exploration:
+    if view.exploration and view.exploration.items:
         sources.append("OEM")
     return ef.page(
         ef.row(ef.column(width=9, height=9, radius=5, background="accent"),
@@ -268,7 +277,7 @@ def personal_budget_document(view: PersonalBudget, *, reveal_uid: bool = False,
         _budget_summary(view, low, high),
         ef.panel(ef.section_title("剩余奖励明细", note or None), details),
         _periodic_panel([view.extra_periodic]) if include_periodic else None,
-        _exploration(view.exploration) if view.exploration else None,
+        _exploration(view.exploration) if view.exploration and view.exploration.items else None,
         header=header, title="终末地攒抽估算", footer_left="数据来源  " + " · ".join(sources),
         footer_right="保底按含源石的整抽数计算" if has_stock and has_pity else "",
     )
@@ -308,7 +317,7 @@ def _table_row(label: str, amount: Resources | None = None, *, current: bool = F
 def _tiers(view: VersionResources):
     baseline = view.baseline
     return ef.panel(
-        ef.section_title("版本资源对比", "零氪含源石配给"),
+        ef.section_title("版本资源对比"),
         ef.column(
             _table_row("档位"),
             _table_row("零氪", baseline, current=True),
@@ -345,7 +354,7 @@ def version_resources_document(view: VersionResources, *, include_periodic: bool
     baseline = view.baseline
     header = ef.header(
         f"版本资源 · {view.version}", source="AKEDATA", watermark="RESOURCES", align="end",
-        subtitle=f"{view.name} · {view.start}～{view.end} · {view.days} 天",
+        subtitle=f"{view.name} · {view.start}～{view.end} · {view.days} 天 · 零氪",
         side=_headline(f"{baseline.limited_pulls_with_ori:,.1f}"),
     )
     groups = ef.row(_group("周期奖励与公告", view.fixed), _group("活动与常驻", view.activities),
@@ -379,7 +388,28 @@ def _trend(view: ResourceHistory):
             align="center", gap=8, grow=1, width=0, minWidth=0,
         ))
     rows = [ef.row(*columns[i:i + 10], align="end") for i in range(0, len(columns), 10)]
-    return ef.panel(ef.section_title("各版本限定抽数", "零氪 · 含源石"), *rows)
+    return ef.panel(ef.section_title("各版本限定抽数", "含源石"), *rows)
+
+
+def _history_summary(baseline: Resources, permanent: Resources | None):
+    items = [
+        ("嵌晶玉", f"{baseline.diamond:,}", "", DIAMOND),
+        ("衍质源石", f"{baseline.originium:,}", "颗", ORIGINIUM),
+        ("特许券 / 单池限时券", f"{baseline.special_ticket:,} / {baseline.limited_ticket:,}", "张", LIMITED_COLOR),
+        ("普池", f"{baseline.standard_ticket:,}", "抽", STANDARD_COLOR),
+        ("全池合计", f"{baseline.all_pool_pulls_with_ori:,.1f}", "抽", "text"),
+    ]
+    if permanent is not None:
+        items.append(("新账号常驻奖励", f"约 {permanent.limited_pulls_with_ori:,.1f}", "抽", "text"))
+
+    # 扣除列间的 1 px 分隔线、内边距和单位，所有列共用能放下最长数值的字号。
+    width = (PANEL_INNER - len(items) + 1) // len(items) - 2 * STAT_PADDING_X
+    size = 36
+    for _, value, unit, _ in items:
+        available = width - (STAT_UNIT_SIZE + STAT_UNIT_GAP if unit else 0)
+        size = min(size, available * 36 // text_width(value, 36, 700))
+    cells = [_stat(label, value, color, unit=unit, size=size) for label, value, unit, color in items]
+    return ef.panel(_stats(cells))
 
 
 def resource_history_document(view: ResourceHistory, *, include_periodic: bool = False) -> PortableDocument:
@@ -391,23 +421,14 @@ def resource_history_document(view: ResourceHistory, *, include_periodic: bool =
     period = f"{versions[0].version}～{versions[-1].version}" if len(versions) > 1 else versions[0].version
     header = ef.header(
         "版本资源 · 开服至今", source="AKEDATA", watermark="HISTORY", align="end",
-        subtitle=f"{period} · {len(versions)} 个版本 · {sum(v.days for v in versions):,} 天",
+        subtitle=f"{period} · {len(versions)} 个版本 · {sum(v.days for v in versions):,} 天 · 零氪",
         side=_headline(f"{baseline.limited_pulls_with_ori:,.1f}"),
     )
-    stats = [
-        _stat("嵌晶玉", f"{baseline.diamond:,}", DIAMOND),
-        _stat("衍质源石", f"{baseline.originium:,} 颗", ORIGINIUM),
-        _stat("特许券 / 单池限时券", f"{baseline.special_ticket:,} / {baseline.limited_ticket:,} 张", LIMITED_COLOR),
-        _stat("普池", f"{baseline.standard_ticket:,} 抽", STANDARD_COLOR),
-        _stat("全池合计", f"{baseline.all_pool_pulls_with_ori:,.1f} 抽"),
-    ]
-    if view.permanent is not None:
-        stats.append(_stat("新账号常驻奖励", f"约 {view.permanent.limited_pulls_with_ori:,.1f} 抽"))
     return ef.page(
-        ef.panel(_stats(stats)),
+        _history_summary(baseline, view.permanent),
         _trend(view) if len(versions) > 1 else None,
         ef.panel(
-            ef.section_title("逐版本明细", "零氪 · 含源石配给"),
+            ef.section_title("逐版本明细"),
             ef.column(
                 _table_row("版本"),
                 *(_table_row(f"{v.version}  {v.name}", v.baseline,

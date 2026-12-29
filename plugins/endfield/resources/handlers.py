@@ -1,0 +1,36 @@
+"""公开资源卡无需读取个人账号。"""
+from __future__ import annotations
+
+import asyncio
+
+from arclet.letoderea import ExitState
+from loguru import logger
+
+from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
+from otae_bot.messaging.media import png, send_image_pages
+
+from ..catalog.commands import ParsedEndfieldCommand
+from ..rendering.resources import draw_resource_cards
+from .calculator import UnknownVersion
+from .service import resource_service
+
+
+async def handle_resources(session, command: ParsedEndfieldCommand) -> None:
+    try:
+        if await resource_service.loading_required():
+            await session.send("首次查询需要核算历次版本奖励，完成后会自动发送卡片。")
+        view = await resource_service.query(command.query, command.args)
+        images = await draw_resource_cards(view, include_periodic=bool(command.args))
+    except (ExitState, asyncio.CancelledError):
+        raise
+    except RenderUnavailable:
+        await session.send("出图服务暂时不可用，请稍后再试。")
+        return
+    except UnknownVersion as exc:
+        await session.send(str(exc))
+        return
+    except Exception:  # noqa: BLE001 - 只在指令边界统一处理上游和渲染错误。
+        logger.exception("[endfield] 版本资源卡生成失败")
+        await session.send("版本资源暂不可用，请稍后再试。")
+        return
+    await send_image_pages(session, [png(page) for page in images])
