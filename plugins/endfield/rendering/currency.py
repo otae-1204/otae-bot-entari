@@ -2,22 +2,24 @@
 
 标准表头（小标 OFFICIAL：数据直连官方客服资源流水接口；水印 LEDGER），副标题「角色 · 时间段 · 类型」，
 右侧 56px 记录总数。第一块面板：每种资源一格（--block 底、6px 资源色左条），名称与条数、期末余额
-（42px）与期初、细线下获取 / 消耗 / 净变化。第二块面板：「流水类型明细」小节，每种资源一栏（色点 +
+（42px）与期初、细线下获取 / 消耗 / 净变化。中间按金额绘制获取来源或消耗去向环形图。下方“流水类型明细”小节，每种资源一栏（色点 +
 名称、按原因汇总 · N 类），栏间 1px 竖线；栏内「获取类型」「消耗类型」两块，各是按原因合计的表
 （原因、次数、数额）。
 
 数额颜色按定稿：获取绿、消耗与负的净变化红、正的净变化蓝。原因按 (获取 / 消耗, 原因码) 归并，
-每栏行数以原因码种类为上限（已知 25 种，全部出现在一栏时整张卡约 1740 高），所以和旧卡一样总是一张图。
+每栏行数以原因码种类为上限（已知 25 种），所以和旧卡一样总是一张图。
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Sequence
 from datetime import date
 from functools import lru_cache
 
 from afterglow_frame import builders as b
+from PIL import Image, ImageDraw
 
 from ..account.currency.service import (
     CurrencyLogSummary,
@@ -25,6 +27,7 @@ from ..account.currency.service import (
     change_type_name,
     currency_name,
 )
+from . import donut
 from . import shell as ef
 
 SOURCE_NOTE = "数据来自官方资源流水接口"
@@ -39,6 +42,8 @@ DETAIL_GAP = 28
 SECTION_GAP = 18
 #: Resource colours (``--cur-c``), by currency type: 源石, 嵌晶玉, 武库配额.
 CURRENCY_COLORS = {1: "#c48a1d", 2: "#a84674", 3: "#2c63a8"}
+PALETTES = {1: donut.STONE, 2: donut.JADE, 3: donut.STANDARD}
+MAX_SECTORS = 5
 OTHER_CURRENCY = "fill"
 GAIN = "#267850"
 CONSUME = "#b84b44"
@@ -96,7 +101,6 @@ def _net_color(value: int) -> str:
     return NET_UP if value > 0 else CONSUME if value < 0 else "text"
 
 
-@lru_cache(maxsize=4)
 @lru_cache(maxsize=32)
 def _font(weight: int, size: int):
     from PIL import ImageFont
@@ -186,6 +190,102 @@ def _summary_panel(summaries: Sequence[CurrencyLogSummary]):
     width = (PANEL_INNER - SUMMARY_GAP * (len(summaries) - 1)) / len(summaries)
     return _panel(ef.row(*(_summary_card(summary, width) for summary in summaries), gap=SUMMARY_GAP,
                          align="stretch"), top=HEADER_SNAP)
+
+
+# --- amount distribution ---------------------------------------------------------------------------------------------
+
+def _shares(summary: CurrencyLogSummary, kind: str) -> list[tuple[str, int]]:
+    """图上最多五项。具体原因按金额降序排列，合并项固定在末尾。"""
+    amounts = Counter()
+    for reason in summary.reasons:
+        if reason.kind == kind and reason.amount > 0:
+            amounts[reason.label] += reason.amount
+    parts = amounts.most_common()
+    # 三环并排时，低于 2% 的扇区弧长约为 9 px，多条引线的端点容易相互遮挡。
+    total = sum(amounts.values())
+    keep = min(MAX_SECTORS - 1, sum(n * 100 >= total * 2 for _, n in parts))
+    if len(parts) - keep > 1:
+        rest = parts[keep:]
+        parts = parts[:keep] + [(f"其余 {len(rest)} 项", sum(n for _, n in rest))]
+    return parts
+
+
+def _percentage(value: int, total: int) -> str:
+    result = f"{value / total:.1%}"
+    if result == "0.0%":
+        return "<0.1%"
+    if result == "100.0%" and value < total:
+        return ">99.9%"
+    return result
+
+
+def _chart(currency_type: int, caption: str, parts: list[tuple[str, int]], columns: int):
+    total = sum(n for _, n in parts)
+    color = CURRENCY_COLORS[currency_type]
+    colors = donut.shades(PALETTES[currency_type], len(parts))
+    width, radius = {1: (480, 124), 2: (460, 106), 3: (364, 86)}[columns]
+    height = radius * 2 + 52
+    cx, cy = width // 2, height // 2
+    image = Image.new("RGB", (width * donut.SCALE, height * donut.SCALE), donut.PAPER)
+    draw = ImageDraw.Draw(image)
+    points = donut.draw_ring(draw, cx, cy, radius, parts, colors, reach=24 if columns == 3 else 40,
+                             spacing=26, seam=.9)
+    for x, y, align, _, value in points:
+        donut.draw_text(draw, x, y, _percentage(value, total), 16 if columns == 3 else 18,
+                        align=align, width=cx - abs(x - cx) - 2)
+    donut.draw_text(draw, cx, cy - 15, caption, 17, donut.MUTED, "center")
+    digits = number(total)
+    natural_width = donut.font_at(30, True).getlength(digits) / donut.SCALE
+    size = min(30, max(14, int(30 * radius * 1.08 / natural_width)))
+    donut.draw_text(draw, cx, cy + 14, digits, size, color, "center")
+    picture = donut.image_node(image, f"{caption} {digits}")
+
+    lines = []
+    label_size = 19 if columns == 1 else 16
+    for index, ((label, amount), shade) in enumerate(zip(parts, colors, strict=True)):
+        lines.append(ef.row(
+            ef.column(width=12, height=12, radius=3, background=shade, shrink=0),
+            ef.text(label, label_size, weight=500, grow=1, minWidth=0),
+            ef.text(number(amount), label_size + 1, weight=700, color=color, wrap=False, shrink=0),
+            ef.column(ef.text(_percentage(amount, total), label_size, weight=700, wrap=False),
+                      width=label_size * 4, align="end", shrink=0),
+            gap=8, padding=[8, 12], radius=10, background="block" if index % 2 == 0 else None,
+        ))
+    if columns == 1:
+        return ef.row(picture, ef.column(*lines, gap=8, grow=1, minWidth=0), gap=24)
+    return ef.column(ef.row(picture, justify="center"), ef.column(*lines, gap=4),
+                     width=0, grow=1, minWidth=0, gap=12)
+
+
+def _distribution_panel(summaries: Sequence[CurrencyLogSummary], change_type: int):
+    kinds = ("consume",) if change_type == 2 else ("gain",)
+    if len(summaries) == 1 and change_type == 0:
+        kinds = ("gain", "consume")
+    charts = []
+    for summary in summaries:
+        if summary.currency_type not in PALETTES:
+            continue
+        for kind in kinds:
+            parts = _shares(summary, kind)
+            if len(parts) >= 2:
+                charts.append((summary.currency_type, kind, parts))
+    if not charts:
+        return None
+
+    dual = len(kinds) == 2 and len(charts) == 2
+    title = "获取来源" if charts[0][1] == "gain" else "消耗去向"
+    if dual:
+        title = f"{currency_name(charts[0][0])}收支分布"
+    cells = []
+    for currency_type, kind, parts in charts:
+        if cells:
+            cells.append(ef.vline())
+        caption = currency_name(currency_type)
+        if dual:
+            caption = "获取" if kind == "gain" else "消耗"
+        cells.append(_chart(currency_type, caption, parts, len(charts)))
+    content = cells[0] if len(cells) == 1 else ef.row(*cells, gap=8, align="stretch")
+    return _panel(ef.section_title(title), content, gap=SECTION_GAP)
 
 
 # --- detail panel ---------------------------------------------------------------------------------------------------
@@ -318,10 +418,15 @@ def currency_log_document(
                        subtitle=subtitle(role_label, period, change_type), side=_total(total))
     note = f"武库配额最早 {quota_start.isoformat()}；{RANGE_NOTE}" if quota_start else RANGE_NOTE
     if summaries:
-        panels = (_summary_panel(summaries), _detail_panel(summaries, change_type, total))
+        panels = (
+            _summary_panel(summaries),
+            _distribution_panel(summaries, change_type) if total else None,
+            _detail_panel(summaries, change_type, total),
+        )
     else:
         panels = (ef.empty_block("没有选择资源类型"),)
-    return ef.page(*panels, header=header, footer_left=SOURCE_NOTE, footer_right=note, title="资源流水汇总")
+    return ef.page(*panels, header=header, grid_src=donut.grid_src(),
+                   footer_left=SOURCE_NOTE, footer_right=note, title="资源流水汇总")
 
 
 async def draw_currency_log_cards(
