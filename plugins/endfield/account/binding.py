@@ -30,11 +30,12 @@ from .client import (
     ACCOUNT_PROVIDER_SKPORT,
     encode_account_credential,
     EndfieldAPIError,
+    EndfieldConnectionError,
     HypergryphCaptchaRequired,
     is_asia_role,
 )
 from .crypto import CredentialCipher
-from .i18n import server_label
+from .i18n import role_server_label
 from .store import RoleCandidate
 
 
@@ -98,7 +99,7 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
     normalized_region = region.casefold()
     if normalized_region in {"1", "国服", "cn", "china"}:
         provider = ACCOUNT_PROVIDER_CN
-    elif normalized_region in {"2", "亚服", "亞洲", "亚洲", "asia", "skport"}:
+    elif normalized_region in {"2", "亚服", "亞服", "亞洲", "亚洲", "asia", "skport"}:
         provider = ACCOUNT_PROVIDER_SKPORT
     else:
         _binding_log(qq_user_id, "abort", at="region", reason="unrecognized")
@@ -108,35 +109,49 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
 
     if provider == ACCOUNT_PROVIDER_SKPORT:
         await session.send(
-            "请在浏览器登录 SKPORT（https://www.skport.com/）后访问：\n"
+            "请用游戏账号登录 SKPORT，先确认能看到亚服角色。\n"
+            "https://game.skport.com/endfield/game-data\n"
+            "在同一浏览器打开下方链接，复制 data.content 的值。\n"
             "https://web-api.skport.com/cookie_store/account_token\n"
-            "页面将返回类似以下示例内容（仅为格式示意，切勿直接发送范例 Token）：\n"
-            '{"code":0,"data":{"content":"FlJTn48gU1OwP9R7lQUpDFZJ"},"msg":""}\n'
-            "示例中需提取的关键内容为：\n"
-            "FlJTn48gU1OwP9R7lQUpDFZJ\n"
-            "请从你访问的页面中，仅提取 content 双引号包裹的字符串。\n"
-            "切勿包含外层双引号或完整 JSON 数据。\n"
-            "切勿发送上述示范 Token。\n"
-            "请妥善保管凭证，切勿在群聊或公共渠道公开。"
+            "如果页面显示 Unauthorized，请重新登录。机器人会加密保存 Token，请勿在群里发送。"
         )
         raw_account_token = await _prompt_binding(
             session,
-            "请发送 content 对应的 Token 字符串，如需放弃请回复“取消”。", timeout=150, stage="token"
+            "请发送 Token 或页面返回的完整 JSON，回复“取消”可退出。", timeout=150, stage="token"
         )
-        account_token = encode_account_credential(raw_account_token, provider)
+        try:
+            account_token = encode_account_credential(raw_account_token, provider)
+        except ValueError:
+            await session.send("未读到有效的 SKPORT Token。请确认已登录，再发送 /ef 绑定。")
+            return
         _binding_log(qq_user_id, "token_received", provider=provider)
     else:
         account_token = await _bind_cn_account_token(session, qq_user_id)
         if account_token is None:
-            return None
+            return
 
-    roles = await official_client.discover_roles(account_token)
+    community_unavailable = False
+    try:
+        roles = await official_client.discover_roles(account_token)
+    except EndfieldAPIError as exc:
+        # 社区故障时仅接受 Gryphline 已核实的角色。登录、授权或限流失败不重试。
+        community_error = exc.operation in {"获取社区凭据", "刷新社区签名", "社区请求"}
+        unavailable = exc.code in {"404", "408", "500", "502", "503", "504"} or (
+            isinstance(exc, EndfieldConnectionError) and not exc.code
+        )
+        if provider != ACCOUNT_PROVIDER_SKPORT or not community_error or not unavailable:
+            raise
+        roles = [r for r in await official_client.get_gacha_roles(account_token) if r.binding_uid]
+        if not any(is_asia_role(r) for r in roles):
+            raise
+        community_unavailable = True
+        _binding_log(qq_user_id, "community_unavailable", operation=exc.operation, code=exc.code)
     if provider == ACCOUNT_PROVIDER_SKPORT:
         roles = [role for role in roles if is_asia_role(role)]
     _binding_log(qq_user_id, "roles", count=len(roles))
     if not roles:
         await session.send(
-            "该 Gryphline 通行证下未检索到终末地亚服角色。" if provider == ACCOUNT_PROVIDER_SKPORT
+            "该通行证下未找到亚服角色。请在 SKPORT 确认游戏账号和区服后重新绑定。" if provider == ACCOUNT_PROVIDER_SKPORT
             else "该鹰角网络通行证下未检索到终末地角色。"
         )
         return
@@ -157,22 +172,28 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
         summary += f"，更新 {updated_count} 个账号"
     summary += f"；目前累计绑定 {len(bound_roles)} 个账号。"
     selected_keys = {(role.role_id, role.server_id) for role in selected}
-    try:
-        refresh = await ownership_stats_service.refresh_roles(
-            [role for role in bound_roles if (role.role_id, role.server_id) in selected_keys],
-            cipher,
-            force=True,
-            trigger="binding",
+    updated_roles = [r for r in bound_roles if (r.role_id, r.server_id) in selected_keys]
+    if any(not role.binding_uid for role in updated_roles):
+        summary += "\n部分角色缺少通行证账号信息，抽卡和流水暂不可用。请稍后重新绑定。"
+    if community_unavailable:
+        summary += (
+            "\n已通过 Gryphline 验证角色，可查询抽卡和流水。"
+            "SKPORT 连接异常，档案、签到和战绩暂不可用，请联系管理员检查亚服网络。"
         )
-    except Exception as exc:
-        logger.warning(
-            "[endfield-ownership] binding refresh unavailable "
-            f"error_type={type(exc).__module__}.{type(exc).__name__}"
-        )
+    else:
+        try:
+            await ownership_stats_service.refresh_roles(
+                updated_roles, cipher, force=True, trigger="binding",
+            )
+        except Exception as exc:
+            logger.warning(
+                "[endfield-ownership] binding refresh unavailable "
+                f"error_type={type(exc).__module__}.{type(exc).__name__}"
+            )
     _binding_log(qq_user_id, "done", provider=provider, added=added_count, updated=updated_count, total=len(bound_roles))
     await session.send(
         summary + "\n" + "\n".join(
-            f"- {role.nickname} · {server_label(role.server_name or role.server_id)} · UID {role.role_id}" for role in selected
+            f"- {role.nickname} · {role_server_label(role)} · UID {role.role_id}" for role in selected
         )
     )
 
@@ -224,7 +245,11 @@ async def _bind_cn_account_token(session, qq_user_id: str) -> str | None:
         _binding_log(qq_user_id, "abort", at="method", reason="qr" if qr else "unrecognized")
         await session.send("二维码扫码暂未开放，请回复 1 或 2 选择其他方式。" if qr else "无法识别所选绑定方式，流程已终止。")
         return None
-    return encode_account_credential(account_token, ACCOUNT_PROVIDER_CN)
+    try:
+        return encode_account_credential(account_token, ACCOUNT_PROVIDER_CN)
+    except ValueError:
+        await session.send("未读到有效的森空岛 Token。请确认已登录，再发送 /ef 绑定。")
+        return None
 
 
 async def _send_cn_phone_code(session, qq_user_id: str, phone: str) -> bool:
@@ -300,7 +325,7 @@ async def _select_binding_roles(session: Session, roles: list[RoleCandidate], qq
         _binding_log(qq_user_id, "select", selected=1, total=1)
         return roles
     listing = "\n".join(
-        f"{index}. {role.nickname} · {server_label(role.server_name or role.server_id)} · UID {role.role_id}"
+        f"{index}. {role.nickname} · {role_server_label(role)} · UID {role.role_id}"
         for index, role in enumerate(roles, 1)
     )
     message = (

@@ -134,6 +134,36 @@ class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
             for secret in (PHONE, CODE, TOKEN, PHONE[3:7]):
                 self.assertNotIn(secret, line)
 
+    async def test_skport_accepts_json_and_binds_only_asia_with_localized_or_missing_names(self):
+        asia = [RoleCandidate("a", "201", "2", "甲", "亞洲"), RoleCandidate("b", "202", "2", "乙")]
+        self.client.discover_roles.return_value = [*asia, RoleCandidate("c", "301", "3", "丙")]
+        finished = await self.run_binding("2", json.dumps({"data": {"content": TOKEN}}), "全部")
+        self.assertIn("亚服角色绑定成功", finished)
+        self.assertNotIn("丙", finished)
+        self.assertEqual(self.store.bind_roles.call_args.args[2], asia)
+        self.assertEqual(
+            self.store.bind_roles.call_args.args[1],
+            account_binding.encode_account_credential(TOKEN, account_binding.ACCOUNT_PROVIDER_SKPORT),
+        )
+        self.assertTrue(all(TOKEN not in line for line in self.logs))
+
+    async def test_skport_outage_requires_a_verified_gryphline_role_and_explains_partial_service(self):
+        self.client.discover_roles.side_effect = account_binding.EndfieldAPIError("获取社区凭据", "404")
+        self.client.get_gacha_roles = mock.AsyncMock(return_value=ROLES[2:])
+        message = await self.run_binding("2", TOKEN)
+        self.assertIn("SKPORT 连接异常", message)
+        self.assertIn("抽卡", message)
+        self.assertEqual(self.store.bind_roles.call_args.args[2], ROLES[2:])
+        self.client.get_gacha_roles.return_value = []
+        await self.run_binding("2", TOKEN)
+        self.store.bind_roles.assert_called_once()
+
+    async def test_skport_login_error_is_not_a_token(self):
+        finished = await self.run_binding("2", '{"message":"Unauthorized"}')
+        self.assertIn("登录", finished)
+        self.client.discover_roles.assert_not_awaited()
+        self.store.bind_roles.assert_not_called()
+
     async def test_invalid_selection_asks_again_and_numbers_still_work(self):
         finished = await self.run_binding("1", "2", PHONE, CODE, "9", "UID 1770431888、3")
         self.assertIn("新增 2 个账号", finished)

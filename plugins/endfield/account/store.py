@@ -832,7 +832,8 @@ class EndfieldStore:
                         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(qq_user_id, role_id, server_id) DO UPDATE SET
                             credential_id = excluded.credential_id,
-                            binding_uid = excluded.binding_uid,
+                            binding_uid = CASE WHEN excluded.binding_uid = ''
+                                THEN roles.binding_uid ELSE excluded.binding_uid END,
                             nickname = excluded.nickname,
                             server_name = excluded.server_name,
                             channel_name = CASE WHEN excluded.channel_name != ''

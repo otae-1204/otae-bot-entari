@@ -3,6 +3,29 @@
 `/ef 绑定`（及别名 `/ef 添加账号`）只支持私聊，用户按提示依次选择服务器、绑定方式，
 提交 Token 或手机号与短信验证码，最后选择要绑定的角色。
 
+## 亚服绑定
+
+1. 私聊发送 `/ef 绑定`，回复 `2`。用游戏账号登录 [SKPORT 战绩页](https://game.skport.com/endfield/game-data)，确认能看到亚服角色。
+2. 在同一浏览器打开 [Token 页面](https://web-api.skport.com/cookie_store/account_token)。如果显示 `Unauthorized`，请重新登录。
+3. 在绑定私聊中回复 `data.content` 的值或页面返回的完整 JSON。机器人会加密保存 Token，请勿在群聊中发送。
+4. 如果有多个亚服角色，按列表选择。若提示缺少通行证账号信息，请稍后重新绑定，以恢复抽卡和流水查询。
+
+## SKPORT 代理设置
+
+管理员在 `entari.yml` 的 `plugins.endfield` 配置段设置 `skport_proxy`，重启 bot 后生效。
+
+```yaml
+plugins:
+  plugins.endfield:
+    skport_proxy: "auto"
+```
+
+- `auto`（默认）读取运行 bot 的用户为 HTTPS 配置的系统代理。只使用指向 `127.0.0.1`、`localhost` 或 `::1`、带端口且不含用户名和密码的 HTTP(S) 代理。系统将该域名列为例外或没有匹配的代理时，直接连接。
+- `direct` 强制直连。
+- 需要指定代理时，填写可信的 HTTP(S) 地址，例如 `http://127.0.0.1:7890`。请替换为实际端口。
+
+此设置只影响 `zonai.skport.com`。国服、Gryphline 通行证、抽卡和资源流水保持直连。遇到 SKPORT 404 时，请检查 bot 运行账号的代理设置、监听端口和直连例外。图片下载使用单独的 `otae.http_asset` 设置。
+
 ## 人机验证
 
 国服短信绑定（以及明日方舟 `/ak 绑定` 的短信方式，两者共用同一套流程）触发鹰角风控时，

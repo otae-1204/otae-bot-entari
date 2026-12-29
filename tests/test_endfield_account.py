@@ -1327,84 +1327,79 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         )
         await http.aclose()
 
-    async def test_skport_role_discovery_uses_global_account_and_community_hosts(self):
-        requests = []
-
+    async def test_skport_role_discovery_joins_account_ids_by_server_and_role(self):
         async def handler(request: httpx.Request):
-            requests.append(request)
-            if request.url.host == "as.gryphline.com":
+            host, path = request.url.host, request.url.path
+            if host == "as.gryphline.com":
                 body = json.loads(request.content)
-                field = "code" if body["type"] == 0 else "token"
-                return httpx.Response(200, json={"status": 0, "data": {field: f"oauth-{field}"}})
-            if request.url.path == "/web/v1/user/auth/generate_cred_by_code":
-                return httpx.Response(200, json={"code": 0, "data": {"cred": "cred"}})
-            if request.url.path == "/web/v1/auth/refresh":
-                self.assertEqual(
-                    request.headers["user-agent"],
-                    client_module.SKLAND_REFRESH_USER_AGENT,
-                )
-                self.assertEqual(request.headers["content-type"], "application/json")
-                return httpx.Response(200, json={"code": 0, "timestamp": 1000, "data": {"salt": "salt"}})
-            if request.url.host == "zonai.skport.com":
-                return httpx.Response(200, json={
-                    "code": 0,
-                    "data": {"list": [{
-                        "appCode": "endfield",
-                        "bindingList": [{
-                            "uid": "binding-global",
-                            "defaultRole": {
-                                "roleId": "role-asia",
-                                "serverId": "2",
-                                "nickname": "亚服角色",
-                                "serverName": "Asia",
-                            },
-                            "roles": [],
-                        }],
-                    }]},
-                })
-            if request.url.host == "binding-api-account-prod.gryphline.com":
-                return httpx.Response(200, json={
-                    "status": 0,
-                    "data": {"list": [{
-                        "appCode": "endfield",
-                        "bindingList": [{
-                            "uid": "binding-global",
-                            "roles": [{
-                                "roleId": "role-asia", "serverId": "2",
-                                "nickName": "亚服角色", "serverName": "Asia",
-                            }],
-                        }],
-                    }]},
-                })
-            raise AssertionError(str(request.url))
+                self.assertEqual(body["token"], "global-account-token")
+                if body["type"] == 0:
+                    self.assertEqual(body["appCode"], "6eb76d4e13aa36e6")
+                    return httpx.Response(200, json={"status": 0, "data": {"code": "oauth-code"}})
+                self.assertEqual(body["appCode"], "3dacefa138426cfe")
+                return httpx.Response(200, json={"status": 0, "data": {"token": "oauth-token"}})
+            if host == "binding-api-account-prod.gryphline.com":
+                self.assertEqual(path, "/account/binding/v1/binding_list")
+                self.assertEqual(request.url.params["token"], "oauth-token")
+                bindings = [
+                    {"uid": "other", "roles": [{"roleId": "b", "serverId": "2", "nickName": "同名"}]},
+                    {"uid": "owner", "roles": [{"roleId": "a", "serverId": "2", "nickName": "同名"}]},
+                ]
+            else:
+                self.assertEqual(host, "zonai.skport.com")
+                self.assertEqual(request.headers["sk-language"], "zh_Hans")
+                if path == "/web/v1/user/auth/generate_cred_by_code":
+                    self.assertEqual(json.loads(request.content), {"code": "oauth-code", "kind": 1})
+                    return httpx.Response(200, json={"code": 0, "data": {"cred": "cred"}})
+                self.assertEqual(request.headers["cred"], "cred")
+                if path == "/web/v1/auth/refresh":
+                    return httpx.Response(200, json={"code": 0, "data": {"salt": "salt"}})
+                self.assertEqual(path, "/api/v1/game/player/binding")
+                self.assertNotIn("sk-game-role", request.headers)
+                self.assertTrue(request.headers["sign"])
+                bindings = [{
+                    "defaultRole": {"roleId": "a", "serverId": 2, "nickname": "同名"},
+                    "roles": [{"roleId": "c", "serverId": 3, "nickname": "同名"}],
+                }]
+            app = {"appCode": "endfield", "bindingList": bindings}
+            return httpx.Response(200, json={"code": 0, "data": {"list": [app]}})
 
-        http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        client = client_module.EndfieldOfficialClient(http)
         credential = client_module.encode_account_credential(
             "global-account-token", client_module.ACCOUNT_PROVIDER_SKPORT
         )
-        with mock.patch.object(client_module.time, "time", return_value=1000):
-            roles = await client.discover_roles(credential)
-
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            roles = await client_module.EndfieldOfficialClient(http).discover_roles(credential)
         self.assertEqual(
-            [(role.binding_uid, role.role_id, role.server_name) for role in roles],
-            [("binding-global", "role-asia", "Asia")],
+            [(r.binding_uid, r.role_id) for r in roles if client_module.is_asia_role(r)],
+            [("owner", "a"), ("other", "b")],
         )
-        self.assertTrue(any(
-            request.url.host == "as.gryphline.com"
-            and json.loads(request.content)["appCode"] == "6eb76d4e13aa36e6"
-            for request in requests
-        ))
-        self.assertTrue(any(
-            request.url.host == "as.gryphline.com"
-            and json.loads(request.content)["appCode"] == "3dacefa138426cfe"
-            for request in requests
-        ))
-        self.assertTrue(any(request.url.host == "zonai.skport.com" for request in requests))
-        self.assertTrue(any(
-            request.url.host == "binding-api-account-prod.gryphline.com" for request in requests
-        ))
-        await http.aclose()
+
+    async def test_only_skport_community_uses_the_local_system_proxy(self):
+        routed = []
+        direct = []
+
+        async def via_proxy(request):
+            routed.append(request.url.host)
+            return httpx.Response(200)
+
+        async def via_direct(_transport, request):
+            direct.append(request.url.host)
+            return httpx.Response(200)
+
+        with (
+            settings.override({}),
+            mock.patch.object(settings, "getproxies", return_value={"https": "http://127.0.0.1:8960"}),
+            mock.patch.object(settings, "proxy_bypass", return_value=False),
+            mock.patch.object(httpx.AsyncHTTPTransport, "handle_async_request", via_direct),
+            mock.patch.object(httpx, "AsyncHTTPTransport", return_value=httpx.MockTransport(via_proxy)),
+        ):
+            client = client_module.EndfieldOfficialClient()
+            self.addAsyncCleanup(client.close)
+            for host in ("zonai.skport.com", "zonai.skland.com", "as.gryphline.com", "ef-webview.gryphline.com"):
+                await client.http.get(f"https://{host}/")
+
+        self.assertEqual(routed, ["zonai.skport.com"])
+        self.assertEqual(direct, ["zonai.skland.com", "as.gryphline.com", "ef-webview.gryphline.com"])
 
     async def test_skport_card_detail_uses_global_host_and_role_header(self):
         captured = {}
@@ -1429,7 +1424,7 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(detail["base"]["name"], "Asia")
         await http.aclose()
 
-    async def test_skport_credential_falls_back_from_web_to_api_with_fresh_oauth_code(self):
+    async def test_skport_binding_survives_web_credential_and_refresh_404(self):
         requests: list[httpx.Request] = []
         grant_count = 0
 
@@ -1447,12 +1442,22 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
             if request.url.path == "/api/v1/user/auth/generate_cred_by_code":
                 self.assertEqual(json.loads(request.content)["code"], "oauth-code-2")
                 return httpx.Response(200, json={"code": 0, "data": {"cred": "global-cred"}})
+            self.assertEqual(request.url.host, "zonai.skport.com")
+            self.assertEqual(request.headers["cred"], "global-cred")
             if request.url.path == "/web/v1/auth/refresh":
+                return httpx.Response(404, text="Not Found")
+            if request.url.path == "/api/v1/auth/refresh":
                 return httpx.Response(200, json={
                     "code": 0,
                     "timestamp": 1000,
                     "data": {"salt": "global-salt"},
                 })
+            if request.url.path == "/api/v1/game/player/binding":
+                self.assertTrue(request.headers["sign"])
+                app = {"appCode": "endfield", "bindingList": [
+                    {"uid": "owner", "roles": [{"roleId": "asia-uid", "serverId": "2"}]},
+                ]}
+                return httpx.Response(200, json={"code": 0, "data": {"list": [app]}})
             raise AssertionError(str(request.url))
 
         http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -1462,9 +1467,9 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with mock.patch.object(client_module.time, "time", return_value=1000):
-            context = await client._skland_context(credential)
+            roles = await client.get_skland_roles(credential)
 
-        self.assertEqual((context.cred, context.sign_token), ("global-cred", "global-salt"))
+        self.assertEqual([(r.role_id, r.server_id) for r in roles], [("asia-uid", "2")])
         self.assertEqual(grant_count, 2)
         self.assertEqual(
             [request.url.path for request in requests],
@@ -1474,59 +1479,24 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
                 "/user/oauth2/v2/grant",
                 "/api/v1/user/auth/generate_cred_by_code",
                 "/web/v1/auth/refresh",
+                "/api/v1/auth/refresh",
+                "/api/v1/game/player/binding",
             ],
         )
         await http.aclose()
 
-    async def test_skport_uses_oauth_code_as_cred_when_exchange_routes_are_unavailable(self):
-        requests: list[httpx.Request] = []
-        grant_count = 0
-
+    async def test_skport_failed_exchange_never_sends_grant_code_as_community_credential(self):
         async def handler(request: httpx.Request):
-            nonlocal grant_count
-            requests.append(request)
+            self.assertNotIn("cred", request.headers)
             if request.url.host == "as.gryphline.com":
-                grant_count += 1
-                return httpx.Response(200, json={
-                    "status": 0,
-                    "data": {"code": f"oauth-code-{grant_count}"},
-                })
-            if request.url.path in {
-                "/web/v1/user/auth/generate_cred_by_code",
-                "/api/v1/user/auth/generate_cred_by_code",
-            }:
-                return httpx.Response(200, json={"code": 404, "message": "Not Found"})
-            if request.url.path == "/web/v1/auth/refresh":
-                self.assertEqual(request.headers["cred"], "oauth-code-2")
-                return httpx.Response(200, json={
-                    "code": 0,
-                    "timestamp": 1000,
-                    "data": {"token": "global-sign-token"},
-                })
-            raise AssertionError(str(request.url))
+                return httpx.Response(200, json={"status": 0, "data": {"code": "single-use-code"}})
+            return httpx.Response(404, json={"code": 404, "message": "Not Found"})
 
-        http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        client = client_module.EndfieldOfficialClient(http)
-        credential = client_module.encode_account_credential(
-            "global-account-token", client_module.ACCOUNT_PROVIDER_SKPORT
-        )
-
-        with mock.patch.object(client_module.time, "time", return_value=1000):
-            context = await client._skland_context(credential)
-
-        self.assertEqual((context.cred, context.sign_token), ("oauth-code-2", "global-sign-token"))
-        self.assertEqual(grant_count, 2)
-        self.assertEqual(
-            [request.url.path for request in requests],
-            [
-                "/user/oauth2/v2/grant",
-                "/web/v1/user/auth/generate_cred_by_code",
-                "/user/oauth2/v2/grant",
-                "/api/v1/user/auth/generate_cred_by_code",
-                "/web/v1/auth/refresh",
-            ],
-        )
-        await http.aclose()
+        credential = client_module.encode_account_credential("test", client_module.ACCOUNT_PROVIDER_SKPORT)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            with self.assertRaises(client_module.EndfieldAPIError) as caught:
+                await client_module.EndfieldOfficialClient(http).discover_roles(credential)
+        self.assertEqual(caught.exception.operation, "获取社区凭据")
 
     async def test_skport_gacha_token_and_records_stay_on_global_hosts(self):
         requests = []

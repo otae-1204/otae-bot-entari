@@ -466,8 +466,8 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
 
     def test_regions_ttl_sorting_potential_and_collection_formulas(self):
         cn = self._bind("cn", "cn-role", "1")
-        asia = self._bind("asia", "asia-role", "asia", "Asia")
-        stale = self._bind("stale", "stale-role", "2")
+        asia = self._bind("asia", "asia-role", "2", "")
+        stale = self._bind("stale", "stale-role", "1")
         self._bind("duplicate", "cn-role", "1")
         self.store.replace_operator_snapshot(
             cn,

@@ -82,9 +82,19 @@ _SERVER_LABELS: dict[str, str] = {
     "skport": "亚服",
     "gryphline": "亚服",
     "亚服": "亚服",
+    "亞服": "亚服",
+    "亚洲": "亚服",
+    "亞洲": "亚服",
+    "亚洲服": "亚服",
+    "亞洲服": "亚服",
+    "アジア": "亚服",
+    "아시아": "亚服",
 }
 
-_LOCALE_KEYS = ("zh-CN", "zh_cn", "zhCN", "zh", "cn", "chs", "简体中文")
+_LOCALE_KEYS = (
+    "zh-CN", "zh-cn", "zh_cn", "zhCN", "zh_Hans", "zh-Hans", "zh", "cn", "chs", "简体中文",
+    "zh_Hant", "zh-Hant", "zh-tw",
+)
 
 
 def localized_text(
@@ -145,6 +155,28 @@ def semantic_label(value: Any, default: str = "") -> str:
         return SEMANTIC_LABELS.get(key, _semantic_value(value, default))
     raw = _semantic_value(value, default)
     return _VALUE_LABELS.get(raw.casefold(), raw)
+
+
+def is_asia_role(role: Any) -> bool:
+    server_id = str(getattr(role, "server_id", "")).strip()
+    if server_id in {"1", "2", "3"}:
+        return server_id == "2"
+    server = f"{getattr(role, 'server_name', '')} {server_id}".casefold()
+    return any(marker in server for marker in ("asia", "亚洲", "亞洲", "亚服", "亞服", "アジア", "아시아"))
+
+
+def role_server_label(role: Any, *, channel: bool = False) -> str:
+    """国际服按区服编号识别，国服签到优先显示渠道名。"""
+    if is_asia_role(role):
+        return "亚服"
+    if str(getattr(role, "server_id", "")) == "3":
+        return "欧美服"
+    if channel and getattr(role, "channel_name", ""):
+        return role.channel_name
+    label = server_label(role.server_name or role.server_id)
+    if str(getattr(role, "server_id", "")) == "1" and label == "亚服":
+        return "国服"
+    return label
 
 
 def server_label(value: Any, default: str = "") -> str:
