@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "head": "3239448",
+  "head": "b778c45",
   "generated_from": {
     "first_commit": "8e1b455",
     "first_date": "2026-06-17",
     "last_date": "2026-12-25",
-    "commit_count": 863,
-    "merge_commit_count": 50,
+    "commit_count": 868,
+    "merge_commit_count": 51,
     "version_count": 82
   },
   "releases": [
@@ -96,6 +96,25 @@
           "text": "补充生产环境通过 Git 同步代码的流程，明确正式版本轻量标签、临时工作树清理和大文件管理约定。",
           "commits": [
             "b28316e"
+          ]
+        },
+        {
+          "kind": "feat",
+          "date": "2026-12-25",
+          "text": "新增终末地与明日方舟统一自动签到（/ef 自动签到、/ak 自动签到），支持每日错峰执行、私聊文字简报/仅失败/卡片/静默通知、跨游戏共享换签与按账号独立止损，重绑账号后自动恢复。",
+          "commits": [
+            "0f2c53d",
+            "0027e85",
+            "fee75b1",
+            "e3d6b5e"
+          ]
+        },
+        {
+          "kind": "test",
+          "date": "2026-12-25",
+          "text": "修复明日方舟对话测试辅助函数的时序竞态，提升并行测试稳定性。",
+          "commits": [
+            "03d9133"
           ]
         }
       ]
