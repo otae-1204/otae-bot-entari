@@ -44,7 +44,7 @@ class EndfieldCurrencyLogCommandTests(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(account_handlers, "is_asia_role", return_value=False),
             mock.patch.object(account_handlers, "resolve_query_dates", return_value=(date(2026, 8, 1), date(2026, 8, 12))),
             mock.patch.object(endfield.official_client, "currency_logs", new=mock.AsyncMock(return_value=empty_logs)),
-            mock.patch.object(endfield.account_store, "upsert_currency_logs", return_value=0),
+            mock.patch.object(endfield.account_store, "record_currency_sync"),
             mock.patch.object(endfield.account_store, "list_currency_logs", return_value=empty_logs),
             mock.patch.object(account_handlers, "draw_currency_log_cards", new=mock.AsyncMock(return_value=(b"png",))),
         ):

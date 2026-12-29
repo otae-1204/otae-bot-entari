@@ -27,7 +27,9 @@
 | 账号 | `/ef 练度 [干员] [编号]` | 不填干员可查看账号养成总览（`rendering/build_overview.py`）。指定干员可查看养成评级、当前配装和提升建议（`rendering/build_operator.py`）。群聊中 @ 一位群友可查询其主账号 | — |
 | 排行 | `/ef 练度 排行 [干员\|理智\|评级] [群内\|全局] [刷新]` | 查看账号或单干员练度榜（`rendering/build_ranking.py`）。账号榜默认按主力 9 人综合均分排行，计入角色潜能、武器潜能与武器星级。群聊默认查本群，私聊默认查全局。全局榜仅显示查询者主账号的昵称和头像。群主、群管理员可刷新本群，机器人管理员可刷新本群或全局 | — |
 | 账号 | `/ef 养成统计 [账号]`（`资源消耗`） | 养成消耗与材料总览。两张 1600 宽 Afterglow 卡（`rendering/investment.py`）：第一张投入总览统计块、五类投入的理智占比分段条与五格、未计入项状态行；第二张材料明细（可折算理智 / 非理智两组）与前 10 干员排行（星级彩色标签、本体 / 技能 / 武器 / 合计理智）；页码写在页脚右侧。第一页单独列出基质蚀刻和装备精锻的预估消耗，不计入理智 | — |
-| 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型`；群聊中 @ 一位群友可查询其主账号。一张 Afterglow 卡（`rendering/currency.py`）：每种资源的余额与获取 / 消耗 / 净变化，下面按原因合计；`-a` 时副标题写“最早日期 ~ 如今”，武库配额最早日期写在页脚；出图失败回退文字 | — |
+| 资源 | `/ef 版本资源 [版本号\|全部\|常驻] [档位]`（`版本玉`、`资源统计`、`resources`） | 无需绑定。单版本和“全部”可选零氪、小月卡或大小月卡，默认零氪。“常驻”查看新账号常驻奖励，不区分档位 | [资源统计](endfield_resource_stats.md) |
+| 资源 | `/ef 攒抽 [账号] [目标] [档位]`（`攒抽估算`、`存抽`、`budget`） | 估算目标日期前可用抽数和保底缺口。活动已领完时加 `--已清` | [攒抽估算](endfield_resource_stats.md) |
+| 资源 | `/ef 资源流水 [账号] [版本号\|日期…]`（`流水`） | 国服源石、嵌晶玉、武库配额流水，默认近 30 天；支持按版本号、`-d N`、`-a`、`--资源`、`--类型` 筛选，群聊中 @ 一位群友可查询其主账号；后台每 3 天自动归档防过期 | [流水查询](endfield_resource_stats.md) |
 | 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时一并签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
 | 签到 | `/ef 自动签到 <开启\|关闭\|状态\|通知 …>` | 森空岛双游戏统一每日自动签到与私聊简报订阅（与 `/ak 自动签到` 共用同一订阅） | [auto_signin.md](auto_signin.md) |
 | 日常 | `/ef 日常 [全部\|账号]`（`每日` `仪表盘`） | 理智、活跃度、每周事务、通行证 | [endfield_daily_dashboard_ui.md](endfield_daily_dashboard_ui.md) |
@@ -75,6 +77,7 @@
 | `endfield.db` | 绑定凭据（加密）与角色、抽卡记录与小黑盒导入、资源流水、用于持有率的干员快照、影拓 / 回响记录（使用率来源） |
 | `announcements.db`、`notification_receipts.db` | 公告订阅、提醒任务与投递回执 |
 | `medal_snapshot.json`、`archive_snapshot.json` | 奖章 / 档案版本对比基准 |
+| `resource_snapshot.json` | 版本排期和公开奖励缓存，不含个人数据 |
 | `collection_refresh.json` | 奖章 / 档案刷新状态 |
 | `image_cache/` | 抽卡图片资源缓存 |
 
@@ -89,6 +92,7 @@
 | `endfield_announcement_reminders` | 1 分钟 | 检查到期的公告提醒并推送 |
 | `endfield_ownership_refresh` | 10 分钟 | 补齐到期的持有率快照 |
 | `endfield_ownership_catalog_refresh` | 6 小时 | 刷新用于持有率的干员目录 |
+| `endfield_currency_archive` | 6 小时 | 按币种补齐距上次成功归档满 72 小时的国服流水 |
 | `endfield_usage_refresh` | 10 分钟 | 补齐到期的使用率快照 |
 
 仅公告提醒会主动发送消息：经 `otae_bot.delivery.deliver` 发送，显式指定订阅时记录的平台与机器人账号；该账号离线或本群关闭了 `endfield` 功能时延后，不切换账号。签到等结果只在指令会话内回复。

@@ -435,3 +435,19 @@ async def fetch_akedata_prts_all_item(
         cache_token=cache_token,
     )
     return table if isinstance(table, dict) else {}
+
+def major_version_entries(manifest: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """按游戏版本升序，每个版本只取最终构建，当前版本遵循 manifest.latest。"""
+    entry = latest_version_entry(manifest)
+    entries = [entry]
+    while previous := pick_previous_game_version(manifest, version_id=entry["id"]):
+        entries.append(previous)
+        entry = previous
+    return tuple(reversed(entries))
+
+async def fetch_akedata_table(table_cfg: str, name: str) -> dict[str, Any]:
+    """按不可变构建路径读取配置表。缺表时不能将全表差分误判为新增。"""
+    table = await _get(_table_path(table_cfg, name), ttl_seconds=HISTORICAL_TABLE_TTL_SECONDS)
+    if not isinstance(table, dict) or not table:
+        raise ValueError(f"AKEData 表为空或格式异常：{table_cfg}/{name}")
+    return table
