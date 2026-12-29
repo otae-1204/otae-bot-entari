@@ -181,6 +181,12 @@ class TiboRadarService:
     def latest_completed(self) -> ResetEvent | None:
         return self.store.latest_completed()
 
+    def events_map(self, ids: Iterable[str]) -> dict[str, ResetEvent]:
+        return self.store.events_by_ids(ids)
+
+    def posts_map(self, ids: Iterable[str]) -> dict[str, TiboPost]:
+        return self.store.posts_by_ids(ids)
+
     def active_signal(self) -> dict[str, Any] | None:
         value = self.store.get_meta("active_signal")
         return value if isinstance(value, dict) else None

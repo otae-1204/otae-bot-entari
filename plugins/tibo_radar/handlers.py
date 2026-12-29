@@ -374,6 +374,7 @@ async def _send_overview(session: Session) -> None:
     latest_completed = await asyncio.to_thread(service.latest_completed)
     stats = await asyncio.to_thread(service.stats, now=now)
     posts = await asyncio.to_thread(service.latest_posts, 3, mode="relevant")
+    events_by_id = await asyncio.to_thread(service.events_map, [p.post_id for p in posts])
     source_states = await asyncio.to_thread(service.source_states)
     health_lines = await asyncio.to_thread(service.source_health_lines)
     focus_links = [status.event.url] if status.event and status.event.url else []
@@ -386,6 +387,7 @@ async def _send_overview(session: Session) -> None:
             stats=stats,
             posts=posts,
             source_states=source_states,
+            events_by_id=events_by_id,
             now=now,
         ),
         lambda: format_overview_text(
@@ -598,6 +600,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
             return
         await _ensure_fresh_cache()
         posts = await asyncio.to_thread(service.latest_posts, count, mode=mode)
+        events_by_id = await asyncio.to_thread(service.events_map, [p.post_id for p in posts])
         source_states = await asyncio.to_thread(service.source_states)
         mode_label = {"relevant": "重置相关", "direct": "仅直接信号", "all": "全部动态"}[mode]
         if not posts:
@@ -611,6 +614,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
                     posts=batch,
                     mode_label=mode_label,
                     source_states=source_states,
+                    events_by_id=events_by_id,
                     page=f"{idx}/{total}" if total > 1 else "",
                 ),
                 lambda batch=page_posts: format_feed_text(batch, mode_label=mode_label),
@@ -624,6 +628,8 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
         current = await asyncio.to_thread(service.status, now=now)
         latest_completed = await asyncio.to_thread(service.latest_completed)
         latest_confirmed = await asyncio.to_thread(service.latest_confirmed)
+        ev_ids = [ev.event_id for ev in (current.event, latest_completed, latest_confirmed) if ev is not None]
+        posts_by_id = await asyncio.to_thread(service.posts_map, ev_ids)
         source_states = await asyncio.to_thread(service.source_states)
         links = [
             url
@@ -640,6 +646,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
                 latest_completed=latest_completed,
                 latest_confirmed=latest_confirmed,
                 source_states=source_states,
+                posts_by_id=posts_by_id,
                 now=now,
             ),
             lambda: format_status_text(status=current, latest_completed=latest_completed, now=now),
@@ -655,6 +662,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
         await _ensure_fresh_cache()
         now = datetime.now(timezone.utc)
         events = await asyncio.to_thread(service.history, count)
+        posts_by_id = await asyncio.to_thread(service.posts_map, [ev.event_id for ev in events])
         stats = await asyncio.to_thread(service.stats, now=now)
         source_states = await asyncio.to_thread(service.source_states)
         if not events:
@@ -668,6 +676,7 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
                     events=batch,
                     stats=stats,
                     source_states=source_states,
+                    posts_by_id=posts_by_id,
                     page=f"{idx}/{total}" if total > 1 else "",
                     now=now,
                 ),

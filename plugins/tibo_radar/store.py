@@ -569,6 +569,30 @@ class TiboStore:
         return self._post_from_row(row) if row else None
 
     @_locked
+    def posts_by_ids(self, post_ids: Iterable[str]) -> dict[str, TiboPost]:
+        ids = [str(pid).strip() for pid in post_ids if str(pid or "").strip()]
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = self.conn.execute(
+            f"SELECT * FROM tibo_posts WHERE post_id IN ({placeholders})",
+            tuple(ids),
+        ).fetchall()
+        return {str(row["post_id"]): self._post_from_row(row) for row in rows}
+
+    @_locked
+    def events_by_ids(self, event_ids: Iterable[str]) -> dict[str, ResetEvent]:
+        ids = [str(eid).strip() for eid in event_ids if str(eid or "").strip()]
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = self.conn.execute(
+            f"SELECT * FROM tibo_events WHERE event_id IN ({placeholders})",
+            tuple(ids),
+        ).fetchall()
+        return {str(row["event_id"]): self._event_from_row(row) for row in rows}
+
+    @_locked
     def latest_post_cursor(self) -> tuple[str, str]:
         """Return the newest persisted post cursor, or now for an empty store."""
 

@@ -397,7 +397,7 @@ def _event_from_payload(item: Mapping[str, Any], collected_at: datetime) -> Rese
     summary = _clean_multiline(item.get("summary"))
     localized_summary = _clean_multiline(item.get("localized_summary"))
     announced_at = parse_datetime(item.get("announced_at"))
-    effective_at = parse_datetime(item.get("effective_at"))
+    effective_at = parse_datetime(item.get("effective_at") or item.get("observed_at"))
     window_start = parse_datetime(window.get("start_at"))
     window_end = parse_datetime(window.get("end_at"))
     fingerprint = _fingerprint(
@@ -447,6 +447,8 @@ def _event_from_payload(item: Mapping[str, Any], collected_at: datetime) -> Rese
             "is_reply": bool(item.get("is_reply")),
             "replying_to": _localized_value(item, "replying_to"),
             "observation_sources": item.get("observation_sources") or [],
+            "observed_at": _localized_value(item, "observed_at"),
+            "time_kind": _localized_value(item, "time_kind"),
         },
     )
 

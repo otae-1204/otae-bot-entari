@@ -136,6 +136,8 @@ async def main() -> None:
         stats = service.stats(now=now)
         posts = service.latest_posts(5)
         events = service.history(6)
+        events_by_id = service.events_map([p.post_id for p in posts])
+        posts_by_id = service.posts_map([e.event_id for e in events])
         states = service.source_states()
         alert_items = [
             RadarAlertItem(
@@ -147,16 +149,16 @@ async def main() -> None:
 
         renders = {
             "tibo_v2_overview.png": await render_overview_card(
-                status=status, latest_completed=latest_completed, stats=stats, posts=posts[:3], source_states=states, now=now
+                status=status, latest_completed=latest_completed, stats=stats, posts=posts[:3], source_states=states, events_by_id=events_by_id, now=now
             ),
             "tibo_v2_feed.png": await render_feed_card(
-                posts=posts[:4], mode_label="重置相关", source_states=states
+                posts=posts[:4], mode_label="重置相关", source_states=states, events_by_id=events_by_id
             ),
             "tibo_v2_status.png": await render_status_card(
-                status=status, latest_completed=latest_completed, latest_confirmed=latest_confirmed, source_states=states, now=now
+                status=status, latest_completed=latest_completed, latest_confirmed=latest_confirmed, source_states=states, posts_by_id=posts_by_id, now=now
             ),
             "tibo_v2_history.png": await render_history_card(
-                events=events[:5], stats=stats, source_states=states, now=now
+                events=events[:5], stats=stats, source_states=states, posts_by_id=posts_by_id, now=now
             ),
             "tibo_v2_alert.png": await render_alert_card(
                 items=alert_items, sensitivity_label="全部重置信号（含疑似/间接）", source_states=states, now=now

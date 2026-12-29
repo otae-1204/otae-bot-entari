@@ -1,16 +1,23 @@
 """Unified Afterglow Frame renderer for Tibo Radar cards and plain-text fallbacks.
 
-Replaces the three legacy Pillow renderers with one cohesive Obsidian Telemetry
-design system rendered through ``otae_bot.infrastructure.rendering.afterglow``.
+Calm Graphite Monitoring design system:
+- Low-glare matte charcoal canvas (#15181e) with elevated graphite panels (#1c2028)
+- 1px hairline structure (#282e3a), zero heavy nested boxes, zero explanatory filler
+- Monitoring-grade semantic color coding:
+    * Confirmed / Completed -> Emerald (#34d399)
+    * Direct Reset Signal   -> Teal-Mint (#2dd4bf)
+    * Window / Observed     -> Calm Signal Blue (#60a5fa / #38bdf8)
+    * Suspected / Indirect  -> Muted Amber (#d4a054)
+    * Rejected / Offline    -> Muted Rose (#e06c75)
 """
 
 from __future__ import annotations
 
-import math
 from datetime import datetime, timezone
 from functools import lru_cache
+import re
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from afterglow_frame import BrandTheme, PortableDocument
@@ -41,48 +48,64 @@ PIXEL_RATIO = 2
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AVATAR_REL = Path("assets/image/tibo/tibo-x-avatar.jpg")
 
-# Obsidian Telemetry palette
-BG_CANVAS = "#0b1017"
-BG_SURFACE = "#111824"
-BG_ELEVATED = "#162030"
-BG_INSET = "#0e1520"
-BORDER_SUBTLE = "#1f2c3f"
-BORDER_STRONG = "#2a3b54"
-TEXT_PRIMARY = "#edf3fa"
-TEXT_SECONDARY = "#a6bad0"
-TEXT_MUTED = "#6d8299"
+# Calm Graphite Monitoring palette (low-glare, Linear/telemetry inspired)
+BG_CANVAS = "#15181e"
+BG_PANEL = "#1c2028"
+BG_INSET = "#222731"
+BG_CHIP = "#252b36"
+LINE = "#282e3a"
+LINE_SOFT = "#232833"
 
+TEXT_PRIMARY = "#e6eaf0"
+TEXT_SECONDARY = "#9aa4b2"
+TEXT_MUTED = "#6d7787"
+
+# Monitoring semantic palette (restrained saturation, zero neon glare)
 TONE_PALETTE: dict[str, dict[str, str]] = {
-    "ok": {
+    "ok": {  # Confirmed / completed
         "fg": "#34d399",
-        "bg": "rgba(52, 211, 153, 0.14)",
-        "border": "rgba(52, 211, 153, 0.34)",
-        "glow": "#10b981",
+        "bg": "rgba(52, 211, 153, 0.12)",
+        "border": "rgba(52, 211, 153, 0.28)",
     },
-    "warn": {
-        "fg": "#fbbf24",
-        "bg": "rgba(251, 191, 36, 0.15)",
-        "border": "rgba(251, 191, 36, 0.36)",
-        "glow": "#f59e0b",
+    "direct": {  # Direct reset signal -> Teal-Mint (positive, high clarity, NOT yellow)
+        "fg": "#2dd4bf",
+        "bg": "rgba(45, 212, 191, 0.12)",
+        "border": "rgba(45, 212, 191, 0.28)",
     },
-    "info": {
+    "window": {  # Expected window / official announcement -> Calm Signal Blue
+        "fg": "#60a5fa",
+        "bg": "rgba(96, 165, 250, 0.13)",
+        "border": "rgba(96, 165, 250, 0.30)",
+    },
+    "info": {  # Operator observed -> Crisp Sky
         "fg": "#38bdf8",
-        "bg": "rgba(56, 189, 248, 0.14)",
-        "border": "rgba(56, 189, 248, 0.34)",
-        "glow": "#0ea5e9",
+        "bg": "rgba(56, 189, 248, 0.12)",
+        "border": "rgba(56, 189, 248, 0.28)",
     },
-    "bad": {
-        "fg": "#f87171",
-        "bg": "rgba(248, 113, 113, 0.14)",
-        "border": "rgba(248, 113, 113, 0.34)",
-        "glow": "#ef4444",
+    "warn": {  # Suspected / indirect / unverified -> Muted Warm Amber
+        "fg": "#d4a054",
+        "bg": "rgba(212, 160, 84, 0.13)",
+        "border": "rgba(212, 160, 84, 0.28)",
     },
-    "idle": {
-        "fg": "#94a3b8",
-        "bg": "rgba(148, 163, 184, 0.13)",
-        "border": "rgba(148, 163, 184, 0.28)",
-        "glow": "#64748b",
+    "bad": {  # Rejected / source offline -> Muted Rose
+        "fg": "#e06c75",
+        "bg": "rgba(224, 108, 117, 0.13)",
+        "border": "rgba(224, 108, 117, 0.28)",
     },
+    "idle": {  # Neutral / quiet
+        "fg": "#8b95a5",
+        "bg": "rgba(139, 149, 165, 0.12)",
+        "border": "rgba(139, 149, 165, 0.22)",
+    },
+}
+
+_SCOPE_ZH = {"global": "全局", "plus": "Plus", "pro": "Pro", "team": "Team"}
+_SOURCE_ZH = {
+    "Live radar feed": "实时信号",
+    "Operator observation": "站长实测",
+    "Operator observed": "站长实测",
+    "Verified archive": "官方归档",
+    "Official confirmed": "官方确认",
 }
 
 
@@ -91,22 +114,22 @@ def _theme() -> BrandTheme:
     return BrandTheme.model_validate(
         {
             "version": 1,
-            "id": "tibo-obsidian-telemetry",
+            "id": "tibo-calm-graphite",
             "tokens": {
                 "colors": {
                     "background": BG_CANVAS,
-                    "surface": BG_SURFACE,
-                    "surfaceMuted": BG_ELEVATED,
+                    "surface": BG_PANEL,
+                    "surfaceMuted": BG_INSET,
                     "text": TEXT_PRIMARY,
                     "textMuted": TEXT_MUTED,
-                    "border": BORDER_SUBTLE,
-                    "primary": "#38bdf8",
-                    "label": BG_ELEVATED,
+                    "border": LINE,
+                    "primary": "#2dd4bf",
+                    "label": BG_CHIP,
                     "onLabel": TEXT_PRIMARY,
-                    "info": "#38bdf8",
+                    "info": "#60a5fa",
                     "success": "#34d399",
-                    "warning": "#fbbf24",
-                    "danger": "#f87171",
+                    "warning": "#d4a054",
+                    "danger": "#e06c75",
                 },
                 "spaces": {"none": 0, "xs": 4, "sm": 8, "md": 16, "lg": 24, "xl": 32},
                 "radii": {"none": 0, "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 20, "full": 999},
@@ -170,12 +193,15 @@ def fmt_bjt(value: datetime | None, *, with_year: bool = False) -> str:
 def fmt_pt_now(now: datetime | None = None) -> tuple[str, str]:
     current = (now or datetime.now(timezone.utc)).astimezone(_pt())
     hour = current.hour
-    phase = "休息时段" if hour < 7 or hour >= 23 else ("工作时段" if hour < 18 else "晚间时段")
+    phase = "夜间" if hour < 7 or hour >= 23 else ("工作时段" if hour < 18 else "晚间")
     return current.strftime("%H:%M %Z"), phase
 
 
+_TCO_RE = re.compile(r"\s*https?://t\.co/\S+", re.I)
+
+
 def _clip(text: str, limit: int) -> str:
-    cleaned = " ".join(str(text or "").split())
+    cleaned = " ".join(_TCO_RE.sub("", str(text or "")).split())
     if len(cleaned) <= limit:
         return cleaned
     return cleaned[: max(1, limit - 1)].rstrip() + "…"
@@ -185,18 +211,24 @@ def _tone_for_event(status: str) -> str:
     return {
         EVENT_CONFIRMED: "ok",
         EVENT_OBSERVED: "info",
-        EVENT_EXPECTED_WINDOW: "warn",
-        EVENT_OFFICIAL_ANNOUNCEMENT: "warn",
-        EVENT_SUSPECTED: "info",
+        EVENT_EXPECTED_WINDOW: "window",
+        EVENT_OFFICIAL_ANNOUNCEMENT: "window",
+        EVENT_SUSPECTED: "warn",
         EVENT_REJECTED: "bad",
     }.get(status, "idle")
 
 
+def _tone_for_status(status: RadarStatus) -> str:
+    if status.event is not None:
+        return _tone_for_event(status.event.status)
+    return status.tone if status.tone in TONE_PALETTE else "idle"
+
+
 def _tone_for_relevance(relevance: str) -> str:
     if relevance == RELEVANCE_DIRECT:
-        return "warn"
+        return "direct"
     if relevance == RELEVANCE_INDIRECT:
-        return "info"
+        return "warn"
     return "idle"
 
 
@@ -228,119 +260,114 @@ def _spacer():
     return b.stack(style={"grow": 1})
 
 
-def _pill(
-    label: str,
-    *,
-    tone: str = "idle",
-    font_size: float = 12,
-    weight: int = 700,
-    px: float = 10,
-    py: float = 4,
-):
+def _dot(color: str, size: float = 7):
+    return b.stack(style={"width": size, "height": size, "radius": size / 2, "background": color, "shrink": 0})
+
+
+def _tag(label: str, *, tone: str = "idle", font_size: float = 12, px: float = 9, py: float = 3):
     pal = TONE_PALETTE.get(tone, TONE_PALETTE["idle"])
     return b.stack(
         b.text(
             label,
             max_lines=1,
-            style={
-                "font_size": font_size,
-                "font_weight": weight,
-                "color": pal["fg"],
-                "line_height": 1.15,
-            },
+            style={"font_size": font_size, "font_weight": 700, "color": pal["fg"], "line_height": 1.15},
         ),
         style={
             "background": pal["bg"],
             "border": {"width": 1, "color": pal["border"]},
-            "radius": 999,
+            "radius": 6,
             "padding": [py, px],
             "shrink": 0,
         },
     )
 
 
-def _dot(color: str, size: float = 8):
-    return b.stack(style={"width": size, "height": size, "radius": size / 2, "background": color, "shrink": 0})
+def _chip(label: str, *, font_size: float = 11.5):
+    return b.stack(
+        b.text(
+            label,
+            max_lines=1,
+            style={"font_size": font_size, "font_weight": 500, "color": TEXT_SECONDARY, "line_height": 1.15},
+        ),
+        style={
+            "background": BG_CHIP,
+            "radius": 6,
+            "padding": [2.5, 8],
+            "shrink": 0,
+        },
+    )
 
 
-def _section_head(title: str, trailing: str = "", *, dot_tone: str | None = None):
-    left_parts: list[Any] = []
-    if dot_tone:
-        left_parts.append(_dot(TONE_PALETTE.get(dot_tone, TONE_PALETTE["idle"])["fg"], 8))
-    left_parts.append(
-        b.text(title, style={"font_size": 16, "font_weight": 700, "color": TEXT_PRIMARY, "line_height": 1.2})
+def _section_label(title: str, trailing: str = "", *, tone: str = "direct"):
+    pal = TONE_PALETTE.get(tone, TONE_PALETTE["idle"])
+    left = _row(
+        _dot(pal["fg"], 7),
+        b.text(title, style={"font_size": 15.5, "font_weight": 700, "color": TEXT_PRIMARY, "line_height": 1.2}),
+        gap=8,
+        align="center",
     )
     right = (
-        b.text(trailing, style={"font_size": 12, "font_weight": 500, "color": TEXT_MUTED, "line_height": 1.2})
+        b.text(trailing, style={"font_size": 12.5, "font_weight": 500, "color": TEXT_MUTED, "line_height": 1.2})
         if trailing
         else None
     )
-    return _row(_row(*left_parts, gap=8), _spacer(), right, align="center", margin=[0, 0, 10, 0])
+    return _row(left, _spacer(), right, align="center")
 
 
-def _radar_scope_svg(tone: str, *, active_count: int = 0) -> str:
+def _radar_scope_svg(tone: str, *, active_count: int = 1) -> str:
     pal = TONE_PALETTE.get(tone, TONE_PALETTE["idle"])
     accent = pal["fg"]
-    # Deterministic blip coordinates on concentric rings
     blips_spec = [
-        (78, 36, 4.2, 1.0),
-        (38, 44, 3.2, 0.72),
-        (72, 78, 2.8, 0.50),
-        (44, 82, 2.4, 0.35),
+        (68, 30, 3.5, 0.95),
+        (34, 38, 2.6, 0.65),
+        (62, 66, 2.2, 0.44),
+        (38, 70, 1.9, 0.30),
     ]
     shown = blips_spec[: max(1, min(len(blips_spec), active_count or 1))]
     blip_nodes = []
     for cx, cy, r, op in shown:
-        blip_nodes.append(f'<circle cx="{cx}" cy="{cy}" r="{r * 2.1:.1f}" fill="{accent}" fill-opacity="{op * 0.22:.2f}"/>')
+        blip_nodes.append(f'<circle cx="{cx}" cy="{cy}" r="{r * 2.1:.1f}" fill="{accent}" fill-opacity="{op * 0.20:.2f}"/>')
         blip_nodes.append(f'<circle cx="{cx}" cy="{cy}" r="{r:.1f}" fill="{accent}" fill-opacity="{op:.2f}"/>')
     svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112">'
-        "<defs>"
-        '<radialGradient id="g" cx="50%" cy="50%" r="50%">'
-        f'<stop offset="0%" stop-color="{accent}" stop-opacity="0.22"/>'
-        f'<stop offset="100%" stop-color="{accent}" stop-opacity="0"/>'
-        "</radialGradient>"
-        "</defs>"
-        '<circle cx="56" cy="56" r="52" fill="#0d1520" stroke="#243449" stroke-width="1.5"/>'
-        '<circle cx="56" cy="56" r="50" fill="url(#g)"/>'
-        '<circle cx="56" cy="56" r="36" fill="none" stroke="#223246" stroke-width="1" stroke-dasharray="3 3"/>'
-        '<circle cx="56" cy="56" r="20" fill="none" stroke="#223246" stroke-width="1"/>'
-        '<line x1="56" y1="6" x2="56" y2="106" stroke="#1c2a3b" stroke-width="1"/>'
-        '<line x1="6" y1="56" x2="106" y2="56" stroke="#1c2a3b" stroke-width="1"/>'
-        f'<path d="M56 56 L56 8 A48 48 0 0 1 97 32 Z" fill="{accent}" fill-opacity="0.16"/>'
-        f'<line x1="56" y1="56" x2="97" y2="32" stroke="{accent}" stroke-width="1.6" stroke-opacity="0.75"/>'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">'
+        '<circle cx="48" cy="48" r="44" fill="#181c23" stroke="#2c3340" stroke-width="1.2"/>'
+        '<circle cx="48" cy="48" r="30" fill="none" stroke="#262c37" stroke-width="1" stroke-dasharray="2.5 3"/>'
+        '<circle cx="48" cy="48" r="16" fill="none" stroke="#262c37" stroke-width="1"/>'
+        '<line x1="48" y1="6" x2="48" y2="90" stroke="#222731" stroke-width="1"/>'
+        '<line x1="6" y1="48" x2="90" y2="48" stroke="#222731" stroke-width="1"/>'
+        f'<path d="M48 48 L48 8 A40 40 0 0 1 83 28 Z" fill="{accent}" fill-opacity="0.14"/>'
+        f'<line x1="48" y1="48" x2="83" y2="28" stroke="{accent}" stroke-width="1.4" stroke-opacity="0.72"/>'
         + "".join(blip_nodes)
-        + f'<circle cx="56" cy="56" r="3.5" fill="{accent}"/>'
+        + f'<circle cx="48" cy="48" r="2.8" fill="{accent}"/>'
         "</svg>"
     )
     return svg_uri(svg)
 
 
 def _heatmap_28d_svg(daily_28d: Sequence[dict[str, Any]]) -> str:
-    """28-day reset rhythm strip (4 weeks x 7 days) in crisp SVG."""
+    """28-day reset rhythm grid (4x7) tuned for low-glare graphite surface."""
 
     cols = 7
     rows = 4
-    cell = 26
+    cell = 30
     gap = 6
-    pad_l = 6
-    pad_t = 20
+    pad_l = 2
+    pad_t = 22
     w = pad_l * 2 + cols * cell + (cols - 1) * gap
-    h = pad_t + rows * cell + (rows - 1) * gap + 24
+    h = pad_t + rows * cell + (rows - 1) * gap + 26
 
     items = list(daily_28d[-28:])
     while len(items) < 28:
         items.insert(0, {"date": "", "count": 0, "confirmed": 0, "observed": 0})
 
     rects: list[str] = []
-    # Week labels at top
     first_date = items[0]["date"][5:] if items[0]["date"] else ""
     last_date = items[-1]["date"][5:] if items[-1]["date"] else ""
     rects.append(
-        f'<text x="{pad_l}" y="12" fill="#6d8299" font-size="10" font-family="HarmonyOS Sans SC">{first_date}</text>'
+        f'<text x="{pad_l}" y="13" fill="#6d7787" font-size="11" font-family="HarmonyOS Sans SC">{first_date}</text>'
     )
     rects.append(
-        f'<text x="{w - pad_l}" y="12" text-anchor="end" fill="#9cb1c9" font-size="10" font-family="HarmonyOS Sans SC">{last_date}（今日）</text>'
+        f'<text x="{w - pad_l}" y="13" text-anchor="end" fill="#9aa4b2" font-size="11" font-weight="600" font-family="HarmonyOS Sans SC">{last_date}</text>'
     )
 
     for idx, day in enumerate(items):
@@ -349,44 +376,40 @@ def _heatmap_28d_svg(daily_28d: Sequence[dict[str, Any]]) -> str:
         x = pad_l + c * (cell + gap)
         y = pad_t + r * (cell + gap)
         cnt = int(day.get("count") or 0)
-        confirmed = int(day.get("confirmed") or 0)
-        if cnt == 0:
-            fill = "#162030"
-            stroke = "#202e42"
-            text_fill = "#4c627a"
-        elif confirmed > 0:
-            fill = "#10b981" if cnt == 1 else "#34d399"
-            stroke = "#34d399"
-            text_fill = "#042016"
-        else:
-            fill = "#0ea5e9" if cnt == 1 else "#38bdf8"
-            stroke = "#38bdf8"
-            text_fill = "#061b29"
         is_today = idx == len(items) - 1
-        if is_today and cnt == 0:
-            stroke = "#fbbf24"
+        if cnt == 0:
+            fill = "#232833"
+            stroke = "#60a5fa" if is_today else "#2c3340"
+            sw = "1.4" if is_today else "1"
+            text_fill = "#6d7787"
+        elif cnt >= 2:
+            fill = "#2dd4bf"
+            stroke = "#5eead4"
+            sw = "1"
+            text_fill = "#042f2e"
+        else:
+            fill = "#1f9d74"
+            stroke = "#34d399"
+            sw = "1"
+            text_fill = "#ecfdf5"
         day_num = day["date"][-2:] if day.get("date") else ""
         rects.append(
-            f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>'
+            f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" rx="7" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"/>'
         )
         if day_num:
             rects.append(
-                f'<text x="{x + cell / 2:.1f}" y="{y + 16.5:.1f}" text-anchor="middle" fill="{text_fill}" '
-                f'font-size="10" font-weight="{"700" if cnt else "500"}" font-family="HarmonyOS Sans SC">{day_num}</text>'
+                f'<text x="{x + cell / 2:.1f}" y="{y + 19:.1f}" text-anchor="middle" fill="{text_fill}" '
+                f'font-size="11" font-weight="{"700" if cnt else "500"}" font-family="HarmonyOS Sans SC">{day_num}</text>'
             )
 
-    ly = h - 6
-    rects.append(f'<rect x="{pad_l}" y="{ly - 8}" width="10" height="10" rx="3" fill="#10b981"/>')
+    ly = h - 5
+    rects.append(f'<rect x="{pad_l}" y="{ly - 9}" width="10" height="10" rx="3" fill="#1f9d74"/>')
     rects.append(
-        f'<text x="{pad_l + 15}" y="{ly}" fill="#8ba2ba" font-size="10" font-family="HarmonyOS Sans SC">官方确认</text>'
+        f'<text x="{pad_l + 15}" y="{ly}" fill="#8b95a5" font-size="11" font-family="HarmonyOS Sans SC">已重置</text>'
     )
-    rects.append(f'<rect x="{pad_l + 70}" y="{ly - 8}" width="10" height="10" rx="3" fill="#0ea5e9"/>')
+    rects.append(f'<rect x="{pad_l + 68}" y="{ly - 9}" width="10" height="10" rx="3" fill="#232833" stroke="#323a48"/>')
     rects.append(
-        f'<text x="{pad_l + 85}" y="{ly}" fill="#8ba2ba" font-size="10" font-family="HarmonyOS Sans SC">实测重置</text>'
-    )
-    rects.append(f'<rect x="{pad_l + 140}" y="{ly - 8}" width="10" height="10" rx="3" fill="#162030" stroke="#243449"/>')
-    rects.append(
-        f'<text x="{pad_l + 155}" y="{ly}" fill="#8ba2ba" font-size="10" font-family="HarmonyOS Sans SC">无记录</text>'
+        f'<text x="{pad_l + 83}" y="{ly}" fill="#8b95a5" font-size="11" font-family="HarmonyOS Sans SC">无记录</text>'
     )
 
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{"".join(rects)}</svg>'
@@ -394,409 +417,386 @@ def _heatmap_28d_svg(daily_28d: Sequence[dict[str, Any]]) -> str:
 
 
 def _hours_bar_svg(beijing_hour_counts: dict[int, int]) -> str:
-    """24-hour Beijing time distribution bar chart in SVG."""
+    """24-hour distribution bar chart in calm teal/slate gradient (no harsh yellow)."""
 
-    w = 640
-    h = 166
-    pad_l = 12
-    pad_r = 12
-    pad_t = 18
+    w = 604
+    h = 186
+    pad_l = 8
+    pad_r = 8
+    pad_t = 22
     pad_b = 26
     chart_w = w - pad_l - pad_r
     chart_h = h - pad_t - pad_b
     max_cnt = max(beijing_hour_counts.values(), default=0)
     bar_slot = chart_w / 24.0
-    bar_w = max(8.0, bar_slot - 4.5)
+    bar_w = max(12.0, bar_slot - 6.0)
 
     nodes: list[str] = []
-    # Horizontal baseline & mid guide
     base_y = pad_t + chart_h
     mid_y = pad_t + chart_h * 0.5
-    nodes.append(f'<line x1="{pad_l}" y1="{mid_y:.1f}" x2="{w - pad_r}" y2="{mid_y:.1f}" stroke="#1c2a3b" stroke-width="1" stroke-dasharray="3 3"/>')
-    nodes.append(f'<line x1="{pad_l}" y1="{base_y:.1f}" x2="{w - pad_r}" y2="{base_y:.1f}" stroke="#26364c" stroke-width="1"/>')
+    nodes.append(
+        f'<line x1="{pad_l}" y1="{mid_y:.1f}" x2="{w - pad_r}" y2="{mid_y:.1f}" stroke="#252b36" stroke-width="1" stroke-dasharray="3 3"/>'
+    )
+    nodes.append(f'<line x1="{pad_l}" y1="{base_y:.1f}" x2="{w - pad_r}" y2="{base_y:.1f}" stroke="#2e3543" stroke-width="1"/>')
 
     for hour in range(24):
         cnt = int(beijing_hour_counts.get(hour, 0) or 0)
         x = pad_l + hour * bar_slot + (bar_slot - bar_w) / 2
         if max_cnt > 0 and cnt > 0:
-            bh = max(6.0, (cnt / max_cnt) * (chart_h - 6))
+            bh = max(7.0, (cnt / max_cnt) * (chart_h - 6))
             y = base_y - bh
             ratio = cnt / max_cnt
-            fill = "#fbbf24" if ratio >= 0.8 else ("#34d399" if ratio >= 0.45 else "#38bdf8")
-            nodes.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="3" fill="{fill}"/>')
-            if ratio >= 0.75 or cnt == max_cnt:
+            # Peak hours: calm teal-mint; mid: muted steel blue; low: quiet slate
+            fill = "#2dd4bf" if ratio >= 0.8 else ("#4a86c8" if ratio >= 0.45 else "#3e4859")
+            nodes.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="4" fill="{fill}"/>')
+            if ratio >= 0.8 or cnt == max_cnt:
                 nodes.append(
-                    f'<text x="{x + bar_w / 2:.1f}" y="{y - 4:.1f}" text-anchor="middle" fill="{fill}" '
-                    f'font-size="9.5" font-weight="700" font-family="HarmonyOS Sans SC">{cnt}</text>'
+                    f'<text x="{x + bar_w / 2:.1f}" y="{y - 5:.1f}" text-anchor="middle" fill="#2dd4bf" '
+                    f'font-size="11" font-weight="700" font-family="HarmonyOS Sans SC">{cnt}</text>'
                 )
         else:
-            nodes.append(f'<rect x="{x:.1f}" y="{base_y - 3:.1f}" width="{bar_w:.1f}" height="3" rx="1.5" fill="#1b2636"/>')
+            nodes.append(f'<rect x="{x:.1f}" y="{base_y - 3:.1f}" width="{bar_w:.1f}" height="3" rx="1.5" fill="#252b36"/>')
 
         if hour in (0, 6, 12, 18, 23):
             nodes.append(
-                f'<text x="{x + bar_w / 2:.1f}" y="{h - 7}" text-anchor="middle" fill="#6d8299" '
-                f'font-size="10" font-family="HarmonyOS Sans SC">{hour:02d}</text>'
+                f'<text x="{x + bar_w / 2:.1f}" y="{h - 7}" text-anchor="middle" fill="#6d7787" '
+                f'font-size="11" font-family="HarmonyOS Sans SC">{hour:02d}</text>'
             )
 
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{"".join(nodes)}</svg>'
     return svg_uri(svg)
 
 
-def _header_banner(
+def _header_band(
     *,
     kicker: str,
     title: str,
-    subtitle: str,
-    tone: str,
-    status_pill: str,
-    right_extra: Any = None,
+    meta: str = "",
+    tone: str = "idle",
+    right_stat: tuple[str, str] | None = None,
     active_blips: int = 1,
 ):
     pal = TONE_PALETTE.get(tone, TONE_PALETTE["idle"])
     avatar = _avatar_src()
     avatar_node = (
-        b.image(avatar, alt="Tibo", fit="cover", style={"width": 44, "height": 44, "radius": 22})
+        b.image(avatar, alt="Tibo", fit="cover", style={"width": 46, "height": 46, "radius": 23})
         if avatar
         else b.stack(
             b.text("T", style={"font_size": 20, "font_weight": 700, "color": TEXT_PRIMARY}),
-            style={"width": 44, "height": 44, "radius": 22, "background": "#1f2e42", "align": "center", "justify": "center"},
+            style={"width": 46, "height": 46, "radius": 23, "background": BG_CHIP, "align": "center", "justify": "center"},
         )
     )
-    kicker_row = _row(
-        _dot(pal["fg"], 7),
-        b.text(kicker, style={"font_size": 12, "font_weight": 700, "color": pal["fg"], "letter_spacing": 1.2}),
-        _pill(status_pill, tone=tone, font_size=11.5, px=9, py=2.5),
-        gap=8,
-        align="center",
-    )
+
     left = _col(
-        kicker_row,
+        _row(
+            _dot(pal["fg"], 7),
+            b.text(
+                kicker,
+                style={"font_size": 12, "font_weight": 700, "color": TEXT_MUTED, "letter_spacing": 1.4, "line_height": 1.1},
+            ),
+            gap=7,
+            align="center",
+        ),
         b.text(title, style={"font_size": 28, "font_weight": 700, "color": TEXT_PRIMARY, "line_height": 1.18}),
-        b.text(subtitle, style={"font_size": 13.5, "font_weight": 500, "color": TEXT_SECONDARY, "line_height": 1.35})
-        if subtitle
+        b.text(meta, style={"font_size": 13.5, "font_weight": 500, "color": pal["fg"], "line_height": 1.25, "tabular_numbers": True})
+        if meta
         else None,
-        gap=8,
+        gap=6,
         min_width=0,
         grow=1,
     )
-    right = _row(
-        right_extra,
-        b.image(_radar_scope_svg(tone, active_count=active_blips), fit="contain", style={"width": 92, "height": 92, "shrink": 0}),
-        gap=14,
-        align="center",
-        shrink=0,
+
+    right_parts: list[Any] = []
+    if right_stat:
+        val, sub = right_stat
+        right_parts.append(
+            _col(
+                b.text(val, style={"font_size": 21, "font_weight": 700, "color": TEXT_PRIMARY, "line_height": 1.1, "tabular_numbers": True}),
+                b.text(sub, style={"font_size": 12, "font_weight": 500, "color": TEXT_MUTED, "line_height": 1.2}) if sub else None,
+                gap=3,
+                align="end",
+            )
+        )
+    right_parts.append(
+        b.image(_radar_scope_svg(tone, active_count=active_blips), fit="contain", style={"width": 74, "height": 74, "shrink": 0})
     )
-    return b.stack(
-        _row(
-            b.stack(
-                avatar_node,
-                style={
-                    "padding": 2,
-                    "radius": 25,
-                    "border": {"width": 1.5, "color": pal["border"]},
-                    "background": BG_INSET,
-                    "shrink": 0,
-                },
-            ),
-            left,
-            right,
-            gap=16,
-            align="center",
+
+    return _row(
+        b.stack(
+            avatar_node,
+            style={
+                "padding": 2,
+                "radius": 25,
+                "border": {"width": 1.2, "color": LINE},
+                "background": BG_PANEL,
+                "shrink": 0,
+            },
         ),
-        style={
-            "padding": [24, 28, 22, 28],
-            "border": {"bottom": {"width": 1, "color": BORDER_SUBTLE}},
-        },
-        background=[
-            b.gradient_layer([{"color": "#111c2b", "at": 0}, {"color": "#0b1017", "at": 1}], angle=135),
-        ],
+        left,
+        _row(*right_parts, gap=14, align="center", shrink=0),
+        gap=16,
+        align="center",
+        padding=[4, 4, 6, 4],
     )
 
 
-def _kpi_tile(label: str, value: str, *, note: str = "", tone: str = "idle"):
-    pal = TONE_PALETTE.get(tone, TONE_PALETTE["idle"])
+def _panel(*children: Any, padding: list[float] | None = None, gap: float = 0):
     return _col(
-        b.text(label, style={"font_size": 12, "font_weight": 500, "color": TEXT_MUTED, "line_height": 1.2}),
+        *children,
+        gap=gap,
+        padding=padding or [18, 22],
+        radius=14,
+        background=BG_PANEL,
+        border={"width": 1, "color": LINE},
+    )
+
+
+def _kpi_cell(label: str, value: str, *, note: str = "", value_color: str = TEXT_PRIMARY, divider: bool = False):
+    return _col(
+        b.text(label, style={"font_size": 12.5, "font_weight": 500, "color": TEXT_MUTED, "line_height": 1.2}),
         b.text(
             value,
             max_lines=1,
             style={
-                "font_size": 22,
+                "font_size": 25,
                 "font_weight": 700,
-                "color": pal["fg"] if tone != "idle" else TEXT_PRIMARY,
-                "line_height": 1.2,
+                "color": value_color,
+                "line_height": 1.18,
                 "tabular_numbers": True,
             },
         ),
-        b.text(note, max_lines=1, style={"font_size": 11.5, "font_weight": 500, "color": TEXT_MUTED, "line_height": 1.25})
+        b.text(note, max_lines=1, style={"font_size": 12, "font_weight": 500, "color": TEXT_MUTED, "line_height": 1.25})
         if note
         else None,
         gap=5,
         grow=1,
         width=0,
         min_width=0,
-        padding=[14, 16],
-        radius=12,
-        background=BG_SURFACE,
-        border={"width": 1, "color": BORDER_SUBTLE},
+        padding=[2, 18, 2, 18 if divider else 4],
+        border={"left": {"width": 1, "color": LINE_SOFT}} if divider else None,
     )
 
 
-def _source_pills(source_names: Iterable[str]) -> list[Any]:
-    return [
-        b.stack(
-            b.text(
-                TiboRadarService.source_label(name),
-                max_lines=1,
-                style={"font_size": 11, "font_weight": 500, "color": TEXT_SECONDARY, "line_height": 1.1},
-            ),
-            style={
-                "padding": [2.5, 8],
-                "radius": 6,
-                "background": "rgba(148,163,184,0.10)",
-                "border": {"width": 1, "color": BORDER_SUBTLE},
-                "shrink": 0,
-            },
-        )
-        for name in source_names
-    ]
-
-
-def _post_card(post: TiboPost, *, compact: bool = False, event: ResetEvent | None = None):
+def _post_row(post: TiboPost, *, compact: bool = False, event: ResetEvent | None = None, divider: bool = False):
     rel_tone = _tone_for_relevance(post.relevance)
-    accent = TONE_PALETTE[_tone_for_event(event.status) if event else rel_tone]["fg"]
-
-    badges: list[Any] = [_pill(TiboRadarService.relevance_label(post.relevance), tone=rel_tone, font_size=11.5, px=9, py=2.5)]
+    tags: list[Any] = [_tag(TiboRadarService.relevance_label(post.relevance), tone=rel_tone)]
     if event is not None:
-        badges.append(
-            _pill(
-                TiboRadarService.event_label(event.status),
-                tone=_tone_for_event(event.status),
-                font_size=11.5,
-                px=9,
-                py=2.5,
-            )
-        )
+        tags.append(_tag(TiboRadarService.event_label(event.status), tone=_tone_for_event(event.status)))
 
+    source_chips = [_chip(TiboRadarService.source_label(s)) for s in post.source_names]
     head = _row(
-        _row(*badges, gap=6, align="center"),
+        _row(*tags, gap=6, align="center"),
         b.text(
-            f"@{TIBO_HANDLE} · {fmt_bjt(post.source_time or post.first_seen_at)} 北京时间",
+            f"@{TIBO_HANDLE} · {fmt_bjt(post.source_time or post.first_seen_at)}",
             max_lines=1,
-            style={"font_size": 12, "font_weight": 500, "color": TEXT_MUTED, "tabular_numbers": True},
+            style={"font_size": 12.5, "font_weight": 500, "color": TEXT_MUTED, "tabular_numbers": True},
         ),
         _spacer(),
-        _row(*_source_pills(post.source_names), gap=6, align="center"),
+        _row(*source_chips, gap=6, align="center"),
         gap=10,
         align="center",
     )
 
-    body_nodes: list[Any] = []
+    blocks: list[Any] = [head]
     if post.translation:
-        body_nodes.append(
+        blocks.append(
             b.text(
                 _clip(post.translation, 220 if compact else 420),
-                style={"font_size": 15.5 if not compact else 14.5, "font_weight": 600, "color": TEXT_PRIMARY, "line_height": 1.48},
+                style={"font_size": 15.5, "font_weight": 600, "color": TEXT_PRIMARY, "line_height": 1.48},
             )
         )
     if post.text:
-        original_box = b.stack(
+        blocks.append(
             b.text(
                 _clip(post.text, 220 if compact else 420),
                 style={
-                    "font_size": 13.5 if post.translation else 15,
+                    "font_size": 13.5 if post.translation else 15.5,
                     "font_weight": 400 if post.translation else 600,
-                    "color": TEXT_SECONDARY if post.translation else TEXT_PRIMARY,
+                    "color": TEXT_MUTED if post.translation else TEXT_PRIMARY,
                     "line_height": 1.45,
                 },
-            ),
-            style={
-                "padding": [9, 12],
-                "radius": 8,
-                "background": BG_INSET,
-                "border": {"left": {"width": 2.5, "color": accent}},
-            },
+            )
         )
-        body_nodes.append(original_box)
-
     if post.analysis:
-        body_nodes.append(
-            _row(
-                b.text("解读", style={"font_size": 11.5, "font_weight": 700, "color": "#38bdf8", "shrink": 0}),
+        blocks.append(
+            b.stack(
                 b.text(
-                    _clip(post.analysis, 160 if compact else 280),
-                    style={"font_size": 13, "font_weight": 400, "color": TEXT_SECONDARY, "line_height": 1.45, "grow": 1, "min_width": 0},
+                    _clip(post.analysis, 180 if compact else 280),
+                    style={"font_size": 13, "font_weight": 400, "color": TEXT_SECONDARY, "line_height": 1.45},
                 ),
-                gap=8,
-                align="start",
-                padding=[8, 12],
-                radius=8,
-                background="rgba(56, 189, 248, 0.06)",
-                border={"width": 1, "color": "rgba(56, 189, 248, 0.16)"},
+                style={
+                    "padding": [9, 13],
+                    "radius": 9,
+                    "background": BG_INSET,
+                },
             )
         )
-
-    if event is not None and (event.window_label or event.window_end):
-        win_parts = [event.window_label] if event.window_label else []
-        if event.window_start and event.window_end:
-            win_parts.append(f"北京时间 {fmt_bjt(event.window_start)} – {fmt_bjt(event.window_end)}")
-        elif event.window_end:
-            win_parts.append(f"预计截止 {fmt_bjt(event.window_end)} 北京时间")
-        body_nodes.append(
-            _row(
-                b.text("预计窗口", style={"font_size": 11.5, "font_weight": 700, "color": "#fbbf24", "shrink": 0}),
-                b.text(" · ".join(win_parts), style={"font_size": 12.5, "font_weight": 500, "color": TEXT_PRIMARY}),
-                gap=8,
-                align="center",
-                padding=[7, 12],
-                radius=8,
-                background="rgba(251, 191, 36, 0.08)",
-                border={"width": 1, "color": "rgba(251, 191, 36, 0.24)"},
+    if event is not None:
+        if event.effective_at is not None:
+            land_label = "实测落地" if event.status == EVENT_OBSERVED else "落地时间"
+            land_tone = "info" if event.status == EVENT_OBSERVED else "ok"
+            land_color = "#7dd3fc" if event.status == EVENT_OBSERVED else "#6ee7b7"
+            land_bg = "rgba(56, 189, 248, 0.08)" if event.status == EVENT_OBSERVED else "rgba(52, 211, 153, 0.08)"
+            blocks.append(
+                _row(
+                    _tag(land_label, tone=land_tone, font_size=11.5, px=8, py=2),
+                    b.text(
+                        fmt_bjt(event.effective_at),
+                        style={"font_size": 13, "font_weight": 600, "color": land_color, "tabular_numbers": True},
+                    ),
+                    gap=8,
+                    align="center",
+                    padding=[7, 12],
+                    radius=9,
+                    background=land_bg,
+                )
             )
-        )
-
+        elif event.window_label or event.window_end:
+            win_parts = []
+            if event.window_start and event.window_end:
+                win_parts.append(f"{fmt_bjt(event.window_start)} – {fmt_bjt(event.window_end)}")
+            elif event.window_end:
+                win_parts.append(f"截止 {fmt_bjt(event.window_end)}")
+            if event.window_label:
+                win_parts.append(event.window_label)
+            blocks.append(
+                _row(
+                    _tag("预计落地", tone="window", font_size=11.5, px=8, py=2),
+                    b.text(" · ".join(win_parts), style={"font_size": 13, "font_weight": 600, "color": "#93c5fd", "tabular_numbers": True}),
+                    gap=8,
+                    align="center",
+                    padding=[7, 12],
+                    radius=9,
+                    background="rgba(96, 165, 250, 0.08)",
+                )
+            )
     if not compact and post.phrases:
         chips = [item.strip() for item in post.phrases.split("·") if item.strip()][:5]
         if chips:
-            body_nodes.append(
-                _row(
-                    *[
-                        b.stack(
-                            b.text(chip, style={"font_size": 11.5, "font_weight": 500, "color": "#fbbf24"}),
-                            style={
-                                "padding": [2.5, 8],
-                                "radius": 6,
-                                "background": "rgba(251, 191, 36, 0.09)",
-                                "border": {"width": 1, "color": "rgba(251, 191, 36, 0.22)"},
-                            },
-                        )
-                        for chip in chips
-                    ],
-                    gap=6,
-                    wrap=True,
-                )
-            )
+            blocks.append(_row(*[_chip(c) for c in chips], gap=6, wrap=True))
 
     return _col(
-        head,
-        *body_nodes,
-        gap=10,
-        padding=[15, 18],
-        radius=14,
-        background=BG_SURFACE,
-        border={
-            "top": {"width": 1, "color": BORDER_SUBTLE},
-            "right": {"width": 1, "color": BORDER_SUBTLE},
-            "bottom": {"width": 1, "color": BORDER_SUBTLE},
-            "left": {"width": 3, "color": accent},
-        },
+        *blocks,
+        gap=8,
+        padding=[16 if divider else 0, 0, 0, 0],
+        border={"top": {"width": 1, "color": LINE_SOFT}} if divider else None,
     )
 
 
-def _event_row_card(event: ResetEvent, *, now: datetime):
+def _event_row(
+    event: ResetEvent,
+    *,
+    now: datetime,
+    linked_post: TiboPost | None = None,
+    divider: bool = False,
+):
     tone = _tone_for_event(event.status)
-    pal = TONE_PALETTE[tone]
-    at = event.effective_at or event.announced_at
-    headline = event.localized_summary or event.summary or "暂无摘要"
+    headline = event.localized_summary or event.summary or "--"
+    post_at = linked_post.source_time if linked_post and linked_post.source_time else None
 
-    meta_parts = [fmt_bjt(at, with_year=True) + " 北京时间"]
-    if at:
+    if event.effective_at is not None:
+        primary_label = "实测落地" if event.status == EVENT_OBSERVED else "落地"
+        primary_time = f"{primary_label} {fmt_bjt(event.effective_at, with_year=True)}"
+    elif event.status == EVENT_CONFIRMED and event.announced_at is not None:
+        primary_time = f"确认 {fmt_bjt(event.announced_at, with_year=True)}"
+    elif event.window_start or event.window_end:
+        primary_time = f"预告 {fmt_bjt(event.announced_at, with_year=True)}"
+    else:
+        primary_time = f"发帖 {fmt_bjt(event.announced_at, with_year=True)}"
+
+    meta_parts = [primary_time]
+    if event.effective_at or event.announced_at:
         meta_parts.append(f"{TiboRadarService.duration_since(event, now=now)}前")
-    scope_map = {"global": "全局", "plus": "Plus", "pro": "Pro", "team": "Team"}
-    source_map = {
-        "Live radar feed": "实时信号",
-        "Operator observation": "站长实测",
-        "Operator observed": "站长实测",
-        "Verified archive": "官方归档",
-        "Official confirmed": "官方确认",
-    }
     if event.scope:
-        meta_parts.append(scope_map.get(event.scope.lower(), event.scope))
+        meta_parts.append(_SCOPE_ZH.get(event.scope.lower(), event.scope))
     if event.source_label:
-        meta_parts.append(source_map.get(event.source_label, event.source_label))
+        meta_parts.append(_SOURCE_ZH.get(event.source_label, event.source_label))
 
     rows: list[Any] = [
         _row(
-            _pill(TiboRadarService.event_label(event.status), tone=tone, font_size=11.5, px=9, py=2.5),
-            b.text(" · ".join(meta_parts), max_lines=1, style={"font_size": 12, "color": TEXT_MUTED, "tabular_numbers": True}),
+            _tag(TiboRadarService.event_label(event.status), tone=tone),
+            b.text(" · ".join(meta_parts), max_lines=1, style={"font_size": 12.5, "color": TEXT_MUTED, "tabular_numbers": True}),
             gap=10,
             align="center",
         ),
         b.text(
             _clip(headline, 240),
-            style={"font_size": 14.5, "font_weight": 600, "color": TEXT_PRIMARY, "line_height": 1.45},
+            style={"font_size": 15, "font_weight": 600, "color": TEXT_PRIMARY, "line_height": 1.45},
         ),
     ]
     if event.localized_summary and event.summary and event.localized_summary != event.summary:
         rows.append(
-            b.text(
-                _clip(event.summary, 200),
-                style={"font_size": 12.5, "font_weight": 400, "color": TEXT_MUTED, "line_height": 1.4},
+            b.text(_clip(event.summary, 200), style={"font_size": 13, "color": TEXT_MUTED, "line_height": 1.4})
+        )
+    if event.effective_at is not None and post_at is not None and abs((event.effective_at - post_at).total_seconds()) >= 120:
+        rows.append(
+            _row(
+                _tag("实测落地" if event.status == EVENT_OBSERVED else "落地时间", tone=tone, font_size=11.5, px=8, py=2),
+                b.text(
+                    f"{fmt_bjt(event.effective_at)}（发帖 {fmt_bjt(post_at)}）",
+                    style={"font_size": 12.5, "font_weight": 600, "color": TONE_PALETTE[tone]["fg"], "tabular_numbers": True},
+                ),
+                gap=8,
+                align="center",
             )
         )
-    if event.window_label or event.window_end:
-        win = event.window_label or ""
-        if event.window_end:
-            win = f"{win}（截止 {fmt_bjt(event.window_end)} 北京时间）" if win else f"截止 {fmt_bjt(event.window_end)} 北京时间"
+    elif event.window_label or event.window_end:
+        win_parts = []
+        if event.window_start and event.window_end:
+            win_parts.append(f"{fmt_bjt(event.window_start)} – {fmt_bjt(event.window_end)}")
+        elif event.window_end:
+            win_parts.append(f"截止 {fmt_bjt(event.window_end)}")
+        if event.window_label:
+            win_parts.append(event.window_label)
         rows.append(
-            b.text(f"预计窗口：{win}", style={"font_size": 12, "font_weight": 500, "color": "#fbbf24"})
+            _row(
+                _tag("预计落地", tone="window", font_size=11.5, px=8, py=2),
+                b.text(" · ".join(win_parts), style={"font_size": 12.5, "font_weight": 600, "color": "#93c5fd", "tabular_numbers": True}),
+                gap=8,
+                align="center",
+            )
         )
 
     return _col(
         *rows,
         gap=7,
-        padding=[13, 16],
-        radius=12,
-        background=BG_SURFACE,
-        border={
-            "top": {"width": 1, "color": BORDER_SUBTLE},
-            "right": {"width": 1, "color": BORDER_SUBTLE},
-            "bottom": {"width": 1, "color": BORDER_SUBTLE},
-            "left": {"width": 3, "color": pal["fg"]},
-        },
+        padding=[15 if divider else 0, 0, 0, 0],
+        border={"top": {"width": 1, "color": LINE_SOFT}} if divider else None,
     )
 
 
-def _footer_bar(source_states: Sequence[SourceState], *, hint: str = "", page: str = ""):
-    dots: list[Any] = []
+def _footer_strip(source_states: Sequence[SourceState], *, page: str = ""):
+    items: list[Any] = []
     for state in source_states:
         ok = state.last_success_at is not None and not state.last_error
         partial = state.last_success_at is not None and bool(state.last_error or state.stale)
-        tone = "ok" if ok else ("warn" if partial else "bad")
-        dots.append(
+        dot_color = "#34d399" if ok else ("#d4a054" if partial else "#e06c75")
+        items.append(
             _row(
-                _dot(TONE_PALETTE[tone]["fg"], 7),
-                b.text(
-                    TiboRadarService.source_label(state.source_name),
-                    style={"font_size": 11.5, "font_weight": 500, "color": TEXT_SECONDARY},
-                ),
+                _dot(dot_color, 6.5),
+                b.text(TiboRadarService.source_label(state.source_name), style={"font_size": 12, "color": TEXT_MUTED}),
                 gap=5,
                 align="center",
             )
         )
-    if not dots:
-        dots.append(b.text("尚无数据源记录", style={"font_size": 11.5, "color": TEXT_MUTED}))
-
-    right_parts: list[Any] = []
-    if hint:
-        right_parts.append(b.text(hint, style={"font_size": 11.5, "color": TEXT_MUTED}))
-    if page:
-        right_parts.append(_pill(f"第 {page} 页", tone="idle", font_size=11, px=8, py=2))
-
+    right_text = f"第 {page} 页 · UTC+8" if page else "UTC+8"
     return _row(
-        _row(*dots, gap=14, align="center"),
+        _row(*items, gap=14, align="center") if items else b.text("--", style={"font_size": 12, "color": TEXT_MUTED}),
         _spacer(),
-        _row(*right_parts, gap=10, align="center"),
+        b.text(right_text, style={"font_size": 12, "color": TEXT_MUTED, "tabular_numbers": True}),
         align="center",
-        padding=[14, 28, 18, 28],
-        border={"top": {"width": 1, "color": BORDER_SUBTLE}},
-        background=BG_INSET,
+        padding=[2, 4, 0, 4],
     )
 
 
-def _wrap_document(title: str, *sections: Any) -> PortableDocument:
-    root = _col(*sections, gap=0, background=BG_CANVAS)
-    return b.document(root, title=title, locale="zh-CN", background=[b.color_layer(BG_CANVAS)])
+def _wrap_page(title: str, *blocks: Any) -> PortableDocument:
+    root = _col(*blocks, gap=14, padding=[24, 28, 20, 28])
+    return b.document(
+        root,
+        title=title,
+        locale="zh-CN",
+        background=[b.color_layer(BG_CANVAS)],
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -810,140 +810,111 @@ def build_overview_document(
     stats: dict[str, Any],
     posts: Sequence[TiboPost],
     source_states: Sequence[SourceState],
+    events_by_id: Mapping[str, ResetEvent] | None = None,
     now: datetime | None = None,
 ) -> PortableDocument:
     now = now or datetime.now(timezone.utc)
     pt_time, pt_phase = fmt_pt_now(now)
+    header_tone = _tone_for_status(status)
 
-    online_count = sum(1 for s in source_states if s.last_success_at is not None and not s.last_error)
-    total_sources = len(source_states)
+    header_meta = ""
+    if status.event and (status.event.window_label or status.event.window_end):
+        ev = status.event
+        if ev.window_start and ev.window_end:
+            header_meta = (
+                f"预计落地 {fmt_bjt(ev.window_start)} – {fmt_bjt(ev.window_end)} · {ev.window_label}"
+                if ev.window_label
+                else f"{fmt_bjt(ev.window_start)} – {fmt_bjt(ev.window_end)}"
+            )
+        elif ev.window_end:
+            header_meta = f"{ev.window_label} · 截止 {fmt_bjt(ev.window_end)}" if ev.window_label else f"截止 {fmt_bjt(ev.window_end)}"
+    elif status.active and status.detail:
+        header_meta = status.detail
 
-    hero_subtitle_parts = [status.detail]
-    if status.event and (status.event.localized_summary or status.event.summary):
-        hero_subtitle_parts.append(_clip(status.event.localized_summary or status.event.summary, 90))
-    hero_subtitle = " · ".join(p for p in hero_subtitle_parts if p)
-
-    pt_badge = _col(
-        b.text("Tibo 当地时间", style={"font_size": 11, "color": TEXT_MUTED}),
-        b.text(pt_time, style={"font_size": 15, "font_weight": 700, "color": TEXT_PRIMARY, "tabular_numbers": True}),
-        b.text(pt_phase, style={"font_size": 11.5, "color": TEXT_SECONDARY}),
-        gap=2,
-        align="end",
-    )
-
-    header = _header_banner(
-        kicker="TIBO RESET RADAR",
+    header = _header_band(
+        kicker="TIBO / RESET RADAR",
         title=status.label,
-        subtitle=hero_subtitle,
-        tone=status.tone,
-        status_pill="活跃信号" if status.active else "静默值守",
-        right_extra=pt_badge,
+        meta=header_meta,
+        tone=header_tone,
+        right_stat=(pt_time, pt_phase),
         active_blips=max(1, len(posts)),
     )
 
-    # KPI Strip
     since_text = TiboRadarService.duration_since(latest_completed, now=now) if latest_completed else "--"
     since_note = (
         f"{TiboRadarService.event_label(latest_completed.status)} · {fmt_bjt(latest_completed.effective_at or latest_completed.announced_at)}"
         if latest_completed
-        else "暂无已完成记录"
+        else "--"
     )
     count_30d = int(stats.get("count_30d") or 0)
     count_7d = int(stats.get("count_7d") or 0)
     median_h = stats.get("median_interval_hours")
     latest_h = stats.get("latest_interval_hours")
     interval_val = f"{median_h:.1f} 小时" if isinstance(median_h, (int, float)) else "--"
-    interval_note = f"最近间隔 {latest_h:.1f} 小时" if isinstance(latest_h, (int, float)) else "样本不足"
-    src_val = f"{online_count} / {total_sources}" if total_sources else "--"
-    src_tone = "ok" if total_sources and online_count == total_sources else ("warn" if online_count > 0 else "bad")
-    src_note = "多源在线" if src_tone == "ok" else ("部分源降级/待恢复" if online_count > 0 else "暂无可用源")
+    interval_note = f"最近 {latest_h:.1f} 小时" if isinstance(latest_h, (int, float)) else "--"
 
-    kpi_row = _row(
-        _kpi_tile("距上次完成重置", since_text, note=since_note, tone="ok" if latest_completed else "idle"),
-        _kpi_tile("近 30 天重置", f"{count_30d} 次", note=f"近 7 天 {count_7d} 次 · 累计 {stats.get('sample_count', 0)} 次", tone="info"),
-        _kpi_tile("中位重置间隔", interval_val, note=interval_note, tone="warn" if median_h else "idle"),
-        _kpi_tile("采集源健康", src_val, note=src_note, tone=src_tone),
-        gap=12,
-        align="stretch",
+    online_names = [
+        TiboRadarService.source_label(s.source_name)
+        for s in source_states
+        if s.last_success_at is not None and not s.last_error
+    ]
+    src_val = f"{len(online_names)} / {len(source_states)}" if source_states else "--"
+    src_note = " · ".join(online_names) if online_names else "--"
+
+    kpi_panel = _panel(
+        _row(
+            _kpi_cell("距上次重置", since_text, note=since_note, value_color="#34d399" if latest_completed else TEXT_MUTED),
+            _kpi_cell("近 30 天", f"{count_30d} 次", note=f"7 天 {count_7d} · 累计 {stats.get('sample_count', 0)}", divider=True),
+            _kpi_cell("中位间隔", interval_val, note=interval_note, divider=True),
+            _kpi_cell("数据源", src_val, note=src_note, divider=True),
+            align="stretch",
+        ),
+        padding=[16, 22],
     )
 
-    # Active Window Callout if applicable
-    window_callout = None
-    if status.event and (status.event.window_label or status.event.window_end):
-        ev = status.event
-        win_desc = ev.window_label or "预计重置窗口"
-        if ev.window_start and ev.window_end:
-            win_range = f"北京时间 {fmt_bjt(ev.window_start)} 至 {fmt_bjt(ev.window_end)}"
-        elif ev.window_end:
-            win_range = f"预计截止：北京时间 {fmt_bjt(ev.window_end)}"
-        else:
-            win_range = ""
-        window_callout = _row(
-            _pill(TiboRadarService.event_label(ev.status), tone=_tone_for_event(ev.status), font_size=12, px=10, py=3),
+    rhythm_panel = _panel(
+        _row(
             _col(
-                b.text(f"{win_desc} · {win_range}" if win_range else win_desc, style={"font_size": 14, "font_weight": 700, "color": TEXT_PRIMARY}),
-                b.text(_clip(ev.localized_summary or ev.summary, 140), style={"font_size": 12.5, "color": TEXT_SECONDARY}),
-                gap=3,
-                min_width=0,
-                grow=1,
+                _section_label("近 28 天重置节奏", tone="ok"),
+                b.image(_heatmap_28d_svg(stats.get("daily_28d") or []), fit="contain", style={"width": 250, "height": 186}),
+                gap=12,
+                shrink=0,
             ),
-            gap=12,
-            align="center",
-            padding=[13, 16],
-            radius=12,
-            background="rgba(251, 191, 36, 0.08)",
-            border={"width": 1, "color": "rgba(251, 191, 36, 0.30)"},
-        )
-
-    # Analytics Row: 28-day Rhythm Heatmap + 24h Beijing Distribution
-    heatmap_panel = _col(
-        _section_head("近 28 天重置节奏", "北京时间", dot_tone="ok"),
-        b.image(_heatmap_28d_svg(stats.get("daily_28d") or []), fit="contain", style={"width": 230, "height": 166}),
-        padding=[16, 18],
-        radius=14,
-        background=BG_SURFACE,
-        border={"width": 1, "color": BORDER_SUBTLE},
-        shrink=0,
+            b.stack(style={"width": 1, "background": LINE_SOFT}),
+            _col(
+                _section_label("高发时段", "00–23 时", tone="direct"),
+                b.image(_hours_bar_svg(stats.get("beijing_hour_counts") or {}), fit="contain", style={"width": 604, "height": 186}),
+                gap=12,
+                grow=1,
+                min_width=0,
+            ),
+            gap=22,
+            align="stretch",
+        ),
+        padding=[18, 22],
     )
-    hours_panel = _col(
-        _section_head("重置高发时段分布", "北京时间 00–23 时", dot_tone="warn"),
-        b.image(_hours_bar_svg(stats.get("beijing_hour_counts") or {}), fit="contain", style={"width": 640, "height": 166}),
-        padding=[16, 18],
-        radius=14,
-        background=BG_SURFACE,
-        border={"width": 1, "color": BORDER_SUBTLE},
-        grow=1,
-        min_width=0,
-    )
-    analytics_row = _row(heatmap_panel, hours_panel, gap=14, align="stretch")
 
-    # Latest Reset-Related Posts
     if posts:
-        post_nodes = [_post_card(post, compact=True) for post in posts[:3]]
+        ev_map = events_by_id or {}
+        feed_rows = [_post_row(post, compact=True, event=ev_map.get(post.post_id), divider=(idx > 0)) for idx, post in enumerate(posts[:3])]
     else:
-        post_nodes = [
-            b.stack(
-                b.text("本地暂未收录与重置相关的最新动态，可发送 /tibo 刷新 立即拉取。", style={"font_size": 13.5, "color": TEXT_MUTED}),
-                style={"padding": [18, 18], "radius": 12, "background": BG_SURFACE, "border": {"width": 1, "color": BORDER_SUBTLE}},
-            )
-        ]
+        feed_rows = [b.text("暂无重置相关动态", style={"font_size": 14, "color": TEXT_MUTED})]
 
-    posts_section = _col(
-        _section_head("近期重置相关信号", f"展示最新 {len(posts[:3])} 条", dot_tone="warn"),
-        *post_nodes,
-        gap=10,
+    signals_panel = _panel(
+        _section_label("近期信号", tone="direct"),
+        _col(*feed_rows, gap=14),
+        gap=14,
+        padding=[18, 22],
     )
 
-    body = _col(
-        kpi_row,
-        window_callout,
-        analytics_row,
-        posts_section,
-        gap=18,
-        padding=[20, 28, 22, 28],
+    return _wrap_page(
+        "Tibo 重置雷达",
+        header,
+        kpi_panel,
+        rhythm_panel,
+        signals_panel,
+        _footer_strip(source_states),
     )
-    footer = _footer_bar(source_states, hint="/tibo 动态 · 历史 · 刷新 · 订阅")
-    return _wrap_document("Tibo 重置雷达总览", header, body, footer)
 
 
 # ---------------------------------------------------------------------------
@@ -955,28 +926,29 @@ def build_feed_document(
     posts: Sequence[TiboPost],
     mode_label: str,
     source_states: Sequence[SourceState],
+    events_by_id: Mapping[str, ResetEvent] | None = None,
     page: str = "",
 ) -> PortableDocument:
-    header = _header_banner(
-        kicker="TIBO X FEED",
-        title="Tibo 重置动态",
-        subtitle=f"筛选范围：{mode_label} · 共展示 {len(posts)} 条 · 按北京时间倒序",
-        tone="warn" if any(p.relevance == RELEVANCE_DIRECT for p in posts) else "info",
-        status_pill=mode_label,
+    tone = "direct" if any(p.relevance == RELEVANCE_DIRECT for p in posts) else "warn"
+    header = _header_band(
+        kicker=f"TIBO / {mode_label}",
+        title="Tibo 动态",
+        tone=tone,
+        right_stat=(f"{len(posts)} 条", f"@{TIBO_HANDLE}"),
         active_blips=len(posts),
     )
     if posts:
-        cards = [_post_card(post, compact=False) for post in posts]
+        ev_map = events_by_id or {}
+        rows = [_post_row(post, compact=False, event=ev_map.get(post.post_id), divider=(idx > 0)) for idx, post in enumerate(posts)]
     else:
-        cards = [
-            b.stack(
-                b.text("当前筛选条件下暂无动态，可尝试 /tibo 动态 全部 或 /tibo 刷新。", style={"font_size": 14, "color": TEXT_MUTED}),
-                style={"padding": [24, 20], "radius": 14, "background": BG_SURFACE, "border": {"width": 1, "color": BORDER_SUBTLE}},
-            )
-        ]
-    body = _col(*cards, gap=12, padding=[20, 28, 22, 28])
-    footer = _footer_bar(source_states, hint="/tibo 动态 直接 · 全部", page=page)
-    return _wrap_document("Tibo 重置动态", header, body, footer)
+        rows = [b.text("暂无记录", style={"font_size": 14, "color": TEXT_MUTED})]
+
+    return _wrap_page(
+        "Tibo 动态",
+        header,
+        _panel(*rows, gap=16, padding=[20, 24]),
+        _footer_strip(source_states, page=page),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -989,48 +961,50 @@ def build_status_document(
     latest_completed: ResetEvent | None,
     latest_confirmed: ResetEvent | None,
     source_states: Sequence[SourceState],
+    posts_by_id: Mapping[str, TiboPost] | None = None,
     now: datetime | None = None,
 ) -> PortableDocument:
     now = now or datetime.now(timezone.utc)
-    header = _header_banner(
-        kicker="RESET STATUS",
+    header_tone = _tone_for_status(status)
+    header = _header_band(
+        kicker="TIBO / STATUS",
         title=status.label,
-        subtitle=status.detail,
-        tone=status.tone,
-        status_pill="进行中" if status.active else "当前静默",
+        meta=status.detail if status.active else "",
+        tone=header_tone,
+        right_stat=(TiboRadarService.duration_since(latest_completed, now=now), "距上次重置") if latest_completed else None,
         active_blips=2 if status.active else 1,
     )
 
-    sections: list[Any] = []
+    panels: list[Any] = []
+    p_map = posts_by_id or {}
     if status.event:
-        sections.append(_col(_section_head("当前焦点事件", "实时状态", dot_tone=status.tone), _event_row_card(status.event, now=now), gap=0))
-    if latest_completed:
-        sections.append(
-            _col(
-                _section_head("最近一次完成重置", f"距今 {TiboRadarService.duration_since(latest_completed, now=now)}", dot_tone="ok"),
-                _event_row_card(latest_completed, now=now),
-                gap=0,
-            )
-        )
-    if latest_confirmed and (latest_completed is None or latest_confirmed.event_id != latest_completed.event_id):
-        sections.append(
-            _col(
-                _section_head("最近一次官方确认重置", f"距今 {TiboRadarService.duration_since(latest_confirmed, now=now)}", dot_tone="info"),
-                _event_row_card(latest_confirmed, now=now),
-                gap=0,
-            )
-        )
-    if not sections:
-        sections.append(
-            b.stack(
-                b.text("本地暂未记录重置事件，可发送 /tibo 刷新 拉取最新数据。", style={"font_size": 14, "color": TEXT_MUTED}),
-                style={"padding": [22, 20], "radius": 14, "background": BG_SURFACE, "border": {"width": 1, "color": BORDER_SUBTLE}},
+        panels.append(
+            _panel(
+                _section_label("当前事件", tone=header_tone),
+                _event_row(status.event, now=now, linked_post=p_map.get(status.event.event_id)),
+                gap=12,
+                padding=[18, 22],
             )
         )
 
-    body = _col(*sections, gap=16, padding=[20, 28, 22, 28])
-    footer = _footer_bar(source_states, hint="/tibo 历史 · /tibo 刷新")
-    return _wrap_document("Tibo 重置状态", header, body, footer)
+    history_rows: list[Any] = []
+    if latest_completed:
+        history_rows.append(_event_row(latest_completed, now=now, linked_post=p_map.get(latest_completed.event_id), divider=False))
+    if latest_confirmed and (latest_completed is None or latest_confirmed.event_id != latest_completed.event_id):
+        history_rows.append(_event_row(latest_confirmed, now=now, linked_post=p_map.get(latest_confirmed.event_id), divider=bool(history_rows)))
+    if history_rows:
+        panels.append(
+            _panel(
+                _section_label("最近完成", tone="ok"),
+                _col(*history_rows, gap=14),
+                gap=12,
+                padding=[18, 22],
+            )
+        )
+    if not panels:
+        panels.append(_panel(b.text("暂无重置事件记录", style={"font_size": 14, "color": TEXT_MUTED}), padding=[20, 22]))
+
+    return _wrap_page("Tibo 重置状态", header, *panels, _footer_strip(source_states))
 
 
 # ---------------------------------------------------------------------------
@@ -1042,30 +1016,31 @@ def build_history_document(
     events: Sequence[ResetEvent],
     stats: dict[str, Any],
     source_states: Sequence[SourceState],
+    posts_by_id: Mapping[str, TiboPost] | None = None,
     page: str = "",
     now: datetime | None = None,
 ) -> PortableDocument:
     now = now or datetime.now(timezone.utc)
-    header = _header_banner(
-        kicker="RESET TIMELINE",
-        title="Codex 重置历史",
-        subtitle=f"累计完成 {stats.get('sample_count', 0)} 次（官方确认 {stats.get('confirmed_count', 0)} · 实测 {stats.get('observed_count', 0)}）",
+    header = _header_band(
+        kicker="TIBO / TIMELINE",
+        title="重置历史",
+        meta=f"确认 {stats.get('confirmed_count', 0)} · 实测 {stats.get('observed_count', 0)}",
         tone="info",
-        status_pill=f"近 30 天 {stats.get('count_30d', 0)} 次",
+        right_stat=(f"{stats.get('sample_count', 0)} 次", f"近 30 天 {stats.get('count_30d', 0)} 次"),
         active_blips=min(4, max(1, len(events))),
     )
     if events:
-        items = [_event_row_card(ev, now=now) for ev in events]
+        p_map = posts_by_id or {}
+        rows = [_event_row(ev, now=now, linked_post=p_map.get(ev.event_id), divider=(idx > 0)) for idx, ev in enumerate(events)]
     else:
-        items = [
-            b.stack(
-                b.text("本地暂无历史重置记录。", style={"font_size": 14, "color": TEXT_MUTED}),
-                style={"padding": [22, 20], "radius": 14, "background": BG_SURFACE, "border": {"width": 1, "color": BORDER_SUBTLE}},
-            )
-        ]
-    body = _col(*items, gap=10, padding=[20, 28, 22, 28])
-    footer = _footer_bar(source_states, hint="/tibo 状态 · /tibo 动态", page=page)
-    return _wrap_document("Codex 重置历史", header, body, footer)
+        rows = [b.text("暂无历史记录", style={"font_size": 14, "color": TEXT_MUTED})]
+
+    return _wrap_page(
+        "Codex 重置历史",
+        header,
+        _panel(*rows, gap=15, padding=[20, 24]),
+        _footer_strip(source_states, page=page),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1082,38 +1057,42 @@ def build_alert_document(
 ) -> PortableDocument:
     now = now or datetime.now(timezone.utc)
     has_completed = any(it.event and it.event.status in {EVENT_CONFIRMED, EVENT_OBSERVED} for it in items)
-    has_direct = any(
-        (it.post and it.post.relevance == RELEVANCE_DIRECT)
-        or (it.event and it.event.status in {EVENT_EXPECTED_WINDOW, EVENT_OFFICIAL_ANNOUNCEMENT})
-        for it in items
+    has_window = any(
+        it.event and it.event.status in {EVENT_EXPECTED_WINDOW, EVENT_OFFICIAL_ANNOUNCEMENT} for it in items
     )
-    tone = "ok" if has_completed else ("warn" if has_direct else "info")
-    if has_completed:
-        title = "检测到 Codex 重置完成"
-    elif has_direct:
-        title = "检测到 Tibo 重置信号"
-    else:
-        title = "检测到疑似重置信号"
+    has_direct = any(it.post and it.post.relevance == RELEVANCE_DIRECT for it in items)
 
-    header = _header_banner(
-        kicker="RESET ALERT PUSH",
+    if has_completed:
+        tone, title = "ok", "Codex 重置完成"
+    elif has_direct:
+        tone, title = "direct", "Tibo 重置信号"
+    elif has_window:
+        tone, title = "window", "Codex 重置预告"
+    else:
+        tone, title = "warn", "疑似重置信号"
+
+    short_sens = "仅直接" if "仅直接" in sensitivity_label else "含疑似"
+    header = _header_band(
+        kicker="TIBO / ALERT",
         title=title,
-        subtitle=f"本群订阅档位：{sensitivity_label} · 本次推送 {len(items)} 条",
         tone=tone,
-        status_pill="仅重置相关",
+        right_stat=(f"{len(items)} 条", short_sens),
         active_blips=len(items),
     )
 
-    cards: list[Any] = []
-    for item in items:
+    rows: list[Any] = []
+    for idx, item in enumerate(items):
         if item.post is not None:
-            cards.append(_post_card(item.post, compact=False, event=item.event))
+            rows.append(_post_row(item.post, compact=False, event=item.event, divider=(idx > 0)))
         elif item.event is not None:
-            cards.append(_event_row_card(item.event, now=now))
+            rows.append(_event_row(item.event, now=now, divider=(idx > 0)))
 
-    body = _col(*cards, gap=12, padding=[20, 28, 22, 28])
-    footer = _footer_bar(source_states, hint="/tibo 灵敏度 直接 · /tibo 取消订阅", page=page)
-    return _wrap_document("Tibo 重置推送", header, body, footer)
+    return _wrap_page(
+        "Tibo 重置推送",
+        header,
+        _panel(*rows, gap=16, padding=[20, 24]),
+        _footer_strip(source_states, page=page),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1262,7 +1241,7 @@ def format_alert_text(items: Sequence[RadarAlertItem], *, sensitivity_label: str
         if item.event and (item.event.window_label or item.event.window_end):
             win = item.event.window_label or ""
             if item.event.window_end:
-                win = f"{win}（截止 {fmt_bjt(item.event.window_end)} 北京时间）" if win else f"截止 {fmt_bjt(item.event.window_end)} 北京时间"
+                win = f"{win}（截止 {fmt_bjt(item.event.window_end)}）" if win else f"截止 {fmt_bjt(item.event.window_end)}"
             lines.append("预计窗口：" + win)
         if item.url:
             lines.append(item.url)
