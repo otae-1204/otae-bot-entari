@@ -182,7 +182,7 @@ def footer_right(view: ExplorationView, page_number: int, page_count: int) -> st
     if page_count > 1:
         return f"{page_number} / {page_count}"
     if view.saved_at:
-        return f"档案更新 {view.saved_at}"
+        return f"档案更新 {ef.saved_at_text(view.saved_at, view.server_name)}"
     return f"共 {len(view.regions)} 个大区"
 
 
@@ -475,14 +475,14 @@ def exploration_document(view: ExplorationView, art: ExplorationArt | None = Non
                    ef.column(*(_region(region, art, paginated) for region in view.regions), gap=GROUP_GAP)),
         ]
     else:
-        panels = [_panel(_section("地区明细", None), ef.empty_block(EMPTY_MESSAGE))]
+        panels = [_panel(_section("地区明细", None), ef.empty_block(EMPTY_MESSAGE.replace("森空岛", ef.community_source(view.server_name))))]
     lines = notes(view)
     status = lines and ef.column(*(_status(line) for line in lines), gap=8)
     return ef.page(
         *panels, status,
-        header=ef.header("地区探索", source="SKLAND", watermark="EXPLORE", subtitle=identity_line(view) or None,
+        header=ef.header("地区探索", source=ef.community_tag(view.server_name), watermark="EXPLORE", subtitle=identity_line(view) or None,
                          side=_side(percent, paginated)),
-        footer_left="数据来源 森空岛",
+        footer_left=f"数据来源 {ef.community_source(view.server_name)}",
         footer_right=footer_right(view, page_number, page_count),
         title="地区探索",
     )

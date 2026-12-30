@@ -617,6 +617,7 @@ class MedalMissingView:
     shown_count: int = 0
     level_counts: dict[int, int] = field(default_factory=dict)
     wall: list[MedalWallItemView] = field(default_factory=list)   # 账号展示的奖章墙（最多 10 格）
+    skipped_count: int = 0
 
 
 # ----- 档案库（archive）模块 -----

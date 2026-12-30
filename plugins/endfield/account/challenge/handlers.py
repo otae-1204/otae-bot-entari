@@ -41,9 +41,8 @@ from ...usage.service import (
     FAMILY_MONUMENT as USAGE_FAMILY_MONUMENT,
     FAMILY_WAR_ECHO as USAGE_FAMILY_WAR_ECHO,
 )
-from ..client import ACCOUNT_PROVIDER_SKPORT, decode_account_credential, is_asia_role
 from ..crypto import CredentialCipher
-from ..i18n import server_label
+from ..i18n import is_skport_role, role_server_label
 from ..store import EndfieldRole
 from .draw import (
     ChallengeIdentity,
@@ -102,7 +101,7 @@ async def _handle_challenge(
             for candidate in candidates[:5]:
                 index = roles.index(candidate) + 1
                 uid = candidate.masked_uid if group_chat else candidate.role_id
-                lines.append(f"{index}. {candidate.nickname}（UID {uid}）")
+                lines.append(f"{index}. {candidate.nickname} · {role_server_label(candidate)} · UID {uid}")
             lines.append("参考格式：/ef 影拓 账号 1")
             await session.send("\n".join(lines))
             return
@@ -111,15 +110,12 @@ async def _handle_challenge(
             return
 
     token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
-    provider, _raw_token = decode_account_credential(token)
-    if provider == ACCOUNT_PROVIDER_SKPORT or is_asia_role(role):
-        await session.send("影拓丰碑与战争回响目前仅支持国服角色，亚服暂未接入。")
-        return
 
     group_chat = is_group(event)
     identity = ChallengeIdentity(
         nickname=role.nickname,
-        server_name=server_label(role.server_name or role.server_id),
+        server_name=role_server_label(role),
+        source="SKPORT" if is_skport_role(role) else "森空岛",
         uid=role.masked_uid if group_chat else role.role_id,
         updated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
     )

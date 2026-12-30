@@ -59,7 +59,24 @@ from otae_bot.hypergryph.card_shell import (
     watermark_layer,
 )
 
-Source = Literal["SKLAND", "AKEDATA", "OFFICIAL"]
+from ..account.i18n import community_source, server_label
+
+Source = Literal["SKLAND", "SKPORT", "SKLAND / SKPORT", "AKEDATA", "OFFICIAL"]
+
+def saved_at_text(value: str, server: str) -> str:
+    """档案更新时间已按服务器换算，欧美服额外标明与北京时间不同的时区。"""
+    if not value or value == "--":
+        return "--"
+    return f"{value} (UTC-5)" if server_label(server) == "欧美服" else value
+
+
+def community_tag(*servers: str) -> Source:
+    source = community_source(*servers)
+    if source == "SKPORT":
+        return "SKPORT"
+    if source == "森空岛":
+        return "SKLAND"
+    return "SKLAND / SKPORT"
 
 _theme: Any = None
 
@@ -105,6 +122,8 @@ __all__ = [
     "bar",
     "check_icon",
     "column",
+    "community_source",
+    "community_tag",
     "device_px",
     "empty_block",
     "error_block",
@@ -126,6 +145,7 @@ __all__ = [
     "render",
     "rescaled",
     "row",
+    "saved_at_text",
     "section_title",
     "spacer",
     "stat_block",

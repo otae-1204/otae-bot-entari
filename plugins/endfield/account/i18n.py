@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from datetime import timedelta, timezone
+from typing import Any, Literal
 
 
 # The account APIs return these labels as a ``{key, value}`` envelope.  The
@@ -69,22 +70,35 @@ _VALUE_LABELS: dict[str, str] = {
     "edc": "配件",
 }
 
-_SERVER_LABELS: dict[str, str] = {
-    "1": "国服",
-    "cn": "国服",
-    "china": "国服",
-    "official": "国服",
-    "official_cn": "国服",
-    "国服": "国服",
-    "2": "亚服",
-    "asia": "亚服",
-    "asia server": "亚服",
-    "skport": "亚服",
-    "gryphline": "亚服",
-    "亚服": "亚服",
+Region = Literal["cn", "asia", "americas_europe"]
+SERVER_REGIONS: dict[str, Region] = {"1": "cn", "2": "asia", "3": "americas_europe"}
+REGION_LABELS = {"all": "总计", "cn": "国服", "asia": "亚服", "americas_europe": "欧美服"}
+_UTC_PLUS_8 = timezone(timedelta(hours=8))
+_UTC_MINUS_5 = timezone(timedelta(hours=-5))
+
+_REGION_ALIASES: dict[Region, tuple[str, ...]] = {
+    "cn": ("cn", "china", "official", "official_cn", "国服"),
+    "asia": (
+        "asia", "asia server", "亚服", "亞服", "亚洲", "亞洲", "亚洲服", "亞洲服",
+        "日服", "jp", "アジア", "アジアサーバー", "아시아",
+    ),
+    "americas_europe": (
+        "americas / europe", "americas/europe", "americas / europe server", "americas", "europe",
+        "欧美服", "歐美服", "欧美", "歐美", "美服", "欧服", "歐服", "eu", "us",
+    ),
+}
+_SERVER_NAMES: dict[str, Region] = {
+    alias: region for region, aliases in _REGION_ALIASES.items() for alias in aliases
+}
+_SERVER_LABELS = {
+    **{key: REGION_LABELS[region] for key, region in (SERVER_REGIONS | _SERVER_NAMES).items()},
+    "skport": "国际服", "gryphline": "国际服",
 }
 
-_LOCALE_KEYS = ("zh-CN", "zh_cn", "zhCN", "zh", "cn", "chs", "简体中文")
+_LOCALE_KEYS = (
+    "zh-CN", "zh-cn", "zh_cn", "zhCN", "zh_Hans", "zh-Hans", "zh", "cn", "chs", "简体中文",
+    "zh_Hant", "zh-Hant", "zh-tw",
+)
 
 
 def localized_text(
@@ -146,6 +160,49 @@ def semantic_label(value: Any, default: str = "") -> str:
     raw = _semantic_value(value, default)
     return _VALUE_LABELS.get(raw.casefold(), raw)
 
+
+def role_region(role: Any) -> Region:
+    """优先使用区服编号。兼容没有标准编号、仅存区服名称的旧记录。"""
+    server_id = str(getattr(role, "server_id", "") or "").strip().casefold()
+    if server_id in SERVER_REGIONS:
+        return SERVER_REGIONS[server_id]
+    if server_id in _SERVER_NAMES:
+        return _SERVER_NAMES[server_id]
+    name = localized_text(getattr(role, "server_name", "")).casefold()
+    return _SERVER_NAMES.get(name, "cn")
+
+def is_asia_role(role: Any) -> bool:
+    return role_region(role) == "asia"
+
+def is_skport_role(role: Any) -> bool:
+    server_id = str(getattr(role, "server_id", "") or "").strip()
+    if server_id.isdecimal() and server_id not in SERVER_REGIONS:
+        return False
+    return role_region(role) in {"asia", "americas_europe"}
+
+def server_timezone(server: str = "") -> timezone:
+    """接受区服编号或卡片上的区服名。欧美服全年固定 UTC−5。"""
+    key = str(server).strip().casefold()
+    region = SERVER_REGIONS.get(key) or _SERVER_NAMES.get(key)
+    return _UTC_MINUS_5 if region == "americas_europe" else _UTC_PLUS_8
+
+def community_source(*servers: str) -> str:
+    """卡片按实际展示的服务器注明数据来源。"""
+    sources = {"SKPORT" if server_label(s) in {"亚服", "欧美服", "国际服"} else "森空岛" for s in servers}
+    if len(sources) > 1:
+        return "森空岛 / SKPORT"
+    return next(iter(sources), "森空岛")
+
+def role_server_label(role: Any, *, channel: bool = False) -> str:
+    region = role_region(role)
+    if region != "cn":
+        return REGION_LABELS[region]
+    if channel and getattr(role, "channel_name", ""):
+        return role.channel_name
+    label = server_label(role.server_name or role.server_id)
+    if str(getattr(role, "server_id", "")) == "1" and label in {"亚服", "欧美服", "国际服"}:
+        return "国服"
+    return label
 
 def server_label(value: Any, default: str = "") -> str:
     raw = localized_text(value) or default

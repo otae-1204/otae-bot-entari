@@ -34,7 +34,7 @@ def _head(report, build, art):
         [ui.kpi(f"{score.body_pct:.0f}%", "干员本体", size=60),
          ui.kpi(f"{score.gear_pct:.0f}%", "当前配装", highlight=score.gear_pct >= 95, size=60),
          ui.kpi(rating, "养成评级", size=60)],
-        "OPERATOR", portrait=ui.portrait(art, op.portrait_url, op.name),
+        "OPERATOR", source=ef.community_tag(report.server), portrait=ui.portrait(art, op.portrait_url, op.name),
     )
 
 

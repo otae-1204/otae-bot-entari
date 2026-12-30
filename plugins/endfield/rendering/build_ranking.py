@@ -39,7 +39,8 @@ def _head(report: Ranking, art):
             chips.append(ui.chip("", op.category))
         return ui.header(f"{op.name} · {scope}练度榜", op.english if op.english != op.name else "",
                          f"{label} {report.bindings} 位 · 持有 {report.total} 位 · 均分 {report.average:.1f}",
-                         chips, ui.stage_counts(report.stages), "RANKING", portrait=ui.portrait(art, op.portrait, op.name))
+                         chips, ui.stage_counts(report.stages), "RANKING",
+                         source=ef.community_tag(*report.servers), portrait=ui.portrait(art, op.portrait, op.name))
     mode = report.mode or "主力均分"
     if me:
         a = me.account
@@ -55,7 +56,8 @@ def _head(report: Ranking, art):
                 else f"已收录 {report.total} / {report.bindings} 位")
     return ui.header(f"{scope}账号练度榜", mode, coverage, chips,
                      [ui.kpi(f"{report.bindings} 位", label + "绑定"), middle,
-                      ui.kpi(f"#{me.rank}" if me else "—", "我的排名", highlight=True)], "RANKING")
+                      ui.kpi(f"#{me.rank}" if me else "—", "我的排名", highlight=True)], "RANKING",
+                     source=ef.community_tag(*report.servers))
 
 
 def _mine_mark():
@@ -176,7 +178,7 @@ def ranking_document(report: Ranking, art: dict):
     return ef.page(
         ef.panel(_section(title, f"前 {len(report.rows)} / {report.total}"), ef.column(*lines, gap=8), gap=0),
         header=_head(report, art), title=title,
-        footer_left="数据来源 森空岛 · AKEData" + ("" if report.mode else " · 含潜能与武器星级"),
+        footer_left=f"数据来源 {ef.community_source(*report.servers)} · AKEData" + ("" if report.mode else " · 含潜能与武器星级"),
         footer_right=("/ef 练度 排行 " + (op.name if op else report.mode)).strip(),
     )
 

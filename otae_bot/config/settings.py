@@ -30,6 +30,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypeVar
+from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 from arclet.entari.config import EntariConfig
 
@@ -51,6 +53,7 @@ __all__ = [
     "plugin_settings",
     "server_declaration",
     "system_proxy",
+    "local_https_proxy",
 ]
 
 S = TypeVar("S", bound=Settings)
@@ -230,3 +233,22 @@ def system_proxy() -> dict[str, str | None]:
         "https": environment("HTTPS_PROXY") or None,
     }
 
+
+def local_https_proxy(host: str) -> str | None:
+    """只选用当前用户已配置的本机 HTTP(S) 代理，遵守系统对指定主机的直连设置。"""
+    try:
+        address = getproxies().get("https")
+        if not address or proxy_bypass(host):
+            return None
+        url = urlsplit(address)
+        if (
+            url.scheme in {"http", "https"}
+            and url.hostname in {"127.0.0.1", "::1", "localhost"}
+            and url.port
+            and url.username is None
+            and url.password is None
+        ):
+            return address
+    except (OSError, ValueError):
+        return None
+    return None

@@ -152,14 +152,16 @@ async def export_role(
         "records": 0,
         "errors": [],
     }
-    u8_token = await client.get_u8_token(entry["token"], role.binding_uid)
+    queries = account_client.RoleQueries(client, entry["token"], role)
+    provider, _ = account_client.decode_account_credential(entry["token"])
+    global_server = provider == account_client.ACCOUNT_PROVIDER_SKPORT
     try:
-        character_names = await client.character_pool_names(u8_token, role.server_id)
+        character_names = await queries.request(lambda token: client.character_pool_names(token, role.server_id))
     except EndfieldAPIError as exc:
         character_names = {}
         summary["errors"].append(f"角色卡池名称：{exc}")
     try:
-        weapon_pools = await client.weapon_pools(u8_token, role.server_id)
+        weapon_pools = await queries.request(lambda token: client.weapon_pools(token, role.server_id))
     except EndfieldAPIError as exc:
         weapon_pools = []
         summary["errors"].append(f"武器卡池列表：{exc}")
@@ -171,12 +173,7 @@ async def export_role(
         label = character_names.get(pool_type) or (
             kind.label if not kind.is_unknown else pool_type.rsplit("_", 1)[-1]
         )
-        records, error = await collect_stream(
-            lambda cursor, pool_type=pool_type, label=label: client.character_records(
-                role, u8_token, pool_type, seq_id=cursor, pool_name=label
-            ),
-            delay,
-        )
+        records, error = await collect_stream(queries.character_pages(pool_type, label), delay)
         if error:
             summary["errors"].append(f"{label}：{error}")
         streams.append(
@@ -185,17 +182,16 @@ async def export_role(
                 "records": [asdict(record) for record in records],
             }
         )
-    records, error = await collect_stream(
-        lambda cursor: client.weapon_records(role, u8_token, seq_id=cursor), delay
-    )
-    if error:
-        summary["errors"].append(f"武器申领：{error}")
-    streams.append(
-        {
-            "stream": "weapon:all", "label": "武器申领", "complete": not error,
-            "records": [asdict(record) for record in records],
-        }
-    )
+    for pool_id, pool_name in (weapon_pools if global_server else [("", "武器申领")]):
+        records, error = await collect_stream(queries.weapon_pages(pool_id, pool_name), delay)
+        if error:
+            summary["errors"].append(f"{pool_name}：{error}")
+        streams.append(
+            {
+                "stream": f"weapon:{pool_id or 'all'}", "label": pool_name or pool_id, "complete": not error,
+                "records": [asdict(record) for record in records],
+            }
+        )
 
     summary["records"] = sum(len(stream["records"]) for stream in streams)
     payload = {
@@ -212,7 +208,8 @@ async def export_role(
         "streams": streams,
     }
     output_dir.mkdir(parents=True, exist_ok=True)
-    target = output_dir / f"{safe_name(entry['qq_user_id'])}_{safe_name(role.role_id)}.json"
+    suffix = f"_{safe_name(role.server_id)}" if global_server else ""
+    target = output_dir / f"{safe_name(entry['qq_user_id'])}_{safe_name(role.role_id)}{suffix}.json"
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     summary["file"] = str(target.relative_to(ROOT)) if target.is_relative_to(ROOT) else str(target)
     return summary

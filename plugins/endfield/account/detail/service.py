@@ -73,7 +73,7 @@ def build_account_detail_view(
             or localized_text(main_mission.get("description"), name_map.text_names)
         ),
         avatar_url=_text(base.get("avatarUrl")),
-        saved_at=format_timestamp(_int_or_none(base.get("saveTime")) or 0),
+        saved_at=format_timestamp(_int_or_none(base.get("saveTime")) or 0, server_name or _text(base.get("serverName"))),
         stats=_build_stats(detail, base, currency_balances or {}),
         operators=_build_operators(detail, name_map),
     )

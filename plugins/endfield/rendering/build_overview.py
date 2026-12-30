@@ -23,7 +23,7 @@ def _header(report, art):
         a.nickname, "", meta,
         [ui.chip("干员", str(a.operator_count)), ui.chip("高练", str(a.high_count), True),
          ui.chip("专三技能", str(a.m3_total)), ui.chip("理智投入", f"{a.stamina:,.0f}" if a.stamina is not None else "—")],
-        ui.stage_counts(a.stages), "ENDMIN", portrait=ui.portrait(art, a.avatar, a.nickname),
+        ui.stage_counts(a.stages), "ENDMIN", source=ef.community_tag(report.server), portrait=ui.portrait(art, a.avatar, a.nickname),
     )
 
 

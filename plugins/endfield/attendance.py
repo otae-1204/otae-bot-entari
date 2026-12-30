@@ -27,7 +27,7 @@ from otae_bot.hypergryph.skland_coordinator import (
 
 from .account.client import AttendanceResult, EndfieldAPIError, is_authentication_error
 from .account.crypto import CredentialKeyError
-from .account.i18n import server_label
+from .account.i18n import community_source, role_server_label
 from .catalog.models import (
     AttendanceCardView,
     AttendanceMilestoneView,
@@ -45,9 +45,7 @@ FAILURE_RETRY_MESSAGE = "签到失败，请稍后重试"
 
 
 def _endfield_server_label(role) -> str:
-    # 渠道名（官服/B服）与明日方舟取自同一个 binding 字段；旧绑定没有这一列时
-    # 回退到 server_name 的地区标签（国服/亚服），不会凭空编一个渠道。
-    return getattr(role, "channel_name", "") or server_label(role.server_name or role.server_id)
+    return role_server_label(role, channel=True)
 
 
 def _classify_endfield_error(exc: EndfieldAPIError) -> str:
@@ -59,7 +57,7 @@ def _classify_endfield_error(exc: EndfieldAPIError) -> str:
         return "rate_limit"
     if is_authentication_error(exc):
         return "auth_expired"
-    if code in {"500", "502", "503", "504", ""} or "网络" in text:
+    if code in {"404", "408", "500", "502", "503", "504", ""} or "网络" in text:
         return "network"
     return "other"
 
@@ -259,7 +257,8 @@ def format_attendance_report(view: AttendanceCardView) -> str:
     UIDs are already masked in the view, so the group and private chat forms are
     identical; no extra masking decision is needed here.
     """
-    lines = [f"终末地森空岛签到结果（{len(view.roles)} 个角色）"]
+    source = community_source(*(role.server_name for role in view.roles))
+    lines = [f"终末地{source}签到结果（{len(view.roles)} 个角色）"]
     if not view.roles:
         lines.append("没有可签到的角色。")
     for index, role in enumerate(view.roles, 1):

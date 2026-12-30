@@ -255,6 +255,17 @@ class _IncompleteWeaponRelations(Exception):
         self.index = index
 
 
+class PlayerProgressUnavailable(ValueError):
+    """个人档案缺少计算收集进度所需的数据。"""
+
+
+def _progress_section(payload: dict[str, Any], section: str) -> dict[str, Any]:
+    data = payload.get("data")
+    detail = data.get("detail") if isinstance(data, dict) else None
+    result = detail.get(section) if isinstance(detail, dict) else None
+    return result if isinstance(result, dict) else {}
+
+
 class EndfieldService:
     def __init__(self, client: WarfarinClient):
         self.client = client
@@ -813,6 +824,21 @@ class EndfieldService:
         另附带账号在游戏名片里公开展示的奖章墙（``achieve.display``），见
         ``parse_player_medal_wall``；图标优先取 AKEData 高清图（森空岛只回 126×126）。
         """
+        achieve = _progress_section(raw_progress, "achieve")
+        medals = achieve.get("achieveMedals")
+        if not isinstance(medals, list):
+            raise PlayerProgressUnavailable("官方未返回奖章列表，暂时无法判断缺章。")
+        valid = []
+        for item in medals:
+            meta = item.get("achievementData") if isinstance(item, dict) else None
+            if isinstance(meta, dict) and _first_text(meta, "id", "achievementId", "name"):
+                valid.append(item)
+        skipped_count = len(medals) - len(valid)
+        if skipped_count:
+            if not valid:
+                raise PlayerProgressUnavailable("官方返回的奖章均无法识别，暂时无法判断缺章。")
+            # 进度和奖章墙使用同一批可识别的记录，不修改原始响应。
+            raw_progress = {"data": {"detail": {"achieve": {**achieve, "achieveMedals": valid}}}}
         progress_by_hex, progress_by_name = _parse_player_medal_progress(raw_progress)
         wall = parse_player_medal_wall(raw_progress, medals=snapshot.medals)
         not_obtained: list[MedalItemView] = []
@@ -890,6 +916,7 @@ class EndfieldService:
             shown_count=len(not_obtained) + len(not_maxed) + len(not_plated),
             level_counts=owned_level_counts,
             wall=wall,
+            skipped_count=skipped_count,
         )
 
     async def fetch_archive_snapshot_akedata(
@@ -1011,8 +1038,10 @@ class EndfieldService:
         无逐条明细（见 docs/reference/skland_endfield_ui_data_inventory.md §11），故仅做
         已获得/总数展示。docNum 超过快照总数时标记 ``over_total`` 供卡片提示口径异常。
         """
-        base = (((raw_detail.get("data") or {}).get("detail") or {}).get("base") or {})
-        doc_num = _to_int(base.get("docNum")) or 0
+        raw_count = _progress_section(raw_detail, "base").get("docNum")
+        if not str(raw_count).isdecimal():
+            raise PlayerProgressUnavailable("官方未返回档案收集数量，暂时无法统计进度。")
+        doc_num = int(raw_count)
         snapshot = normalize_archive_snapshot(snapshot)
         total = snapshot.total_count
         return ArchiveProgressView(

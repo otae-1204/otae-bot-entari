@@ -100,8 +100,6 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     'sign_attendance_roles': ('.attendance', 'sign_roles'),
     'sign_endfield_auto_role': ('.attendance', 'sign_one_auto'),
     'build_endfield_auto_card_view': ('.attendance', 'build_auto_card_view'),
-    'endfield_is_asia_role': ('.account.client', 'is_asia_role'),
-    'endfield_server_label': ('.account.i18n', 'server_label'),
     'AkeDataIncomplete': ('.providers.repository', 'AkeDataIncomplete'),
     'PropEffectIncomplete': ('.encyclopedia.props', 'PropEffectIncomplete'),
     'account_store': ('.state', 'account_store'),
@@ -455,6 +453,8 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
 
 
 async def _handle_personal_command(session, event: Event, command: ParsedEndfieldCommand, bot=None) -> None:
+    from .account.i18n import role_server_label
+
     _ensure(
         "account_store", "CredentialCipher", "CredentialKeyError", "EndfieldAPIError",
         "InvestmentDataUnavailable", "ChallengeAmbiguousError", "ChallengeResolutionError",
@@ -521,7 +521,7 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
         if command.action == "primary":
             role = await asyncio.to_thread(account_store.set_primary, qq_user_id, command.account_selector)
             await session.send(
-                f"已将 {role.nickname}（{role.role_id}）设为默认主账号。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
+                f"已将 {role.nickname}（{role_server_label(role)} · UID {role.role_id}）设为默认主账号。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
             )
             return
         if command.action == "unbind":
@@ -532,7 +532,7 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
                     qq_user_id, "endfield", role_keys=(f"{role.server_id}:{role.role_id}",)
                 )
             await session.send(
-                f"已解除绑定角色：{role.nickname}（{role.role_id}）。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
+                f"已解除绑定 {role.nickname}（{role_server_label(role)} · UID {role.role_id}）。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
             )
             return
         if command.action == "auto_attendance":
@@ -788,7 +788,9 @@ async def _sync_manual_endfield_attendance(user_id: str, roles, view) -> None:
 
 
 def _auto_roles(user_id: str) -> list[AutoSigninRole]:
-    _ensure("account_store", "endfield_is_asia_role", "endfield_server_label")
+    from .account.i18n import is_skport_role, role_server_label
+
+    _ensure("account_store")
     roles = account_store.list_roles(user_id)
     if not roles:
         return []
@@ -798,14 +800,11 @@ def _auto_roles(user_id: str) -> list[AutoSigninRole]:
             game="endfield",
             role_key=f"{role.server_id}:{role.role_id}",
             nickname=role.nickname,
-            server_label=(
-                getattr(role, "channel_name", "")
-                or endfield_server_label(role.server_name or role.server_id)
-            ),
+            server_label=role_server_label(role, channel=True),
             masked_uid=role.masked_uid,
             account_group=fps.get(int(role.credential_id), ""),
             path_domain=(
-                SKPORT_DOMAIN_WEB_V1 if endfield_is_asia_role(role) else SKLAND_DOMAIN_WEB_V1
+                SKPORT_DOMAIN_WEB_V1 if is_skport_role(role) else SKLAND_DOMAIN_WEB_V1
             ),
         )
         for role in roles
@@ -813,6 +812,8 @@ def _auto_roles(user_id: str) -> list[AutoSigninRole]:
 
 
 async def _auto_sign_role(user_id: str, role_key: str) -> AutoSigninRoleOutcome:
+    from .account.i18n import role_server_label
+
     _ensure("account_store", "CredentialCipher", "CredentialKeyError", "official_client", "sign_endfield_auto_role")
     roles = await asyncio.to_thread(account_store.list_roles, user_id)
     target = next((r for r in roles if f"{r.server_id}:{r.role_id}" == role_key), None)
@@ -834,7 +835,7 @@ async def _auto_sign_role(user_id: str, role_key: str) -> AutoSigninRoleOutcome:
             game="endfield",
             role_key=role_key,
             nickname=target.nickname,
-            server_label=getattr(target, "channel_name", "") or target.server_name or target.server_id,
+            server_label=role_server_label(target, channel=True),
             masked_uid=target.masked_uid,
             status="failed",
             message=str(exc),

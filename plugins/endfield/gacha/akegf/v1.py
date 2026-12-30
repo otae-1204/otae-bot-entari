@@ -140,6 +140,11 @@ def validate(doc: dict[str, Any]) -> str:
         first = errors[0]
         logger.info(f"[endfield-akegf] schema {version} rejected at {list(first.absolute_path)}: {first.message}")
         raise DocumentError(f"文件不符合 AKEGF {version} 格式。请用导出工具重新导出后再发送。")
+    for account in doc["endfield"]:
+        region = account.get("region", "cn")
+        server_id = str(account.get("server_id") or "")
+        if (region == "cn" and server_id in {"2", "3"}) or (region == "global" and server_id == "1"):
+            raise DocumentError("文件中的账号地区和区服编号不一致，请核对导出账号后重试。")
     return version
 
 

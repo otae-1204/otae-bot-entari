@@ -330,6 +330,10 @@ class ImportDocumentTests(unittest.TestCase):
         for doc in ({"info": {"version": "v0.3"}, "endfield": []}, {"endfield": []}):
             with self.subTest(doc=doc), self.assertRaisesRegex(v1.DocumentError, "目前只支持 v1.2"):
                 v1.validate(doc)
+        conflict = _export()
+        conflict["endfield"][0]["server_id"] = "2"
+        with self.assertRaisesRegex(v1.DocumentError, "区服编号不一致"):
+            v1.validate(conflict)
         broken = _export()
         broken["endfield"][0]["list"][0].pop("pool_id")  # draw 必填
         with self.assertRaisesRegex(v1.DocumentError, "不符合 AKEGF v1.1 格式"):

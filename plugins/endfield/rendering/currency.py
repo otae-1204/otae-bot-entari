@@ -32,6 +32,7 @@ from . import shell as ef
 
 SOURCE_NOTE = "数据来自官方资源流水接口"
 RANGE_NOTE = "接口仅查源石/嵌晶玉近 90 天、武库配额近 30 天，更早依赖本地增量保存"
+INTERNATIONAL_RANGE_NOTE = "Gryphline 标注可查询近 90 天，实际范围以返回记录和本地备份为准"
 MINUS = "−"
 #: ``.x-panel`` content width: 1280 - 2 × 30 page - 2 × 28 panel padding.
 PANEL_INNER = 1164
@@ -411,12 +412,17 @@ def currency_log_document(
     change_type: int,
     period_label: str = "",
     quota_start: date | None = None,
+    international: bool = False,
 ):
     total = sum(len(summary.records) for summary in summaries)
     period = period_label or f"{start.isoformat()} ~ {end.isoformat()}"
     header = ef.header("资源流水汇总", source="OFFICIAL", watermark="LEDGER",
                        subtitle=subtitle(role_label, period, change_type), side=_total(total))
-    note = f"武库配额最早 {quota_start.isoformat()}；{RANGE_NOTE}" if quota_start else RANGE_NOTE
+    note = INTERNATIONAL_RANGE_NOTE if international else RANGE_NOTE
+    if international and not total:
+        note = "Gryphline 近 90 天的记录可能有延迟，余额请在游戏内核对"
+    if quota_start:
+        note = f"武库配额最早 {quota_start.isoformat()}，{note}"
     if summaries:
         panels = (
             _summary_panel(summaries),
@@ -438,12 +444,13 @@ async def draw_currency_log_cards(
     change_type: int,
     period_label: str = "",
     quota_start: date | None = None,
+    international: bool = False,
 ) -> tuple[bytes, ...]:
     """One PNG: every column is bounded by the reason codes, so the card never needs a second page."""
     # Measures the table columns and bakes the header watermark the first time (cached afterwards).
     document = await asyncio.to_thread(
         currency_log_document, summaries, role_label=role_label, start=start, end=end, change_type=change_type,
-        period_label=period_label, quota_start=quota_start,
+        period_label=period_label, quota_start=quota_start, international=international,
     )
     return (await ef.render(document, label="currency-log"),)
 

@@ -16,7 +16,7 @@ from otae_bot.config import settings
 from otae_bot.hypergryph import auto_signin as auto_signin_module, captcha as hypergryph_captcha
 from otae_bot.pipeline import message_log
 from plugins.endfield.account.client import ACCOUNT_PROVIDER_CN
-from plugins.endfield.account.store import RoleCandidate
+from plugins.endfield.account.store import EndfieldRole, RoleCandidate
 from plugins.endfield.catalog import commands as commands_module
 
 USER = "239539748"
@@ -133,6 +133,76 @@ class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
         for line in self.logs:
             for secret in (PHONE, CODE, TOKEN, PHONE[3:7]):
                 self.assertNotIn(secret, line)
+
+    async def test_skport_binds_both_international_servers_and_excludes_cn(self):
+        asia = [RoleCandidate("a", "201", "2", "甲", "亞洲"), RoleCandidate("b", "202", "2", "乙")]
+        west = RoleCandidate("c", "201", "3", "丙", "Americas / Europe")
+        self.client.discover_roles.return_value = [ROLES[0], *asia, west]
+        finished = await self.run_binding("2", json.dumps({"data": {"content": TOKEN}}), "全部")
+        self.assertIn("国际服角色绑定成功", finished)
+        self.assertIn("甲 · 亚服", finished)
+        self.assertIn("丙 · 欧美服", finished)
+        self.assertEqual(self.store.bind_roles.call_args.args[2], [*asia, west])
+        self.assertEqual(
+            self.store.bind_roles.call_args.args[1],
+            account_binding.encode_account_credential(TOKEN, account_binding.ACCOUNT_PROVIDER_SKPORT),
+        )
+        self.assertTrue(all(TOKEN not in line for line in self.logs))
+
+    async def test_named_server_shortcuts_never_select_the_other_server(self):
+        asia = RoleCandidate("owner", "201", "2", "亚服角色")
+        west = RoleCandidate("owner", "301", "3", "欧美角色")
+        self.client.discover_roles.return_value = [west, asia]
+        for alias, expected in [("亚服", asia), ("日服", asia), ("美服", west), ("欧服", west)]:
+            await self.run_binding(alias, TOKEN)
+            self.assertEqual(self.store.bind_roles.call_args.args[2], [expected])
+        self.client.discover_roles.return_value = [asia]
+        self.store.bind_roles.reset_mock()
+        self.assertIn("未找到欧美服角色", await self.run_binding("美服", TOKEN))
+        self.store.bind_roles.assert_not_called()
+
+    async def test_shared_uid_requires_a_server_specific_selection(self):
+        asia = RoleCandidate("a", "22001234", "2", "同名", "アジア")
+        west = RoleCandidate("b", "22001234", "3", "同名")
+        self.client.discover_roles.return_value = [asia, west]
+        finished = await self.run_binding("2", TOKEN, "22001234", "2")
+        self.assertIn("欧美服角色绑定成功", finished)
+        self.assertEqual(self.store.bind_roles.call_args.args[2], [west])
+        self.assertIn("UID 重复", self.prompts[-1][0])
+
+    async def test_skport_outage_requires_a_verified_gryphline_role_and_explains_partial_service(self):
+        self.client.discover_roles.side_effect = account_binding.EndfieldAPIError("获取社区凭据", "404")
+        self.client.get_gacha_roles = mock.AsyncMock(return_value=ROLES[2:])
+        message = await self.run_binding("2", TOKEN)
+        self.assertIn("SKPORT 连接异常", message)
+        self.assertIn("抽卡", message)
+        self.assertEqual(self.store.bind_roles.call_args.args[2], ROLES[2:])
+        west = RoleCandidate("b", "302", "3", "乙")
+        self.client.get_gacha_roles.return_value = [west]
+        message = await self.run_binding("2", TOKEN)
+        self.assertIn("欧美服角色绑定成功", message)
+        self.assertIn("SKPORT 连接异常", message)
+        self.assertEqual(self.store.bind_roles.call_args.args[2], [west])
+        self.store.bind_roles.reset_mock()
+        self.client.get_gacha_roles.return_value = []
+        await self.run_binding("2", TOKEN)
+        self.store.bind_roles.assert_not_called()
+
+    def test_auto_signin_uses_distinct_role_keys_and_shared_skport_cooldown(self):
+        self.store.list_roles.return_value = [
+            EndfieldRole(i, 7, USER, "owner", "shared", server, "同名", "", False)
+            for i, server in enumerate(("2", "3"), 1)
+        ]
+        self.store.credential_fingerprints.return_value = {7: "one-account"}
+        roles = endfield._auto_roles(USER)
+        self.assertEqual([(r.role_key, r.server_label) for r in roles], [("2:shared", "亚服"), ("3:shared", "欧美服")])
+        self.assertEqual({r.path_domain for r in roles}, {endfield.SKPORT_DOMAIN_WEB_V1})
+
+    async def test_skport_login_error_is_not_a_token(self):
+        finished = await self.run_binding("2", '{"message":"Unauthorized"}')
+        self.assertIn("登录", finished)
+        self.client.discover_roles.assert_not_awaited()
+        self.store.bind_roles.assert_not_called()
 
     async def test_invalid_selection_asks_again_and_numbers_still_work(self):
         finished = await self.run_binding("1", "2", PHONE, CODE, "9", "UID 1770431888、3")

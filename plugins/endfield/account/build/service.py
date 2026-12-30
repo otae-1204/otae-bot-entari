@@ -14,9 +14,8 @@ from ...catalog.commands import (
     choose_candidate,
     score_entity_candidate,
 )
-from ..client import is_asia_role
 from ..detail.names import fetch_account_detail_name_map
-from ..i18n import server_label
+from ..i18n import role_server_label
 from ..investment.service import (
     InvestmentDataUnavailable,
     build_account_investment_view,
@@ -57,13 +56,13 @@ def build_report(role, detail, catalog, names, investment, group: bool) -> Build
     base = detail.get("base") or {}
     stamina = investment.stamina if investment and investment.complete else None
     score = account_score(tuple(ops), base, stamina)
-    return BuildReport(role.masked_uid if group else role.role_id, server_label(role.server_name or role.server_id),
+    return BuildReport(role.masked_uid if group else role.role_id, role_server_label(role),
                        int(base.get("worldLevel") or 0), catalog.version, score, tuple(ops), tuple(missing))
 
 
 async def sync_build(store: EndfieldStore, role: EndfieldRole, detail: dict, *, group=True, investment=None) -> BuildReport:
     catalog, names = await asyncio.gather(fetch_build_catalog(), fetch_account_detail_name_map())
-    if investment is None and not is_asia_role(role):
+    if investment is None:
         try:
             costs = await fetch_account_investment_catalog()
             investment = await asyncio.to_thread(
@@ -139,4 +138,5 @@ def rank_builds(rows: list[BuildEntry], mode: str, scope: str, bindings: int) ->
         stages = tuple(sum(r.operator.stage == s for r in rows) for s in (4, 3, 2, 1))
     else:
         stages = tuple(map(sum, zip(*(r.account.stages for r in rows))))
-    return Ranking(scope, mode, bindings, len(rows), mean(key(r)[0] for r in rows), stages, tuple(shown), mine)
+    servers = tuple(dict.fromkeys(row.server_id for row in rows))
+    return Ranking(scope, mode, bindings, len(rows), mean(key(r)[0] for r in rows), stages, tuple(shown), mine, servers)

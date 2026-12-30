@@ -507,12 +507,59 @@ def test_report_translates_stored_english_names(tmp_path):
     assert localized.stages[0].stage_name == "长刃记录：应龙"
 
 
-def test_asia_roles_are_excluded_from_usage_stats(tmp_path):
-    from plugins.endfield.usage.service import _challenge_roles
+def test_usage_counts_same_uid_on_different_servers_separately(tmp_path):
+    store = _store(tmp_path)
+    _seed(store)
+    roles = [_role("r1"), _role("r1", server_id="2", server_name="亞洲"), _role("r1", server_id="3")]
+    for role in roles:
+        store.replace_challenge_snapshot(
+            role.role_id, role.server_id, FAMILY_MONUMENT,
+            [_overview_row("s1", ("b" * 32,))], fetched_at=1000,
+        )
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    report = service.build_stage_report("group", roles, FAMILY_MONUMENT)
+    assert report.regions == ("cn", "asia", "americas_europe")
+    assert report.sample_count == report.bound_role_count == 3
+    assert report.operators[0].used_count == 3
 
-    asia = _role("r9", server_name="asia", server_id="5")
-    kept = _challenge_roles([_role("r1"), asia])
-    assert [role.role_id for role in kept] == ["r1"]
+
+@pytest.mark.parametrize(("first", "second"), [("1", "2"), ("2", "3"), ("1", "3")])
+def test_cross_region_periods_match_only_when_times_and_stage_agree(tmp_path, first, second):
+    from dataclasses import replace
+
+    store = _store(tmp_path)
+    _seed(store)
+    roles = [_role("r1", server_id=first), _role("r2", server_id=second)]
+    row = replace(_overview_row("stage", ("b" * 32,)), activity_start_ts=100, activity_end_ts=200)
+    store.replace_challenge_snapshot("r1", first, FAMILY_MONUMENT, [row], fetched_at=150)
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    for revision, (start, end, expected) in enumerate(((100, 200, 2), (1, 99, 1))):
+        other = replace(row, activity_id="other", activity_start_ts=start, activity_end_ts=end)
+        store.replace_challenge_snapshot("r2", second, FAMILY_MONUMENT, [other], fetched_at=150 + revision)
+        assert service.build_stage_report("group", roles, FAMILY_MONUMENT, now=150).sample_count == expected
+
+
+@pytest.mark.parametrize("family", [FAMILY_MONUMENT, FAMILY_WAR_ECHO])
+def test_same_period_includes_finished_servers_but_not_upcoming_ones(tmp_path, family):
+    from dataclasses import replace
+
+    store = _store(tmp_path)
+    _seed(store)
+    roles = [_role("r1", server_id=server) for server in ("1", "3")]
+    row = _overview_row("stage", ("b" * 32,))
+    for role, start in zip(roles, (100, 150)):
+        if family == FAMILY_MONUMENT:
+            entry = replace(row, activity_start_ts=start, activity_end_ts=start + 100)
+        else:
+            entry = replace(
+                row, activity_start_ts=50, activity_end_ts=300, difficulty="cruel",
+                scope_id="w1", scope_name="轮换一", scope_start_ts=start, scope_end_ts=start + 100,
+            )
+        store.replace_challenge_snapshot(role.role_id, role.server_id, family, [entry], fetched_at=300)
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    for now, samples in ((125, 1), (150, 2), (225, 2), (275, 2)):
+        assert service.build_stage_report("group", roles, family, now=now).sample_count == samples
+    assert service.build_history_report("group", roles, family, now=125).sample_count == 2
 
 
 def test_snapshot_write_is_stale_safe(tmp_path):
@@ -950,6 +997,46 @@ def test_refresh_writes_snapshot_and_records_failure(tmp_path):
     state = store.list_challenge_snapshots([("r2", "1")], family=FAMILY_MONUMENT)[0]
     assert state.failure_count == 1
     assert state.next_attempt_at > 0
+
+
+def test_skport_cooldown_does_not_stop_cn_challenge_refresh(tmp_path):
+    from plugins.endfield.account.client import EndfieldAPIError
+
+    class Client(_StubClient):
+        async def indie_hard(self, token, role):
+            if role.server_id == "2":
+                raise EndfieldAPIError("社区请求", "429")
+            return {"indieHardGroups": []}
+
+    store = _store(tmp_path)
+    roles = [_role("r1", server_id="2"), _role("r2", qq="10002")]
+    for role in roles:
+        _bind(store, role)
+    store.decrypt_token = lambda role, cipher: "test-token"  # type: ignore[assignment]
+    service = UsageStatsService(store, Client({}), concurrency=1, systemic_failure_threshold=1)
+    result = asyncio.run(service.refresh_roles(roles, cipher=None))  # type: ignore[arg-type]
+    assert (result.succeeded, result.failed, result.skipped) == (2, 1, 1)
+    assert {row.server_id for row in store.list_challenge_snapshots([("r2", "1")])} == {"1"}
+
+
+def test_failed_refresh_preserves_last_confirmed_record_until_explicit_empty_list(tmp_path):
+    from plugins.endfield.account.client import EndfieldAPIError
+
+    store = _store(tmp_path)
+    _seed(store)
+    role = _role("r1", server_id="2")
+    _bind(store, role)
+    store.decrypt_token = lambda role, cipher: "token"  # type: ignore[assignment]
+    store.replace_challenge_snapshot(
+        role.role_id, role.server_id, FAMILY_MONUMENT, [_overview_row("stage", ("b" * 32,))], fetched_at=100,
+    )
+    client = _StubClient({}, error=EndfieldAPIError("查询影拓丰碑"))
+    service = UsageStatsService(store, client)
+    asyncio.run(service.refresh_roles([role], cipher=None, now=200))  # type: ignore[arg-type]
+    report = service.build_stage_report("group", [role], FAMILY_MONUMENT, now=200)
+    assert (report.sample_count, report.snapshot_updated_at) == (1, 100)
+    asyncio.run(service.persist_raw(role, FAMILY_MONUMENT, {"indieHardGroups": []}, fetched_at=300))
+    assert not service.has_records([role], FAMILY_MONUMENT)
 
 
 def test_expired_login_backs_off_for_hours(tmp_path):

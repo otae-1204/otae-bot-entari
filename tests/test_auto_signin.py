@@ -170,6 +170,20 @@ class SklandCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exchanges, 1)
         self.assertEqual(coordinator.metrics["cache_hits"], 1)
 
+    def test_community_outage_cannot_pause_a_bound_account(self):
+        from plugins.endfield.account.client import EndfieldAPIError, is_authentication_error
+
+        for error in (EndfieldAPIError("获取社区凭据", "404"), EndfieldAPIError("账号授权", message="网络请求失败")):
+            self.assertFalse(is_authentication_error(error))
+        self.assertTrue(is_authentication_error(EndfieldAPIError("账号授权", "3")))
+
+    def test_expired_login_counts_for_endfield_but_operation_names_do_not(self):
+        from plugins.endfield.account.client import EndfieldAPIError, is_authentication_error
+
+        self.assertTrue(is_authentication_error(EndfieldAPIError("社区请求", "10002", "登录已过期")))
+        self.assertFalse(is_authentication_error(EndfieldAPIError("社区请求", "10000", "请求异常")))
+        self.assertFalse(is_authentication_error(EndfieldAPIError("获取社区凭据", "10001", "参数错误")))
+
     async def test_10001_device_invalid_and_rate_limit_never_report_already_signed(self):
         from plugins.arknights import client as ak_client_mod
         from plugins.endfield.account import client as ef_client_mod
@@ -824,7 +838,7 @@ class AutoSigninServiceTests(unittest.IsolatedAsyncioTestCase):
         # Tick 1 at 03:00: fails with auth_expired (RUN_AUTH_FAILED).
         await self.service.run_tick()
         self.assertEqual(sign_calls, 1)
-        self.assertEqual(self.store.get_run("2026-12-25", "u1", "endfield", "1:r1").status, "auth_failed")
+        self.assertEqual(self.store.get_run("2026-12-25", "u1", "endfield", "1:r1").status, RUN_AUTH_FAILED)
 
         # User rebinds with new token and sends "开启" at 18:00.
         expired = False

@@ -125,6 +125,22 @@ class OverviewTests(unittest.TestCase):
 
 class DetailTests(unittest.TestCase):
 
+    def test_international_card_uses_the_server_day_and_skport_source(self):
+        raw = fixture()
+        group = raw["seasons"][-1]["weeks"][-1]["dungeonGroups"][1]
+        group["hardDungeon"]["bestRecord"]["ts"] = "1799971200"  # 2027-01-15 00:00 UTC
+        season = payload(raw).current(NOW)
+        week = card.current_week(season, NOW)
+        selected = next(item for item in week.groups if item.name == "掩埋阵线")
+        for server, date in [("亚服", "2027-01-15"), ("欧美服", "2027-01-14")]:
+            identity = ChallengeIdentity("测试角色", server, "****1234", source="SKPORT")
+            doc = card.detail_document(identity, season, week, selected, selected.dungeon("cruel"),
+                                       cc.ChallengeArt(), now_ts=NOW)
+            content = " ".join(texts(doc.to_dict()))
+            self.assertIn(date, content)
+            self.assertIn("SKPORT", content)
+            self.assertNotIn("森空岛", content)
+
     def test_header_reports_the_highest_cleared_tier(self):
         content = texts(detail("掩埋阵线", "cruel"))
         # 困难 cleared in 01:12 on 2027-01-15 (1800000000 in Asia/Shanghai is 2027-01-15).

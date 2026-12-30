@@ -190,7 +190,7 @@ def lift(name: str) -> float:
     return LIFTS.get(name, 0.0)
 
 
-def _cell(dungeon: MonumentDungeon, table: Table, art: ChallengeArt, *, width: float, hard: bool):
+def _cell(dungeon: MonumentDungeon, table: Table, art: ChallengeArt, *, width: float, hard: bool, server: str = ""):
     """``.tier-cell``: the duration (and, in the history, the date under it) then the team; a tier not cleared is
     「--:--」 and a slot saying 未通关 (无记录返回 / 队伍未返回 when the API left the record or the team out)."""
     record = dungeon.record
@@ -212,7 +212,7 @@ def _cell(dungeon: MonumentDungeon, table: Table, art: ChallengeArt, *, width: f
         figure = _no_time(size, line=1.05 if table.stacked else None, lift_by=raise_by)
     if table.stacked and duration:
         stamp = record.record_ts or record.first_pass_ts
-        figure = ef.column(figure, text(cc.day(stamp) or "--", 14, color="text3", wrap=False,
+        figure = ef.column(figure, text(cc.day(stamp, server) or "--", 14, color="text3", wrap=False,
                                         lift=lift("table_date")), gap=2)
     lead = ef.column(figure, width=table.duration, shrink=0)
     room = width - (table.hard_pad + 1 if hard else 0) - table.duration - table.cell_gap
@@ -254,7 +254,7 @@ def _table_head(table: Table, *, size: float, padding: Sequence[float], tier_pad
 
 def _table_row(index: int, pair: Sequence[MonumentDungeon], table: Table, art: ChallengeArt, *,
                idx_size: float, name_size: float, name_gap: float, reco_prefix: str, pad_y: float,
-               last: bool, height: float | None):
+               last: bool, height: float | None, server: str = ""):
     """``.stage-row``: the number 800 --text-3, the name 800 (ellipsis) over 「推荐…」 14/500 --text-3, then
     a cell per tier; a 1px --line-soft line under every row but the last, every second row --row-alt."""
     level = recommend(pair)
@@ -263,9 +263,9 @@ def _table_row(index: int, pair: Sequence[MonumentDungeon], table: Table, art: C
         text(f"{reco_prefix}{level}", 14, color="text3", wrap=False, lift=lift("table_reco")) if level else None,
         gap=name_gap, width=table.name, shrink=0, minWidth=0,
     )
-    cells = [_cell(pair[0], table, art, width=table.tier, hard=False)]
+    cells = [_cell(pair[0], table, art, width=table.tier, hard=False, server=server)]
     if len(pair) > 1:
-        cells.append(_cell(pair[1], table, art, width=table.tier, hard=True))
+        cells.append(_cell(pair[1], table, art, width=table.tier, hard=True, server=server))
     style: dict[str, Any] = {"padding": [pad_y, table.pad_x], "background": "rowAlt" if index % 2 == 0 else None}
     if not last:
         style["border"] = {"bottom": {"width": 1, "color": "lineSoft"}}
@@ -418,7 +418,7 @@ def overview_document(identity: ChallengeIdentity, payload: MonumentPayload, gro
     stretched = stages and natural_rows + fixed + GRID_GAP + hist_height < _rail_height()
     row_height = 74 + 28 if stretched else None
 
-    rows = [_table_row(index, pair, table, art, idx_size=20, name_size=21, name_gap=4, reco_prefix="推荐等级 ",
+    rows = [_table_row(index, pair, table, art, server=identity.server_name, idx_size=20, name_size=21, name_gap=4, reco_prefix="推荐等级 ",
                        pad_y=14, last=index == len(stages), height=row_height)
             for index, pair in enumerate(stages, 1)]
     stage_list = ef.column(*rows, grow=1) if rows else ef.empty_block("这个主题还没有关卡")
@@ -458,12 +458,12 @@ def overview_document(identity: ChallengeIdentity, payload: MonumentPayload, gro
                   gap=GRID_GAP, align="stretch", margin=[cc.PAGE_GAP - 16, 0, 0, 0])
 
     medal = cc.shadowed_image(art, medal_url(group), size=112, dy=8, blur=18, alpha=0.48)
-    subtitle = " · ".join([group.activity_name or "常驻挑战", cc.period_days(group.start_ts, group.end_ts),
+    subtitle = " · ".join([group.activity_name or "常驻挑战", cc.period_days(group.start_ts, group.end_ts, identity.server_name),
                            "活动中" if group.is_active else "历史主题", *cc.identity_parts(identity)])
     return ef.page(
         body,
-        cc.footer(cc.updated_text(identity), lift=lift("footer")),
-        header=cc.header(f"影拓丰碑 · {group.name}", subtitle, family=FAMILY, width=OVERVIEW_WIDTH, side=medal,
+        cc.footer(cc.updated_text(identity), left=cc.source_note(identity), lift=lift("footer")),
+        header=cc.header(f"影拓丰碑 · {group.name}", subtitle, server=identity.server_name, family=FAMILY, width=OVERVIEW_WIDTH, side=medal,
                          watermark=WATERMARK),
         title="影拓丰碑",
     )
@@ -472,7 +472,7 @@ def overview_document(identity: ChallengeIdentity, payload: MonumentPayload, gro
 # --- detail -------------------------------------------------------------------------------------------------------
 
 
-def _tier_record(dungeon: MonumentDungeon, current: bool) -> TierRecord:
+def _tier_record(dungeon: MonumentDungeon, current: bool, server: str = "") -> TierRecord:
     record = dungeon.record
     hard = dungeon.difficulty == "hard"
     if not dungeon.passed:
@@ -490,7 +490,7 @@ def _tier_record(dungeon: MonumentDungeon, current: bool) -> TierRecord:
         recommend=f"推荐 Lv.{dungeon.recommend_level}" if dungeon.recommend_level else "",
         duration=duration,
         missing=missing,
-        when=(cc.day(stamp) if dungeon.passed and stamp else "") or "暂无记录",
+        when=(cc.day(stamp, server) if dungeon.passed and stamp else "") or "暂无记录",
         members=members,
         empty_note="暂无通关配队记录",
         current=current,
@@ -511,11 +511,11 @@ def detail_document(identity: ChallengeIdentity, group: MonumentGroup, dungeon: 
     cards = []
     for item in pair:
         viewed = item is dungeon or (bool(item.id) and item.id == dungeon.id) or item.name == dungeon.name
-        cards.append(cc.tier_card(_tier_record(item, viewed), art, lifts))
+        cards.append(cc.tier_card(_tier_record(item, viewed, identity.server_name), art, lifts))
     duo = b.stack(
         cc.section_head("本关双档记录", f"主题进度 {group.passed_stages}/{group.total_stages}", DETAIL_SECTION),
         ef.column(*cards, gap=14, grow=1, justify="center"),
-        ef.row(text(f"周期 {cc.period_days(group.start_ts, group.end_ts)}", 14, color="text3", wrap=False,
+        ef.row(text(f"周期 {cc.period_days(group.start_ts, group.end_ts, identity.server_name)}", 14, color="text3", wrap=False,
                     lift=lifts.foot),
                ef.spacer(),
                text("活动中" if group.is_active else "历史主题", 14, color="text3", wrap=False, lift=lifts.foot),
@@ -540,8 +540,8 @@ def detail_document(identity: ChallengeIdentity, group: MonumentGroup, dungeon: 
     return ef.page(
         ef.row(duo, intel, gap=GRID_GAP, align="stretch", margin=[cc.PAGE_GAP - 16, 0, 0, 0]),
         b.stack(enemies, style={"margin": [cc.PAGE_GAP - 16, 0, 0, 0], "gap": 0}),
-        cc.footer(cc.updated_text(identity), lift=lift("footer")),
-        header=cc.header(f"影拓丰碑 · {_display_stage_name(dungeon.name)}", subtitle, family=FAMILY, width=WIDTH,
+        cc.footer(cc.updated_text(identity), left=cc.source_note(identity), lift=lift("footer")),
+        header=cc.header(f"影拓丰碑 · {_display_stage_name(dungeon.name)}", subtitle, server=identity.server_name, family=FAMILY, width=WIDTH,
                          side=side, watermark=WATERMARK),
         title="影拓丰碑",
     )
@@ -556,7 +556,7 @@ def _plain_desc(value: str) -> str:
 # --- history ------------------------------------------------------------------------------------------------------
 
 
-def _history_group(group: MonumentGroup, art: ChallengeArt):
+def _history_group(group: MonumentGroup, art: ChallengeArt, server: str):
     """``.hist-group``: padded 22 / 24 / 12, 10 between its parts. ``.hg-head``: the 62px medal (drop shadow),
     14, the name 25/800 with 「当期」, 4 above the period 15/500 --text-3; 「6/8」 36/800 with 「/8」 20/600
     --text-3 on the right; 12 below it a 1px --line-soft line. Then the table."""
@@ -566,7 +566,7 @@ def _history_group(group: MonumentGroup, art: ChallengeArt):
     title = ef.row(text(group.name or "未命名主题", 25, weight=700, max_lines=1, shrink=1, minWidth=0,
                         lift=lift("hg_name")),
                    group.is_active and cc.pill("当期", background=ACCENT, lift=lift("pill")), gap=10)
-    left = ef.row(medal, ef.column(title, text(cc.period_days(group.start_ts, group.end_ts), 15, color="text3",
+    left = ef.row(medal, ef.column(title, text(cc.period_days(group.start_ts, group.end_ts, server), 15, color="text3",
                                                wrap=False, lift=lift("hg_period")), gap=4, minWidth=0, shrink=1),
                   gap=14, shrink=1, minWidth=0)
     score = ef.row(cc.plain(str(cleared), 36, weight=700, line=1, wrap=False),
@@ -575,7 +575,7 @@ def _history_group(group: MonumentGroup, art: ChallengeArt):
     head = ef.row(left, ef.spacer(), score, gap=18, padding=[0, 0, 12, 0],
                   border={"bottom": {"width": 1, "color": "lineSoft"}})
     stages = list(group.stages)
-    rows = [_table_row(index, pair, table, art, idx_size=19, name_size=19, name_gap=3, reco_prefix="推荐 Lv.",
+    rows = [_table_row(index, pair, table, art, server=server, idx_size=19, name_size=19, name_gap=3, reco_prefix="推荐 Lv.",
                        pad_y=12, last=index == len(stages), height=None)
             for index, pair in enumerate(stages, 1)]
     if group.is_ladder:
@@ -596,10 +596,10 @@ def history_document(identity: ChallengeIdentity, groups: Sequence[MonumentGroup
     subtitle = " · ".join([*cc.identity_parts(identity), f"本页 {len(groups)} 个主题"])
     right = cc.updated_text(identity) + (f" · {page} / {page_count}" if page_count > 1 else "")
     return ef.page(
-        ef.column(*(_history_group(group, art) for group in groups), gap=GRID_GAP,
+        ef.column(*(_history_group(group, art, identity.server_name) for group in groups), gap=GRID_GAP,
                   margin=[cc.PAGE_GAP - 16, 0, 0, 0]),
-        cc.footer(right, lift=lift("footer")),
-        header=cc.header("影拓丰碑 · 历史", subtitle, family=FAMILY, width=WIDTH, watermark=WATERMARK),
+        cc.footer(right, left=cc.source_note(identity), lift=lift("footer")),
+        header=cc.header("影拓丰碑 · 历史", subtitle, server=identity.server_name, family=FAMILY, width=WIDTH, watermark=WATERMARK),
         title="影拓丰碑历史",
     )
 

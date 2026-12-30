@@ -466,8 +466,8 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
 
     def test_regions_ttl_sorting_potential_and_collection_formulas(self):
         cn = self._bind("cn", "cn-role", "1")
-        asia = self._bind("asia", "asia-role", "asia", "Asia")
-        stale = self._bind("stale", "stale-role", "2")
+        asia = self._bind("asia", "asia-role", "2", "")
+        stale = self._bind("stale", "stale-role", "1")
         self._bind("duplicate", "cn-role", "1")
         self.store.replace_operator_snapshot(
             cn,
@@ -659,6 +659,28 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
         segment = self.service.build_report("global", self.store.list_all_roles(), now=NOW).segment("cn")
         self.assertEqual([item.label for item in segment.professions], ["近卫", "术师", "先锋", "辅助", "未知职业"])
 
+    def test_three_servers_keep_same_uid_and_observed_operators_separate(self):
+        self._bind("qq", "same", "1")
+        roles = self.store.bind_roles(
+            "qq", "skport", [RoleCandidate("owner", "same", s, "同名") for s in ("2", "3")], self.cipher
+        )
+        self.assertIsNone(self.store.resolve_role("qq", "same"))
+        regions = {"1": "cn", "2": "asia", "3": "americas_europe"}
+        for role in roles:
+            server = role.server_id
+            region = regions[server]
+            members = [OperatorSnapshotMember("op-a", 0)]
+            if server == "3":
+                members.append(OperatorSnapshotMember("west", 2, name="新干员", rarity=6))
+            self.store.replace_operator_snapshot(role, region, members, fetched_at=NOW)
+        report = self.service.build_report("global", self.store.list_all_roles(), now=NOW)
+        self.assertEqual(report.segment("all").valid_sample_count, 3)
+        for region in ("cn", "asia", "americas_europe"):
+            part = report.segment(region)
+            self.assertEqual(part.valid_sample_count, 1)
+            self.assertEqual("west" in {op.operator_key for op in part.operators}, region == "americas_europe")
+        self.assertEqual(report.segment("all").holding_distribution("six_star").holders, (0, 0, 3, 0))
+
     def test_catalog_table_gains_the_standard_pool_column(self):
         path = Path(self.temp.name) / "legacy.db"
         with sqlite3.connect(path) as conn:
@@ -677,9 +699,15 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
                 "INSERT INTO operator_catalog(operator_key, source_id, name, rarity, profession, sort_order, updated_at)"
                 " VALUES('op-a', 'chr_a', '甲', 6, '先锋', 1, 1)"
             )
+            conn.execute(
+                "INSERT INTO operator_catalog(operator_key, source, updated_at) VALUES('old', 'observed', 1)"
+            )
         store = EndfieldStore(path)
         try:
-            self.assertIsNone(store.list_operator_catalog()[0].standard_pool)
+            catalog = {op.operator_key: op for op in store.list_operator_catalog()}
+            self.assertIsNone(catalog["op-a"].standard_pool)
+            self.assertTrue(catalog["op-a"].available_americas_europe)
+            self.assertFalse(catalog["old"].available_americas_europe)
         finally:
             store.close()
 
@@ -1076,6 +1104,17 @@ class OwnershipRefreshAndGroupTests(unittest.TestCase):
         self.assertTrue(result.stopped_early)
         self.assertIn("405", result.stop_reason)
         self.assertEqual(len(self.store.list_operator_snapshots()), 3)
+
+    def test_cn_cooldown_still_allows_asia_ownership_refresh(self):
+        cn = self.store.bind_roles("one", "cn", [RoleCandidate("b", "1", "1", "国服")], self.cipher)
+        asia = self.store.bind_roles("two", "global", [RoleCandidate("c", "2", "2", "亚服")], self.cipher)
+        client = _RosterClient(raise_for=lambda t, _: EndfieldAPIError("获取社区凭据", "405") if t == "cn" else None)
+        service = OwnershipStatsService(self.store, client, concurrency=1, systemic_failure_threshold=1)
+        with mock.patch.object(service, "refresh_catalog", mock.AsyncMock(return_value=False)):
+            result = asyncio.run(service.refresh_roles(cn + asia, self.cipher, now=NOW, force=True))
+            self.assertEqual((result.failed, result.succeeded), (1, 1))
+            next_batch = asyncio.run(service.refresh_roles(cn + asia, self.cipher, now=NOW+1, force=True, limit=1))
+            self.assertEqual(next_batch.succeeded, 1)
 
     def test_systemic_failure_window_is_not_reset_by_interleaved_success(self):
         for index in range(8):

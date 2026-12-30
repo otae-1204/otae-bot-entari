@@ -137,7 +137,7 @@ def suit_counts(operator: AccountOperatorView) -> list[tuple[str, int]]:
 
 
 def footer_right(view: AccountDetailView) -> str:
-    right = f"数据更新 {view.saved_at or '--'}"
+    right = f"数据更新 {ef.saved_at_text(view.saved_at, view.server_name)}"
     return f"{right} · {view.page_number} / {view.page_count}" if view.page_count > 1 else right
 
 
@@ -335,7 +335,7 @@ def prepare_art(view: AccountDetailView, contents: dict[str, bytes]) -> DetailAr
 
 def _header(view: AccountDetailView, art: DetailArt):
     return ef.header(
-        view.nickname or "--", source="SKLAND", watermark="ENDMIN", subtitle=identity_line(view),
+        view.nickname or "--", source=ef.community_tag(view.server_name), watermark="ENDMIN", subtitle=identity_line(view),
         side=ef.head_tag(f"{view.operator_count} 位干员", scale=SCALE), width=WIDTH,
         avatar=ef.header_avatar(art.avatar, fallback="管理员", scale=SCALE),
     )
@@ -576,7 +576,7 @@ def account_detail_document(view: AccountDetailView, art: DetailArt | None = Non
         _stats(view) if view.stats else None,
         _roster(view, art),
         header=_header(view, art),
-        footer_left="数据来源 森空岛",
+        footer_left=f"数据来源 {ef.community_source(view.server_name)}",
         footer_right=footer_right(view),
         title="账号详情",
     )

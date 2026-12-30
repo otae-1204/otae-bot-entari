@@ -674,6 +674,25 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Bogus", called)
         self.assertEqual(len(called), 6)
 
+    async def test_failed_weapon_directory_does_not_prevent_character_sync(self):
+        credential = client_module.encode_account_credential("global-token", client_module.ACCOUNT_PROVIDER_SKPORT)
+        role = self.store.bind_roles(
+            "global", credential, [store_module.RoleCandidate("owner", "game", "2", "测试")], self.cipher,
+        )[0]
+
+        class Client(_FakeClient):
+            async def weapon_pools(self, token, server_id):
+                raise client_module.EndfieldAPIError("查询武器卡池", "503")
+
+        service = gacha_module.EndfieldGachaService(self.store, Client(names={}), self.cipher)
+        result = await service.sync(role)
+        self.assertGreater(result.inserted, 0)
+        self.assertEqual([item.label for item in result.failed], ["武器池列表"])
+        self.assertFalse(service.analysis(role).complete)
+        recovered = gacha_module.EndfieldGachaService(self.store, _FakeClient(names={}), self.cipher)
+        self.assertFalse((await recovered.sync(role)).failed)
+        self.assertTrue(recovered.analysis(role).complete)
+
     async def test_skport_optional_rerun_failure_is_skipped(self):
         credential = client_module.encode_account_credential("global-token", client_module.ACCOUNT_PROVIDER_SKPORT)
         global_role = self.store.bind_roles(

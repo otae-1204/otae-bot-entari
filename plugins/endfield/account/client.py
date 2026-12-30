@@ -7,33 +7,35 @@ import json
 import logging
 import re
 import time
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import urlencode
 
 import httpx
 from loguru import logger
 
+from otae_bot.config.settings import local_https_proxy
 from otae_bot.hypergryph.captcha import CaptchaChallenge, captcha_challenge, captcha_result_body
 from otae_bot.hypergryph.skland_coordinator import (
+    SKPORT_GLOBAL_HOST,
     SklandCircuitOpenError,
     SklandContext as _SklandContext,
     SklandCoordinator,
     is_skland_already_signed_message,
     is_skland_auth_or_device_error,
     is_skland_rate_limit_error,
-    is_skland_waf_block,
     shared_skland_coordinator,
     skland_path_domain,
-    usable_skland_context as _usable_skland_context,
 )
 from otae_bot.infrastructure.http.tls import shared_ssl_context
 
-from .store import GachaRecord, RoleCandidate
+from .store import EndfieldRole, GachaRecord, RoleCandidate
+from . import i18n
 from .i18n import localized_text
+from ..config import endfield_settings
 from ..gacha.pools import DEFAULT_CHARACTER_POOL_TYPES
 
 
@@ -46,7 +48,7 @@ SKLAND_BASE = "https://zonai.skland.com"
 BINDING_BASE = "https://binding-api-account-prod.hypergryph.com"
 GACHA_BASE = "https://ef-webview.hypergryph.com"
 CUSTOMER_SERVICE_BASE = "https://customer-service.hypergryph.com"
-CURRENCY_LOG_PATH = "/api/center/open/v1/endfield/game_logs/currency"
+CURRENCY_LOG_PATH = "/open/v1/endfield/game_logs/currency"
 CURRENCY_TYPES = (1, 2, 3)
 SKLAND_APP_CODE = "4ca99fa6b56cc2ba"
 GACHA_APP_CODE = "be36d44aa36bfb5b"
@@ -57,11 +59,13 @@ SKLAND_CONTEXT_TTL_SECONDS = 540
 SKLAND_EXCHANGE_INTERVAL_SECONDS = 2.0
 # 一次换签排队（等锁 + 等间隔）超过它，说明至少两个冷 token 在排队，换签日志升为 warning。
 SKLAND_EXCHANGE_QUEUE_WARN_SECONDS = 4.0
-_SKLAND_CONTEXT_RETRY_CODES = {"401", "10000", "10003"}
+_SKLAND_CONTEXT_RETRY_CODES = {"401", "10000", "10001", "10002", "10003"}
 _SKLAND_SYSTEMIC_OPERATIONS = {"账号授权", "获取社区凭据", "刷新社区签名"}
 _SKLAND_SYSTEMIC_CODES = {"405", "429", "502", "503", "504"}
 ACCOUNT_PROVIDER_CN = "hypergryph"
 ACCOUNT_PROVIDER_SKPORT = "gryphline"
+is_asia_role = i18n.is_asia_role
+SKPORT_BASE = f"https://{SKPORT_GLOBAL_HOST}"
 _ACCOUNT_CREDENTIAL_KIND = "endfield-account-v1"
 _SERVICE_TOKEN_KIND = "endfield-service-token-v1"
 # 默认角色池流（含重构寻访）；同步时再与 /char/pool 目录取并集，见 gacha.pools.resolve_character_pool_types。
@@ -121,6 +125,8 @@ class _ProviderConfig:
     community_base: str
     binding_base: str
     gacha_base: str
+    customer_service_base: str
+    currency_path: str
     community_app_code: str
     gacha_app_code: str
     credential_path: str
@@ -135,6 +141,8 @@ _PROVIDER_CONFIGS = {
         community_base=SKLAND_BASE,
         binding_base=BINDING_BASE,
         gacha_base=GACHA_BASE,
+        customer_service_base=CUSTOMER_SERVICE_BASE,
+        currency_path="/api/center" + CURRENCY_LOG_PATH,
         community_app_code=SKLAND_APP_CODE,
         gacha_app_code=GACHA_APP_CODE,
         credential_path="/web/v1/user/auth/generate_cred_by_code",
@@ -144,15 +152,17 @@ _PROVIDER_CONFIGS = {
     ),
     ACCOUNT_PROVIDER_SKPORT: _ProviderConfig(
         account_base="https://as.gryphline.com",
-        community_base="https://zonai.skport.com",
+        community_base=SKPORT_BASE,
         binding_base="https://binding-api-account-prod.gryphline.com",
         gacha_base="https://ef-webview.gryphline.com",
+        customer_service_base="https://customer-service.gryphline.com",
+        currency_path=CURRENCY_LOG_PATH,
         community_app_code="6eb76d4e13aa36e6",
         gacha_app_code="3dacefa138426cfe",
         credential_path="/web/v1/user/auth/generate_cred_by_code",
         origin="https://game.skport.com",
         referer="https://game.skport.com/",
-        language="zh-tw",
+        language="zh_Hans",
     ),
 }
 
@@ -170,25 +180,26 @@ class EndfieldAPIError(RuntimeError):
         detail = f"（{code}）" if code else ""
         super().__init__(f"{operation}失败{detail}{'：' + safe_message if safe_message else ''}")
         self.operation = operation
+        self.message = safe_message
         self.code = code
         self.retry_after_seconds = max(0.0, float(retry_after_seconds))
 
 
-# Steps that exchange the stored account token for community credentials. A failure
-# here (e.g. code 3 from the grant: the login expired) will not heal by retrying soon.
-CREDENTIAL_OPERATIONS = frozenset({"账号授权", "获取社区凭据", "刷新社区签名"})
-_AUTHENTICATION_CODES = frozenset({"401", "403", "10001", "10002", "10003", "10004"})
+class EndfieldConnectionError(EndfieldAPIError):
+    """请求未到达服务，或服务返回了非接口错误页。"""
 
 
-def is_authentication_error(error: EndfieldAPIError) -> bool:
-    """The stored credential itself is rejected: back off for hours, not minutes."""
-    code = str(error.code or "").casefold()
-    text = str(error)
-    if is_skland_waf_block(code) or is_skland_rate_limit_error(code, text):
+def is_authentication_error(error: EndfieldAPIError, *, session_only: bool = False) -> bool:
+    """仅在明确拒绝登录凭证时暂停账号，连接失败或接口缺失可以重试。"""
+    if isinstance(error, EndfieldConnectionError):
         return False
-    if error.operation in CREDENTIAL_OPERATIONS:
-        return code not in _SKLAND_SYSTEMIC_CODES
-    return code in _AUTHENTICATION_CODES
+    if str(error.code) == "10000":
+        # 终末地的请求异常可换签重试，但不能据此判定账号失效。
+        return session_only
+    if error.operation == "账号授权" and str(error.code) == "3":
+        return not session_only
+    # 操作名“获取社区凭据”本身就含有“凭据”，只让协调器判读服务端的消息。
+    return is_skland_auth_or_device_error(error.code, error.message, session_only=session_only)
 
 
 class HypergryphCaptchaRequired(EndfieldAPIError):
@@ -245,16 +256,20 @@ class CurrencyLogItem:
     seq_id: int
 
     @classmethod
-    def from_api(cls, raw: dict[str, Any]) -> "CurrencyLogItem":
-        return cls(
-            currency_type=_as_int(raw.get("currencyType")),
-            change_type=_as_int(raw.get("changeType")),
-            change_reason=str(raw.get("changeReason") or "0"),
-            change_num=_as_int(raw.get("changeNum")),
-            after=_as_int(raw.get("after")),
-            change_time=_as_int(raw.get("changeTime")),
-            seq_id=_as_int(raw.get("seqId")),
-        )
+    def from_api(cls, raw: dict[str, Any], *, currency_type: int | None = None) -> "CurrencyLogItem":
+        # 缺少时间会被误判为越过增量查询的起点，缺少序号则会覆盖其他记录。
+        try:
+            return cls(
+                currency_type=int(raw.get("currencyType", currency_type)),
+                change_type=int(raw["changeType"]),
+                change_reason=str(raw.get("changeReason") or "0"),
+                change_num=_as_int(raw.get("changeNum")),
+                after=_as_int(raw.get("after")),
+                change_time=int(raw["changeTime"]),
+                seq_id=int(raw["seqId"]),
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise EndfieldAPIError("查询终末地资源流水", message="官方返回的流水记录不完整，请稍后重试。") from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,6 +287,117 @@ class QrLoginStatus:
 # _SklandContext is aliased from otae_bot.hypergryph.skland_coordinator.SklandContext.
 
 
+_T = TypeVar("_T")
+
+
+def currency_provider_matches(provider: str, role: EndfieldRole | RoleCandidate) -> bool:
+    """客服查询须使用角色所属区服的通行证。"""
+    if provider == ACCOUNT_PROVIDER_SKPORT:
+        return i18n.is_skport_role(role)
+    return provider == ACCOUNT_PROVIDER_CN and i18n.role_region(role) == "cn"
+
+
+class RoleQueries:
+    """同一轮抽卡或流水查询共用角色凭据。并发请求遇到过期时只换一次。"""
+
+    def __init__(self, client: EndfieldOfficialClient, account: str, role: EndfieldRole | RoleCandidate):
+        self.client = client
+        self.account = account
+        self.role = role
+        self._lock = asyncio.Lock()
+        self._token = ""
+        self._failure: EndfieldAPIError | None = None
+        self._refreshed = False
+
+    async def _current(self) -> str:
+        async with self._lock:
+            if self._failure:
+                raise self._failure
+            if not self._token:
+                try:
+                    self._token = await self.client.get_u8_token(self.account, self.role.binding_uid)
+                except EndfieldAPIError as exc:
+                    self._failure = exc
+                    raise
+            return self._token
+
+    def character_pages(self, pool_type: str, name: str) -> Callable[[str], Awaitable[GachaPage]]:
+        async def page(cursor: str) -> GachaPage:
+            return await self.request(lambda token: self.client.character_records(
+                self.role, token, pool_type, seq_id=cursor, pool_name=name,
+            ))
+        return page
+
+    def weapon_pages(self, pool_id: str, name: str) -> Callable[[str], Awaitable[GachaPage]]:
+        async def page(cursor: str) -> GachaPage:
+            return await self.request(lambda token: self.client.weapon_records(
+                self.role, token, pool_id, seq_id=cursor, pool_name=name if pool_id else "",
+            ))
+        return page
+
+    async def request(self, send: Callable[[str], Awaitable[_T]]) -> _T:
+        # 第一轮请求被明确拒绝才刷新。其余并发请求复用新凭据。
+        while True:
+            token = await self._current()
+            try:
+                return await send(token)
+            except EndfieldAPIError as exc:
+                if not _role_token_rejected(exc):
+                    raise
+                # 仅淘汰本次被拒的凭据，晚返回的旧请求不能清除已换好的新凭据。
+                if token == self._token:
+                    self.client.discard_u8_token(self.account, self.role.binding_uid, token)
+                    self._token = ""
+                    if self._refreshed:
+                        self._failure = exc
+                        raise
+                    self._refreshed = True
+
+
+def unsupported_pool(exc: EndfieldAPIError) -> bool:
+    """海外重构池只有明确返回不支持时才能跳过。"""
+    if exc.operation != "同步角色抽卡" or exc.code in {"401", "403", "405", "429"} or str(exc.code).startswith("5"):
+        return False
+    return any(marker in str(exc).casefold() for marker in (
+        "不支持", "不支援", "卡池不存在", "unsupported pool", "pool type is not supported", "unknown pool type",
+    ))
+
+
+def _role_token_rejected(exc: EndfieldAPIError) -> bool:
+    text = str(exc).casefold()
+    if isinstance(exc, EndfieldConnectionError) or is_skland_rate_limit_error(exc.code, text) or exc.code in {"404", "405"}:
+        return False
+    return exc.code == "401" or any(part in text for part in (
+        "token is invalid", "invalid token", "token expired", "token has expired",
+        "token无效", "token已过期", "角色凭据失效", "角色令牌失效",
+    ))
+
+
+class _InvalidProxyTransport(httpx.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        raise EndfieldAPIError("连接 SKPORT", message="请管理员检查终末地的 SKPORT 代理设置。")
+
+
+def _official_http(timeout: float) -> httpx.AsyncClient:
+    # 仅社区请求使用此路由。账号授权、抽卡和客服请求继续直连。
+    setting = endfield_settings().skport_proxy.strip()
+    proxy = local_https_proxy(SKPORT_GLOBAL_HOST) if setting.casefold() == "auto" else setting
+    verify = shared_ssl_context(trust_env=False)
+    mounts = {}
+    if proxy and proxy.casefold() != "direct":
+        try:
+            url = httpx.URL(proxy)
+            if url.scheme not in ("http", "https") or not url.host:
+                raise ValueError("invalid proxy")
+            mounts[SKPORT_BASE] = httpx.AsyncHTTPTransport(proxy=url, trust_env=False, verify=verify)
+        except (ValueError, httpx.InvalidURL):
+            # 配置错误时不把国际服请求转交给其他网络，也不影响国服客户端初始化。
+            mounts[SKPORT_BASE] = _InvalidProxyTransport()
+    return httpx.AsyncClient(
+        timeout=timeout, follow_redirects=False, trust_env=False, verify=verify, mounts=mounts,
+    )
+
+
 class EndfieldOfficialClient:
     def __init__(
         self,
@@ -281,12 +407,7 @@ class EndfieldOfficialClient:
         community_exchange_interval_seconds: float = SKLAND_EXCHANGE_INTERVAL_SECONDS,
         coordinator: SklandCoordinator | None = None,
     ):
-        self.http = http or httpx.AsyncClient(
-            timeout=timeout,
-            follow_redirects=True,
-            trust_env=False,
-            verify=shared_ssl_context(trust_env=False),
-        )
+        self.http = http if http is not None else _official_http(timeout)
         self._owns_http = http is None
         if coordinator is not None:
             self._coordinator = coordinator
@@ -396,36 +517,41 @@ class EndfieldOfficialClient:
         return token
 
     async def discover_roles(self, account_token: str) -> list[RoleCandidate]:
+        provider, _ = decode_account_credential(account_token)
         skland_roles = await self.get_skland_roles(account_token)
         try:
             gacha_roles = await self.get_gacha_roles(account_token)
         except EndfieldAPIError:
+            if provider == ACCOUNT_PROVIDER_SKPORT and not any(i18n.is_skport_role(r) for r in skland_roles):
+                raise
             gacha_roles = []
+        # 同一通行证下不同角色可以同名。抽卡和流水必须使用该角色所属账号的 uid。
+        by_role = {(r.server_id, r.role_id): r for r in gacha_roles}
         result: list[RoleCandidate] = []
         for role in skland_roles:
-            match = next(
-                (
-                    item for item in gacha_roles
-                    if item.server_id == role.server_id
-                    and (item.role_id == role.role_id or item.nickname == role.nickname)
-                ),
-                None,
-            )
-            result.append(
-                RoleCandidate(
-                    binding_uid=(match.binding_uid if match else role.binding_uid or role.role_id),
-                    role_id=role.role_id,
-                    server_id=role.server_id,
-                    nickname=role.nickname,
-                    server_name=role.server_name,
-                    channel_name=role.channel_name or (match.channel_name if match else ""),
+            match = by_role.pop((role.server_id, role.role_id), None)
+            if match is None and provider == ACCOUNT_PROVIDER_CN:
+                match = next(
+                    (r for r in gacha_roles if r.server_id == role.server_id and r.nickname == role.nickname),
+                    None,
                 )
-            )
+            if match:
+                role = replace(
+                    role,
+                    binding_uid=match.binding_uid,
+                    server_name=role.server_name or match.server_name,
+                    channel_name=role.channel_name or match.channel_name,
+                )
+            elif not role.binding_uid and provider == ACCOUNT_PROVIDER_CN:
+                role = replace(role, binding_uid=role.role_id)
+            result.append(role)
+        if provider == ACCOUNT_PROVIDER_SKPORT:
+            # 社区可能只列出默认角色，通行证绑定列表还包含其他区服的角色。
+            result.extend(by_role.values())
         return result
 
     async def get_skland_roles(self, account_token: str) -> list[RoleCandidate]:
-        context = await self._skland_context(account_token)
-        payload = await self._signed_skland_request(context, "GET", "/api/v1/game/player/binding")
+        payload = await self._community_get(account_token, "/api/v1/game/player/binding")
         return _extract_endfield_roles(payload)
 
     async def attendance_progress(self, account_token: str, role: RoleCandidate | Any) -> int | None:
@@ -466,10 +592,7 @@ class EndfieldOfficialClient:
                 text = str(exc)
                 if is_skland_rate_limit_error(exc.code, text):
                     raise
-                stale_login = (exc.code in _SKLAND_CONTEXT_RETRY_CODES) or (
-                    exc.code == "10002" and "未登录" in text
-                )
-                if stale_login and attempt == 0:
+                if attempt == 0 and _should_refresh_skland_context(exc):
                     context = await self._skland_context(
                         account_token,
                         refresh=True,
@@ -477,16 +600,18 @@ class EndfieldOfficialClient:
                         background=background,
                     )
                     continue
-                if is_skland_auth_or_device_error(exc.code, text):
+                if is_authentication_error(exc):
                     raise
                 if is_skland_already_signed_message(text):
                     status = "already"
                     message = "今日已签到"
                     break
                 raise
+        confirmed = status == "already"
         if payload is not None:
             data = payload.get("data") or {}
             if isinstance(data, dict):
+                confirmed = isinstance(data.get("awardIds"), list) or bool(data.get("ts"))
                 award_entries = _attendance_award_entries(data.get("awardIds"))
                 reward_maps.append(data.get("resourceInfoMap"))
                 rewards = _attendance_rewards(award_entries, reward_maps)
@@ -510,6 +635,8 @@ class EndfieldOfficialClient:
             calendar_data = calendar_payload.get("data") or {}
             calendar = calendar_data.get("calendar") if isinstance(calendar_data, dict) else None
             if isinstance(calendar_data, dict):
+                if not confirmed and calendar_data.get("hasToday") is True:
+                    status, message, confirmed = "already", "今日已签到", True
                 # Some responses omit names from the POST result but include them
                 # in the resource table returned by the subsequent calendar GET.
                 reward_maps.append(calendar_data.get("resourceInfoMap"))
@@ -522,6 +649,8 @@ class EndfieldOfficialClient:
                 )
                 calendar_days = len(calendar)
                 milestones = _attendance_diamond_milestones(calendar, reward_maps)
+        if not confirmed:
+            raise EndfieldAPIError("终末地签到", message="未能确认今日签到结果，请在官方签到页核对。")
         logger.info(
             f"[endfield-community] attendance status={status} post={post_seconds:.3f} "
             f"calendar={time.perf_counter() - calendar_started:.3f} "
@@ -538,37 +667,11 @@ class EndfieldOfficialClient:
         *,
         background: bool = False,
     ) -> dict[str, Any]:
-        async def request(context: _SklandContext) -> dict[str, Any]:
-            extra_headers = None
-            if context.provider == ACCOUNT_PROVIDER_SKPORT:
-                extra_headers = {"sk-game-role": f"3_{role.role_id}_{role.server_id}"}
-            return await self._signed_skland_request(
-                context,
-                "GET",
-                "/api/v1/game/endfield/card/detail",
-                params={"roleId": str(role.role_id), "serverId": str(role.server_id)},
-                extra_headers=extra_headers,
-            )
-
-        context = (
-            await self._skland_context(account_token, background=True)
-            if background
-            else await self._skland_context(account_token)
+        payload = await self._personal_card_payload(
+            account_token, role, "/api/v1/game/endfield/card/detail", background=background
         )
-        try:
-            payload = await request(context)
-        except EndfieldAPIError as exc:
-            if not _should_refresh_skland_context(exc):
-                raise
-            refresh_kwargs = {
-                "refresh": True,
-                "stale_context": context,
-            }
-            if background:
-                refresh_kwargs["background"] = True
-            context = await self._skland_context(account_token, **refresh_kwargs)
-            payload = await request(context)
-        detail = (payload.get("data") or {}).get("detail")
+        data = payload.get("data")
+        detail = data.get("detail") if isinstance(data, dict) else None
         if not isinstance(detail, dict) or not detail:
             raise EndfieldAPIError("查询终末地档案", message="官方接口未返回角色档案数据，请稍后重试。")
         return detail
@@ -580,36 +683,44 @@ class EndfieldOfficialClient:
         path: str,
         *,
         params: dict[str, Any] | None = None,
+        background: bool = False,
     ) -> dict[str, Any]:
-        """Reuse valid signing credentials, never cache personal response data."""
-        query = {
-            **(params or {}),
-            "roleId": str(role.role_id),
-            "serverId": str(role.server_id),
-        }
+        return await self._community_get(
+            account_token, path, role=role, background=background,
+            params={
+                **(params or {}),
+                "roleId": str(role.role_id),
+                "serverId": str(role.server_id),
+            },
+        )
 
-        async def request(context):
-            extra_headers = None
-            if context.provider == ACCOUNT_PROVIDER_SKPORT:
-                extra_headers = {"sk-game-role": f"3_{role.role_id}_{role.server_id}"}
+    async def _community_get(
+        self,
+        account_token: str,
+        path: str,
+        *,
+        role: Any = None,
+        params: dict[str, Any] | None = None,
+        background: bool = False,
+    ) -> dict[str, Any]:
+        """角色列表和个人档案共用一次换签重试，列表请求不指定游戏角色。"""
+        async def request(context: _SklandContext) -> dict[str, Any]:
+            headers = None
+            if role is not None and context.provider == ACCOUNT_PROVIDER_SKPORT:
+                headers = {"sk-game-role": f"3_{role.role_id}_{role.server_id}"}
             return await self._signed_skland_request(
-                context,
-                "GET",
-                path,
-                params=query,
-                extra_headers=extra_headers,
+                context, "GET", path, params=params, extra_headers=headers
             )
 
-        context = await self._skland_context(account_token)
+        options = {"background": True} if background else {}
+        context = await self._skland_context(account_token, **options)
         try:
             return await request(context)
         except EndfieldAPIError as exc:
             if not _should_refresh_skland_context(exc):
                 raise
             refreshed = await self._skland_context(
-                account_token,
-                refresh=True,
-                stale_context=context,
+                account_token, refresh=True, stale_context=context, **options
             )
             return await request(refreshed)
 
@@ -627,13 +738,7 @@ class EndfieldOfficialClient:
             role,
             "/api/v1/game/endfield/card/indie-hard",
         )
-        data = payload.get("data") or {}
-        result = data.get("indieHard") if isinstance(data, dict) else None
-        if result is None:
-            return {}
-        if not isinstance(result, dict):
-            raise EndfieldAPIError("查询影拓丰碑", message="官方接口未返回影拓丰碑记录，请稍后重试。")
-        return result
+        return _challenge_result(payload, "indieHard", "indieHardGroups", "影拓丰碑")
 
     async def war_echoes(
         self,
@@ -652,33 +757,23 @@ class EndfieldOfficialClient:
             "/api/v1/game/endfield/card/war-echoes",
             params=params,
         )
-        data = payload.get("data") or {}
-        result = data.get("warEchoes") if isinstance(data, dict) else None
-        if result is None:
-            return {}
-        if not isinstance(result, dict):
-            raise EndfieldAPIError("查询战争回响", message="官方接口未返回战争回响记录，请稍后重试。")
-        return result
+        return _challenge_result(payload, "warEchoes", "seasons", "战争回响")
 
     async def currency_balances(
         self, account_token: str, role: RoleCandidate | Any
     ) -> dict[int, int]:
-        headers = await self._currency_headers(
-            account_token, role, operation="查询终末地货币"
-        )
+        queries = RoleQueries(self, account_token, role)
 
         async def fetch_balance(currency_type: int) -> int | None:
-            payload = await self._json_request(
-                "查询终末地货币",
-                "POST",
-                f"{CUSTOMER_SERVICE_BASE}{CURRENCY_LOG_PATH}",
-                headers=headers,
-                json_body={"limit": 1, "currencyType": currency_type, "changeType": 0},
-            )
-            items = (payload.get("data") or {}).get("list") or []
-            if not items or not isinstance(items[0], dict) or "after" not in items[0]:
+            body: dict[str, int | str] = {"limit": 1, "currencyType": currency_type, "changeType": 0}
+            data = await self._currency_page(queries, body, "查询终末地货币")
+            items = data["list"]
+            if not items or not isinstance(items[0], dict):
                 return None
-            return _as_int(items[0].get("after"))
+            try:
+                return int(items[0]["after"])
+            except (KeyError, TypeError, ValueError):
+                return None
 
         results = await asyncio.gather(
             *(fetch_balance(currency_type) for currency_type in CURRENCY_TYPES),
@@ -698,13 +793,13 @@ class EndfieldOfficialClient:
     async def currency_logs(
         self,
         account_token: str,
-        role: RoleCandidate | Any,
+        role: RoleCandidate | EndfieldRole,
         *,
         currency_types: tuple[int, ...] = CURRENCY_TYPES,
         start_ts: int | None = None,
         end_ts: int | None = None,
         change_type: int = 0,
-        limit: int = 50,
+        limit: int | None = None,
     ) -> dict[int, tuple[CurrencyLogItem, ...]]:
         """Fetch resource logs in the requested time window for one role.
 
@@ -725,12 +820,15 @@ class EndfieldOfficialClient:
         if not requested_types:
             return {}
 
-        headers = await self._currency_headers(account_token, role, operation="查询终末地资源流水")
+        queries = RoleQueries(self, account_token, role)
+        if limit is None:
+            limit = 10 if i18n.is_skport_role(role) else 50
         page_limit = max(1, min(int(limit), 100))
-        result: dict[int, tuple[CurrencyLogItem, ...]] = {}
-        for currency_type in requested_types:
+
+        async def fetch(currency_type: int) -> tuple[CurrencyLogItem, ...]:
             rows: list[CurrencyLogItem] = []
-            seq_id: int | None = None
+            seq_id: int | str | None = None
+            seen_cursors: set[str] = set()
             while True:
                 body: dict[str, Any] = {
                     "limit": page_limit,
@@ -739,63 +837,88 @@ class EndfieldOfficialClient:
                 }
                 if seq_id is not None:
                     body["seqId"] = seq_id
-                payload = await self._json_request(
-                    "查询终末地资源流水",
-                    "POST",
-                    f"{CUSTOMER_SERVICE_BASE}{CURRENCY_LOG_PATH}",
-                    headers=headers,
-                    json_body=body,
-                )
-                data = payload.get("data") or {}
-                raw_items = (data.get("list") or []) if isinstance(data, dict) else []
-                if not isinstance(raw_items, list) or not raw_items:
-                    break
+                data = await self._currency_page(queries, body, "查询终末地资源流水")
+                raw_items = data["list"]
+                has_next = _as_bool(data.get("hasNext", data.get("hasMore")))
+                if not raw_items and has_next:
+                    raise EndfieldAPIError("查询终末地资源流水", message="官方流水分页异常，请稍后重试。")
 
                 stop_early = False
-                page_rows: list[CurrencyLogItem] = []
                 for raw in raw_items:
                     if not isinstance(raw, dict):
-                        continue
-                    item = CurrencyLogItem.from_api(raw)
+                        raise EndfieldAPIError("查询终末地资源流水", message="官方返回的流水记录不完整，请稍后重试。")
+                    item = CurrencyLogItem.from_api(raw, currency_type=currency_type)
+                    if item.currency_type != currency_type:
+                        raise EndfieldAPIError("查询终末地资源流水", message="官方资源记录与查询的币种不符，请稍后重试。")
                     if end_ts is not None and item.change_time > end_ts:
                         continue
                     if start_ts is not None and item.change_time < start_ts:
                         stop_early = True
                         break
-                    page_rows.append(item)
-                rows.extend(page_rows)
+                    rows.append(item)
 
-                has_next = data.get("hasNext") if isinstance(data, dict) else False
-                if has_next is None and isinstance(data, dict):
-                    has_next = data.get("hasMore")
-                if stop_early or not bool(has_next):
+                if stop_early or not has_next:
                     break
-                next_seq_id = _as_int(raw_items[-1].get("seqId")) if isinstance(raw_items[-1], dict) else 0
-                if not next_seq_id or next_seq_id == seq_id:
-                    break
-                seq_id = next_seq_id
+                # 客服网页原样传回末条记录的游标，包括字符串格式的序号。
+                seq_id = raw_items[-1].get("seqId")
+                if not isinstance(seq_id, (int, str)) or not _as_int(seq_id) or str(seq_id) in seen_cursors:
+                    raise EndfieldAPIError("查询终末地资源流水", message="官方流水分页异常，请稍后重试。")
+                seen_cursors.add(str(seq_id))
                 await asyncio.sleep(0.25)
-            result[currency_type] = tuple(rows)
+            return tuple(rows)
+
+        result: dict[int, tuple[CurrencyLogItem, ...]] = {}
+        failure: EndfieldAPIError | None = None
+        for currency_type in requested_types:
+            try:
+                result[currency_type] = await fetch(currency_type)
+            except EndfieldAPIError as exc:
+                failure = exc
+                if is_authentication_error(exc) or is_skland_rate_limit_error(exc.code, str(exc)):
+                    break
+        if failure and not result:
+            raise failure
         return result
 
-    async def _currency_headers(
-        self, account_token: str, role: RoleCandidate | Any, *, operation: str
-    ) -> dict[str, str]:
-        provider, raw_account_token = decode_account_credential(account_token)
-        if provider == ACCOUNT_PROVIDER_SKPORT:
-            message = "亚服暂不支持查询货币数据" if operation == "查询终末地货币" else "亚服暂不支持查询资源流水"
-            raise EndfieldAPIError(operation, message=message)
-        role_token = await self.get_u8_token(account_token, str(role.binding_uid))
-        return {
+    async def _currency_page(
+        self, queries: RoleQueries, body: dict[str, int | str], operation: str
+    ) -> dict[str, Any]:
+        provider, raw_account_token = decode_account_credential(queries.account)
+        if not currency_provider_matches(provider, queries.role):
+            raise EndfieldAPIError(operation, message="账号与角色区服不一致，请重新绑定。")
+        config = _PROVIDER_CONFIGS[provider]
+        base = config.customer_service_base
+        page = "/app/zh-cn/endfield/gamelogs/2" if provider == ACCOUNT_PROVIDER_SKPORT else "/app/endfield/gamelogs/2"
+        headers = {
             "Accept": "application/json, text/plain, */*",
             "Content-Type": "application/json",
-            "Origin": CUSTOMER_SERVICE_BASE,
-            "Referer": f"{CUSTOMER_SERVICE_BASE}/app/endfield/gamelogs/2",
+            "Origin": base,
+            "Referer": base + page,
             "x-account-token": raw_account_token,
-            "x-role-token": role_token,
-            "x-role-server-id": str(role.server_id),
+            "x-role-server-id": str(queries.role.server_id),
             "x-hg-language": "zh-cn",
         }
+
+        async def send(scoped_token: str) -> dict[str, Any]:
+            role_provider, role_token = decode_service_token(scoped_token)
+            if role_provider != provider:
+                raise EndfieldAPIError(operation, message="账号与角色区服不一致，请重新绑定。")
+            payload = await self._json_request(
+                operation, "POST", base + config.currency_path,
+                headers={**headers, "x-role-token": role_token}, json_body=body,
+            )
+            data = payload.get("data")
+            # Gryphline 无记录时会省略列表。上一页明确还有数据时，空对象不能当作同步完成。
+            if (
+                provider == ACCOUNT_PROVIDER_SKPORT and str(payload.get("code")) == "0"
+                and data == {} and "seqId" not in body
+            ):
+                return {"list": [], "hasNext": False}
+            if not isinstance(data, dict) or not isinstance(data.get("list"), list):
+                raise EndfieldAPIError(operation, message="官方未返回完整的资源记录，请稍后重试。")
+            return data
+
+        return await queries.request(send)
 
     async def endfield_card_detail(self, account_token: str, role: RoleCandidate | Any) -> dict[str, Any]:
         """查询森空岛终末地个人详情（含奖章进度）。
@@ -819,10 +942,18 @@ class EndfieldOfficialClient:
         )
         return _extract_gacha_binding_roles(payload)
 
+    def discard_u8_token(self, account_token: str, binding_uid: str, rejected: str) -> None:
+        key = (account_credential_fingerprint(account_token), binding_uid)
+        cached = self._u8_cache.get(key)
+        if cached and cached[0] == rejected:
+            del self._u8_cache[key]
+
     async def get_u8_token(self, account_token: str, binding_uid: str) -> str:
         provider, _raw_token = decode_account_credential(account_token)
         config = _PROVIDER_CONFIGS[provider]
-        fingerprint = hashlib.sha256(f"{provider}:{account_token}".encode("utf-8")).hexdigest()[:24]
+        if not binding_uid:
+            raise EndfieldAPIError("获取抽卡凭据", message="通行证未返回角色所属账号，请重新绑定。")
+        fingerprint = account_credential_fingerprint(account_token)
         cache_key = (fingerprint, binding_uid)
         cached = self._u8_cache.get(cache_key)
         if cached and cached[1] > time.monotonic():
@@ -872,16 +1003,17 @@ class EndfieldOfficialClient:
         result: list[tuple[str, str]] = []
         for item in _response_items(payload):
             pool_id = str(item.get("poolId") or item.get("pool_id") or item.get("id") or "")
-            if pool_id:
-                result.append(
-                    (
-                        pool_id,
-                        localized_text(
-                            item.get("poolName") or item.get("pool_name") or item.get("name"),
-                            default=pool_id,
-                        ),
-                    )
+            if not pool_id:
+                raise EndfieldAPIError("查询武器卡池", message="武器池列表不完整，请稍后重试。")
+            result.append(
+                (
+                    pool_id,
+                    localized_text(
+                        item.get("poolName") or item.get("pool_name") or item.get("name"),
+                        default=pool_id,
+                    ),
                 )
+            )
         return result
 
     async def character_records(
@@ -982,55 +1114,57 @@ class EndfieldOfficialClient:
         provider: str,
         config: _ProviderConfig,
     ) -> _SklandContext:
-        cred = ""
-        sign_token = ""
-        server_time = 0
-        oauth_code = await self._oauth_token(
-            account_token, config.community_app_code, grant_type=0, field="code"
-        )
-        try:
-            credential_payload = await self._json_request(
-                "获取社区凭据", "POST", f"{config.community_base}{config.credential_path}",
-                json_body={"code": oauth_code, "kind": 1},
-            )
-        except EndfieldAPIError as exc:
-            if exc.code != "404":
-                raise
-            # OAuth codes are single-use, so obtain a fresh code before retrying the fallback route.
+        headers = {}
+        if provider == ACCOUNT_PROVIDER_SKPORT:
+            headers = {
+                "Origin": config.origin,
+                "Referer": config.referer,
+                "platform": "3",
+                "vName": "1.0.0",
+                "sk-language": config.language,
+            }
+
+        async def exchange(path: str) -> dict[str, Any]:
+            # 授权码只能用一次，每次换取社区凭据都要重新申请。
             oauth_code = await self._oauth_token(
                 account_token, config.community_app_code, grant_type=0, field="code"
             )
-            try:
-                credential_payload = await self._json_request(
-                    "获取社区凭据",
-                    "POST",
-                    f"{config.community_base}/api/v1/user/auth/generate_cred_by_code",
-                    json_body={"code": oauth_code, "kind": 1},
-                )
-            except EndfieldAPIError as fallback_exc:
-                if provider != ACCOUNT_PROVIDER_SKPORT or fallback_exc.code != "404":
-                    raise
-                # Current third-party SKPORT clients use the OAuth code itself as
-                # cred when the credential-exchange route is unavailable.
-                cred = oauth_code
-        if not cred:
-            credential_data = credential_payload.get("data") or {}
-            cred = str(credential_data.get("cred") or "")
-            if not cred:
-                raise EndfieldAPIError("获取社区凭据", message="官方接口未返回社区认证凭据，请稍后重试。")
-            sign_token = str(credential_data.get("token") or credential_data.get("salt") or "")
-            server_time = _as_int(credential_payload.get("timestamp"))
-        if not sign_token:
-            refresh_payload = await self._json_request(
-                "刷新社区签名",
-                "GET",
-                f"{config.community_base}/web/v1/auth/refresh",
-                headers={
-                    "cred": cred,
-                    "Content-Type": "application/json",
-                    "User-Agent": SKLAND_REFRESH_USER_AGENT,
-                },
+            return await self._json_request(
+                "获取社区凭据", "POST", config.community_base + path,
+                json_body={"code": oauth_code, "kind": 1},
+                headers={**headers, "timestamp": str(int(time.time()))} if headers else None,
             )
+
+        try:
+            credential_payload = await exchange(config.credential_path)
+        except EndfieldAPIError as exc:
+            if exc.operation != "获取社区凭据" or exc.code != "404":
+                raise
+            credential_payload = await exchange("/api/v1/user/auth/generate_cred_by_code")
+        credential_data = credential_payload.get("data") or {}
+        cred = str(credential_data.get("cred") or "")
+        if not cred:
+            raise EndfieldAPIError("获取社区凭据", message="官方接口未返回社区认证凭据，请稍后重试。")
+        sign_token = str(credential_data.get("token") or credential_data.get("salt") or "")
+        server_time = _as_int(credential_payload.get("timestamp"))
+        if not sign_token:
+            refresh_headers = headers or {"User-Agent": SKLAND_REFRESH_USER_AGENT}
+
+            async def refresh(path: str) -> dict[str, Any]:
+                request_headers = {**refresh_headers, "cred": cred, "Content-Type": "application/json"}
+                if provider == ACCOUNT_PROVIDER_SKPORT:
+                    request_headers["timestamp"] = str(int(time.time()))
+                return await self._json_request(
+                    "刷新社区签名", "GET", config.community_base + path, headers=request_headers
+                )
+
+            try:
+                refresh_payload = await refresh("/web/v1/auth/refresh")
+            except EndfieldAPIError as exc:
+                if provider != ACCOUNT_PROVIDER_SKPORT or exc.code != "404":
+                    raise
+                # 两个刷新接口使用同一份社区凭据，无需重新申请授权码。
+                refresh_payload = await refresh("/api/v1/auth/refresh")
             data = refresh_payload.get("data") or {}
             sign_token = str(data.get("token") or data.get("salt") or "")
             if not sign_token:
@@ -1055,6 +1189,7 @@ class EndfieldOfficialClient:
         payload = await self._json_request(
             "账号授权", "POST", f"{config.account_base}/user/oauth2/v2/grant",
             json_body={"appCode": app_code, "token": raw_account_token, "type": grant_type},
+            headers={"x-language": "zh-cn"} if provider == ACCOUNT_PROVIDER_SKPORT else None,
             retry_network=True,
         )
         value = str((payload.get("data") or {}).get(field) or "")
@@ -1163,28 +1298,34 @@ class EndfieldOfficialClient:
                 if attempt + 1 < attempts:
                     await asyncio.sleep(0.4)
                     continue
-                raise EndfieldAPIError(operation, message="网络请求失败，请稍候再试。") from None
+                reason = ("无法连接 SKPORT，请管理员检查国际服网络和代理设置。"
+                          if url.startswith(SKPORT_BASE + "/") else "网络请求失败，请稍候再试。")
+                raise EndfieldConnectionError(operation, message=reason) from None
         retry_after = _response_retry_after(response)
         try:
             payload = response.json()
         except ValueError:
+            if url.startswith(SKPORT_BASE + "/") and response.status_code == 404:
+                raise EndfieldConnectionError(
+                    operation, "404", "SKPORT 未返回接口数据。请管理员检查国际服网络和代理设置。"
+                ) from None
             if response.status_code >= 400:
-                raise EndfieldAPIError(
+                raise EndfieldConnectionError(
                     operation,
                     code=str(response.status_code),
                     message="官方服务响应异常，请稍后重试。",
                     retry_after_seconds=retry_after,
                 ) from None
-            raise EndfieldAPIError(operation, message="官方接口返回数据无法解析，请稍后重试。") from None
+            raise EndfieldConnectionError(operation, message="官方接口返回数据无法解析，请稍后重试。") from None
         if not isinstance(payload, dict):
             if response.status_code >= 400:
-                raise EndfieldAPIError(
+                raise EndfieldConnectionError(
                     operation,
                     code=str(response.status_code),
                     message="官方服务响应异常，请稍后重试。",
                     retry_after_seconds=retry_after,
                 )
-            raise EndfieldAPIError(operation, message="官方接口数据格式异常，请稍后重试。")
+            raise EndfieldConnectionError(operation, message="官方接口数据格式异常，请稍后重试。")
         return response, payload
 
     @staticmethod
@@ -1195,6 +1336,11 @@ class EndfieldOfficialClient:
         allowed_statuses: set[int | str] | None = None,
     ) -> None:
         retry_after = _response_retry_after(response)
+        if response.status_code in {405, 429}:
+            raise EndfieldAPIError(
+                operation, str(response.status_code), "官方接口暂时拒绝请求，请稍后重试。",
+                retry_after_seconds=retry_after,
+            )
         code = payload.get("code")
         if code not in (None, 0, "0"):
             raise EndfieldAPIError(
@@ -1213,50 +1359,94 @@ class EndfieldOfficialClient:
                 retry_after_seconds=retry_after,
             )
         if response.status_code >= 400:
+            # Gryphline 的部分错误只有 HTTP 状态和 message。识别过期信息后只传递固定文案。
+            reason = "官方服务响应异常，请稍后重试。"
+            if operation in {"查询武器卡池", "同步角色抽卡", "同步武器抽卡", "查询终末地货币", "查询终末地资源流水"}:
+                message = str(payload.get("message") or payload.get("msg") or "")
+                error = EndfieldAPIError(operation, str(response.status_code), message)
+                if _role_token_rejected(error):
+                    reason = "角色凭据失效，请稍后重试。"
+                elif unsupported_pool(error):
+                    reason = "当前区服不支持此卡池。"
             raise EndfieldAPIError(
                 operation,
                 code=str(response.status_code),
-                message="官方服务响应异常，请稍后重试。",
+                message=reason,
                 retry_after_seconds=retry_after,
             )
 
 
+def _challenge_result(payload: dict[str, Any], key: str, list_key: str, title: str) -> dict[str, Any]:
+    data = payload.get("data")
+    if isinstance(data, dict) and key in data:
+        result = data[key]
+        if result is None:
+            # 官方会给没有挑战记录的角色返回 null。缺字段则不能推断为空。
+            return {}
+        records = result.get(list_key) if isinstance(result, dict) else None
+        if isinstance(records, list) and all(isinstance(record, dict) for record in records):
+            return result
+    raise EndfieldAPIError(f"查询{title}", message="官方返回的战绩数据不完整，请稍后重试。")
+
+
 def _extract_endfield_roles(payload: dict[str, Any]) -> list[RoleCandidate]:
+    return _binding_roles(payload, require_uid=False)
+
+
+def _extract_gacha_binding_roles(payload: dict[str, Any]) -> list[RoleCandidate]:
+    return _binding_roles(payload, require_uid=True)
+
+
+def _binding_roles(payload: dict[str, Any], *, require_uid: bool) -> list[RoleCandidate]:
+    """社区和通行证都按游戏、绑定账号、区服角色分层，通行证的 uid 用来查询抽卡和流水。"""
+    data = payload.get("data") or payload
     candidates: list[RoleCandidate] = []
-    data = payload.get("data") or {}
-    app_entries = [
-        item for item in _walk_dicts(data)
-        if "endfield" in str(item.get("appCode") or item.get("gameId") or "").casefold()
-        or "终末地" in str(item.get("appName") or item.get("gameName") or "")
-    ]
-    for entry in app_entries:
+    for entry in _walk_dicts(data):
+        app = entry.get("appCode") or entry.get("app_code") or entry.get("gameCode") or entry.get("gameId")
+        name = str(entry.get("appName") or entry.get("gameName") or "")
+        is_endfield = "endfield" in str(app).casefold() or "终末地" in name or "終末地" in name
+        # binding_list 已按 appCode=endfield 查询，部分响应省略外层游戏列表。
+        if not is_endfield and not (require_uid and entry is data and not app):
+            continue
         for binding in entry.get("bindingList") or entry.get("binding_list") or []:
-            if not isinstance(binding, dict):
+            if not isinstance(binding, dict) or _as_bool(binding.get("isDeleted")) or _as_bool(binding.get("isDelete")):
                 continue
             binding_uid = str(binding.get("uid") or "")
-            roles = binding.get("roles") or []
-            if not roles and isinstance(binding.get("defaultRole"), dict):
-                roles = [binding["defaultRole"]]
+            if require_uid and not binding_uid:
+                continue
+            roles = binding.get("roles")
+            roles = list(roles) if isinstance(roles, list) else []
+            if isinstance(binding.get("defaultRole"), dict):
+                roles.append(binding["defaultRole"])
+            if not roles and (binding.get("roleId") or binding.get("role_id")):
+                roles = [binding]
             for role in roles:
-                if not isinstance(role, dict) or not role.get("roleId") or role.get("serverId") is None:
+                if not isinstance(role, dict):
                     continue
+                role_id = str(role.get("roleId") or role.get("role_id") or "")
+                server = role.get("serverId", role.get("server_id", binding.get("serverId")))
+                if not role_id or server is None:
+                    continue
+                server_id = str(server).strip()
+                server_name = localized_text(
+                    role.get("serverName") or role.get("server_name") or binding.get("serverName")
+                )
+                if not server_name:
+                    server_name = {"2": "Asia", "3": "Americas / Europe"}.get(server_id) or localized_text(
+                        role.get("serverType") or binding.get("channelName")
+                    )
                 candidates.append(
                     RoleCandidate(
                         binding_uid=binding_uid,
-                        role_id=str(role.get("roleId")), server_id=str(role.get("serverId")),
+                        role_id=role_id,
+                        server_id=server_id,
                         nickname=localized_text(
-                            role.get("nickname")
-                            or role.get("nickName")
-                            or binding.get("nickName"),
+                            role.get("nickname") or role.get("nickName")
+                            or binding.get("nickName") or binding.get("nickname"),
                             default="未命名角色",
                         ),
-                        server_name=localized_text(
-                            role.get("serverName")
-                            or role.get("serverType")
-                            or binding.get("channelName")
-                        ),
-                        # 渠道名与明日方舟取自同一个 binding 字段（官服/B服）。
-                        channel_name=localized_text(binding.get("channelName"), default=""),
+                        server_name=server_name,
+                        channel_name=localized_text(binding.get("channelName")),
                     )
                 )
     return _dedupe_roles(candidates)
@@ -1269,6 +1459,12 @@ def encode_account_credential(account_token: str, provider: str = ACCOUNT_PROVID
     token = _extract_account_token(account_token)
     if not token:
         raise ValueError("账号 Token 不能为空")
+    if normalized_provider == ACCOUNT_PROVIDER_SKPORT and (
+        token.startswith(("{", "[", "https://", "http://"))
+        or token.casefold() in {"unauthorized", "null"}
+        or not token.isascii() or not token.isprintable() or " " in token
+    ):
+        raise ValueError("SKPORT Token 格式无效")
     return json.dumps(
         {"kind": _ACCOUNT_CREDENTIAL_KIND, "provider": normalized_provider, "token": token},
         ensure_ascii=False,
@@ -1328,17 +1524,14 @@ def decode_service_token(value: str) -> tuple[str, str]:
     return ACCOUNT_PROVIDER_CN, text
 
 
-def is_asia_role(role: RoleCandidate) -> bool:
-    server = f"{role.server_name} {role.server_id}".casefold()
-    return any(marker in server for marker in ("asia", "亚洲", "亚服", "亞服", "アジア", "아시아"))
-
-
 def _extract_account_token(value: str) -> str:
     text = str(value or "").strip()
     try:
         payload = json.loads(text)
     except (TypeError, ValueError):
         return text
+    if isinstance(payload, str):
+        return payload.strip()
     if not isinstance(payload, dict):
         return text
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
@@ -1346,68 +1539,19 @@ def _extract_account_token(value: str) -> str:
         data.get("content"), data.get("token"), data.get("accountToken"),
         payload.get("content"), payload.get("token"), payload.get("accountToken"),
     ):
-        if candidate:
-            return str(candidate).strip()
-    return text
-
-
-def _extract_gacha_binding_roles(payload: dict[str, Any]) -> list[RoleCandidate]:
-    result: list[RoleCandidate] = []
-    data = payload.get("data") or payload
-    app_entries = [
-        item for item in _walk_dicts(data)
-        if str(item.get("appCode") or item.get("app_code") or item.get("gameCode") or "").casefold() == "endfield"
-    ]
-    bindings: list[dict[str, Any]] = []
-    for entry in app_entries:
-        bindings.extend(item for item in entry.get("bindingList") or entry.get("binding_list") or [] if isinstance(item, dict))
-    if not bindings and isinstance(data, dict):
-        bindings = [item for item in data.get("bindingList") or data.get("binding_list") or [] if isinstance(item, dict)]
-    for binding in bindings:
-        binding_uid = str(binding.get("uid") or "")
-        roles = binding.get("roles") or []
-        if not roles and (binding.get("roleId") or binding.get("role_id")):
-            roles = [binding]
-        for role in roles:
-            if not isinstance(role, dict):
-                continue
-            role_id = str(role.get("roleId") or role.get("role_id") or "")
-            server_id = str(role.get("serverId") or role.get("server_id") or binding.get("serverId") or "")
-            if not binding_uid or not role_id or not server_id:
-                continue
-            result.append(
-                RoleCandidate(
-                    binding_uid=binding_uid,
-                    role_id=role_id,
-                    server_id=server_id,
-                    nickname=localized_text(
-                        role.get("nickName")
-                        or role.get("nickname")
-                        or binding.get("nickName")
-                        or binding.get("nickname"),
-                        default="未命名角色",
-                    ),
-                    server_name=localized_text(
-                        role.get("serverName")
-                        or role.get("server_name")
-                        or binding.get("serverName")
-                    ),
-                    channel_name=localized_text(binding.get("channelName"), default=""),
-                )
-            )
-    return _dedupe_roles(result)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return ""
 
 
 def _response_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    data: Any = payload.get("data", payload)
-    if isinstance(data, list):
-        return [item for item in data if isinstance(item, dict)]
+    data = payload.get("data", payload)
     if isinstance(data, dict):
-        for key in ("list", "records", "items", "result", "poolList", "pools"):
-            value = data.get(key)
-            if isinstance(value, list):
-                return [item for item in value if isinstance(item, dict)]
-    return []
+        data = next((data[k] for k in ("list", "records", "items", "result", "poolList", "pools")
+                     if isinstance(data.get(k), list)), None)
+    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        raise EndfieldAPIError("查询抽卡记录", message="官方未返回完整列表，请稍后重试。")
+    return data
 
 
 def _response_has_more(payload: dict[str, Any]) -> bool:
@@ -1809,4 +1953,8 @@ def _sanitize_message(value: str) -> str:
 
 def _should_refresh_skland_context(error: EndfieldAPIError) -> bool:
     """Retry only failures that a fresh signing context can actually repair."""
-    return error.operation == "社区请求" and str(error.code) in _SKLAND_CONTEXT_RETRY_CODES
+    return (
+        error.operation == "社区请求"
+        and error.code in _SKLAND_CONTEXT_RETRY_CODES
+        and is_authentication_error(error, session_only=True)
+    )

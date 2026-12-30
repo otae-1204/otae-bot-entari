@@ -152,6 +152,7 @@ plugins:
     preview_dedup_seconds: 15.0   # 同一会话短时间内重复收到相同 B 站链接的防重窗口（秒），0 表示关闭
   # 明日方舟：终末地（/ef）
   plugins.endfield:
+    skport_proxy: "auto"   # 仅用于 zonai.skport.com。auto 读取系统本机代理，无匹配时直连。可设为 direct 或可信的 HTTP(S) 代理地址
     credential_key: "${{ env.ENDFIELD_CREDENTIAL_KEY :- }}"   # 账号凭据加密密钥（密钥）：Base64 编码的 32 字节，填 "${{ env.ENDFIELD_CREDENTIAL_KEY :- }}"；留空时禁用账号绑定与凭据读取
     gacha_layout: "v3"   # 抽卡分析版式：v3（三栏 + 按高度分页）或 v1（旧版两栏，回滚用）
     gacha_forward_above: 3   # 抽卡分析图超过几张改为合并转发（0 = 关闭合并转发）

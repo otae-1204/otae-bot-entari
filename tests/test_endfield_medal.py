@@ -16,7 +16,7 @@ from plugins.endfield.catalog.models import (
     MedalItemView,
     MedalSnapshotView,
 )
-from plugins.endfield.catalog.service import EndfieldService
+from plugins.endfield.catalog.service import EndfieldService, PlayerProgressUnavailable
 
 endfield_service_module = importlib.import_module("plugins.endfield.catalog.service")
 
@@ -98,6 +98,20 @@ class MedalDiffTest(unittest.TestCase):
 class MedalMissingTest(unittest.TestCase):
     def _snapshot(self, medals):
         return MedalSnapshotView(medals=medals, total_count=len(medals))
+
+    def test_partial_progress_keeps_valid_medals_and_wall_without_treating_missing_list_as_empty(self):
+        service = EndfieldService.__new__(EndfieldService)
+        snapshot = _make_snapshot(["achv_a", "achv_b"])
+        hex_a = hashlib.md5(b"achv_a").hexdigest()
+        raw = {"data": {"detail": {"achieve": {
+            "achieveMedals": [{"achievementData": {"id": hex_a}, "level": 1}, {}],
+            "display": {"1": hex_a},
+        }}}}
+        view = service.build_medal_missing_view(raw, snapshot, nickname="甲", uid="u", server_name="国服")
+        self.assertEqual((view.owned_count, view.skipped_count), (1, 1))
+        self.assertEqual([m.medal_id for m in view.wall], [hex_a])
+        with self.assertRaises(PlayerProgressUnavailable):
+            service.build_medal_missing_view({}, snapshot, nickname="甲", uid="u", server_name="国服")
 
     def test_cross_reference_categories(self):
         service = EndfieldService.__new__(EndfieldService)
@@ -447,7 +461,8 @@ class MedalMissingTest(unittest.TestCase):
         service = EndfieldService.__new__(EndfieldService)
         snapshot = self._snapshot([MedalItemView(medal_id=f"m{i}", name=f"M{i}") for i in range(40)])
         view = service.build_medal_missing_view(
-            {}, snapshot, nickname="x", uid="y", server_name="z", limit=30
+            {"data": {"detail": {"achieve": {"achieveMedals": []}}}}, snapshot,
+            nickname="x", uid="y", server_name="z", limit=30,
         )
         self.assertTrue(view.truncated)
         self.assertLessEqual(len(view.not_obtained), 10)  # limit // 3

@@ -65,6 +65,7 @@ class AccountInvestmentView:
     expected_components: int = 0
     missing: tuple[str, ...] = ()
     estimate: InvestmentEstimate | None = None
+    declared_operator_count: int | None = None
 
     @property
     def complete(self) -> bool:
@@ -72,6 +73,8 @@ class AccountInvestmentView:
 
     @property
     def coverage_label(self) -> str:
+        if self.declared_operator_count and self.declared_operator_count != self.operator_count:
+            return f"已返回 {self.operator_count}/{self.declared_operator_count} 名干员"
         if self.expected_components <= 0:
             return "暂无可统计的养成对象"
         return f"数据覆盖 {self.covered_components}/{self.expected_components} 项"

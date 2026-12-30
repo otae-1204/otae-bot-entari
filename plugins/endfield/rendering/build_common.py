@@ -74,9 +74,9 @@ def chip(label, value, highlight=False):
     return pill(pill_label(label) if label else None, pill_value(value, "accent" if highlight else "#ffffff"))
 
 
-def header(title, subtitle, meta, chips, right, watermark, *, portrait=None):
+def header(title, subtitle, meta, chips, right, watermark, *, source, portrait=None):
     info = ef.column(
-        ef.text("ENDFIELD / SKLAND", 15, weight=500, color="headText3", letterSpacing=4.5, wrap=False),
+        ef.text(f"ENDFIELD / {source}", 15, weight=500, color="headText3", letterSpacing=4.5, wrap=False),
         ef.row(ef.text(title, 46, line=1.04, weight=700, color="headText", max_lines=1, shrink=1, minWidth=0),
                ef.text(subtitle, 20, weight=500, color="headText3", wrap=False) if subtitle else None,
                gap=14, align="baseline"),
@@ -108,4 +108,4 @@ def section(title, *tags, note=""):
 
 
 def source(report):
-    return "数据来源 森空岛 · AKEData " + report.version.split("@")[0]
+    return f"数据来源 {ef.community_source(report.server)} · AKEData " + report.version.split("@")[0]

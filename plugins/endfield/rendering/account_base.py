@@ -353,7 +353,7 @@ def _region(region: SettlementRegionView, art: BaseArt, first: bool):
 def _settlements(view: AccountBaseView, art: BaseArt):
     section = _section("据点存票", "增长速率基于历史快照", REGION_GAP if view.regions else SECTION_GAP)
     if not view.regions:
-        return ef.panel(section, ef.empty_block("森空岛快照中暂无据点数据"), gap=0)
+        return ef.panel(section, ef.empty_block(f"{ef.community_source(view.server_name)}快照中暂无据点数据"), gap=0)
     return ef.panel(section, *(_region(region, art, index == 0) for index, region in enumerate(view.regions)),
                     gap=0)
 
@@ -425,7 +425,7 @@ def _room(room: SpaceshipRoomView, art: BaseArt):
 def _rooms(view: AccountBaseView, art: BaseArt):
     section = _section("帝江号心情", "连续工作/休息理论值", SECTION_GAP)
     if not view.rooms:
-        return ef.panel(section, ef.empty_block("森空岛快照中暂无帝江号舱室数据"), gap=0)
+        return ef.panel(section, ef.empty_block(f"{ef.community_source(view.server_name)}快照中暂无帝江号舱室数据"), gap=0)
     return ef.panel(section, _grid([_room(room, art) for room in view.rooms], ROOM_COLUMNS, ROOM_GAP), gap=0)
 
 
@@ -437,10 +437,10 @@ def account_base_document(view: AccountBaseView, art: BaseArt | None = None) -> 
     return ef.page(
         _settlements(view, art),
         _rooms(view, art),
-        header=ef.header("基建与帝江号", source="SKLAND", watermark="DIJIANG", subtitle=identity_line(view),
+        header=ef.header("基建与帝江号", source=ef.community_tag(view.server_name), watermark="DIJIANG", subtitle=identity_line(view),
                          side=ef.head_tag(badge(view), scale=SCALE), width=WIDTH),
-        footer_left="数据来源 森空岛",
-        footer_right=f"数据更新 {view.saved_at or '--'}",
+        footer_left=f"数据来源 {ef.community_source(view.server_name)}",
+        footer_right=f"数据更新 {ef.saved_at_text(view.saved_at, view.server_name)}",
         title="基建与帝江号",
     )
 

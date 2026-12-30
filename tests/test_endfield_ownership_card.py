@@ -115,6 +115,17 @@ class OwnershipPagesTests(unittest.TestCase):
                          ["总计干员持有率", "国服干员持有率", "亚服干员持有率"])
         self.assertIn("4 / 4", texts(pages[3]))
 
+    def test_overview_and_lists_include_all_populated_servers(self):
+        segments = [segment(name, roster()) for name in ("all", "cn", "asia", "americas_europe")]
+        pages = docs(report(*segments))
+        self.assertEqual(
+            [next(text for text in texts(page) if text.endswith("干员持有率")) for page in pages[1:]],
+            ["总计干员持有率", "国服干员持有率", "亚服干员持有率", "欧美服干员持有率"],
+        )
+        self.assertIn("欧美服", texts(pages[0]))
+        self.assertIn("数据来源 森空岛 / SKPORT · AKEData", texts(pages[0]))
+        self.assertIn("数据来源 SKPORT · AKEData", texts(pages[-1]))
+
     def test_no_samples_is_one_page_without_lists(self):
         empty = report(OwnershipStatsSegment("all", 5, 0, 5, (), (), ()), OwnershipStatsSegment("cn", 5, 0, 5, (), (), ()),
                        OwnershipStatsSegment("asia", 0, 0, 0, (), (), ()), snapshot_updated_at=None)

@@ -119,7 +119,7 @@ def stamina(value: float) -> str:
 
 def identity_line(view: AccountInvestmentView) -> str:
     """``.x-sub``: nickname · UID · server · 数据更新 (the old card's identity line after the nickname)."""
-    parts = (view.nickname, f"UID {view.uid or '--'}", view.server_name, f"数据更新 {view.saved_at or '--'}")
+    parts = (view.nickname, f"UID {view.uid or '--'}", view.server_name, f"数据更新 {ef.saved_at_text(view.saved_at, view.server_name)}")
     return " · ".join(part for part in parts if part)
 
 
@@ -129,7 +129,7 @@ def badge(view: AccountInvestmentView) -> str:
 
 def footer_left(view: AccountInvestmentView) -> str:
     revision = f" · AKEData {view.source_revision}" if view.source_revision else ""
-    return f"数据来源 森空岛{revision}"
+    return f"数据来源 {ef.community_source(view.server_name)}{revision}"
 
 
 def category_color(category: InvestmentCategoryView, index: int) -> str:
@@ -244,7 +244,7 @@ def _frame(src: str | None, size: int, *, inner: int | None = None, cover: bool 
 
 def _header(view: AccountInvestmentView, title: str):
     return ef.header(
-        title, source="SKLAND", watermark="PROGRESS", subtitle=identity_line(view),
+        title, source=ef.community_tag(view.server_name), watermark="PROGRESS", subtitle=identity_line(view),
         side=ef.head_tag(badge(view), scale=SCALE), width=WIDTH,
     )
 
@@ -269,7 +269,9 @@ def _section(title: str, count: str, count_lift: float = COUNT_LIFT):
 def _stats(view: AccountInvestmentView):
     """``.x-stats`` with the card's overrides: cells 18 / 18, label 16 (600, Bold) --text-2, value 32/700 at line
     height 1.05 (units 16px Regular --text-3, 4 after), note 14 --text-3, each 6 under the one above."""
-    if view.expected_components > 0:
+    if view.declared_operator_count and view.declared_operator_count != view.operator_count:
+        coverage = (f"{view.operator_count} / {view.declared_operator_count}", "人", "已返回干员")
+    elif view.expected_components > 0:
         coverage = (f"{view.covered_components} / {view.expected_components}", "项", "静态成本表映射")
     else:
         coverage = ("--", None, view.coverage_label)

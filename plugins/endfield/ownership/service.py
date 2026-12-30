@@ -25,11 +25,10 @@ from otae_bot.messaging.inbound import event_user_id
 from ..account.client import (
     EndfieldAPIError,
     EndfieldOfficialClient,
-    is_asia_role,
     is_authentication_error,
 )
 from ..account.crypto import CredentialCipher, CredentialKeyError
-from ..account.i18n import localized_text, semantic_label
+from ..account.i18n import REGION_LABELS, SERVER_REGIONS, Region, localized_text, role_region, semantic_label
 from ..account.prefetch import prefetch_detail_assets
 from ..account.store import (
     EndfieldRole,
@@ -202,7 +201,7 @@ class HoldingDistribution:
 
 @dataclass(frozen=True, slots=True)
 class OwnershipStatsSegment:
-    region: Literal["all", "cn", "asia"]
+    region: Literal["all"] | Region
     eligible_sample_count: int
     valid_sample_count: int
     excluded_sample_count: int
@@ -549,8 +548,7 @@ class OwnershipStatsService:
         self._catalog_lock = asyncio.Lock()
         self._refresh_lock = asyncio.Lock()
         self._next_catalog_check_at = 0.0
-        self._circuit_open_until = 0.0
-        self._circuit_reason = ""
+        self._region_cooldowns: dict[str, tuple[float, str]] = {}
         self._batch_sequence = 0
 
     async def refresh_catalog(self, *, force: bool = False) -> bool:
@@ -636,7 +634,7 @@ class OwnershipStatsService:
         members, game_saved_at = parse_operator_snapshot(detail, self.store.list_operator_catalog())
         return self.store.replace_operator_snapshot(
             role,
-            "asia" if is_asia_role(role) else "cn",
+            role_region(role),
             members,
             fetched_at=fetched_at,
             game_saved_at=game_saved_at,
@@ -708,8 +706,11 @@ class OwnershipStatsService:
                 eligible_items.append((key, candidates))
 
             eligible = len(eligible_items) + retry_deferred
+            # 冷却中的区服不占用另一区服的批次配额。
+            now_mono = time.monotonic()
             eligible_items.sort(
                 key=lambda item: (
+                    self._region_cooldowns.get(_region(item[1]), (0.0, ""))[0] > now_mono,
                     snapshots[item[0]].fetched_at if item[0] in snapshots else -1,
                     snapshots[item[0]].last_attempt_at if item[0] in snapshots else 0,
                     item[0],
@@ -770,41 +771,6 @@ class OwnershipStatsService:
                     deferred=deferred,
                     catalog_checked=catalog_checked,
                     catalog_error=catalog_error or "干员目录数据为空",
-                    issues=(issue,),
-                )
-                return self._finalize_refresh_result(
-                    result,
-                    metrics_before,
-                    batch_id=batch_id,
-                    trigger=trigger,
-                    force=force,
-                    batch_started=batch_started,
-                    lock_wait_seconds=lock_wait_seconds,
-                )
-
-            circuit_delay = self._circuit_open_until - time.monotonic()
-            if selected and circuit_delay > 0:
-                issue = OwnershipRefreshIssue(
-                    "community-circuit-open",
-                    "官方社区接口冷却中",
-                    len(selected),
-                )
-                await asyncio.to_thread(self.store.cleanup_orphan_operator_snapshots)
-                result = OwnershipRefreshResult(
-                    attempted=len(selected),
-                    succeeded=0,
-                    failed=0,
-                    skipped=len(selected),
-                    catalog_updated=catalog_updated,
-                    started_at=started,
-                    finished_at=int(time.time()),
-                    stopped_early=True,
-                    stop_reason=self._circuit_reason or "官方社区接口处于调用冷却中",
-                    eligible=eligible,
-                    requested=0,
-                    deferred=deferred,
-                    catalog_checked=catalog_checked,
-                    catalog_error=catalog_error,
                     issues=(issue,),
                 )
                 return self._finalize_refresh_result(
@@ -887,88 +853,52 @@ class OwnershipStatsService:
     ) -> tuple[list[_RefreshRoleOutcome], int, bool, str]:
         if not selected:
             return [], 0, False, ""
-        queue: asyncio.Queue[
-            tuple[tuple[str, str], tuple[EndfieldRole, ...]]
-        ] = asyncio.Queue()
-        for item in selected:
-            queue.put_nowait(item)
+        pending = iter(selected)
         results: list[_RefreshRoleOutcome] = []
-        state_lock = asyncio.Lock()
-        stop_event = asyncio.Event()
-        systemic_window: deque[str] = deque(maxlen=self.systemic_failure_window)
-        backoff_until = 0.0
-        stop_reason = ""
+        windows: dict[str, deque[str]] = defaultdict(lambda: deque(maxlen=self.systemic_failure_window))
+        backoff: dict[str, float] = defaultdict(float)
+        stopped: dict[str, str] = {}
+        skipped = 0
 
         async def worker() -> None:
-            nonlocal backoff_until, stop_reason
-            while not stop_event.is_set():
-                try:
-                    key, candidates = queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    return
-                try:
-                    async with state_lock:
-                        delay = max(0.0, backoff_until - time.monotonic())
-                    if delay:
-                        await asyncio.sleep(delay)
-                    if stop_event.is_set():
-                        queue.put_nowait((key, candidates))
-                        return
-                    outcome = await self._refresh_one(
-                        candidates,
-                        cipher,
-                        catalog,
-                        snapshots.get(key),
-                        fixed_timestamp=fixed_timestamp,
+            nonlocal skipped
+            for key, candidates in pending:
+                region = _region(candidates)
+                delay = backoff[region] - time.monotonic()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                deadline, reason = self._region_cooldowns.get(region, (0.0, ""))
+                if deadline > time.monotonic():
+                    stopped[region] = reason
+                    skipped += 1
+                    continue
+                outcome = await self._refresh_one(
+                    candidates, cipher, catalog, snapshots.get(key), fixed_timestamp=fixed_timestamp,
+                )
+                results.append(outcome)
+                # 同一事件循环中连续更新，窗口、退避和停止条件都按区服独立计算。
+                code = _systemic_community_error_code(outcome.error)
+                window = windows[region]
+                window.append(code)
+                if not code:
+                    continue
+                matches = window.count(code)
+                retry_after = _error_retry_after(outcome.error)
+                if matches >= self.systemic_failure_threshold:
+                    delay = max(self.systemic_circuit_seconds, retry_after)
+                    reason = f"{region}社区接口多次返回 {code}，该区服已暂停刷新。"
+                    self._region_cooldowns[region] = (time.monotonic() + delay, reason)
+                    stopped[region] = reason
+                    logger.warning(
+                        f"[endfield-ownership] circuit opened batch_id={batch_id} region={region} "
+                        f"code={code} matches={matches} window={len(window)} cooldown_seconds={int(delay)}"
                     )
-                    results.append(outcome)
-                    async with state_lock:
-                        systemic_code = _systemic_community_error_code(outcome.error)
-                        systemic_window.append(systemic_code)
-                        if not systemic_code:
-                            continue
-                        matching_failures = sum(
-                            code == systemic_code for code in systemic_window
-                        )
-                        retry_after = _error_retry_after(outcome.error)
-                        if matching_failures >= self.systemic_failure_threshold:
-                            stop_reason = (
-                                f"官方社区接口近期频繁返回 {systemic_code}，"
-                                "已触发保护机制停止剩余刷新"
-                            )
-                            self._circuit_open_until = time.monotonic() + max(
-                                self.systemic_circuit_seconds,
-                                retry_after,
-                            )
-                            self._circuit_reason = stop_reason
-                            logger.warning(
-                                "[endfield-ownership] refresh circuit opened "
-                                f"batch_id={batch_id} code={systemic_code} "
-                                f"matches={matching_failures} window={len(systemic_window)} "
-                                f"cooldown_seconds={int(max(self.systemic_circuit_seconds, retry_after))} "
-                                f"queue_remaining={queue.qsize()}"
-                            )
-                            stop_event.set()
-                        else:
-                            backoff_seconds = max(
-                                retry_after,
-                                self.systemic_backoff_base_seconds
-                                * (2 ** (matching_failures - 1)),
-                            )
-                            backoff_until = max(
-                                backoff_until,
-                                time.monotonic() + backoff_seconds,
-                            )
-                finally:
-                    queue.task_done()
+                else:
+                    delay = max(retry_after, self.systemic_backoff_base_seconds * 2 ** (matches - 1))
+                    backoff[region] = max(backoff[region], time.monotonic() + delay)
 
-        workers = [
-            asyncio.create_task(worker())
-            for _ in range(min(self.concurrency, len(selected)))
-        ]
-        await asyncio.gather(*workers)
-        queue_skipped = queue.qsize()
-        return results, queue_skipped, stop_event.is_set(), stop_reason
+        await asyncio.gather(*(worker() for _ in range(min(self.concurrency, len(selected)))))
+        return results, skipped, bool(stopped), "".join(stopped.values())
 
     async def _refresh_one(
         self,
@@ -980,7 +910,7 @@ class OwnershipStatsService:
         fixed_timestamp: int | None = None,
     ) -> _RefreshRoleOutcome:
         reference = candidates[0]
-        region = "asia" if any(is_asia_role(role) for role in candidates) else "cn"
+        region = role_region(reference)
         last_error: Exception | None = None
         requested = 0
         try:
@@ -1123,7 +1053,7 @@ class OwnershipStatsService:
         current = int(now or time.time())
         grouped = _group_roles(roles)
         regions = {
-            key: ("asia" if any(is_asia_role(role) for role in candidates) else "cn")
+            key: role_region(candidates[0])
             for key, candidates in grouped.items()
         }
         snapshots = {
@@ -1142,13 +1072,12 @@ class OwnershipStatsService:
         }
         catalog = self.store.list_operator_catalog()
         catalog_version = next((item.version for item in catalog if item.source == "akedata"), "")
-        all_keys = set(grouped)
-        cn_keys = {key for key, region in regions.items() if region == "cn"}
-        asia_keys = {key for key, region in regions.items() if region == "asia"}
         segments = (
-            _build_segment("all", all_keys, valid, catalog),
-            _build_segment("cn", cn_keys, valid, catalog),
-            _build_segment("asia", asia_keys, valid, catalog),
+            _build_segment("all", set(grouped), valid, catalog),
+            *(
+                _build_segment(region, {key for key, label in regions.items() if label == region}, valid, catalog)
+                for region in SERVER_REGIONS.values()
+            ),
         )
         snapshot_updated_at = max(
             (snapshot.fetched_at for snapshot in valid.values()), default=None
@@ -1164,23 +1093,16 @@ class OwnershipStatsService:
 
 
 def _build_segment(
-    region: Literal["all", "cn", "asia"],
+    region: Literal["all"] | Region,
     eligible_keys: set[tuple[str, str]],
     valid: Mapping[tuple[str, str], OperatorRosterSnapshot],
     catalog: Sequence[OperatorCatalogEntry],
 ) -> OwnershipStatsSegment:
     snapshots = [valid[key] for key in eligible_keys if key in valid]
     sample_count = len(snapshots)
-    if region == "cn":
-        segment_catalog = [item for item in catalog if item.available_cn]
-    elif region == "asia":
-        segment_catalog = [item for item in catalog if item.available_asia]
-    else:
-        segment_catalog = [item for item in catalog if item.available_cn or item.available_asia]
     segment_catalog = [
-        item
-        for item in segment_catalog
-        if item.operator_key.casefold() != _ENDMIN_ACCOUNT_ALIAS_KEY
+        item for item in catalog
+        if item.available_in(region) and item.operator_key.casefold() != _ENDMIN_ACCOUNT_ALIAS_KEY
     ]
 
     member_maps = [
@@ -1256,7 +1178,7 @@ def _holding_distributions(
 ) -> tuple[HoldingDistribution, ...]:
     """Per group, how many samples own exactly k of its operators: counts only, from the same samples.
 
-    A sample is measured against the operators its own server has: in the total of both servers, a 国服 role that
+    A sample is measured against the operators its own server has: in the cross-server total, a 国服 role that
     owns every 6★ 国服 has is a full collection even if 亚服 has one more. Its count is then the group's size less
     what it misses, so the last column always means 全收集."""
     distributions: list[HoldingDistribution] = []
@@ -1272,9 +1194,9 @@ def _holding_distributions(
             region: tuple(
                 entry.operator_key
                 for entry in group
-                if (entry.available_asia if region == "asia" else entry.available_cn)
+                if entry.available_in(region)
             )
-            for region in ("cn", "asia")
+            for region in SERVER_REGIONS.values()
         }
         holders = [0] * (len(keys) + 1)
         for region, members in samples:
@@ -1384,6 +1306,10 @@ async def is_group_manager(bot: Any, event: Any, guild_id: str, user_id: str) ->
     return await can_manage(bot, event, scope)
 
 
+def _region(candidates: Sequence[EndfieldRole]) -> str:
+    return REGION_LABELS[role_region(candidates[0])]
+
+
 def _group_roles(roles: Sequence[EndfieldRole]) -> dict[tuple[str, str], tuple[EndfieldRole, ...]]:
     grouped: dict[tuple[str, str], list[EndfieldRole]] = defaultdict(list)
     for role in roles:
@@ -1401,6 +1327,7 @@ def _catalog_entry_signature(entry: OperatorCatalogEntry) -> tuple[Any, ...]:
         entry.sort_order,
         entry.available_cn,
         entry.available_asia,
+        entry.available_americas_europe,
         entry.standard_pool,
         entry.profession_order,
     )

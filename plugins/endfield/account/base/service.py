@@ -138,7 +138,7 @@ def build_account_base_view(
         nickname=_text(base.get("name")) or nickname or "未知管理员",
         uid=str(uid or "--"),
         server_name=server_label(server_name or _text(base.get("serverName"))),
-        saved_at=format_timestamp(current_ts),
+        saved_at=format_timestamp(current_ts, server_name or _text(base.get("serverName"))),
         regions=tuple(regions),
         rooms=rooms,
     )

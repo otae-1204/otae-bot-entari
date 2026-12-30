@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 import threading
 import time
@@ -14,6 +15,7 @@ from otae_bot.hypergryph.identity import merge_game_user
 
 from .build.models import AccountScore, BuildEntry, BuildReport, OperatorScore
 from .crypto import CredentialCipher, EncryptedCredential
+from .i18n import SERVER_REGIONS
 
 
 DATA_DIR = Path("data") / "endfield"
@@ -118,6 +120,16 @@ class OperatorCatalogEntry:
     standard_pool: bool | None = None
     #: The profession's game order (AKEData CharProfessionTable.sortId); -1 = unknown.
     profession_order: int = -1
+    available_americas_europe: bool = True
+
+    def available_in(self, region: str) -> bool:
+        if region == "cn":
+            return self.available_cn
+        if region == "asia":
+            return self.available_asia
+        if region == "americas_europe":
+            return self.available_americas_europe
+        return self.available_cn or self.available_asia or self.available_americas_europe
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +332,7 @@ class EndfieldStore:
                     version TEXT NOT NULL DEFAULT '',
                     available_cn INTEGER NOT NULL DEFAULT 1,
                     available_asia INTEGER NOT NULL DEFAULT 1,
+                    available_americas_europe INTEGER NOT NULL DEFAULT 1,
                     updated_at INTEGER NOT NULL,
                     standard_pool INTEGER,
                     profession_order INTEGER NOT NULL DEFAULT -1
@@ -574,6 +587,14 @@ class EndfieldStore:
                 str(row["name"])
                 for row in self.conn.execute("PRAGMA table_info(operator_catalog)").fetchall()
             }
+            if "available_americas_europe" not in catalog_columns:
+                # 旧版仅收录国服和亚服样本。公共目录三服通用，观测补录须在新服实际出现后再计入。
+                self.conn.execute(
+                    "ALTER TABLE operator_catalog ADD COLUMN available_americas_europe INTEGER NOT NULL DEFAULT 1"
+                )
+                self.conn.execute(
+                    "UPDATE operator_catalog SET available_americas_europe = 0 WHERE source = 'observed'"
+                )
             if "standard_pool" not in catalog_columns:
                 # 常驻卡池标记：旧目录留 NULL（未知，持有率按内置名单兜底），下次目录刷新时写入。
                 self.conn.execute("ALTER TABLE operator_catalog ADD COLUMN standard_pool INTEGER")
@@ -832,7 +853,8 @@ class EndfieldStore:
                         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(qq_user_id, role_id, server_id) DO UPDATE SET
                             credential_id = excluded.credential_id,
-                            binding_uid = excluded.binding_uid,
+                            binding_uid = CASE WHEN excluded.binding_uid = ''
+                                THEN roles.binding_uid ELSE excluded.binding_uid END,
                             nickname = excluded.nickname,
                             server_name = excluded.server_name,
                             channel_name = CASE WHEN excluded.channel_name != ''
@@ -891,23 +913,20 @@ class EndfieldStore:
         value = str(selector or "").strip()
         if not value or value.casefold() in {"主账号", "主账户", "primary", "main"}:
             return next((role for role in roles if role.is_primary), roles[0])
-        if len(value) >= 4:
-            suffix_matches = [role for role in roles if role.role_id.endswith(value[-4:])]
-            if len(suffix_matches) == 1:
-                return suffix_matches[0]
-            if len(value) == 4:
-                return None
-        if value.isdigit():
+        if value.isdecimal() and len(value) <= 3:
             index = int(value) - 1
             if 0 <= index < len(roles):
                 return roles[index]
-        lowered = value.casefold()
-        exact = [role for role in roles if role.nickname.casefold() == lowered]
-        if len(exact) == 1:
-            return exact[0]
-        suffix = value[-4:]
-        matches = [role for role in roles if role.role_id.endswith(suffix)]
-        return matches[0] if len(matches) == 1 else None
+        # 群聊中的 UID 会遮住前几位。优先匹配完整 UID，尾号只接受唯一匹配。
+        match = re.fullmatch(r"(?:UID\s*)?(?:\*{4})?(\d{4,})", value, re.IGNORECASE)
+        uid = match[1] if match else value
+        exact = [role for role in roles if role.role_id == uid]
+        if not exact:
+            exact = [role for role in roles if role.nickname.casefold() == value.casefold()]
+        if not exact and match:
+            exact = [role for role in roles if role.role_id.endswith(uid)]
+        return exact[0] if len(exact) == 1 else None
+
 
     def resolve_roles(self, qq_user_id: str, selector: str = "全部") -> list[EndfieldRole]:
         if str(selector or "").strip().casefold() in {"", "全部", "all"}:
@@ -1004,7 +1023,10 @@ class EndfieldStore:
                 continue
             account = AccountScore(**{f.name: row[f.name] for f in fields(AccountScore)})
             operator = OperatorScore(**{f.name: row[f.name] for f in fields(OperatorScore)}) if operator_key else None
-            results.append(BuildEntry(account, operator, key == own_key, row["achieved_at"] if operator else 0))
+            results.append(BuildEntry(
+                account, operator, key == own_key, row["achieved_at"] if operator else 0,
+                server_id=row["server_id"],
+            ))
         return results
 
     def replace_operator_catalog(
@@ -1031,9 +1053,10 @@ class EndfieldStore:
                     """
                     INSERT INTO operator_catalog(
                         operator_key, source_id, name, rarity, profession, sort_order,
-                        source, version, available_cn, available_asia, updated_at, standard_pool,
+                        source, version, available_cn, available_asia, available_americas_europe,
+                        updated_at, standard_pool,
                         profession_order
-                    ) VALUES(?, ?, ?, ?, ?, ?, 'akedata', ?, 1, 1, ?, ?, ?)
+                    ) VALUES(?, ?, ?, ?, ?, ?, 'akedata', ?, 1, 1, 1, ?, ?, ?)
                     ON CONFLICT(operator_key) DO UPDATE SET
                         source_id = excluded.source_id,
                         name = excluded.name,
@@ -1044,6 +1067,7 @@ class EndfieldStore:
                         version = excluded.version,
                         available_cn = 1,
                         available_asia = 1,
+                        available_americas_europe = 1,
                         updated_at = excluded.updated_at,
                         standard_pool = excluded.standard_pool,
                         profession_order = excluded.profession_order
@@ -1086,7 +1110,8 @@ class EndfieldStore:
             rows = self.conn.execute(
                 """
                 SELECT operator_key, source_id, name, rarity, profession, sort_order,
-                       source, version, available_cn, available_asia, standard_pool, profession_order
+                       source, version, available_cn, available_asia, available_americas_europe,
+                       standard_pool, profession_order
                 FROM operator_catalog
                 ORDER BY rarity DESC, sort_order ASC, operator_key ASC
                 """
@@ -1103,6 +1128,7 @@ class EndfieldStore:
                 version=str(row["version"]),
                 available_cn=bool(row["available_cn"]),
                 available_asia=bool(row["available_asia"]),
+                available_americas_europe=bool(row["available_americas_europe"]),
                 standard_pool=None if row["standard_pool"] is None else bool(row["standard_pool"]),
                 profession_order=int(row["profession_order"]),
             )
@@ -1126,7 +1152,7 @@ class EndfieldStore:
         if not normalized:
             raise ValueError("干员快照不能为空")
         current = int(fetched_at or time.time())
-        normalized_region = "asia" if str(region).casefold() == "asia" else "cn"
+        normalized_region = SERVER_REGIONS.get(str(role.server_id), str(region).casefold())
         roster_fingerprint = hashlib.sha256(
             "\n".join(
                 (
@@ -1209,14 +1235,12 @@ class EndfieldStore:
                             for key, member in normalized.items()
                         ],
                     )
-                    is_cn = 1 if normalized_region == "cn" else 0
-                    is_asia = 1 if normalized_region == "asia" else 0
                     self.conn.executemany(
                         """
                         INSERT INTO operator_catalog(
                             operator_key, source_id, name, rarity, profession, sort_order,
-                            source, version, available_cn, available_asia, updated_at
-                        ) VALUES(?, ?, ?, ?, ?, 1000000, 'observed', 'observed', ?, ?, ?)
+                            source, version, available_cn, available_asia, available_americas_europe, updated_at
+                        ) VALUES(?, ?, ?, ?, ?, 1000000, 'observed', 'observed', ?, ?, ?, ?)
                         ON CONFLICT(operator_key) DO UPDATE SET
                             source_id = CASE
                                 WHEN operator_catalog.source_id = '' THEN excluded.source_id
@@ -1236,6 +1260,9 @@ class EndfieldStore:
                             END,
                             available_cn = MAX(operator_catalog.available_cn, excluded.available_cn),
                             available_asia = MAX(operator_catalog.available_asia, excluded.available_asia),
+                            available_americas_europe = MAX(
+                                operator_catalog.available_americas_europe, excluded.available_americas_europe
+                            ),
                             updated_at = MAX(operator_catalog.updated_at, excluded.updated_at)
                         WHERE operator_catalog.source = 'observed'
                         """,
@@ -1246,8 +1273,9 @@ class EndfieldStore:
                                 str(member.name or "未知干员"),
                                 max(0, int(member.rarity)),
                                 str(member.profession or "未知职业"),
-                                is_cn,
-                                is_asia,
+                                int(normalized_region == "cn"),
+                                int(normalized_region == "asia"),
+                                int(normalized_region == "americas_europe"),
                                 current,
                             )
                             for key, member in normalized.items()
@@ -1270,7 +1298,7 @@ class EndfieldStore:
     ) -> None:
         current = int(attempted_at or time.time())
         next_attempt_at = current + max(0, int(retry_after_seconds))
-        normalized_region = "asia" if str(region).casefold() == "asia" else "cn"
+        normalized_region = SERVER_REGIONS.get(str(role.server_id), str(region).casefold())
         safe_error = " ".join(str(error or "刷新失败").split())[:300]
         with self._lock:
             self.conn.execute(

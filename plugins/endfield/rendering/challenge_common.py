@@ -30,6 +30,7 @@ from loguru import logger
 
 from otae_bot.infrastructure.rendering.afterglow import data_uri, sniff_image_type
 
+from ..account.i18n import server_timezone
 from ..paths import IMAGE_DIR, UI_DIR
 from . import shell as ef
 
@@ -136,10 +137,10 @@ def footer(right: str, *, left: str = FOOTER_LEFT, lift: float = 0):
 
 
 def header(title: str, subtitle: str, *, family: str, width: int, side: Any = None, watermark: str,
-           align: str = "center"):
+           align: str = "center", server: str = ""):
     """§5 header (``.x-head``: right side centred on the left block; ``align="start"`` for a right side laid out
     against the left block's rows)."""
-    return ef.header(title, source="SKLAND", watermark=watermark, subtitle=subtitle or None, side=side,
+    return ef.header(title, source=ef.community_tag(server), watermark=watermark, subtitle=subtitle or None, side=side,
                      accent=HEAD_LINES.get(family, HEAD_LINES["monument"]), width=width, align=align)
 
 
@@ -167,8 +168,11 @@ def updated_text(identity) -> str:
     return f"更新时间 {identity.updated_at or datetime.now().strftime('%Y-%m-%d %H:%M')}"
 
 
-def day(stamp: int) -> str:
-    """``2026-10-15`` in the bot's local time (the designs' dates); empty without a time."""
+def source_note(identity) -> str:
+    return f"数据来源 {identity.source} · 个人挑战档案"
+
+def day(stamp: int, server: str = "") -> str:
+    """``2026-10-15`` in server time (the designs' dates); empty without a time."""
     try:
         value = int(stamp or 0)
     except (TypeError, ValueError):
@@ -178,23 +182,23 @@ def day(stamp: int) -> str:
     if value > 10**11:          # milliseconds
         value //= 1000
     try:
-        return datetime.fromtimestamp(value).strftime("%Y-%m-%d")
+        return datetime.fromtimestamp(value, server_timezone(server)).strftime("%Y-%m-%d")
     except (OverflowError, OSError, ValueError):
         return ""
 
 
-def short_day(stamp: int, *, year: int | None = None) -> str:
+def short_day(stamp: int, *, year: int | None = None, server: str = "") -> str:
     """``10-28``: §6 drops the year inside ``year`` (the current one by default); other years keep it."""
-    full = day(stamp)
+    full = day(stamp, server)
     if not full:
         return ""
-    current = year if year is not None else datetime.now().year
+    current = year if year is not None else datetime.now(server_timezone(server)).year
     return full[5:] if full[:4] == str(current) else full
 
 
-def period_short(start: int, end: int, *, year: int | None = None) -> str:
+def period_short(start: int, end: int, *, year: int | None = None, server: str = "") -> str:
     """``10-19 — 11-02`` (``short_day`` on both ends)."""
-    first, last = short_day(start, year=year), short_day(end, year=year)
+    first, last = short_day(start, year=year, server=server), short_day(end, year=year, server=server)
     if first and last:
         return f"{first} — {last}"
     if first:
@@ -204,9 +208,9 @@ def period_short(start: int, end: int, *, year: int | None = None) -> str:
     return "时间未公开"
 
 
-def period_days(start: int, end: int) -> str:
+def period_days(start: int, end: int, server: str = "") -> str:
     """``2026-10-15 — 2026-11-26`` (dates only, as the designs)."""
-    first, last = day(start), day(end)
+    first, last = day(start, server), day(end, server)
     if first and last:
         return f"{first} — {last}"
     if first:
@@ -821,8 +825,8 @@ def shadowed_box(content: bytes | None, *, width: float, height: float, dy: floa
 #: With code 0 and the account located, what is missing is the clear records or the display switch, either may be
 #: (docs/reference/skland_endfield_public_query.md).
 EMPTY_LEAD = "接口返回成功（code 0），账号定位正常，只是这个玩法没有返回可见数据。"
-EMPTY_REASONS = ("这个账号还没有该玩法的通关记录", "森空岛未开启终末地个人数据的展示开关")
-NEXT_STEP_HINT = "如果你确实打过，请在森空岛开启个人数据展示后回来重新查询。"
+EMPTY_REASONS = ("这个账号还没有该玩法的通关记录", "{source} 未开启终末地个人数据的展示开关")
+NEXT_STEP_HINT = "如果你确实打过，请在 {source} 开启个人数据展示后重新查询。"
 WATERMARKS = {"monument": "MONUMENT", "war": "ECHOES"}
 #: The next step's ground (the accent at 12–13 %, like the usage cards' lead cell) and its label's ink (the
 #: accent dark enough for text on a light ground: 影拓丰碑's percent amber, 回响 blue itself).
@@ -853,8 +857,8 @@ def empty_document(identity, kind: str, *, query: str = "") -> PortableDocument:
         section_head("没有可展示的记录", query or None, EMPTY_SECTION),
         ef.empty_block(EMPTY_LEAD),
         ef.column(
-            *(_receipt_row(f"{index:02d}", reason) for index, reason in enumerate(EMPTY_REASONS, 1)),
-            _receipt_row("下一步", NEXT_STEP_HINT, bar=ACCENTS[family], ground=NEXT_GROUND[family],
+            *(_receipt_row(f"{index:02d}", reason.format(source=identity.source)) for index, reason in enumerate(EMPTY_REASONS, 1)),
+            _receipt_row("下一步", NEXT_STEP_HINT.format(source=identity.source), bar=ACCENTS[family], ground=NEXT_GROUND[family],
                          ink=NEXT_INK[family]),
             gap=10,
         ),
@@ -862,8 +866,8 @@ def empty_document(identity, kind: str, *, query: str = "") -> PortableDocument:
     )
     return ef.page(
         b.stack(body, style={"margin": [PAGE_GAP - 16, 0, 0, 0], "gap": 0}),
-        footer(updated_text(identity)),
-        header=header(f"{kind} · 查询回执", " · ".join(identity_parts(identity)), family=family, width=ef.WIDTH,
+        footer(updated_text(identity), left=source_note(identity)),
+        header=header(f"{kind} · 查询回执", " · ".join(identity_parts(identity)), server=identity.server_name, family=family, width=ef.WIDTH,
                       side=ef.head_tag("无记录"), watermark=WATERMARKS[family]),
         title=f"{kind}查询回执",
     )

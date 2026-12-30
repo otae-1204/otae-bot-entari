@@ -176,7 +176,7 @@ def _role(role: AttendanceRoleView, icons: dict[str, str]):
 def attendance_document(view: AttendanceCardView, icons: dict[str, str] | None = None):
     icons = icons or {}
     header = ef.header(
-        "签到结果", source="SKLAND", watermark="SIGN-IN", slim=True,
+        "签到结果", source=ef.community_tag(*(role.server_name for role in view.roles)), watermark="SIGN-IN", slim=True,
         # Not ``generated_at and …``: an empty time would hand the header an empty-string child.
         side=ef.text(view.generated_at, 15, color="headText2") if view.generated_at else None,
     )

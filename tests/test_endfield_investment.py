@@ -177,6 +177,13 @@ class InvestmentCalculationTests(unittest.TestCase):
         self.assertEqual(view.server_name, "国服")
         self.assertEqual(view.contributions[0].name, "AKEData中文干员")
 
+    def test_partial_roster_reports_operator_coverage_despite_complete_cost_data(self):
+        detail = self._detail()
+        detail["base"]["charNum"] = 2
+        view = build_account_investment_view(detail, uid="****1234", catalog=_catalog())
+        self.assertFalse(view.complete)
+        self.assertIn("1/2", view.coverage_label)
+
     def test_missing_character_static_row_is_a_lower_bound(self):
         detail = {"base": {}, "chars": [{"charData": {"id": "new_char", "name": "新干员"}, "level": 20}]}
         view = build_account_investment_view(detail, uid="1", catalog=_catalog())
