@@ -90,7 +90,7 @@ class MediaSettings(Settings):
 
 
 class AccountProfile(Settings):
-    """单个账号的能力配置（未列出的账号默认全部支持；代码按能力查表，不按平台名分支）"""
+    """单个账号的能力配置（未列出的账号使用各项默认值；代码按能力查表，不按平台名分支）"""
 
     id: str = field(
         default="",
@@ -119,6 +119,10 @@ class AccountProfile(Settings):
     files: bool = field(
         default=True,
         description="是否允许发送文件附件；false = 不发文件，改为文字说明",
+    )
+    qr_login: Literal["auto", "allow", "deny"] = field(
+        default="auto",
+        description="国服扫码绑定仅限 QQ 官方机器人。auto 随接入端能力开启，allow 允许，deny 关闭",
     )
     quote_reply: Literal["quote", "next"] = field(
         default="quote",
@@ -159,7 +163,7 @@ class CoreSettings(Settings):
     auto_signin: AutoSigninSettings = field(default_factory=AutoSigninSettings, description="森空岛自动签到")
     accounts: list[AccountProfile] = field(
         default_factory=list,
-        description="按账号声明的能力配置清单（未列出的账号默认具备全部能力）",
+        description="按账号声明的能力配置清单（未列出的账号使用各项默认值）",
     )
     help_cache_path: str = field(default="data/cache/help-cards", description="运行时帮助卡片缓存目录（相对仓库根）")
 

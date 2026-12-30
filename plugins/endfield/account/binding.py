@@ -1,4 +1,4 @@
-"""终末地 /ef 绑定 的对话流程（服务器与授权方式选择、Token / 手机验证码 / 人机验证、角色选择）。"""
+"""终末地 /ef 绑定 的对话流程（服务器与授权方式选择、Token / 手机验证码 / 人机验证 / 扫码、角色选择）。"""
 
 from __future__ import annotations
 
@@ -6,10 +6,13 @@ import asyncio
 import re
 import unicodedata
 
-from arclet.entari import Session
+from arclet.entari import MessageChain, Session, Text
+from arclet.letoderea import ExitState
 from loguru import logger
-from otae_bot.hypergryph.auto_signin import notify_account_rebound
+from satori import ChannelType
 
+from otae_bot.accounts.runtime import supports_qr_login
+from otae_bot.hypergryph.auto_signin import notify_account_rebound
 from otae_bot.hypergryph.captcha import (
     CAPTCHA_GIVE_UP,
     CAPTCHA_GUIDE,
@@ -22,6 +25,8 @@ from otae_bot.hypergryph.captcha import (
     render_geetest_html,
     upload_captcha_page,
 )
+from otae_bot.infrastructure.rendering.executor import run_image_render
+from otae_bot.messaging.media import png
 from otae_bot.messaging.prompts import prompt
 
 from ..state import account_store, official_client, ownership_stats_service
@@ -39,6 +44,10 @@ from .store import RoleCandidate
 
 
 BINDING_SELECT_ATTEMPTS = 3
+QR_TIMEOUT_SECONDS = 150
+QR_POLL_SECONDS = 2
+_QR_METHODS = {"3", "二维码", "扫码", "qr", "qrcode"}
+_TOKEN_PROMPT = "请发送 Token 或页面返回的完整 JSON，回复“取消”可退出。"
 
 
 _BINDING_STOPPED = {
@@ -87,9 +96,12 @@ async def _handle_binding(session, qq_user_id: str, cipher: CredentialCipher) ->
 
 
 async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> None:
+    channel = session.event.channel
+    qr_enabled = channel is not None and channel.type == ChannelType.DIRECT and supports_qr_login(session.account)
+    cn_methods = "Token、短信验证与扫码" if qr_enabled else "Token 与短信验证"
     region = await _prompt_binding(
         session,
-        "请选择服务器分区：\n1. 国服（森空岛，支持 Token 与短信验证，二维码暂未开放）\n"
+        f"请选择服务器分区\n1. 国服（森空岛，支持 {cn_methods}）\n"
         "2. 国际服（SKPORT，亚服 / 欧美服，支持 Token）\n"
         "回复数字 1 或 2，如需放弃请回复“取消”。",
         timeout=90,
@@ -114,14 +126,17 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
         await session.send(
             "请用游戏账号登录 SKPORT，先确认能看到要绑定的亚服或欧美服角色。\n"
             "https://game.skport.com/endfield/game-data\n"
-            "在同一浏览器打开下方链接，复制 data.content 的值。\n"
+            "用同一浏览器打开下方链接。Token 是 data.content 的值。\n"
             "https://web-api.skport.com/cookie_store/account_token\n"
             "如果页面显示 Unauthorized，请重新登录。机器人会加密保存 Token，请勿在群里发送。"
         )
         raw_account_token = await _prompt_binding(
             session,
-            "请发送 Token 或页面返回的完整 JSON，回复“取消”可退出。", timeout=150, stage="token"
+            _TOKEN_PROMPT, timeout=150, stage="token"
         )
+        if raw_account_token.casefold() in _QR_METHODS:
+            await session.send("国际服仅支持 SKPORT Token。请重新发送 /ef 绑定，选择国际服后发送 Token 或完整 JSON。")
+            return
         try:
             account_token = encode_account_credential(raw_account_token, provider)
         except ValueError:
@@ -129,7 +144,7 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
             return
         _binding_log(qq_user_id, "token_received", provider=provider)
     else:
-        account_token = await _bind_cn_account_token(session, qq_user_id)
+        account_token = await _bind_cn_account_token(session, qq_user_id, qr_enabled=qr_enabled)
         if account_token is None:
             return
 
@@ -207,12 +222,13 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
     )
 
 
-async def _bind_cn_account_token(session, qq_user_id: str) -> str | None:
+async def _bind_cn_account_token(session, qq_user_id: str, *, qr_enabled: bool) -> str | None:
+    qr_option = "3. 扫码绑定\n" if qr_enabled else ""
     method = await _prompt_binding(
         session,
-        "请选择绑定授权途径：\n1. Token 授权绑定\n2. 手机短信验证码绑定\n"
-        "二维码扫码绑定暂未开放。\n"
-        "支持追加绑定多个鹰角账号，已绑定的角色数据不会被覆盖。\n回复数字 1 或 2，如需放弃请回复“取消”。",
+        "请选择国服绑定方式\n1. Token 绑定\n2. 短信验证\n"
+        f"{qr_option}可绑定多个鹰角账号，重复绑定会更新对应角色的授权。\n"
+        "请回复选项编号，或回复“取消”退出。",
         timeout=90,
         stage="method",
     )
@@ -220,10 +236,11 @@ async def _bind_cn_account_token(session, qq_user_id: str) -> str | None:
     if normalized in {"1", "token", "t"}:
         _binding_log(qq_user_id, "method", method="token")
         await session.send(
-            "请在浏览器中登录森空岛并访问：\nhttps://web-api.skland.com/account/info/hg\n"
-            "复制页面响应中 data.content 对应的完整字符串并发送。请妥善保管凭据，切勿向他人公开。"
+            "请在浏览器中登录森空岛，用同一浏览器打开下方链接。\n"
+            "https://web-api.skland.com/account/info/hg\n"
+            "Token 是 data.content 的值。机器人会加密保存 Token，请勿在群里发送。"
         )
-        account_token = await _prompt_binding(session, "请发送 data.content 内容，如需放弃请回复“取消”。", timeout=150, stage="token")
+        account_token = await _prompt_binding(session, _TOKEN_PROMPT, timeout=150, stage="token")
         _binding_log(qq_user_id, "token_received", provider=ACCOUNT_PROVIDER_CN)
     elif normalized in {"2", "短信", "手机", "sms"}:
         _binding_log(qq_user_id, "method", method="sms")
@@ -244,15 +261,18 @@ async def _bind_cn_account_token(session, qq_user_id: str) -> str | None:
         _binding_log(qq_user_id, "verify")
         account_token = await official_client.token_by_phone_code(phone, code)
         _binding_log(qq_user_id, "verified")
-    # 暂时禁用二维码绑定，保留以下代码以便后续恢复：
-    # elif normalized in {"3", "二维码", "扫码", "qr", "qrcode"}:
-    #     account_token = await _bind_cn_qr_account(session)
-    #     if account_token is None:
-    #         return None
+    elif normalized in _QR_METHODS:
+        if not qr_enabled:
+            _binding_log(qq_user_id, "abort", at="method", reason="qr_disabled")
+            await session.send("当前机器人未开放扫码绑定。请重新发送 /ef 绑定，选择 Token 或短信验证。")
+            return None
+        _binding_log(qq_user_id, "method", method="qr")
+        account_token = await _bind_cn_qr_account(session, qq_user_id)
+        if account_token is None:
+            return None
     else:
-        qr = normalized in {"3", "二维码", "扫码", "qr", "qrcode"}
-        _binding_log(qq_user_id, "abort", at="method", reason="qr" if qr else "unrecognized")
-        await session.send("二维码扫码暂未开放，请回复 1 或 2 选择其他方式。" if qr else "无法识别所选绑定方式，流程已终止。")
+        _binding_log(qq_user_id, "abort", at="method", reason="unrecognized")
+        await session.send("无法识别所选绑定方式。请重新发送 /ef 绑定，按提示回复编号。")
         return None
     try:
         return encode_account_credential(account_token, ACCOUNT_PROVIDER_CN)
@@ -260,6 +280,55 @@ async def _bind_cn_account_token(session, qq_user_id: str) -> str | None:
         await session.send("未读到有效的森空岛 Token。请确认已登录，再发送 /ef 绑定。")
         return None
 
+
+def _render_qr_png(content: str) -> bytes:
+    import cv2
+
+    matrix = cv2.QRCodeEncoder_create().encode(content)
+    matrix = cv2.copyMakeBorder(matrix, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
+    matrix = cv2.resize(matrix, None, fx=10, fy=10, interpolation=cv2.INTER_NEAREST)
+    encoded, data = cv2.imencode(".png", matrix)
+    if not encoded:
+        raise RuntimeError("二维码图片生成失败")
+    return data.tobytes()
+
+async def _bind_cn_qr_account(session: Session, qq_user_id: str) -> str | None:
+    """Only exchange a confirmed scan. Never log the ticket, image or exception payload."""
+    try:
+        ticket = await official_client.create_qr_login()
+        async with asyncio.timeout(QR_TIMEOUT_SECONDS):
+            image = await run_image_render(_render_qr_png, ticket.scan_url)
+            # Image first, then its caption, so the pair uses one passive reply.
+            await session.send(MessageChain([
+                png(image),
+                Text("请用森空岛、《明日方舟》或《明日方舟：终末地》App 扫码，在 150 秒内确认登录。\n"
+                     "仅扫描你本人发起绑定时收到的二维码，请勿转发。"),
+            ]))
+            _binding_log(qq_user_id, "qr_sent")
+            notified = False
+            while True:
+                status = await official_client.check_qr_login(ticket.scan_id)
+                if status.state == "confirmed":
+                    token = await official_client.token_by_scan_code(status.scan_code)
+                    _binding_log(qq_user_id, "verified", method="qr")
+                    return token
+                if status.state == "expired":
+                    _binding_log(qq_user_id, "expired", at="qr")
+                    await session.send("二维码已过期。请重新发送 /ef 绑定。")
+                    return None
+                if status.state == "scanned" and not notified:
+                    await session.send("扫码成功，请在手机上确认登录。")
+                    notified = True
+                await asyncio.sleep(QR_POLL_SECONDS)
+    except TimeoutError:
+        _binding_log(qq_user_id, "timeout", at="qr")
+        await session.send("等待扫码确认超时。请重新发送 /ef 绑定。")
+    except (ExitState, asyncio.CancelledError):
+        raise
+    except Exception as exc:
+        _binding_log(qq_user_id, "failed", at="qr", error_type=type(exc).__name__)
+        await session.send("扫码绑定失败。请重新发送 /ef 绑定，选择 Token 或短信验证。")
+    return None
 
 async def _send_cn_phone_code(session, qq_user_id: str, phone: str) -> bool:
     """Send the SMS code; when Hypergryph asks for a GeeTest check, let the user solve it first."""

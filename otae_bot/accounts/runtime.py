@@ -52,7 +52,7 @@ def account_profile(account: Any) -> AccountProfile:
     """Capability profile configured for ``account`` under ``otae.accounts``.
 
     Matches ``platform:self_id`` first, then bare ``self_id``. Unlisted accounts
-    get the default profile (every capability enabled).
+    get the default profile.
     """
     platform, self_id = account_key(account)
     if not self_id:
@@ -69,6 +69,11 @@ def account_profile(account: Any) -> AccountProfile:
             bare_match = entry
     return bare_match or _DEFAULT_PROFILE
 
+
+def supports_qr_login(account: Account) -> bool:
+    """An account override can disable QR login, never grant it to another transport."""
+    features = getattr(getattr(account, "self_info", None), "features", None) or ()
+    return "otae.qr-login" in features and account_profile(account).qr_login != "deny"
 
 def accepts_proactive(account: Any) -> bool:
     """Whether proactive messages may be sent through ``account``.

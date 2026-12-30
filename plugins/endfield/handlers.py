@@ -637,47 +637,6 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
         return
 
 
-# 暂时注释二维码绑定实现；恢复时一并取消本段注释。
-# async def _bind_cn_qr_account(session) -> str | None:
-#     ticket = await official_client.create_qr_login()
-#     qr_png = _render_qr_png(ticket.scan_url)
-#     await session.send(
-#         "请使用森空岛或《明日方舟：终末地》App 扫描下方二维码并确认登录。"
-#         "二维码有效期较短，请勿转发给他人。"
-#     )
-#     await session.send(MessageChain([Image.of(raw=qr_png)]))
-#
-#     loop = asyncio.get_running_loop()
-#     deadline = loop.time() + 150
-#     scan_notice_sent = False
-#     while loop.time() < deadline:
-#         status = await official_client.check_qr_login(ticket.scan_id)
-#         if status.state == "confirmed":
-#             return await official_client.token_by_scan_code(status.scan_code)
-#         if status.state == "scanned" and not scan_notice_sent:
-#             await session.send("扫码成功，请在手机上确认登录。")
-#             scan_notice_sent = True
-#         if status.state == "expired":
-#             await session.send("二维码已过期，请重新执行绑定命令。")
-#             return None
-#         await asyncio.sleep(min(2, max(0, deadline - loop.time())))
-#
-#     await session.send("等待扫码确认超时，请重新执行绑定命令。")
-#     return None
-#
-#
-# def _render_qr_png(content: str) -> bytes:
-#     import cv2
-#
-#     matrix = cv2.QRCodeEncoder_create().encode(content)
-#     matrix = cv2.copyMakeBorder(matrix, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
-#     matrix = cv2.resize(matrix, None, fx=10, fy=10, interpolation=cv2.INTER_NEAREST)
-#     encoded, png = cv2.imencode(".png", matrix)
-#     if not encoded:
-#         raise RuntimeError("二维码图片生成失败")
-#     return png.tobytes()
-
-
 async def _handle_attendance(
     session,
     event: Event,

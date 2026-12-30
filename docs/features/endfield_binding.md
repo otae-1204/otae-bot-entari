@@ -1,11 +1,20 @@
 # 终末地账号绑定流程
 
-`/ef 绑定`（及别名 `/ef 添加账号`）只支持私聊，用户按提示依次选择服务器、绑定方式，
-提交 Token 或手机号与短信验证码，最后选择要绑定的角色。
+私聊发送 `/ef 绑定` 或 `/ef 添加账号`，回复 `1` 选择国服，回复 `2` 选择国际服。请勿向他人转发二维码、验证码、Token 或完整 JSON。
+
+## 国服绑定
+
+选择国服后，按私聊菜单回复编号。授权完成后，按提示选择角色，发送 `/ef 账号` 核对区服和昵称。
+
+1. **森空岛 Token**。在浏览器中登录森空岛，用同一浏览器打开 [Token 页面](https://web-api.skland.com/account/info/hg)。回复 `data.content` 的值或页面返回的完整 JSON。
+2. **短信验证**。输入鹰角账号绑定的手机号，按提示完成验证并输入短信验证码。
+3. **扫码绑定**。仅在 QQ 官方机器人显示选项 `3` 时可用。用森空岛、《明日方舟》或《明日方舟：终末地》App 扫描自己发起绑定时收到的二维码，核对账号后在手机上确认登录。二维码过期或等待超过 150 秒时，请重新发送 `/ef 绑定`。
+
+未看到选项 `3` 时，请选择 Token 或短信验证。管理员可在[账号能力配置](../operations/configuration.md#账号能力)中关闭指定官方机器人的扫码入口。
 
 ## 国际服绑定
 
-国际服共用 SKPORT 登录。日本玩家在游戏中选择 Asia 时，机器人显示“亚服”。选择 Americas / Europe 时，机器人显示“欧美服”。[两区的游戏进度相互独立](https://endfield.gryphline.com/zh-tw/news/3837)，请按游戏内的选服结果核对角色。
+亚服和欧美服仅支持 SKPORT Token 绑定。日本玩家在游戏中选择 Asia 时，机器人显示“亚服”。选择 Americas / Europe 时，机器人显示“欧美服”。[两区的游戏进度相互独立](https://endfield.gryphline.com/zh-tw/news/3837)，请按游戏内的选服结果核对角色。
 
 1. 私聊发送 `/ef 绑定`，回复 `2`。用游戏账号登录 [SKPORT 战绩页](https://game.skport.com/endfield/game-data)，确认能看到想绑定的角色。
 2. 在同一浏览器打开 [Token 页面](https://web-api.skport.com/cookie_store/account_token)。如果显示 `Unauthorized`，请重新登录。
@@ -65,7 +74,7 @@ plugins:
 
 ## 取消与超时
 
-每一步均可回复“取消”（或 `cancel`、`q`、`quit`）退出。各结束情况的提示如下：
+需要文字回复时，可发送“取消”（或 `cancel`、`q`、`quit`）退出。扫码时如需放弃，请勿在手机上确认登录，等待本次扫码超时。
 
 | 情况 | 提示 |
 | --- | --- |
@@ -81,24 +90,25 @@ Token 150 秒、选择角色每次 120 秒。超时时 Entari 会先发送一条
 ### 步骤日志
 
 绑定的每一步记一条 INFO 日志，前缀 `[endfield-bind]`，包含 QQ 号和步骤名，
-不含手机号、验证码、Token、验证页链接或极验结果：
+不含手机号、验证码、Token、扫码链接、扫码凭据、验证页链接或极验结果。
 
 | step | 含义 |
 | --- | --- |
 | `start` | 开始绑定 |
 | `region` | 已选服务器（`provider=cn`/`skport`） |
-| `method` | 已选绑定方式（`token`/`sms`） |
+| `method` | 已选绑定方式（`token`/`sms`/`qr`） |
+| `qr_sent` / `expired` | 已发送二维码 / 二维码已过期 |
 | `send_code` / `code_sent` | 请求发送短信验证码 / 已发送 |
 | `captcha_required` | 鹰角要求人机验证，`attempt=` 为第几次发短信请求（1～3） |
 | `captcha_page_sent` / `captcha_received` | 验证页链接已发给用户 / 收到可解析的验证结果 |
-| `verify` / `verified` | 校验验证码 / 校验通过 |
+| `verify` / `verified` | 校验短信验证码 / 短信或扫码验证通过 |
 | `token_received` | 收到 Token |
 | `roles` | 查到的角色数 |
 | `select` / `select_invalid` | 选中的角色数 / 第几次输入无效 |
 | `done` | 完成，含新增、更新和当前绑定总数 |
 | `cancel` / `timeout` / `invalid` | 用户取消 / 等待超时 / 选择多次无效，`at=` 为所在步骤（人机验证为 `captcha`） |
 | `abort` | 手机号、验证码格式不符或未识别的选项，`at=` 和 `reason=` 说明原因；人机验证为 `at=captcha`，`reason=upload`（验证页上传失败）/ `format`（结果无法识别）/ `rounds`（两轮后仍要验证） |
-| `failed` | 官方接口报错，含 `operation` 和 `code` |
+| `failed` | 扫码异常时查看 `error_type`，其他接口报错时查看 `operation` 和 `code` |
 
 验证页上传另记 `[hg-captcha] page uploaded host=…` / `page upload failed host=… reason=…`，仅记录文件托管服务名与失败原因。
 

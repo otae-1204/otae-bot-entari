@@ -75,8 +75,8 @@ __all__ = [
     "default_qq_intents",
 ]
 
-# Same as upstream QQ_FEATURES minus the unimplemented upload.create.
-BOUNDARY_QQ_FEATURES = ("message.create", "message.delete", "login.get", "user.channel.create")
+# Only the official C2C transport offers QR login. The upstream upload.create is unimplemented.
+BOUNDARY_QQ_FEATURES = ("message.create", "message.delete", "login.get", "user.channel.create", "otae.qr-login")
 
 _DEFAULT_MAX_REPLIES = 5
 _MAX_PRIVATE_REPLIES = 4
