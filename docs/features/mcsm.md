@@ -39,7 +39,3 @@
 ## 私聊
 
 API Key 和批量绑定清单经 `deliver` 私聊发送给执行命令的用户，需先添加机器人为好友。
-
-## 已知问题
-
-- `/mcsm admin add @成员`、`admin del @成员` 无法识别 @：`_extract_at_users` 读取 `target`/`user_id`（`handlers.py:163`），satori 的 `At` 只有 `id`；而 @ 在参数中变成 `<at id="…"/>` 文本，不是纯数字，导致回复“未指定目标成员”。传入 QQ 号可正常执行。

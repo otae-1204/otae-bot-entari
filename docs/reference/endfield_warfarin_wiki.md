@@ -2,7 +2,7 @@
 
 记录时间：2026-06-17
 
-Warfarin Wiki 是《明日方舟：终末地》的同人资料站，站点前端为 Remix 应用。当前可直接使用其公开 JSON API 作为终末地插件的主数据源。
+Warfarin Wiki 是《明日方舟：终末地》的同人资料站，站点前端为 Remix 应用。2026-06-17 记录时曾将其公开 JSON API 作为终末地插件首版主数据源；现行插件公开资料默认主数据源已切换为 AKEData，Warfarin Wiki 保留为干员与武器的第三顺位回退及 `--source warfarin` 可选数据源。
 
 ## 基本信息
 

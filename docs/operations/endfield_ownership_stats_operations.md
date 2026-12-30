@@ -41,7 +41,7 @@
 [endfield-ownership] catalog check failed batch_id=... trigger=... error_type=...
 ```
 
-`source=manifest` 表示只读取了轻量版本清单，没有下载三张完整 AKEData 表。生产库首次升级出现一次 `snapshot schema migrated` 属于正常现象。
+`source=manifest` 表示只读取了轻量版本清单，没有下载四张完整 AKEData 表（`CharacterTable`、`CharProfessionTable`、`I18nTextTable_CN` 与 `GachaCharPoolContentTable`）。生产库首次升级出现一次 `snapshot schema migrated` 属于正常现象。
 
 ## 风控和恢复日志
 

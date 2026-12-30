@@ -34,7 +34,7 @@
 | `status` | `运行状态`、`status`、`状态` |
 | `steamInfo` | `Steam`、`steam` |
 | `tibo_radar` | `Tibo 雷达`、`tibo`、`雷达` |
-| `usage_stats` | `指令统计`、`统计`、`usage` |
+| `usage_stats` | `指令统计`、`统计`、`usage`、`stats` |
 
 只有 `entari.yml` 的 `basic.superusers` 中列出的用户、本群管理员或群主可以执行管理命令，
 包括查看状态。

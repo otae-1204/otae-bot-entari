@@ -27,8 +27,6 @@ satori-python 1.3.10 起按 `Login.identifier`（含 `adapter` 与 `sn`）识别
 
 以下已知问题详见对应功能文档：
 
-- `/steamhelp` 无回复或 `/steaminfo @某人` 忽略 @ 提及，见 [steamInfo](../features/steamInfo.md)。
-- `/mcsm admin add @某人` 忽略 @ 提及，见 [mcsm](../features/mcsm.md)。
-- `/bi` 仅返回数字或 `/pinglist` 昵称列表原样输出，见 [minecraft_plugin](../features/minecraft_plugin.md)。
-- `/mod <名字> <数量>` 无法匹配结果，见 [McModQuery](../features/McModQuery.md)。
-- 帮助文字中的 `<…>` 被当作 XML 元素解析导致显示不全，见对应功能文档。
+- `/bi` 传入纯数字被拒或 `/pinglist` 昵称列表原样输出，见 [minecraft_plugin](../features/minecraft_plugin.md)。
+- `/wiki` 带空格的关键词无法触发，见 [McWikiQuery](../features/McWikiQuery.md)。
+- 部分纯文字帮助或格式提示中的 `<…>` 被当作 XML 元素解析导致显示不全，见 [help_plugin](../features/help_plugin.md) 及对应功能文档。
