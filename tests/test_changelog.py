@@ -18,9 +18,11 @@ from otae_bot.infrastructure import git
 from otae_bot.infrastructure.changelog import (
     DATA_FILE,
     ChangelogDataError,
+    Highlight,
     current_version,
     load_changelog,
     parse_changelog,
+    parse_tag_notes,
 )
 from otae_bot.infrastructure.rendering import art_card, art_frame
 from otae_bot.infrastructure.rendering.afterglow import RenderUnavailable
@@ -81,6 +83,77 @@ class ReleaseTagTests(unittest.TestCase):
             text = "\n".join(formatters.format_latest(log))
             self.assertIn("First change", text)
             self.assertNotIn("0 个提交", text)
+
+    def test_tag_notes_parse_metadata_and_kind_prefixes_with_fallback(self):
+        self.assertIsNone(parse_tag_notes("   \n\n "))
+        self.assertEqual(parse_tag_notes("仅标题"), ("仅标题", "", (), ()))
+
+        parsed = parse_tag_notes(
+            "\n".join([
+                "终末地与雷达更新",
+                "标签：终末地、Tibo 雷达 · 性能，终末地",
+                "摘要：新增资源统计并重构 Tibo 雷达。",
+                "新功能：新增 /ef 版本资源，支持 A：B。",
+                "fix: 修复网关重连异常。",
+                "[性能] 客户端预栅格化 SVG。",
+                "重构：重绘 Tibo 雷达监测卡片。",
+                "Minecraft：保留未知前缀原文。",
+                "未加前缀的普通说明。",
+            ])
+        )
+        self.assertEqual(
+            parsed,
+            (
+                "终末地与雷达更新",
+                "新增资源统计并重构 Tibo 雷达。",
+                ("终末地", "Tibo 雷达", "性能"),
+                (
+                    Highlight("feat", "新增 /ef 版本资源，支持 A：B。"),
+                    Highlight("fix", "修复网关重连异常。"),
+                    Highlight("perf", "客户端预栅格化 SVG。"),
+                    Highlight("refactor", "重绘 Tibo 雷达监测卡片。"),
+                    Highlight("update", "Minecraft：保留未知前缀原文。"),
+                    Highlight("update", "未加前缀的普通说明。"),
+                ),
+            ),
+        )
+
+    def test_git_annotated_tag_preserves_kinds_summary_and_tags(self):
+        executable = shutil.which("git")
+        if not executable:
+            self.skipTest("Git is not installed")
+        self.addCleanup(load_changelog.cache_clear)
+        load_changelog.cache_clear()
+        with tempfile.TemporaryDirectory() as directory, patch.object(git, "PROJECT_ROOT", Path(directory)):
+            def run(*args):
+                subprocess.run(
+                    [executable, "-c", "user.name=test", "-c", "user.email=test@example.org",
+                     "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", *args],
+                    cwd=directory, check=True, capture_output=True,
+                )
+
+            run("init", "-b", "main")
+            run("commit", "--allow-empty", "-m", "base")
+            run(
+                "tag", "-a", "v2.11.0",
+                "-m", "结构化附注版本",
+                "-m", "标签：终末地、Tibo 雷达\n摘要：版本核心概览。",
+                "-m", "新功能：支持资源统计。\n修复：修复重连等待。",
+            )
+
+            log = load_changelog()
+            latest = log.latest
+            self.assertEqual(latest.version, "v2.11.0")
+            self.assertEqual(latest.title, "结构化附注版本")
+            self.assertEqual(latest.tags, ("终末地", "Tibo 雷达"))
+            self.assertEqual(latest.summary, "版本核心概览。")
+            self.assertEqual(latest.counts(), {"feat": 1, "fix": 1})
+            self.assertEqual(log.search("Tibo 雷达")[0].version, "v2.11.0")
+            text = "\n".join(formatters.format_latest(log))
+            self.assertIn("（终末地/Tibo 雷达）", text)
+            self.assertIn("版本核心概览。", text)
+            self.assertIn("[新功能] 支持资源统计。", text)
+            self.assertIn("[修复] 修复重连等待。", text)
 
 class DataIntegrityTests(unittest.TestCase):
     def test_corrupt_payloads_are_rejected(self):

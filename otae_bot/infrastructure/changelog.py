@@ -258,6 +258,63 @@ def parse_changelog(payload: object) -> Changelog:
     )
 
 
+#: 附注标签正文可用的类型别名（中英文均支持，大小写不敏感）。
+_KIND_ALIASES: dict[str, str] = {
+    **{kind: kind for kind in KIND_LABELS},
+    **{label: kind for kind, label in KIND_LABELS.items()},
+}
+_TAG_META_RE = re.compile(r"^(标签|tags|摘要|summary)\s*[:：]\s*(.*)$", re.IGNORECASE)
+_TAG_SPLIT_RE = re.compile(r"[、,，/|·]+")
+_HIGHLIGHT_PREFIX_RE = re.compile(r"^(?:\[([^\]]+)\]\s*|([^:：\s\[\]]+)\s*[:：]\s*)(.+)$")
+
+
+def _parse_highlight_line(line: str) -> Highlight:
+    match = _HIGHLIGHT_PREFIX_RE.match(line)
+    if match:
+        raw_kind = (match.group(1) or match.group(2) or "").strip().casefold()
+        kind = _KIND_ALIASES.get(raw_kind)
+        body = match.group(3).strip()
+        if kind and body:
+            return Highlight(kind, body)
+    return Highlight("update", line)
+
+
+def parse_tag_notes(notes: str) -> tuple[str, str, tuple[str, ...], tuple[Highlight, ...]] | None:
+    """解析 Git 附注标签正文，返回 ``(title, summary, tags, highlights)``。
+
+    首行作标题；正文开头可写可选的“标签：…”与“摘要：…”元数据行，
+    其余非空行作更新条目，支持“新功能：…”“feat: …”“[修复] …”等分类前缀，
+    未写已知前缀时归入“更新”。
+    """
+    lines = [line.strip() for line in notes.splitlines() if line.strip()]
+    if not lines:
+        return None
+    title = lines[0]
+    summary = ""
+    tags: list[str] = []
+    highlights: list[Highlight] = []
+    in_header = True
+    for line in lines[1:]:
+        if in_header:
+            meta = _TAG_META_RE.match(line)
+            if meta:
+                key = meta.group(1).casefold()
+                value = meta.group(2).strip()
+                if key in ("标签", "tags"):
+                    for token in _TAG_SPLIT_RE.split(value):
+                        cleaned = token.strip()
+                        if cleaned and cleaned not in tags:
+                            tags.append(cleaned)
+                    continue
+                if key in ("摘要", "summary"):
+                    if value:
+                        summary = f"{summary}{value}" if summary else value
+                    continue
+            in_header = False
+        highlights.append(_parse_highlight_line(line))
+    return title, summary, tuple(tags), tuple(highlights)
+
+
 def _tag_releases() -> list[Release]:
     # 附注可跨行，以 NUL 区分元数据、正文和下一条记录。轻量标签的正文是提交说明。
     output = read_git(
@@ -275,13 +332,13 @@ def _tag_releases() -> list[Release]:
             continue
         version, date = match.groups()
         notes = message.partition("\n-----BEGIN ")[0]
-        lines = [line.strip() for line in notes.splitlines() if line.strip()]
-        if not lines:
+        parsed = parse_tag_notes(notes)
+        if parsed is None:
             continue
+        title, summary, tags, highlights = parsed
         releases.append(Release(
             version=version, date=date, start_date=date, end_date=date,
-            title=lines[0], summary="", tags=(),
-            highlights=tuple(Highlight("update", line) for line in lines[1:]),
+            title=title, summary=summary, tags=tags, highlights=highlights,
         ))
     return releases
 
@@ -325,4 +382,5 @@ __all__ = [
     "current_version",
     "load_changelog",
     "parse_changelog",
+    "parse_tag_notes",
 ]
