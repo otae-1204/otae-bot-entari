@@ -83,6 +83,14 @@ def stack_with_text(doc, content: str) -> dict:
 class AccountDetailDocumentTests(unittest.TestCase):
 
 
+    def test_save_time_marks_the_americas_europe_offset_only_for_known_times(self):
+        stamp = "2026-07-20 09:00"
+        for server, saved, expected in (
+            ("欧美服", stamp, f"{stamp} (UTC-5)"), ("欧美服", "--", "--"), ("亚服", stamp, stamp),
+        ):
+            with self.subTest(server=server, saved=saved):
+                self.assertIn(f"数据更新 {expected}", texts(document(view(server_name=server, saved_at=saved))))
+
     def test_missing_values_render_placeholders(self):
         bare = models.AccountOperatorView(name="空白干员")
         content = texts(document(view(operators=(bare,), level=None, world_level=None, main_mission="",

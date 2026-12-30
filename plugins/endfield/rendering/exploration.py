@@ -182,7 +182,7 @@ def footer_right(view: ExplorationView, page_number: int, page_count: int) -> st
     if page_count > 1:
         return f"{page_number} / {page_count}"
     if view.saved_at:
-        return f"档案更新 {view.saved_at}"
+        return f"档案更新 {ef.saved_at_text(view.saved_at, view.server_name)}"
     return f"共 {len(view.regions)} 个大区"
 
 

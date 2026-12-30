@@ -119,7 +119,7 @@ def stamina(value: float) -> str:
 
 def identity_line(view: AccountInvestmentView) -> str:
     """``.x-sub``: nickname · UID · server · 数据更新 (the old card's identity line after the nickname)."""
-    parts = (view.nickname, f"UID {view.uid or '--'}", view.server_name, f"数据更新 {view.saved_at or '--'}")
+    parts = (view.nickname, f"UID {view.uid or '--'}", view.server_name, f"数据更新 {ef.saved_at_text(view.saved_at, view.server_name)}")
     return " · ".join(part for part in parts if part)
 
 

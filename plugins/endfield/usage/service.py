@@ -1247,6 +1247,9 @@ def _localized_rows(
     """
     output: list[_RecordAgg] = []
     for item in aggregates:
+        # 同一期可能错峰开放。已结束的区服仍贡献样本，历史查询不受当前时间限制。
+        if at is not None and (item.activity_start_ts > at or item.scope_start_ts > at):
+            continue
         stage_name = item.stage_name
         if locale is not None:
             stage_name = _localized_name(locale, stage_name, item.stage_id)
@@ -1266,31 +1269,7 @@ def _localized_rows(
                 stage_name=_strip_difficulty(stage_name, item.difficulty),
             )
         )
-    rows = _align_periods(output)
-    return _current_server_rows(rows, at) if at is not None else rows
-
-
-def _current_server_rows(rows: list[_RecordAgg], now: int) -> list[_RecordAgg]:
-    """同一编号在不同区服可能错峰开放。已有区服开放时，仅排除明确未开放或已结束的同编号记录。"""
-    if len({row.server_id for row in rows}) < 2:
-        return rows
-    active_activities = {r.activity_id for r in rows if 0 < r.activity_start_ts <= now <= r.activity_end_ts}
-    rows = [
-        r for r in rows
-        if r.activity_id not in active_activities
-        or not 0 < r.activity_start_ts < r.activity_end_ts
-        or r.activity_start_ts <= now <= r.activity_end_ts
-    ]
-    active_scopes = {
-        (r.activity_id, r.scope_id) for r in rows
-        if r.scope_id and 0 < r.scope_start_ts <= now <= r.scope_end_ts
-    }
-    return [
-        r for r in rows
-        if (r.activity_id, r.scope_id) not in active_scopes
-        or not 0 < r.scope_start_ts < r.scope_end_ts
-        or r.scope_start_ts <= now <= r.scope_end_ts
-    ]
+    return _align_periods(output)
 
 
 def _align_periods(rows: list[_RecordAgg]) -> list[_RecordAgg]:

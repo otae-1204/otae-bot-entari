@@ -137,7 +137,7 @@ def suit_counts(operator: AccountOperatorView) -> list[tuple[str, int]]:
 
 
 def footer_right(view: AccountDetailView) -> str:
-    right = f"数据更新 {view.saved_at or '--'}"
+    right = f"数据更新 {ef.saved_at_text(view.saved_at, view.server_name)}"
     return f"{right} · {view.page_number} / {view.page_count}" if view.page_count > 1 else right
 
 

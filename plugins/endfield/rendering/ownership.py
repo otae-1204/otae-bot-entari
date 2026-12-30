@@ -443,7 +443,7 @@ def _page(report: OwnershipStatsReport, *panels: Any, page: int, pages: int, reg
 # --- page 1: overview ---------------------------------------------------------------------------------------------
 
 
-def _sample_cell(segment: OwnershipStatsSegment):
+def _sample_cell(segment: OwnershipStatsSegment, *, divided: bool):
     """``.x-stat`` of ``.sample-stats``: a 9px dot, 8, the server 16/700 --text-2; 8 under it the count 36/700
     (line 1.05); 6 under that 「合格 N · 已排除 N」 14px --text-3; padded 18 / 22."""
     dot = b.stack(style={"width": 9, "height": 9, "radius": 4.5, "background": REGION_COLORS.get(segment.region, "fill"),
@@ -456,15 +456,13 @@ def _sample_cell(segment: OwnershipStatsSegment):
         ef.text(f"合格 {segment.eligible_sample_count:,} · 已排除 {segment.excluded_sample_count:,}", 14,
                 color="text3", margin=[6, 0, 0, 0]),
         width=0, grow=1, minWidth=0, padding=[18, 22],
+        border={"left": {"width": 1, "color": "line"}} if divided else None,
     )
 
 
 def _samples(report: OwnershipStatsReport):
-    cells: list[Any] = []
-    for index, segment in enumerate(shown_segments(report)):
-        if index:
-            cells.append(ef.vline())
-        cells.append(_sample_cell(segment))
+    # 单独的分隔线在缩小渲染时可能被取整为零宽，使用单元格边框。
+    cells = [_sample_cell(segment, divided=index > 0) for index, segment in enumerate(shown_segments(report))]
     body = [ef.row(*cells, align="stretch", background="block", radius=14)] if cells else []
     if not populated_regions(report):
         body.append(ef.empty_block("暂无 48 小时内的有效快照", ) if cells else ef.empty_block("暂无绑定的游戏角色"))

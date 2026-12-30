@@ -440,7 +440,7 @@ def account_base_document(view: AccountBaseView, art: BaseArt | None = None) -> 
         header=ef.header("基建与帝江号", source=ef.community_tag(view.server_name), watermark="DIJIANG", subtitle=identity_line(view),
                          side=ef.head_tag(badge(view), scale=SCALE), width=WIDTH),
         footer_left=f"数据来源 {ef.community_source(view.server_name)}",
-        footer_right=f"数据更新 {view.saved_at or '--'}",
+        footer_right=f"数据更新 {ef.saved_at_text(view.saved_at, view.server_name)}",
         title="基建与帝江号",
     )
 

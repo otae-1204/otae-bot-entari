@@ -539,20 +539,27 @@ def test_cross_region_periods_match_only_when_times_and_stage_agree(tmp_path, fi
         assert service.build_stage_report("group", roles, FAMILY_MONUMENT, now=150).sample_count == expected
 
 
-def test_same_period_id_obeys_each_servers_opening_window(tmp_path):
+@pytest.mark.parametrize("family", [FAMILY_MONUMENT, FAMILY_WAR_ECHO])
+def test_same_period_includes_finished_servers_but_not_upcoming_ones(tmp_path, family):
     from dataclasses import replace
 
     store = _store(tmp_path)
     _seed(store)
-    roles = [_role("r1", server_id=server) for server in ("2", "3")]
+    roles = [_role("r1", server_id=server) for server in ("1", "3")]
     row = _overview_row("stage", ("b" * 32,))
     for role, start in zip(roles, (100, 150)):
-        entry = replace(row, activity_start_ts=start, activity_end_ts=start + 100)
-        store.replace_challenge_snapshot(role.role_id, role.server_id, FAMILY_MONUMENT, [entry], fetched_at=300)
+        if family == FAMILY_MONUMENT:
+            entry = replace(row, activity_start_ts=start, activity_end_ts=start + 100)
+        else:
+            entry = replace(
+                row, activity_start_ts=50, activity_end_ts=300, difficulty="cruel",
+                scope_id="w1", scope_name="轮换一", scope_start_ts=start, scope_end_ts=start + 100,
+            )
+        store.replace_challenge_snapshot(role.role_id, role.server_id, family, [entry], fetched_at=300)
     service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
-    for now, samples in ((125, 1), (175, 2), (225, 1)):
-        assert service.build_stage_report("group", roles, FAMILY_MONUMENT, now=now).sample_count == samples
-    assert service.build_history_report("group", roles, FAMILY_MONUMENT, now=225).sample_count == 2
+    for now, samples in ((125, 1), (150, 2), (225, 2), (275, 2)):
+        assert service.build_stage_report("group", roles, family, now=now).sample_count == samples
+    assert service.build_history_report("group", roles, family, now=125).sample_count == 2
 
 
 def test_snapshot_write_is_stale_safe(tmp_path):
