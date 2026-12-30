@@ -449,6 +449,8 @@ async def _handle_command(session, event: Event, command: ParsedEndfieldCommand,
 
 
 async def _handle_personal_command(session, event: Event, command: ParsedEndfieldCommand, bot=None) -> None:
+    from .account.i18n import role_server_label
+
     _ensure(
         "account_store", "CredentialCipher", "CredentialKeyError", "EndfieldAPIError",
         "InvestmentDataUnavailable", "ChallengeAmbiguousError", "ChallengeResolutionError",
@@ -509,7 +511,7 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
         if command.action == "primary":
             role = await asyncio.to_thread(account_store.set_primary, qq_user_id, command.account_selector)
             await session.send(
-                f"已将 {role.nickname}（{role.role_id}）设为默认主账号。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
+                f"已将 {role.nickname}（{role_server_label(role)} · UID {role.role_id}）设为默认主账号。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
             )
             return
         if command.action == "unbind":
@@ -520,7 +522,7 @@ async def _handle_personal_command(session, event: Event, command: ParsedEndfiel
                     qq_user_id, "endfield", role_keys=(f"{role.server_id}:{role.role_id}",)
                 )
             await session.send(
-                f"已解除绑定角色：{role.nickname}（{role.role_id}）。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
+                f"已解除绑定 {role.nickname}（{role_server_label(role)} · UID {role.role_id}）。" if role else "未找到指定账号，发送 /ef 账号 可查看有效编号。"
             )
             return
         if command.action == "auto_attendance":
@@ -776,7 +778,7 @@ async def _sync_manual_endfield_attendance(user_id: str, roles, view) -> None:
 
 
 def _auto_roles(user_id: str) -> list[AutoSigninRole]:
-    from .account.i18n import is_asia_role, role_server_label
+    from .account.i18n import is_skport_role, role_server_label
 
     _ensure("account_store")
     roles = account_store.list_roles(user_id)
@@ -792,7 +794,7 @@ def _auto_roles(user_id: str) -> list[AutoSigninRole]:
             masked_uid=role.masked_uid,
             account_group=fps.get(int(role.credential_id), ""),
             path_domain=(
-                SKPORT_DOMAIN_WEB_V1 if is_asia_role(role) else SKLAND_DOMAIN_WEB_V1
+                SKPORT_DOMAIN_WEB_V1 if is_skport_role(role) else SKLAND_DOMAIN_WEB_V1
             ),
         )
         for role in roles

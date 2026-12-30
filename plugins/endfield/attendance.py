@@ -27,7 +27,7 @@ from otae_bot.hypergryph.skland_coordinator import (
 
 from .account.client import AttendanceResult, EndfieldAPIError, is_authentication_error
 from .account.crypto import CredentialKeyError
-from .account.i18n import role_server_label
+from .account.i18n import community_source, role_server_label
 from .catalog.models import (
     AttendanceCardView,
     AttendanceMilestoneView,
@@ -257,7 +257,8 @@ def format_attendance_report(view: AttendanceCardView) -> str:
     UIDs are already masked in the view, so the group and private chat forms are
     identical; no extra masking decision is needed here.
     """
-    lines = [f"终末地森空岛签到结果（{len(view.roles)} 个角色）"]
+    source = community_source(*(role.server_name for role in view.roles))
+    lines = [f"终末地{source}签到结果（{len(view.roles)} 个角色）"]
     if not view.roles:
         lines.append("没有可签到的角色。")
     for index, role in enumerate(view.roles, 1):

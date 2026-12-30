@@ -59,7 +59,17 @@ from otae_bot.hypergryph.card_shell import (
     watermark_layer,
 )
 
-Source = Literal["SKLAND", "AKEDATA", "OFFICIAL"]
+from ..account.i18n import community_source
+
+Source = Literal["SKLAND", "SKPORT", "SKLAND / SKPORT", "AKEDATA", "OFFICIAL"]
+
+def community_tag(*servers: str) -> Source:
+    source = community_source(*servers)
+    if source == "SKPORT":
+        return "SKPORT"
+    if source == "森空岛":
+        return "SKLAND"
+    return "SKLAND / SKPORT"
 
 _theme: Any = None
 
@@ -105,6 +115,8 @@ __all__ = [
     "bar",
     "check_icon",
     "column",
+    "community_source",
+    "community_tag",
     "device_px",
     "empty_block",
     "error_block",

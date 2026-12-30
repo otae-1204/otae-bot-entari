@@ -33,7 +33,8 @@ from otae_bot.hypergryph.skland_coordinator import (
 from otae_bot.infrastructure.http.tls import shared_ssl_context
 
 from .store import EndfieldRole, GachaRecord, RoleCandidate
-from .i18n import is_asia_role, localized_text
+from . import i18n
+from .i18n import localized_text
 from ..config import endfield_settings
 from ..gacha.pools import DEFAULT_CHARACTER_POOL_TYPES
 
@@ -63,6 +64,8 @@ _SKLAND_SYSTEMIC_OPERATIONS = {"账号授权", "获取社区凭据", "刷新社�
 _SKLAND_SYSTEMIC_CODES = {"405", "429", "502", "503", "504"}
 ACCOUNT_PROVIDER_CN = "hypergryph"
 ACCOUNT_PROVIDER_SKPORT = "gryphline"
+# 旧的流水归档任务仍从客户端导入此判断，仅代表 Asia。
+is_asia_role = i18n.is_asia_role
 SKPORT_BASE = f"https://{SKPORT_GLOBAL_HOST}"
 _ACCOUNT_CREDENTIAL_KIND = "endfield-account-v1"
 _SERVICE_TOKEN_KIND = "endfield-service-token-v1"
@@ -375,7 +378,7 @@ def _official_http(timeout: float) -> httpx.AsyncClient:
                 raise ValueError("invalid proxy")
             mounts[SKPORT_BASE] = httpx.AsyncHTTPTransport(proxy=url, trust_env=False, verify=verify)
         except (ValueError, httpx.InvalidURL):
-            # 配置错误时不把亚服请求转交给其他网络，也不影响国服客户端初始化。
+            # 配置错误时不把国际服请求转交给其他网络，也不影响国服客户端初始化。
             mounts[SKPORT_BASE] = _InvalidProxyTransport()
     return httpx.AsyncClient(
         timeout=timeout, follow_redirects=False, trust_env=False, verify=verify, mounts=mounts,
@@ -506,7 +509,7 @@ class EndfieldOfficialClient:
         try:
             gacha_roles = await self.get_gacha_roles(account_token)
         except EndfieldAPIError:
-            if provider == ACCOUNT_PROVIDER_SKPORT and not any(is_asia_role(r) for r in skland_roles):
+            if provider == ACCOUNT_PROVIDER_SKPORT and not any(i18n.is_skport_role(r) for r in skland_roles):
                 raise
             gacha_roles = []
         # 同一通行证下不同角色可以同名。抽卡和流水必须使用该角色所属账号的 uid。
@@ -1257,7 +1260,7 @@ class EndfieldOfficialClient:
                 if attempt + 1 < attempts:
                     await asyncio.sleep(0.4)
                     continue
-                reason = ("无法连接 SKPORT，请管理员检查亚服网络和代理设置。"
+                reason = ("无法连接 SKPORT，请管理员检查国际服网络和代理设置。"
                           if url.startswith(SKPORT_BASE + "/") else "网络请求失败，请稍候再试。")
                 raise EndfieldConnectionError(operation, message=reason) from None
         retry_after = _response_retry_after(response)
@@ -1266,7 +1269,7 @@ class EndfieldOfficialClient:
         except ValueError:
             if url.startswith(SKPORT_BASE + "/") and response.status_code == 404:
                 raise EndfieldConnectionError(
-                    operation, "404", "SKPORT 未返回接口数据。请管理员检查亚服网络和代理设置。"
+                    operation, "404", "SKPORT 未返回接口数据。请管理员检查国际服网络和代理设置。"
                 ) from None
             if response.status_code >= 400:
                 raise EndfieldConnectionError(
@@ -1391,7 +1394,7 @@ def _binding_roles(payload: dict[str, Any], *, require_uid: bool) -> list[RoleCa
                     role.get("serverName") or role.get("server_name") or binding.get("serverName")
                 )
                 if not server_name:
-                    server_name = "Asia" if server_id == "2" else localized_text(
+                    server_name = {"2": "Asia", "3": "Americas / Europe"}.get(server_id) or localized_text(
                         role.get("serverType") or binding.get("channelName")
                     )
                 candidates.append(

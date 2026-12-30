@@ -1369,6 +1369,7 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(request.url.params["token"], "oauth-token")
                 bindings = [
                     {"uid": "other", "roles": [{"roleId": "b", "serverId": "2", "nickName": "同名"}]},
+                    {"uid": "west", "roles": [{"roleId": "a", "serverId": "3", "nickName": "同名"}]},
                     {"uid": "owner", "roles": [{"roleId": "a", "serverId": "2", "nickName": "同名"}]},
                 ]
             else:
@@ -1385,7 +1386,7 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(request.headers["sign"])
                 bindings = [{
                     "defaultRole": {"roleId": "a", "serverId": 2, "nickname": "同名"},
-                    "roles": [{"roleId": "c", "serverId": 3, "nickname": "同名"}],
+                    "roles": [{"roleId": "a", "serverId": 3, "nickname": "同名"}],
                 }]
             app = {"appCode": "endfield", "bindingList": bindings}
             return httpx.Response(200, json={"code": 0, "data": {"list": [app]}})
@@ -1396,8 +1397,8 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             roles = await client_module.EndfieldOfficialClient(http).discover_roles(credential)
         self.assertEqual(
-            [(r.binding_uid, r.role_id) for r in roles if client_module.is_asia_role(r)],
-            [("owner", "a"), ("other", "b")],
+            sorted((r.server_id, r.role_id, r.binding_uid) for r in roles),
+            [("2", "a", "owner"), ("2", "b", "other"), ("3", "a", "west")],
         )
 
     async def test_only_skport_community_uses_the_local_system_proxy(self):
@@ -1439,16 +1440,37 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         client._skland_context = mock.AsyncMock(return_value=client_module._SklandContext(
             "cred", "salt", 1000, 1000, 99999, client_module.ACCOUNT_PROVIDER_SKPORT
         ))
-        role = mock.Mock(role_id="role-asia", server_id="2")
-        with mock.patch.object(client_module.time, "time", return_value=1000):
-            detail = await client.card_detail("credential", role)
-
-        request = captured["request"]
-        self.assertEqual(request.url.host, "zonai.skport.com")
-        self.assertEqual(request.headers["sk-game-role"], "3_role-asia_2")
-        self.assertEqual(request.headers["origin"], "https://game.skport.com")
-        self.assertEqual(detail["base"]["name"], "Asia")
+        for server in ("2", "3"):
+            role = store_module.RoleCandidate("owner", "shared", server, "甲")
+            with mock.patch.object(client_module.time, "time", return_value=1000):
+                detail = await client.card_detail("credential", role)
+            request = captured["request"]
+            self.assertEqual(request.url.host, "zonai.skport.com")
+            self.assertEqual(request.headers["sk-game-role"], f"3_shared_{server}")
+            self.assertEqual(request.url.params["serverId"], server)
+            self.assertEqual(request.headers["origin"], "https://game.skport.com")
+            self.assertEqual(detail["base"]["name"], "Asia")
         await http.aclose()
+
+    async def test_skport_attendance_and_calendar_target_the_selected_role_on_both_servers(self):
+        calls = []
+        async def handler(request):
+            calls.append((request.method, request.url.host, request.headers["sk-game-role"]))
+            data = {"awardIds": []} if request.method == "POST" else {"hasToday": True, "calendar": []}
+            return httpx.Response(200, json={"code": 0, "data": data})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = client_module.EndfieldOfficialClient(http)
+            client._skland_context = mock.AsyncMock(return_value=client_module._SklandContext(
+                "cred", "salt", 1000, 1000, 99999, client_module.ACCOUNT_PROVIDER_SKPORT
+            ))
+            for server in ("2", "3"):
+                role = store_module.RoleCandidate("owner", "shared", server, "甲")
+                await client.attendance("credential", role)
+        self.assertEqual(calls, [
+            (method, "zonai.skport.com", f"3_shared_{server}")
+            for server in ("2", "3") for method in ("POST", "GET")
+        ])
 
     async def test_skport_binding_survives_web_credential_and_refresh_404(self):
         requests: list[httpx.Request] = []
@@ -1543,7 +1565,9 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
             "global-account-token", client_module.ACCOUNT_PROVIDER_SKPORT
         )
         scoped_u8 = await client.get_u8_token(credential, "binding-global")
-        await client.character_records(mock.Mock(role_id="role", server_id="2"), scoped_u8, "special")
+        for server in ("2", "3"):
+            await client.character_records(mock.Mock(role_id="role", server_id=server), scoped_u8, "special")
+            self.assertEqual(requests[-1].url.params["server_id"], server)
 
         self.assertEqual(
             client_module.decode_service_token(scoped_u8),
@@ -1554,6 +1578,7 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
             [
                 "as.gryphline.com",
                 "binding-api-account-prod.gryphline.com",
+                "ef-webview.gryphline.com",
                 "ef-webview.gryphline.com",
             ],
         )
@@ -1574,18 +1599,19 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(request.headers["x-account-token"], "global-account")
             self.assertEqual(request.headers["x-role-token"], "global-u8")
-            self.assertEqual(request.headers["x-role-server-id"], "2")
+            self.assertEqual(request.headers["x-role-server-id"], server)
             kind = body["currencyType"]
             item = {"currencyType": kind, "after": kind * 10, "seqId": 81}
             return httpx.Response(200, json={"code": 0, "data": {"list": [item]}})
 
         credential = client_module.encode_account_credential("global-account", client_module.ACCOUNT_PROVIDER_SKPORT)
-        role = store_module.RoleCandidate("owner", "game-uid", "2", "甲")
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             client = client_module.EndfieldOfficialClient(http)
-            self.assertEqual(await client.currency_balances(credential, role), {1: 10, 2: 20, 3: 30})
-            logs = await client.currency_logs(credential, role, currency_types=(2,))
-        self.assertEqual([(r.seq_id, r.after) for r in logs[2]], [(81, 20)])
+            for server in ("2", "3"):
+                role = store_module.RoleCandidate("owner", "game-uid", server, "甲")
+                self.assertEqual(await client.currency_balances(credential, role), {1: 10, 2: 20, 3: 30})
+                logs = await client.currency_logs(credential, role, currency_types=(2,))
+                self.assertEqual([(r.seq_id, r.after) for r in logs[2]], [(81, 20)])
 
     async def test_concurrent_balances_renew_rejected_role_token_once_and_keep_available_assets(self):
         calls = 0

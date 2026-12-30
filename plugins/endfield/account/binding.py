@@ -32,10 +32,9 @@ from .client import (
     EndfieldAPIError,
     EndfieldConnectionError,
     HypergryphCaptchaRequired,
-    is_asia_role,
 )
 from .crypto import CredentialCipher
-from .i18n import role_server_label
+from .i18n import is_skport_role, role_server_label, server_label
 from .store import RoleCandidate
 
 
@@ -91,15 +90,19 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
     region = await _prompt_binding(
         session,
         "请选择服务器分区：\n1. 国服（森空岛，支持 Token 与短信验证，二维码暂未开放）\n"
-        "2. 亚服（SKPORT，当前支持 Token）\n"
+        "2. 国际服（SKPORT，亚服 / 欧美服，支持 Token）\n"
         "回复数字 1 或 2，如需放弃请回复“取消”。",
         timeout=90,
         stage="region",
     )
     normalized_region = region.casefold()
+    requested_server = server_label(normalized_region)
     if normalized_region in {"1", "国服", "cn", "china"}:
         provider = ACCOUNT_PROVIDER_CN
-    elif normalized_region in {"2", "亚服", "亞服", "亞洲", "亚洲", "asia", "skport"}:
+    elif normalized_region in {"2", "国际服", "國際服", "global", "skport", "gryphline"}:
+        provider = ACCOUNT_PROVIDER_SKPORT
+        requested_server = ""
+    elif not normalized_region.isdecimal() and requested_server in {"亚服", "欧美服"}:
         provider = ACCOUNT_PROVIDER_SKPORT
     else:
         _binding_log(qq_user_id, "abort", at="region", reason="unrecognized")
@@ -109,7 +112,7 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
 
     if provider == ACCOUNT_PROVIDER_SKPORT:
         await session.send(
-            "请用游戏账号登录 SKPORT，先确认能看到亚服角色。\n"
+            "请用游戏账号登录 SKPORT，先确认能看到要绑定的亚服或欧美服角色。\n"
             "https://game.skport.com/endfield/game-data\n"
             "在同一浏览器打开下方链接，复制 data.content 的值。\n"
             "https://web-api.skport.com/cookie_store/account_token\n"
@@ -142,16 +145,19 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
         if provider != ACCOUNT_PROVIDER_SKPORT or not community_error or not unavailable:
             raise
         roles = [r for r in await official_client.get_gacha_roles(account_token) if r.binding_uid]
-        if not any(is_asia_role(r) for r in roles):
+        if not any(is_skport_role(r) for r in roles):
             raise
         community_unavailable = True
         _binding_log(qq_user_id, "community_unavailable", operation=exc.operation, code=exc.code)
     if provider == ACCOUNT_PROVIDER_SKPORT:
-        roles = [role for role in roles if is_asia_role(role)]
+        roles = [role for role in roles if is_skport_role(role)]
+        if requested_server:
+            roles = [role for role in roles if role_server_label(role) == requested_server]
     _binding_log(qq_user_id, "roles", count=len(roles))
     if not roles:
         await session.send(
-            "该通行证下未找到亚服角色。请在 SKPORT 确认游戏账号和区服后重新绑定。" if provider == ACCOUNT_PROVIDER_SKPORT
+            f"该通行证下未找到{requested_server or '亚服或欧美服'}角色。请在 SKPORT 确认游戏账号和区服后重新绑定。"
+            if provider == ACCOUNT_PROVIDER_SKPORT
             else "该鹰角网络通行证下未检索到终末地角色。"
         )
         return
@@ -166,7 +172,10 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
         (role.role_id, role.server_id) not in previous_keys for role in selected
     )
     updated_count = len(selected) - added_count
-    region_label = "亚服" if provider == ACCOUNT_PROVIDER_SKPORT else "国服"
+    region_label = "国服"
+    if provider == ACCOUNT_PROVIDER_SKPORT:
+        labels = {role_server_label(role) for role in selected}
+        region_label = next(iter(labels)) if len(labels) == 1 else "国际服"
     summary = f"{region_label}角色绑定成功：新增 {added_count} 个账号"
     if updated_count:
         summary += f"，更新 {updated_count} 个账号"
@@ -178,7 +187,7 @@ async def _run_binding(session, qq_user_id: str, cipher: CredentialCipher) -> No
     if community_unavailable:
         summary += (
             "\n已通过 Gryphline 验证角色，可查询抽卡和流水。"
-            "SKPORT 连接异常，档案、签到和战绩暂不可用，请联系管理员检查亚服网络。"
+            "SKPORT 连接异常，档案、签到和战绩暂不可用，请联系管理员检查国际服网络。"
         )
     else:
         try:
@@ -314,7 +323,7 @@ def parse_binding_selection(answer: str, roles: list[RoleCandidate]) -> list[Rol
             picked.add(int(item) - 1)
             continue
         matches = {index for index, role in enumerate(roles) if role.role_id == item}
-        if not matches:
+        if len(matches) != 1:
             return None
         picked |= matches
     return [role for index, role in enumerate(roles) if index in picked]
@@ -338,5 +347,5 @@ async def _select_binding_roles(session: Session, roles: list[RoleCandidate], qq
             _binding_log(qq_user_id, "select", selected=len(selected), total=len(roles), attempt=attempt)
             return selected
         _binding_log(qq_user_id, "select_invalid", attempt=attempt, limit=BINDING_SELECT_ATTEMPTS)
-        message = "编号无效，请回复列表前面的序号（或列表中的 UID）：\n" + listing
+        message = "编号无效，请回复列表前面的序号。若 UID 重复，请按区服选序号。\n" + listing
     raise _BindingStopped("select", "invalid")

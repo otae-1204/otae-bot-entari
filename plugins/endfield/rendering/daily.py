@@ -158,14 +158,15 @@ def _account(account: DailyAccountView, index: int, avatars: dict[str, str]):
 
 def daily_document(view: DailyDashboardView, avatars: dict[str, str] | None = None):
     avatars = avatars or {}
+    servers = [account.server_name for account in view.accounts]
     header = ef.header(
-        "日常数据", source="SKLAND", watermark="DAILY",
+        "日常数据", source=ef.community_tag(*servers), watermark="DAILY",
         subtitle=f"数据更新 {view.generated_at}" if view.generated_at else None,
         side=ef.head_tag(f"{len(view.accounts):02d} 个账号"),
     )
     panels = [_account(account, index, avatars) for index, account in enumerate(view.accounts, 1)]
     return ef.page(*panels or [ef.empty_block("没有可展示的角色")], header=header,
-                   footer_left="数据来源 · 森空岛", title="日常数据")
+                   footer_left=f"数据来源 · {ef.community_source(*servers)}", title="日常数据")
 
 
 async def draw_daily_dashboard_card(view: DailyDashboardView) -> bytes:
