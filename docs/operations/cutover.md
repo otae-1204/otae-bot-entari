@@ -150,7 +150,7 @@ Windows 上进程内服务会监听 `127.0.0.1:5140`，确认该端口空闲。
 
 ## 第 11 步：验证
 
-- 检查日志应出现 20 条 `loaded plugin 'plugins.…'`，每个账号输出 `account added` 及 `[runtime] account <平台>:<账号> is in N groups`，平台名符合预期（`llonebot` 或 `qq-client`），且无 `Traceback` 与持续的 `Received event for unknown account`；
+- 检查日志应出现 19 条 `loaded plugin 'plugins.…'`，每个账号输出 `account added` 及 `[runtime] account <平台>:<账号> is in N groups`，平台名符合预期（`llonebot` 或 `qq-client`），且无 `Traceback` 与持续的 `Received event for unknown account`；
 - 在群内发送 `/status`，核对在线账号与连接状态；
 - 确认 `/功能 列表` 的开关与切换前一致（平台名迁移命中）；
 - 发送一条出图指令，确认能正常收到图片（浏览器与上传）；

@@ -237,8 +237,7 @@ print(f'md5 命中 {hits}/{len(fz)}')
 
 ## 9. 相关文档
 
-- `docs/endfield_medal_stats.md`：需求与统计口径（§6 已更正为按 md5-id 关联）。
-- `docs/handoff_medal_module.md`：F1/F2 实现交接（§4 id 陈述已加更正注）。
-- `docs/handoff_medal_f2_fix.md`：上一轮 name 关联修复交接（其 id 命名空间结论已被本文推翻，顶部已加更新注）。
-- `docs/skland_endfield_ui_data_inventory.md` §4.7：森空岛 `achieve` 字段结构来源。
-- `docs/skland_endfield_personal_api.md`：森空岛签名 GET 与 `card/detail` 端点。
+- `docs/history/endfield_medal_stats.md` 记录早期需求与统计口径（§6 已更正为按 md5-id 关联）。
+- `docs/features/endfield_medal_guide.md` 为现行蚀刻章模块维护说明（文中提及的 `handoff_medal_module.md` 与 `handoff_medal_f2_fix.md` 未收录在仓库中）。
+- `docs/reference/skland_endfield_ui_data_inventory.md` §4.7 记录森空岛 `achieve` 字段结构来源。
+- `docs/reference/skland_endfield_personal_api.md` 记录森空岛签名 GET 与 `card/detail` 端点。

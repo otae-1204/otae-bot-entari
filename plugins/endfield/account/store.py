@@ -1475,6 +1475,30 @@ class EndfieldStore:
                 raise
         return len(rows)
 
+    def record_currency_sync(
+        self, role: EndfieldRole, currency_type: int, *, started_at: int,
+        items: tuple = (), error: str = "", retry: str = "",
+    ) -> None:
+        """先保存流水再推进同步时间。旧请求不得覆盖手动刷新或重新绑定后的数据。"""
+        key = f"currency:{currency_type}"
+        with self._lock:
+            current = self.get_role(role.id)
+            if current is None or current.credential_id != role.credential_id or (
+                current.role_id, current.server_id, current.qq_user_id
+            ) != (role.role_id, role.server_id, role.qq_user_id):
+                return
+            previous = self.get_sync_state(role, key)
+            if previous.last_sync_at > started_at or (error and previous.last_sync_at == started_at):
+                return
+            newest = previous.newest_seq_id
+            if not error and items:
+                self.upsert_currency_logs(role, items)
+                newest = str(max(int(newest or 0), max(item.seq_id for item in items)))
+            self.save_sync_state(
+                role, key, newest_seq_id=newest, page_cursor=retry, error=error,
+                synced_at=previous.last_sync_at if error else started_at,
+            )
+
     def list_currency_logs(
         self,
         role: EndfieldRole,
@@ -1926,7 +1950,7 @@ class EndfieldStore:
                 """,
                 (
                     role.role_id, role.server_id, stream_key, newest_seq_id, page_cursor,
-                    int(synced_at or time.time()), str(error or "")[:240],
+                    int(time.time() if synced_at is None else synced_at), str(error or "")[:240],
                 ),
             )
             self.conn.commit()
@@ -1995,10 +2019,11 @@ class EndfieldStore:
             ).fetchall()
         return [SettlementSnapshot(**dict(row)) for row in rows]
 
-    def list_sync_states(self, role: EndfieldRole) -> list[SyncState]:
+    def list_sync_states(self, role: EndfieldRole, *, gacha_only: bool = False) -> list[SyncState]:
+        scope = " AND (stream_key LIKE 'char:%' OR stream_key LIKE 'weapon:%')" if gacha_only else ""
         with self._lock:
             rows = self.conn.execute(
-                "SELECT * FROM sync_states WHERE role_id = ? AND server_id = ? ORDER BY stream_key",
+                f"SELECT * FROM sync_states WHERE role_id = ? AND server_id = ?{scope} ORDER BY stream_key",
                 (role.role_id, role.server_id),
             ).fetchall()
         return [SyncState(**dict(row)) for row in rows]

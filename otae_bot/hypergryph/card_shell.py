@@ -220,7 +220,7 @@ def vline(color: str = "line"):
 
 
 def page(*children: Any, header: Any, footer_left: str = "", footer_right: str = "", title: str = "",
-         min_height: float | None = None) -> PortableDocument:
+         min_height: float | None = None, grid_src: str | None = None) -> PortableDocument:
     """§2: gradient page with a 40px faint grid, 30 around (the profile's contentPadding).
     ``min_height`` is the content's (page padding excluded), for cards that must not get too flat."""
     footer = row(
@@ -233,7 +233,7 @@ def page(*children: Any, header: Any, footer_left: str = "", footer_right: str =
         locale="zh-CN",
         background=[
             b.gradient_layer(["#f8f9f6", "#e6eaeb"], angle=135),
-            b.image_layer(svg_uri(GRID_SVG), repeat=True, size=40),
+            b.image_layer(grid_src or svg_uri(GRID_SVG), repeat=True, size=40),
         ],
     )
 
@@ -275,7 +275,7 @@ def _bold_font(size: int):
 def _watermark_png(word: str, tracking: float = WATERMARK_TRACKING) -> tuple[bytes, int]:
     """The word in HarmonyOS Sans Bold, white, 192px (96 logical at 2x), letter-spaced by ``tracking`` em,
     cropped to its ink."""
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
 
     size = 192
     font = _bold_font(size)

@@ -104,7 +104,7 @@ async def _handle_gacha(
         await session.send("未找到对应的终末地账号，请先私聊发送 /ef 绑定 进行添加。")
         return
     gacha_service = EndfieldGachaService(account_store, official_client, cipher)
-    states = await asyncio.to_thread(account_store.list_sync_states, role)
+    states = await asyncio.to_thread(account_store.list_sync_states, role, gacha_only=True)
     effective_full = command.full or not states
     existing_records = await asyncio.to_thread(account_store.list_gacha_records, role, limit=100000)
     existing_pool_rules = await gacha_asset_cache.prepare_pool_rules(existing_records)
@@ -336,7 +336,7 @@ async def _handle_gacha_export(session, qq_user_id: str, command: ParsedEndfield
     for role in roles:
         # 先增量同步，失败（凭据失效等）时照样导出库里已有的记录。
         try:
-            states = await asyncio.to_thread(account_store.list_sync_states, role)
+            states = await asyncio.to_thread(account_store.list_sync_states, role, gacha_only=True)
             result = await gacha_service.sync(role, full=not states)
             if result.failed:
                 stale.append(role.nickname)

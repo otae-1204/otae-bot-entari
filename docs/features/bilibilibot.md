@@ -31,8 +31,10 @@
 | `buvid3` | 空 | Cookie buvid3（密钥，`BILI_BUVID3`） |
 | `dm_img_list` / `dm_img_str` / `dm_cover_img_str` | 空 | 风控参数（密钥，`BILI_DM_IMG_LIST` / `BILI_DM_IMG_STR` / `BILI_DM_COVER_IMG_STR`） |
 | `rsshub_base_urls` | `["https://rsshub.app", "https://rss.materium.io"]` | RSSHub 实例列表（YAML 列表），配置项在前，再接内置备用实例，去重后使用 |
+| `rsshub` | true | 直连 B 站受阻时是否启用 RSSHub 回退；设为 false 时连同内置备用实例一并停用，仅保留动态流回退 |
 | `lottery_filter_uids` | `"*"` | 动态订阅跳过社交抽奖的账号：`*` / `all` = 全部；逗号分隔的 UID 收窄；留空关闭 |
 | `live_batch` | true | 直播状态使用批量接口；设为 false 时回退为逐个房间查询（回滚开关） |
+| `preview_dedup_seconds` | 15.0 | 同一会话短时间内重复收到相同 B 站链接的防重窗口秒数（`0` 为关闭） |
 
 密钥在 `entari.yml` 中写作 `"${{ env.BILI_SESSDATA :- }}"` 形式引用 `.env`。
 

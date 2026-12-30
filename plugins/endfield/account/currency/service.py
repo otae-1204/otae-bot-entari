@@ -182,6 +182,14 @@ def aggregate_currency_logs(
     )
 
 
+def version_dates(start: date, next_start: date, *, today: date | None = None) -> tuple[date, date]:
+    """版本排期不含下次更新日，流水筛选则包含首尾两天。"""
+    last = min(next_start - timedelta(days=1), today or datetime.now(TIMEZONE).date())
+    if last < start:
+        raise ValueError("该版本尚未开放，暂无流水。")
+    return start, last
+
+
 def date_bounds(start: date, end: date, *, tz: tzinfo = TIMEZONE) -> tuple[int, int]:
     if start > end:
         raise ValueError("资源流水查询的开始日期不得晚于结束日期。")

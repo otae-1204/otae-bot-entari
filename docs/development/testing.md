@@ -100,10 +100,9 @@ A1 基线里保留的条目均为确认无需移入线程的操作，原因如�
 |---|---|
 | `plugins/mcsm/handlers.py` 的 `_store` 查询（`get_instance`、`has_panel`、`is_admin`、`*_pending_key` 等） | 只读写内存字典，字典只在事件循环上修改且没有锁，不能放入线程；写盘的变更方法已是协程 |
 | `plugins/endfield` 的 `archive_store` / `medal_store` / `target.store` 的 `load_*_view` | JsonStore 内存视图，不读写磁盘 |
-| `plugins/hyw/handlers.py` 的 `history_store` | 纯内存 LRU，没有锁 |
 | `plugins/forkout/handlers.py` 的 `_fork_store.get` / `.items()` | JsonStore 内存读取；写盘已改为 `set_async` |
 | `feature_store.is_enabled`（`otae_bot/pipeline/feature_gate.py`、`plugins/group_manager`） | 读取内存缓存，只有进程内第一次调用读取文件 |
-| `store.close()`（arknights、tibo_radar、`command_usage/recorder.py`） | 只在 Cleanup / 退出时执行一次 |
+| `store.close()`（tibo_radar、`command_usage/recorder.py`） | 只在 Cleanup / 退出时执行一次 |
 
 ## 已知失败与不稳定用例
 

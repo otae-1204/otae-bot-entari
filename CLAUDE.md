@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-本项目是基于 Entari 与 Satori 的 QQ 机器人，`otae_bot/` 存放应用骨架与共享代码，`plugins/` 下包含 19 个功能插件。外部经原生 Satori（`entari.yml` 的 `basic.network`）或进程内的 OneBot 11 边界适配器（`plugins.server`，连接 LLBot 的 OneBot WebSocket）接入。完整约定见 `docs/development/architecture_conventions.md`，文档索引见 `docs/index.md`。
+本项目是基于 Entari 与 Satori 的 QQ 机器人，`otae_bot/` 存放应用骨架与共享代码，`plugins/` 下包含 19 个功能插件。外部经原生 Satori（`entari.yml` 的 `basic.network`）或进程内的边界适配器（`plugins.server`，支持连接 LLBot 的 OneBot 11 WebSocket 与 QQ 开放平台的官方机器人 WebSocket）接入。完整约定见 `docs/development/architecture_conventions.md`，文档索引见 `docs/index.md`。
 
 ## 不可违反的规则
 
@@ -20,7 +20,7 @@
 | 层 | 目录 | 不可以依赖 |
 |---|---|---|
 | 插件 | `plugins/<名字>/` | 其他插件、`otae_bot.boundary`、平台协议 |
-| 核心 | `otae_bot/{groups,hypergryph,command_usage,delivery,pipeline,accounts,messaging,scheduling}` | `plugins`、`boundary` |
+| 核心 | `otae_bot/{groups,hypergryph,command_usage,delivery,pipeline,accounts,identity,messaging,scheduling}` | `plugins`、`boundary` |
 | 基础设施 | `otae_bot/{infrastructure,config}` | Entari（`config` 例外，只可用 `arclet.entari.config`）、satori、`plugins`、其他 `otae_bot` 包 |
 | 边界 | `otae_bot/boundary/` | `plugins`、核心包 |
 

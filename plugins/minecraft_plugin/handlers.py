@@ -111,7 +111,7 @@ def _parse_interval_seconds(raw: str) -> int | None:
         return None
     value = int(match.group(1))
     unit = match.group(2)
-    if unit in {"", "m", "分", "分钟"}:
+    if unit in {None, "m", "分", "分钟"}:
         return value * 60
     if unit in {"s", "秒"}:
         return value
@@ -334,8 +334,8 @@ async def handle_ping_list_command(session: Session, rest: Match[tuple[str, ...]
     for s in server_list:
         name = s.get("name", "未知")
         addr = s.get("address", "未知")
-        nick = s.get("nickname", "")
-        nick_str = f" ({nick})" if nick else ""
+        nicks = s.get("nickname") or []
+        nick_str = f" ({'、'.join(nicks)})" if nicks else ""
         lines.append(f"  {name}{nick_str} - {addr}")
     await session.send("\n".join(lines))
 

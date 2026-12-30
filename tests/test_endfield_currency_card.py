@@ -77,6 +77,49 @@ class CurrencyDocumentTests(unittest.TestCase):
         self.assertNotIn("获取类型", consumes)
         self.assertIn("消耗类型", consumes)
 
+    def test_multi_currency_charts_use_amounts_and_follow_the_filter(self):
+        # 源石的领取次数和金额占比不同。其余币种各只有一种原因，保留明细即可。
+        for change_type, title, included, excluded in (
+            (0, "获取来源", "83.8%", "96.7%"),
+            (1, "获取来源", "83.8%", "96.7%"),
+            (2, "消耗去向", "96.7%", "83.8%"),
+        ):
+            with self.subTest(change_type=change_type):
+                doc = document(change_type=change_type)
+                content = texts(doc)
+                chart = content[content.index(title):content.index("流水类型明细")]
+                self.assertIn(included, chart)
+                self.assertNotIn(excluded, chart)
+                self.assertNotIn("100.0%", chart)
+                self.assertNotIn("data:image/svg", str(doc))
+
+    def test_single_currency_separates_gain_and_spend_and_omits_one_reason(self):
+        content = texts(document(SUMMARIES[:1]))
+        chart = content[content.index("源石收支分布"):content.index("流水类型明细")]
+        self.assertIn("83.8%", chart)
+        self.assertIn("96.7%", chart)
+        one = texts(document(SUMMARIES[1:2]))
+        self.assertIn("干员寻访", one)
+        self.assertNotIn("嵌晶玉收支分布", one)
+        self.assertNotIn("100.0%", one)
+
+    def test_small_sources_stay_in_the_total_and_detail(self):
+        rows = [reason(label, "gain", 1, value) for label, value in (
+            ("日常活跃", 2000), ("任务奖励", 1900), ("活动中心奖励", 1800), ("邮件领取", 1600),
+            ("世界探索奖励", 1400), ("副本奖励", 1300),
+        )]
+        content = texts(document((summary(2, len(rows), 10000, 0, rows),)))
+        chart = content[content.index("获取来源"):content.index("流水类型明细")]
+        # 两个小项合计 27%，高于最大的单一来源 20%，仍排在具体来源之后。
+        self.assertIn("20.0%", chart)
+        self.assertIn("27.0%", chart)
+        self.assertIn("2,700", chart)
+        self.assertGreater(chart.index("其余 2 项"), chart.index("邮件领取"))
+        self.assertNotIn("副本奖励", chart)
+        detail = content[content.index("流水类型明细"):]
+        for item in rows:
+            self.assertIn(item.label, detail)
+
     def test_no_records(self):
         empty = tuple(summary(kind, 0, None, None) for kind in (1, 2, 3))
         content = texts(document(empty))

@@ -95,6 +95,8 @@ await render_ownership_stats(report)
 | `sample_count` | `int` | 本统计段有效样本数，与段的 `valid_sample_count` 一致 |
 | `ownership_rate` | `float | None` | `owned_count / sample_count`；空样本时为 `None` |
 | `potential_buckets` | `tuple[PotentialBucket, ...]` | 固定顺序的潜能分布 |
+| `standard_pool` | `bool | None` | 是否属于 AKEData 常驻卡池；目录未知或观测补录干员为 `None` |
+| `profession_order` | `int` | 职业在游戏内的排序号（`CharProfessionTable.sortId`）；未知时为 `-1` |
 
 默认排序已经由后端完成：稀有度降序、同稀有度持有率降序、AKEData 顺序升序、稳定 ID 升序。展示层应保留此顺序。
 
@@ -133,6 +135,8 @@ await render_ownership_stats(report)
 | `possible_slots` | `int` | `valid_sample_count * operator_count` |
 | `collection_rate` | `float | None` | `owned_slots / possible_slots`；分母为 0 时是 `None` |
 
+职业汇总按游戏内职业顺序（`CharProfessionTable.sortId`）排列，未知顺序的职业排在末尾。
+
 ### `HoldingDistribution`
 
 该结构统计“每人持有几名”，与段内其他字段出自同一批有效样本，只有计数，没有样本级列表。
@@ -148,7 +152,7 @@ await render_ownership_stats(report)
 
 每个样本只按所属区服已有的干员计数：在总计段中，国服角色持有国服全部 6 星即算全收集（亚服独有的观测干员不计入缺失），记在“组内人数 − 缺少人数”一格，因此最后一格始终表示全收集。
 
-分组口径定义在 `service.py`：6 星且非管理员（男女两条独立条目开局必得）的干员计入“全部 6 星”；其中不在常驻名单 `PERMANENT_SIX_STAR_NAMES` 内的干员计入“非常驻 6 星”。游戏新增常驻 6 星时需同步维护该名单。
+分组口径定义在 `service.py`：6 星且非管理员（男女两条独立条目开局必得）的干员计入“全部 6 星”；其中“非常驻 6 星”优先按目录刷新时从 AKEData `GachaCharPoolContentTable` 读取的 `standard_pool` 标记排除常驻干员，仅在 `standard_pool` 为 `None`（卡池表不可用、旧目录或观测补录干员）时回退使用内置名单 `PERMANENT_SIX_STAR_NAMES`。当卡池表缺失或池内常驻 6 星与内置名单不一致时，服务层会输出警告日志。
 
 ### `OwnershipRefreshResult`
 
@@ -177,6 +181,8 @@ await render_ownership_stats(report)
 | `exchange_succeeded` | `int` | 社区签名上下文换取成功次数 |
 | `exchange_failed` | `int` | 社区签名上下文换取失败次数 |
 | `circuit_rejections` | `int` | 因共享社区接口冷却而未访问官方换凭据接口的次数 |
+| `build_updated` | `int` | 本批刷新角色档案时同步更新练度快照的角色数 |
+| `build_partial` | `int` | 本批更新练度快照时存在养成表未收录干员的角色数 |
 
 ### `OwnershipRefreshIssue`
 
@@ -190,7 +196,7 @@ await render_ownership_stats(report)
 
 后台每 10 分钟检查一次快照，只取最旧的至多 20 个角色进入两个固定 worker；目标成功刷新间隔仍为 24 小时。失败角色按错误类型指数退避，被其他账号任务占用的角色不写失败状态，会在后续轮次重新尝试。每个成功快照记录自己的实际完成时间，不再使用整批统一时间。保护性停止不会删除成功快照，48 小时内的旧快照仍可参与查看统计。
 
-干员目录独立按 6 小时周期检查。检查时先读取轻量 manifest；只有 AKEData 版本或本地目录映射修订号变化时，才下载 `CharacterTable`、`CharProfessionTable` 和中文 I18n 完整表。目录检查失败与“目录无变化”是两个不同状态。
+干员目录独立按 6 小时周期检查。检查时先读取轻量 manifest；只有 AKEData 版本或本地目录映射修订号变化时，才下载 `CharacterTable`、`CharProfessionTable`、`I18nTextTable_CN` 与 `GachaCharPoolContentTable` 四张完整表。目录检查失败与“目录无变化”是两个不同状态。
 
 ## 空样本与异常状态
 

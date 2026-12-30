@@ -24,6 +24,8 @@ SEARCH_ALIASES = {"搜索", "search", "s"}
 HELP_ALIASES = {"帮助", "help", "h", "?"}
 RANDOM_WIKI_ALIASES = {"随机", "随机wiki", "随机百科", "random", "rand"}
 SOURCE_ALIASES = {"数据源", "source", "sources"}
+BUDGET_ALIASES = {"攒抽", "攒抽估算", "存抽", "budget"}
+RESOURCE_ALIASES = {"版本资源", "版本玉", "资源统计", "resources"}
 CALENDAR_ALIASES = {"版本日历", "日历", "calendar", "schedule"}
 DEV_ALIASES = {"dev"}
 ALIAS_COMMAND_ALIASES = {"别名", "alias"}
@@ -250,6 +252,8 @@ class ParsedEndfieldCommand:
     page: int = 1
     pool_filter: str = ""
     full: bool = False
+    resource_tier: str = "零氪"
+    currency_version: str = ""
     currency_types: tuple[int, ...] = ()
     change_type: int = 0
     start_date: str = ""
@@ -315,6 +319,9 @@ def parse_command(rest: str) -> ParsedEndfieldCommand:
         if len(parts) != 1:
             return ParsedEndfieldCommand("invalid", error="用法：/zmd 随机（随机一条公开 Wiki 资料，无需附加参数）。")
         return ParsedEndfieldCommand("random_wiki")
+
+    if parts[0].casefold() in RESOURCE_ALIASES:
+        return _parse_resources(parts[1:])
 
     personal = _parse_personal_command(parts)
     if personal is not None:
@@ -421,6 +428,8 @@ def _parse_quick_calc_command(parts: list[str]) -> ParsedEndfieldCommand:
 
 def _parse_personal_command(parts: list[str]) -> ParsedEndfieldCommand | None:
     head = parts[0].lower()
+    if head in BUDGET_ALIASES:
+        return ParsedEndfieldCommand("budget", args=tuple(parts[1:]))
     if head in OWNERSHIP_ALIASES:
         return _parse_ownership_command(parts[1:])
     if head in USAGE_ALIASES:
@@ -834,9 +843,34 @@ def _parse_challenge_command(kind: str, parts: list[str]) -> ParsedEndfieldComma
     )
 
 
+def _parse_resources(parts: list[str]) -> ParsedEndfieldCommand:
+    from ..resources.budget_options import TIERS
+
+    query = ""
+    tier = ""
+    flags = []
+    for part in parts:
+        if part in {"--含信用", "--含月签", "--含额外"}:
+            flags.append(part)
+        elif part in TIERS:
+            if tier:
+                return ParsedEndfieldCommand("invalid", error="每次只能选择一个档位，请选零氪、小月卡或大小月卡。")
+            tier = part
+        elif not query and re.fullmatch(r"[0-9]+\.[0-9]+|全部|历史|all|常驻", part.casefold()):
+            query = part.casefold()
+        else:
+            return ParsedEndfieldCommand(
+                "invalid", error="用法：/ef 版本资源 [版本号|全部|常驻] [零氪|小月卡|大小月卡] [--含额外|--含信用|--含月签]",
+            )
+    if query == "常驻" and tier:
+        return ParsedEndfieldCommand("invalid", error="新账号常驻奖励不区分月卡档位，请发送 /ef 版本资源 常驻。")
+    return ParsedEndfieldCommand("resources", query=query, resource_tier=tier or "零氪", args=tuple(flags))
+
+
 def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
     remaining: list[str] = []
     currency_types: list[int] = []
+    version = ""
     date_values: list[str] = []
     start_date = ""
     end_date = ""
@@ -910,6 +944,12 @@ def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
             index += 1
             continue
 
+        if re.fullmatch(r"[0-9]+\.[0-9]+", part):
+            if version:
+                return ParsedEndfieldCommand("currency_log", error="每次只能查询一个版本的流水。")
+            version = part
+            index += 1
+            continue
         range_values = _currency_date_values(part)
         if range_values is not None:
             if not range_values:
@@ -928,6 +968,8 @@ def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
             remaining.append(part)
         index += 1
 
+    if version and (date_values or start_date or end_date or days or all_history):
+        return ParsedEndfieldCommand("currency_log", error="版本号不能与日期、天数或 --all 同时使用。")
     if date_values:
         if start_date or end_date:
             return ParsedEndfieldCommand("currency_log", error="请在位置参数与 --开始/--结束 选项中二选一指定日期，不可混用。")
@@ -944,6 +986,7 @@ def _parse_currency_log_command(parts: list[str]) -> ParsedEndfieldCommand:
     return ParsedEndfieldCommand(
         "currency_log",
         account_selector=" ".join(remaining).strip(),
+        currency_version=version,
         currency_types=tuple(dict.fromkeys(currency_types)),
         change_type=change_type,
         start_date=start_date,
@@ -1193,7 +1236,7 @@ def format_help() -> str:
             "  /ef 影拓 使用率 @群友 —— 只看该成员的使用率，可与 历史 叠加",
             "  /ef 使用率 刷新 [群内|全局] —— 立即抓取影拓与回响快照（群管或机器人管理员），每 10 分钟也会自动补齐",
             "  群聊末尾 @群友 时查询对方绑定的主账号；未绑定时仅返回文字提示",
-            "  /ef 资源流水 [账号] [日期|开始日期 结束日期|--天数 N/-d N] —— 检索源石、嵌晶玉与武库配额流水（默认最近 30 天）",
+            "  /ef 资源流水 [账号] [版本号|日期|开始日期 结束日期|--天数 N/-d N] [@群友] —— 检索国服源石、嵌晶玉与武库配额流水（默认最近 30 天，支持版本号如 1.7，群聊可 @群友查询其主账号）",
             "  /ef 资源流水 [账号] [--资源 源石|嵌晶玉|武库配额] [--类型 获取|消耗] [-a/--all] —— 按币种与变动类型筛选收支明细",
             "  /ef 账号 基建 [账号] —— 查看集成工业据点产出效率、票据库存与干员心情",
             "  /ef 主账号 <编号> | /ef 解绑 <编号> —— 设定默认主账号或解除绑定（限私聊）",
@@ -1214,6 +1257,11 @@ def format_help() -> str:
             "  /ef 持有率 [群内|全局] —— 统计匿名干员持有率（群聊默认统计本群，私聊默认全局）",
             "  /ef 持有率 刷新 [群内|全局] —— 手动更新持有率快照（管理员可刷新本群，机器人管理员可刷新全局）",
             "  /ef 速算 2腐蚀 200 —— 计算异常效果与技艺强度的伤害数值（支持腐蚀、导电、碎甲）",
+            "  /ef 攒抽 [账号] [本期|下期|版本末|日期] [零氪|小月卡|大小月卡] [--已清] —— 估算可用抽数和保底缺口，默认算到版本末",
+            "  /ef 攒抽 --玉 N --源石 N --特许 N --限时 N --垫抽 N —— 按需填写库存和小保底进度，--已清 排除进行中活动",
+            "  /ef 版本资源 [版本号|全部] [零氪|小月卡|大小月卡] —— 默认零氪，查看开服累计可发 /ef 版本资源 全部 大小月卡",
+            "  /ef 版本资源 常驻 —— 查看新账号常驻奖励，不区分月卡档位",
+            "  单版本或全部可加 --含额外、--含信用 或 --含月签，额外奖励不计入合计",
             "  /ef 版本日历 —— 查看当前版本各项活动与关卡开放日程表",
             "  /ef 公告 帮助 —— 订阅国服活动公告，多活动合并成一张图并提前提醒（开始/结束/维护）",
             "",
@@ -1826,6 +1874,7 @@ def usage_subcommand_labels() -> dict[str, str]:
         ("物品", ENCYCLOPEDIA_SCOPE_ALIASES["item"]), ("道具", ENCYCLOPEDIA_SCOPE_ALIASES["prop"]),
         ("敌人", ENCYCLOPEDIA_SCOPE_ALIASES["enemy"]), ("词条", ENCYCLOPEDIA_SCOPE_ALIASES["term"]),
         ("配装", LOADOUT_ALIASES), ("速算", QUICK_CALC_ALIASES), ("搜索", SEARCH_ALIASES),
+        ("版本资源", RESOURCE_ALIASES), ("攒抽", BUDGET_ALIASES),
         ("随机", RANDOM_WIKI_ALIASES), ("版本日历", CALENDAR_ALIASES), ("公告", {"公告", "活动提醒", "announcements"}),
         ("数据源", SOURCE_ALIASES), ("别名", ALIAS_COMMAND_ALIASES), ("帮助", HELP_ALIASES), ("dev", DEV_ALIASES),
     )

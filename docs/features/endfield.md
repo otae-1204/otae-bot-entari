@@ -42,7 +42,9 @@
 | 账号 | `/ef 练度 [干员] [编号]` | 不填干员可查看账号养成总览（`rendering/build_overview.py`）。指定干员可查看养成评级、当前配装和提升建议（`rendering/build_operator.py`）。群聊中 @ 一位群友可查询其主账号 | — |
 | 排行 | `/ef 练度 排行 [干员\|理智\|评级] [群内\|全局] [刷新]` | 查看账号或单干员练度榜（`rendering/build_ranking.py`）。账号榜默认按主力 9 人综合均分排行，计入角色潜能、武器潜能与武器星级。群聊默认查本群，私聊默认查全局。全局榜仅显示查询者主账号的昵称和头像。群主、群管理员可刷新本群，机器人管理员可刷新本群或全局 | — |
 | 账号 | `/ef 养成统计 [账号]`（`资源消耗`） | 养成消耗与材料总览。两张 1600 宽 Afterglow 卡（`rendering/investment.py`）：第一张投入总览统计块、五类投入的理智占比分段条与五格、未计入项状态行；第二张材料明细（可折算理智 / 非理智两组）与前 10 干员排行（星级彩色标签、本体 / 技能 / 武器 / 合计理智）；页码写在页脚右侧。第一页单独列出基质蚀刻和装备精锻的预估消耗，不计入理智 | — |
-| 账号 | `/ef 资源流水 [账号] [日期…]`（`流水`） | 源石、嵌晶玉、武库配额流水，默认近 30 天；`-d N` `-a` `--资源` `--类型`。一张 Afterglow 卡（`rendering/currency.py`）：每种资源的余额与获取 / 消耗 / 净变化，下面按原因合计；`-a` 时副标题写“最早日期 ~ 如今”，武库配额最早日期写在页脚；出图失败回退文字 | — |
+| 资源 | `/ef 版本资源 [版本号\|全部\|常驻] [档位]`（`版本玉`、`资源统计`、`resources`） | 无需绑定。单版本和“全部”可选零氪、小月卡或大小月卡，默认零氪。“常驻”查看新账号常驻奖励，不区分档位 | [资源统计](endfield_resource_stats.md) |
+| 资源 | `/ef 攒抽 [账号] [目标] [档位]`（`攒抽估算`、`存抽`、`budget`） | 估算目标日期前可用抽数和保底缺口。活动已领完时加 `--已清` | [攒抽估算](endfield_resource_stats.md) |
+| 资源 | `/ef 资源流水 [账号] [版本号\|日期…]`（`流水`） | 国服源石、嵌晶玉、武库配额流水，默认近 30 天；支持按版本号、`-d N`、`-a`、`--资源`、`--类型` 筛选，群聊中 @ 一位群友可查询其主账号；后台每 3 天自动归档防过期 | [流水查询](endfield_resource_stats.md) |
 | 签到 | `/ef 签到 [全部\|账号]` | 森空岛每日签到，默认全部；同时绑定了明日方舟时一并签到并合成一张图 | [endfield_attendance_card.md](endfield_attendance_card.md)、[unified_signin.md](unified_signin.md) |
 | 签到 | `/ef 自动签到 <开启\|关闭\|状态\|通知 …>` | 森空岛双游戏统一每日自动签到与私聊简报订阅（与 `/ak 自动签到` 共用同一订阅） | [auto_signin.md](auto_signin.md) |
 | 日常 | `/ef 日常 [全部\|账号]`（`每日` `仪表盘`） | 理智、活跃度、每周事务、通行证 | [endfield_daily_dashboard_ui.md](endfield_daily_dashboard_ui.md) |
@@ -55,7 +57,7 @@
 | 持有率 | `/ef 持有率 [群内\|全局]`、`/ef 持有率 刷新 [群内\|全局]` | 匿名干员持有率；群聊默认本群，私聊默认全局。1600 宽 Afterglow 卡（`rendering/ownership.py`），拆成几张：总览（样本概况、6 星收集概况与“每人持有几名”分布、平均收集率），之后每个有样本的服一张列表（6 星单栏排行带潜能条，4 / 5 星折叠成头像格）；只有一个服时不显示总计与空服，页码写在页脚右侧 | [endfield_ownership_stats_renderer.md](endfield_ownership_stats_renderer.md) |
 | 奖章 | `/ef 奖章`、`/ef 奖章 刷新`、`/ef 奖章 缺章 [账号]` | 蚀刻章总数与新增、同步 AKEData、个人缺章检查 | [endfield_medal_guide.md](endfield_medal_guide.md) |
 | 档案 | `/ef 档案`、`/ef 档案 刷新`、`/ef 档案 收集 [账号]`、`/ef 档案 <名称>` | 档案总数与新增、个人收集进度、条目详情 | [endfield_archive_guide.md](endfield_archive_guide.md) |
-| 资料 | `/ef <关键词>`、`/ef 干员\|武器\|装备 [名称]`、`/ef 搜索 <关键词>` | 资料卡与目录；`--source fz\|akedata\|warfarin` 指定数据源，`--rarity` 筛品阶 | — |
+| 资料 | `/ef <关键词>`、`/ef 干员\|武器\|装备 [名称]`、`/ef 搜索 <关键词>` | 资料卡与目录；默认优先使用 AKEData（未命中或异常时干员与武器依次回退 FZ Wiki、Warfarin Wiki，装备回退 FZ Wiki），也可通过 `--source fz\|akedata\|warfarin` 指定数据源，`--rarity` 筛品阶 | — |
 | 关卡 | `/ef 关卡 [名称] [变体\|总览]`（`副本`） | 关卡资料，仅使用 AkeData。不带名称时输出关卡资料目录，采用 Afterglow 卡（`rendering/stage_catalog.py`，与关卡详情共用的部件在 `rendering/stage_common.py`），1600 宽，表头右侧可查询关卡数；核心玩法与“其他玩法”各一块面板，单系列玩法 6 列格子，影拓丰碑按期（新到旧）、其他玩法按官方系列分行；整组同一推荐等级时只写在小节计数里，等级 0 不写；同名关卡按活动名（“危机合约 浸蓝测试作战”）、引导局后缀（“谷地像差（引导）”）区分，其余编号（“武陵城 2”），详情与匹配使用同一名称，“危机合约 浸蓝”这类短写法也能命中。放不下一张图（逻辑高 4000）时按算出的高度分页，页码在页脚右侧。关卡详情 / 总览同样采用 Afterglow 卡（`rendering/stage_detail.py`），1280 宽，包含变体分段胶囊、统计条（理智消耗 0 与内部 ID 不写）、唯一首领时首领档案（5 列元素抗性块、失衡参数与失衡节点条），多敌人时两列敌人卡与元素 / 失衡轻表，首通奖励使用官方物品图标，变体对比轻表；只出一张图 | — |
 | 图鉴 | `/ef 物品\|道具\|敌人\|词条 [名称]` | 百科图鉴，仅使用 AkeData | — |
 | 配装 | `/ef 配装 [干员 武器 装备… 角色潜能N 武器潜能N]` | 配装模拟；不带参数时交互输入 | — |
@@ -88,9 +90,10 @@
 
 | 文件 | 内容 |
 |---|---|
-| `endfield.db` | 绑定凭据（加密）与角色、抽卡记录与小黑盒导入、资源流水、用于持有率的干员快照、影拓 / 回响记录（使用率来源） |
+| `endfield.db` | 绑定凭据（加密）与角色、抽卡记录与 AKEGF / 小黑盒导入、资源流水、用于持有率的干员快照、练度评估快照、影拓 / 回响记录（使用率来源） |
 | `announcements.db`、`notification_receipts.db` | 公告订阅、提醒任务与投递回执 |
 | `medal_snapshot.json`、`archive_snapshot.json` | 奖章 / 档案版本对比基准 |
+| `resource_snapshot.json` | 版本排期和公开奖励缓存，不含个人数据 |
 | `collection_refresh.json` | 奖章 / 档案刷新状态 |
 | `image_cache/` | 抽卡图片资源缓存 |
 
@@ -105,6 +108,7 @@
 | `endfield_announcement_reminders` | 1 分钟 | 检查到期的公告提醒并推送 |
 | `endfield_ownership_refresh` | 10 分钟 | 补齐到期的持有率快照 |
 | `endfield_ownership_catalog_refresh` | 6 小时 | 刷新用于持有率的干员目录 |
+| `endfield_currency_archive` | 6 小时 | 按币种补齐距上次成功归档满 72 小时的国服流水 |
 | `endfield_usage_refresh` | 10 分钟 | 补齐到期的使用率快照 |
 
 仅公告提醒会主动发送消息：经 `otae_bot.delivery.deliver` 发送，显式指定订阅时记录的平台与机器人账号；该账号离线或本群关闭了 `endfield` 功能时延后，不切换账号。签到等结果只在指令会话内回复。

@@ -42,4 +42,4 @@
 
 ## 已知问题
 
-- 文字主题中的 `<问题>`、`<插件名>`、`<版本号/序号/关键词>` 发送时会被当作消息元素解析：`session.send` 收到字符串时，Entari 默认 `str_as_message: true` 使用 `MessageChain.of` 按 Satori XML 解析，尖括号部分变为未知元素，经 OneBot 发出时标签本身被丢弃（原生 Satori 下的表现未实测）。
+- `hyw`、`功能`、`更新日志` 三个纯文字主题中的 `<问题>`、`<插件名>`、`<版本号/序号/关键词>` 发送时会被当作消息元素解析（`账号关联` 主题已显式封装为 `Text(...)` 元素，不受影响）：`session.send` 直接收到裸字符串时，Entari 默认 `str_as_message: true` 使用 `MessageChain.of` 按 Satori XML 解析，尖括号部分变为未知元素，经 OneBot 发出时标签本身被丢弃（原生 Satori 下的表现未实测）。

@@ -7,11 +7,13 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, replace
-from time import perf_counter
+from datetime import datetime, timedelta
+from time import perf_counter, time
 
 from arclet.letoderea import ExitState
 from loguru import logger
 
+from otae_bot.identity import resolve_user_id
 from otae_bot.infrastructure.http.asset_policy import asset_render_budget
 from otae_bot.messaging.prompts import prompt_silently
 
@@ -30,6 +32,7 @@ from ..rendering.health import track_render_health
 from ..rendering.investment import draw_account_investment_cards
 from ..replies import _finish_png, _finish_pngs, _IncompletePages
 from ..state import account_store, official_client, ownership_stats_service
+from ..usage.handlers import _challenge_mention_targets
 from .base.service import build_account_base_view
 from .build.estimator import estimate_investment
 from .build.service import persist_build
@@ -49,6 +52,7 @@ from .currency.service import (
     format_currency_log_report,
     resolve_query_dates,
     split_report,
+    version_dates,
 )
 from .detail.names import fetch_account_detail_name_map
 from .detail.service import build_account_detail_view, build_daily_account_view
@@ -115,7 +119,7 @@ async def _persist_detail_quietly(role: EndfieldRole, detail: dict) -> None:
         pass
 
 
-async def _fetch_card_detail(token: str, role: EndfieldRole) -> tuple[dict, bool]:
+async def fetch_card_detail(token: str, role: EndfieldRole) -> tuple[dict, bool]:
     """card/detail through the 60 s cache; True when no new request was made.
 
     Concurrent queries for one role share a single request. The role lock is
@@ -136,7 +140,7 @@ async def _forget_card_detail(role: EndfieldRole) -> int:
 
 
 async def _card_detail_with_snapshot(token: str, role: EndfieldRole) -> dict:
-    detail, reused = await _fetch_card_detail(token, role)
+    detail, reused = await fetch_card_detail(token, role)
     if reused:
         # 同一份 detail 的快照与预取在第一次取到时已经做过。
         return detail
@@ -297,7 +301,25 @@ async def _handle_account_currency(
     cipher: CredentialCipher,
     *,
     group: bool,
+    event,
+    bot,
 ) -> None:
+    active_bot = bot or getattr(session, "account", None)
+    mentioned_users = _challenge_mention_targets(event, active_bot)
+    if mentioned_users and not group:
+        await session.send("通过 @群友 查询他人资源流水仅限在群聊中使用。")
+        return
+    if len(mentioned_users) > 1:
+        await session.send("单次查询仅支持 @ 一位群友。")
+        return
+    if mentioned_users:
+        target_user_id = await resolve_user_id(active_bot, mentioned_users[0])
+        role = await asyncio.to_thread(account_store.resolve_role, target_user_id, "")
+        if role is None:
+            await session.send("所选群友暂未绑定终末地账号。")
+            return
+        return await _render_account_currency(session, role, command, cipher, group=group)
+
     roles = await asyncio.to_thread(account_store.list_roles, qq_user_id)
     if not roles:
         await session.send("尚未绑定终末地账号，请先私聊发送 /ef 绑定 进行添加。")
@@ -339,14 +361,35 @@ async def _render_account_currency(
 ) -> None:
     token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
 
+    if command.currency_version:
+        from ..resources.calculator import UnknownVersion
+        from ..resources.service import resource_service
+
+        if await resource_service.loading_required():
+            await session.send("正在读取版本排期，完成后会自动发送流水。")
+        try:
+            version = await resource_service.query(command.currency_version, ())
+        except UnknownVersion as exc:
+            await session.send(str(exc))
+            return
+        except ExitState:
+            raise
+        except Exception as exc:
+            logger.warning("[endfield] 版本排期读取失败，错误类型 {}", type(exc).__name__)
+            await session.send("版本排期暂不可用，请稍后重试，或发送 /ef 流水 开始日期 结束日期。")
+            return
+
     tz = server_timezone(role.server_id)
+    today = datetime.now(tz).date()
     try:
-        start, end = resolve_query_dates(
-            command.start_date,
-            command.end_date,
-            days=command.days or None,
-            tz=tz,
-        )
+        if command.currency_version:
+            start, end = version_dates(version.start, version.end, today=today)
+        else:
+            start, end = resolve_query_dates(
+                command.start_date,
+                command.end_date,
+                days=command.days or None, today=today,
+            )
         display_start_ts, display_end_ts = (
             (None, None)
             if command.all_history
@@ -356,30 +399,39 @@ async def _render_account_currency(
         await session.send(str(exc))
         return
 
-    # 每次查询都备份三种资源的完整可用历史，资源、日期和收支筛选只影响展示。
-    fetched_logs = await official_client.currency_logs(
-        token,
-        role,
-        currency_types=CURRENCY_TYPES,
-        start_ts=None,
-        end_ts=None,
-        change_type=0,
-    )
-    backed_up = 0
-    for items in fetched_logs.values():
-        backed_up += await asyncio.to_thread(account_store.upsert_currency_logs, role, tuple(items))
-    logger.info(
-        f"[endfield] currency log backup role={role.masked_uid} fetched={backed_up}"
-    )
-    selected = command.currency_types or CURRENCY_TYPES
-    currency_types = tuple(k for k in selected if k in fetched_logs)
-    failed = [currency_name(k) for k in CURRENCY_TYPES if k not in fetched_logs]
-    note = f"{'、'.join(failed)}流水未能更新。" if failed else ""
-    if not currency_types:
-        await session.send(f"{note}请稍后重试。")
-        return
-    if len(currency_types) < len(selected):
-        note += "本次只统计已更新的资源。"
+    currency_types = command.currency_types or CURRENCY_TYPES
+    # 过期版本只读归档。仍在官方保留期内时，先补全三种货币，再按显示条件筛选。
+    retention = 30 if currency_types == (3,) else 90
+    local_only = bool(command.currency_version and end < today - timedelta(days=retention))
+    refresh_failed = False
+    note = ""
+    if not local_only:
+        started_at = int(time())
+        try:
+            fetched_logs = await official_client.currency_logs(
+                token, role, currency_types=CURRENCY_TYPES, start_ts=None, end_ts=None, change_type=0,
+            )
+        except (EndfieldAPIError, OSError):
+            if not command.currency_version:
+                raise
+            local_only = refresh_failed = True
+        else:
+            for kind, items in fetched_logs.items():
+                await asyncio.to_thread(
+                    account_store.record_currency_sync, role, kind, started_at=started_at, items=tuple(items),
+                )
+            failed = [currency_name(k) for k in CURRENCY_TYPES if k not in fetched_logs]
+            if failed:
+                note = f"{'、'.join(failed)}流水未能更新。"
+                updated = tuple(k for k in currency_types if k in fetched_logs)
+                if not updated:
+                    if not command.currency_version:
+                        await session.send(f"{note}请稍后重试。")
+                        return
+                    local_only = refresh_failed = True
+                elif len(updated) < len(currency_types):
+                    currency_types = updated
+                    note += "本次只统计已更新的资源。"
     if command.all_history:
         backed_up_logs = await asyncio.to_thread(
             account_store.list_currency_logs,
@@ -396,7 +448,12 @@ async def _render_account_currency(
         card_period = f"{(earliest_currency_log_date(history, tz=tz) or end).isoformat()} ~ 如今"
     else:
         quota_start = None
-        period_label = card_period = f"{start.isoformat()} ~ {end.isoformat()}"
+        card_period = f"{start.isoformat()} ~ {end.isoformat()}"
+        if command.currency_version:
+            card_period = f"{command.currency_version} 版本 · {card_period}"
+            if local_only:
+                card_period += " · 仅本地归档"
+        period_label = card_period
     logs = await asyncio.to_thread(
         account_store.list_currency_logs,
         role,
@@ -405,6 +462,12 @@ async def _render_account_currency(
         end_ts=display_end_ts,
         change_type=command.change_type,
     )
+    if local_only and not any(logs.values()):
+        message = "官方流水暂不可用，本地没有符合条件的记录，请稍后重试。" if refresh_failed else (
+            f"{command.currency_version} 版本已超出官方查询期限，本地没有符合条件的流水。"
+        )
+        await session.send(message)
+        return
     summaries = tuple(
         aggregate_currency_logs(logs.get(currency_type, ()), currency_type, change_type=command.change_type)
         for currency_type in currency_types
@@ -648,7 +711,7 @@ async def _handle_daily(
             token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
             # card_detail 返回已解包的 data.detail；endfield_card_detail 是完整响应，
             # 仅供奖章/档案等自行解包的视图使用。与账号查询共用 60 秒缓存，没取新数据就不再预取。
-            detail, reused = await _fetch_card_detail(token, role)
+            detail, reused = await fetch_card_detail(token, role)
             if not reused:
                 prefetch_detail_assets(detail, source="daily")
             return build_daily_account_view(

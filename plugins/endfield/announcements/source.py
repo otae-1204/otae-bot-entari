@@ -337,21 +337,31 @@ class OfficialAnnouncementSource:
             raise AnnouncementSourceError("官网公告接口未返回对象")
         return result
 
+    async def fetch_page(self, page: int) -> list[dict]:
+        """按页读取公告目录，历史查询不受订阅轮询的时间窗口限制。"""
+        payload = await self._get(API_ROOT, page=page, pageSize=PAGE_SIZE)
+        data = payload.get("data")
+        rows = data.get("list") if isinstance(data, dict) else None
+        if (
+            payload.get("code") != 0
+            or not isinstance(rows, list)
+            or (page == 1 and not rows)
+        ):
+            raise AnnouncementSourceError("官网公告列表为空或格式已变化")
+        return rows
+
+    async def fetch_article(self, cid: str) -> Announcement:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", cid):
+            raise AnnouncementSourceError("官网公告 ID 无效")
+        return parse_article(await self._get(f"{API_ROOT}/{cid}"), cid)
+
     async def fetch(
         self, watch_ids: tuple[str, ...] = (), *, now: int | None = None
     ) -> list[Announcement]:
         now = int(time.time()) if now is None else now
         ids = dict.fromkeys(watch_ids)
         for page in range(1, MAX_PAGES + 1):
-            payload = await self._get(API_ROOT, page=page, pageSize=PAGE_SIZE)
-            data = payload.get("data")
-            rows = data.get("list") if isinstance(data, dict) else None
-            if (
-                payload.get("code") != 0
-                or not isinstance(rows, list)
-                or (page == 1 and not rows)
-            ):
-                raise AnnouncementSourceError("官网公告列表为空或格式已变化")
+            rows = await self.fetch_page(page)
             oldest = now
             for row in rows:
                 if not isinstance(row, dict) or not re.fullmatch(
@@ -377,7 +387,7 @@ class OfficialAnnouncementSource:
 
         async def detail(cid: str) -> Announcement:
             async with semaphore:
-                return parse_article(await self._get(f"{API_ROOT}/{cid}"), cid)
+                return await self.fetch_article(cid)
 
         # Apply only a complete snapshot. A failed detail must not silently
         # initialize a subscriber's baseline or erase its saved schedule.

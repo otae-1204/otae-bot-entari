@@ -135,7 +135,7 @@ assert not missing, missing
 jobs = sorted(timer._jobs)
 for name in ('bili_live_check', 'bili_video_check', 'bili_dynamic_check',
              'endfield_ownership_refresh', 'endfield_ownership_catalog_refresh',
-             'endfield_announcement_reminders',
+             'endfield_announcement_reminders', 'endfield_currency_archive',
              'tibo_radar_refresh'):
     assert name in jobs, (name, jobs)
 for job in timer._jobs.values():
@@ -561,7 +561,7 @@ async def check_endfield_identity_gate_and_reload():
     from otae_bot.command_usage.recorder import resolve_command
     from otae_bot.hypergryph.attendance_registry import registry
     before = endfield_registrations()
-    assert len(before) == 14, before
+    assert len(before) == 15, before
     assert_attached('plugins.endfield', GroupFeatureGate, CommandUsageRecorder)
 
     # Usage-stat labels: every root alias shows as /ef with the same sub-command labels.
@@ -609,7 +609,7 @@ async def check_endfield_identity_gate_and_reload():
     assert endfield_registrations() == before
     assert_attached('plugins.endfield', GroupFeatureGate, CommandUsageRecorder)
     assert registry.get('endfield') is not None
-    for name in ('endfield_ownership_refresh', 'endfield_ownership_catalog_refresh', 'endfield_announcement_reminders'):
+    for name in ('endfield_ownership_refresh', 'endfield_ownership_catalog_refresh', 'endfield_announcement_reminders', 'endfield_currency_archive'):
         assert name in timer._jobs, (name, sorted(timer._jobs))
     reloaded = plugin_service.plugins['plugins.endfield.handlers'].module
     current = group_session()

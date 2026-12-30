@@ -162,6 +162,7 @@
 | 养成统计 | PROGRESS | Progression |
 | 账号详情 | ENDMIN | Endministrator |
 | 签到 | SIGN-IN | 游戏内签到活动 |
+| 版本资源 / 历史总览 / 攒抽估算 | RESOURCES / HISTORY / BUDGET | 自拟 |
 | 资源流水 / 持有率 / 使用率 | LEDGER / OWNED / USAGE | 自拟 |
 
 ## 9. 独立表头卡片与待办项
@@ -172,6 +173,6 @@
 ## 10. 实现结构与设计稿归档
 
 - `otae_bot/hypergryph/card_shell.py` 与 `card_theme.json` 提供终末地和明日方舟共用的画布、表头、面板、标签、水印烘焙与 `render-server` 调用封装。
-- `plugins/endfield/rendering/shell.py` 注入 `ENDFIELD / <来源>` 表头小标并导出全套公共构建函数，同目录下的单卡模块（`daily.py`、`attendance.py`、`gacha_analysis.py`、`account_detail.py`、`medal_stats.py`、`medal_missing.py`、`archive_stats.py`、`archive_progress.py`、`exploration.py`、`monument.py`、`war_echoes.py`、`usage.py`、`ownership.py`、`announcement.py`、`ency_entry.py`、`ency_catalog.py`、`build_*.py` 等）各自组装 `PortableDocument`。
+- `plugins/endfield/rendering/shell.py` 注入 `ENDFIELD / <来源>` 表头小标并导出全套公共构建函数，同目录下的单卡模块（`daily.py`、`attendance.py`、`gacha_analysis.py`、`account_detail.py`、`currency.py`、`resources.py`、`medal_stats.py`、`medal_missing.py`、`archive_stats.py`、`archive_progress.py`、`exploration.py`、`monument.py`、`war_echoes.py`、`usage.py`、`ownership.py`、`announcement.py`、`ency_entry.py`、`ency_catalog.py`、`build_*.py` 等）各自组装 `PortableDocument`。
 - 调整卡片版式后需同步递增 `plugins/endfield/caches.py` 的 `CARD_RENDER_VERSION`，使磁盘与内存成品图缓存自动刷新。
 - 早期迁移阶段的效果图、组件样张和对照脚本存放在开发机的 `/home/otae/style_audit/`，不纳入仓库。

@@ -541,6 +541,18 @@ class EndfieldOfficialClient:
         payload = await self._community_get(account_token, "/api/v1/game/player/binding")
         return _extract_endfield_roles(payload)
 
+    async def attendance_progress(self, account_token: str, role: RoleCandidate | Any) -> int | None:
+        """读取当月累计签到次数，不执行签到。"""
+        context = await self._skland_context(account_token)
+        payload = await self._signed_skland_request(
+            context, "GET", "/web/v1/game/endfield/attendance",
+            extra_headers={"sk-game-role": f"3_{role.role_id}_{role.server_id}"},
+        )
+        calendar = (payload.get("data") or {}).get("calendar")
+        if not isinstance(calendar, list) or not calendar:
+            return None
+        return sum(1 for entry in calendar if isinstance(entry, dict) and entry.get("done"))
+
     async def attendance(
         self,
         account_token: str,
