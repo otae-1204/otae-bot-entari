@@ -167,10 +167,13 @@ def _summary_card(summary: CurrencyLogSummary, width: float):
         ef.text(f"期末 · 期初 {number(summary.opening)}", 14, color="text3", wrap=False, margin=[23, 0, 0, 0]),
         gap=10, align="start", margin=[8, 0, 0, 0],
     )
+    def amount(value: int) -> str:
+        return signed(value) if summary.records else "--"
+
     metrics = ef.row(
-        _metric("获取", signed(summary.gain), _tone(summary.gain, GAIN), metric),
-        _metric("消耗", signed(-summary.consume), _tone(summary.consume, CONSUME), metric),
-        _metric("净变化", signed(summary.net), _net_color(summary.net), metric),
+        _metric("获取", amount(summary.gain), _tone(summary.gain, GAIN), metric),
+        _metric("消耗", amount(-summary.consume), _tone(summary.consume, CONSUME), metric),
+        _metric("净变化", amount(summary.net), _net_color(summary.net), metric),
         gap=8, align="start", margin=[12, 0, 0, 0],
     )
     divider = b.stack(style={"height": 1, "background": "line", "gap": 0, "margin": [14, 0, 0, 0]})
@@ -419,6 +422,8 @@ def currency_log_document(
     header = ef.header("资源流水汇总", source="OFFICIAL", watermark="LEDGER",
                        subtitle=subtitle(role_label, period, change_type), side=_total(total))
     note = INTERNATIONAL_RANGE_NOTE if international else RANGE_NOTE
+    if international and not total:
+        note = "Gryphline 近 90 天的记录可能有延迟，余额请在游戏内核对"
     if quota_start:
         note = f"武库配额最早 {quota_start.isoformat()}，{note}"
     if summaries:

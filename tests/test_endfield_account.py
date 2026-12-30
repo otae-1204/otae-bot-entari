@@ -1619,6 +1619,29 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
                     logs = await client.currency_logs(credential, role, currency_types=(2,))
                 self.assertEqual([(r.seq_id, r.after) for r in logs[2]], [(81, 20), (80, 10)])
 
+    async def test_empty_gryphline_history_does_not_imply_a_zero_balance(self):
+        provider = client_module.ACCOUNT_PROVIDER_SKPORT
+        credential = client_module.encode_account_credential("global-account", provider)
+        role = store_module.RoleCandidate("owner", "game-uid", "2", "甲")
+        pages = {kind: {} for kind in (1, 2, 3)}
+
+        def handler(request):
+            kind = json.loads(request.content)["currencyType"]
+            return httpx.Response(200, json={"code": 0, "data": pages[kind]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = client_module.EndfieldOfficialClient(http)
+            client.get_u8_token = mock.AsyncMock(return_value=client_module.encode_service_token("role", provider))
+            self.assertEqual(await client.currency_logs(credential, role), {1: (), 2: (), 3: ()})
+            self.assertEqual(await client.currency_balances(credential, role), {})
+
+            pages[2] = {"list": [{"after": 0}]}
+            pages[3] = {"list": [{"after": 15}]}
+            balances = await client.currency_balances(credential, role)
+            view = account_detail_module.build_account_detail_view({}, uid="****1234", currency_balances=balances)
+            stats = {stat.label: stat.value for stat in view.stats}
+            self.assertEqual((stats["源石"], stats["嵌晶玉"], stats["武库配额"]), ("--", "0", "15"))
+
     async def test_concurrent_balances_renew_rejected_role_token_once_and_keep_available_assets(self):
         calls = 0
 

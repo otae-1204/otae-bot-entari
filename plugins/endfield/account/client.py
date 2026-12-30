@@ -908,6 +908,12 @@ class EndfieldOfficialClient:
                 headers={**headers, "x-role-token": role_token}, json_body=body,
             )
             data = payload.get("data")
+            # Gryphline 无记录时会省略列表。上一页明确还有数据时，空对象不能当作同步完成。
+            if (
+                provider == ACCOUNT_PROVIDER_SKPORT and str(payload.get("code")) == "0"
+                and data == {} and "seqId" not in body
+            ):
+                return {"list": [], "hasNext": False}
             if not isinstance(data, dict) or not isinstance(data.get("list"), list):
                 raise EndfieldAPIError(operation, message="官方未返回完整的资源记录，请稍后重试。")
             return data
