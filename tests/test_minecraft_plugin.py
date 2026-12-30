@@ -262,6 +262,26 @@ class MinecraftDispatchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, output[-6000:])
         self.assertIn("ALL-OK", result.stdout)
 
+    def test_broadcast_interval_accepts_plain_minutes(self):
+        from tests.support.dispatch import run_scenarios
+
+        result = run_scenarios(
+            r"""
+async def main():
+    assert await say('/bi 0') == ['播报间隔范围须在 60 秒至 24 小时之间。']
+    assert await say('/bi 1441') == ['播报间隔范围须在 60 秒至 24 小时之间。']
+    assert await say('/bi 10') == ['本群播报间隔已调整为：10分钟']
+    sent = await say('/bi')
+    assert sent[0].startswith('当前群播报间隔：10分钟\n全局预设间隔：'), sent
+    print('ALL-OK')
+
+run(main())
+"""
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output[-6000:])
+        self.assertIn("ALL-OK", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

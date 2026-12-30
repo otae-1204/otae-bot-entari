@@ -48,6 +48,5 @@
 
 ## 已知问题
 
-- `/broadcastinterval 10`（纯数字）会被拒绝并回复“时间格式错误”，尽管提示说明纯数字按分钟处理：正则不带单位时 `group(2)` 为 `None`，而代码仅识别 `""`（`handlers.py` 的 `_parse_interval_seconds`）。`10m`、`600s` 可正常使用。
 - `/pinglist` 会将昵称按 Python 列表原样显示，如 `生存服 (['主服'])`：昵称存储为列表，代码直接将其拼接进字符串（`handlers.py` 的 `handle_ping_list_command`）。
 - 各命令格式提示中的 `<…>` 会被当作消息元素解析，导致尖括号内容丢失（原因见 [帮助](help_plugin.md) 的已知问题）。

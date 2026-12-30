@@ -111,7 +111,7 @@ def _parse_interval_seconds(raw: str) -> int | None:
         return None
     value = int(match.group(1))
     unit = match.group(2)
-    if unit in {"", "m", "分", "分钟"}:
+    if unit in {None, "m", "分", "分钟"}:
         return value * 60
     if unit in {"s", "秒"}:
         return value
