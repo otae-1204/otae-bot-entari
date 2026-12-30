@@ -162,7 +162,7 @@ async def _handle_gacha_history(session, qq_user_id: str, command: ParsedEndfiel
         pool_filter=command.pool_filter,
         items=[
             GachaHistoryItemView(
-                time=format_timestamp(item.gacha_ts), pool_name=item.pool_name,
+                time=format_timestamp(item.gacha_ts, role.server_id), pool_name=item.pool_name,
                 item_name=item.item_name, rarity=item.rarity, item_type=item.item_type,
                 detail=item.weapon_type,
                 icon_path=metadata.get(item.item_id).icon_path if item.item_id in metadata else "",

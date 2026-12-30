@@ -22,7 +22,7 @@ from ..account.client import (
     decode_account_credential,
 )
 from ..account.crypto import CredentialCipher
-from ..account.i18n import role_server_label
+from ..account.i18n import is_skport_role, server_timezone
 from ..account.store import EndfieldRole, EndfieldStore, GachaRecord, XhhGachaImport, XhhGachaPool, XhhSixStar
 from .assets import GachaItemMetadata, GachaPoolBanner, GachaPoolRule, apply_gacha_metadata
 from .models import (
@@ -187,7 +187,7 @@ class EndfieldGachaService:
             raise
         except Exception as exc:
             logger.warning(f"[endfield] gacha export region fallback role={role.id}: {type(exc).__name__}")
-            return "global" if role_server_label(role) == "亚服" else "cn"
+            return "global" if is_skport_role(role) else "cn"
         return "global" if provider == ACCOUNT_PROVIDER_SKPORT else "cn"
 
     async def sync(
@@ -603,7 +603,7 @@ def build_gacha_analysis(
     if xhh_import is not None:
         pools = _merge_xhh_pools(
             pools, xhh_import, metadata, xhh_metadata, pool_rules, keepsake_metadata,
-            pool_banners, kinds=kinds, show_standard=show_standard,
+            pool_banners, kinds=kinds, show_standard=show_standard, server_id=role.server_id,
         )
     pools.sort(key=_pool_analysis_sort_key)
     pools = _ensure_unique_card_keys(pools)
@@ -851,6 +851,7 @@ def _merge_xhh_pools(
     *,
     kinds: dict[tuple[str, str], PoolKind] | None = None,
     show_standard: bool = True,
+    server_id: str = "",
 ) -> list[PoolAnalysis]:
     kinds = kinds if kinds is not None else {}
     snapshots = list(imported.pools)
@@ -917,12 +918,14 @@ def _merge_xhh_pools(
             free_pull_count,
             snapshot.latest_ts,
             imported_free_events,
+            server_id=server_id,
             source="rush" if kind.rush_thresholds else ("free_ten" if kind.free_ten_unlock else ""),
         )
         merged_events = _merge_xhh_six_star_events(
             existing.six_stars if existing else (),
             free_batches,
             imported_paid_events,
+            server_id=server_id,
             prefer_imported_values=_prefer_xhh_event_values(
                 snapshot, existing, imported.imported_at,
             ),
@@ -1311,13 +1314,17 @@ def _xhh_six_star_event(
     )
 
 
-def _same_six_star_event(left: SixStarEvent, right: SixStarEvent) -> bool:
+def _same_gacha_day(left: int, right: int, server_id: str) -> bool:
+    tz = server_timezone(server_id)
+    return datetime.fromtimestamp(left, tz).date() == datetime.fromtimestamp(right, tz).date()
+
+def _same_six_star_event(left: SixStarEvent, right: SixStarEvent, server_id: str = "") -> bool:
     if _normalized_item_name(left.name) != _normalized_item_name(right.name):
         return False
     if left.pool_position and right.pool_position and left.pool_position == right.pool_position:
         return True
     if left.gacha_ts and right.gacha_ts:
-        same_day = datetime.fromtimestamp(left.gacha_ts).date() == datetime.fromtimestamp(right.gacha_ts).date()
+        same_day = _same_gacha_day(left.gacha_ts, right.gacha_ts, server_id)
         if same_day:
             return True
     return False
@@ -1333,6 +1340,7 @@ def _merge_xhh_six_star_events(
     imported_events: list[SixStarEvent],
     *,
     prefer_imported_values: bool = False,
+    server_id: str = "",
 ) -> list[SixStarEvent]:
     references = [
         *paid_events,
@@ -1345,7 +1353,7 @@ def _merge_xhh_six_star_events(
             (
                 index
                 for index, saved in enumerate(references)
-                if index not in consumed and _same_six_star_event(imported, saved)
+                if index not in consumed and _same_six_star_event(imported, saved, server_id)
             ),
             None,
         )
@@ -1389,6 +1397,7 @@ def _merge_xhh_free_batches(
     imported_events: list[SixStarEvent] | None = None,
     *,
     source: str = "",
+    server_id: str = "",
 ) -> tuple[FreePullBatch, ...]:
     batches = list(existing)
     reference_locations = [
@@ -1407,7 +1416,7 @@ def _merge_xhh_free_batches(
             (
                 index
                 for index, saved in enumerate(references)
-                if index not in consumed and _same_six_star_event(imported, saved)
+                if index not in consumed and _same_six_star_event(imported, saved, server_id)
             ),
             None,
         )
@@ -1432,8 +1441,7 @@ def _merge_xhh_free_batches(
             (
                 index for index, batch in enumerate(batches)
                 if batch.gacha_ts and imported.gacha_ts
-                and datetime.fromtimestamp(batch.gacha_ts).date()
-                == datetime.fromtimestamp(imported.gacha_ts).date()
+                and _same_gacha_day(batch.gacha_ts, imported.gacha_ts, server_id)
             ),
             None,
         )
@@ -1446,7 +1454,7 @@ def _merge_xhh_free_batches(
         item
         for item in pending
         if not any(
-            _same_six_star_event(item, saved)
+            _same_six_star_event(item, saved, server_id)
             for batch in batches
             for saved in batch.six_stars
         )
@@ -1458,8 +1466,7 @@ def _merge_xhh_free_batches(
             item
             for item in unassigned
             if not event_time or not item.gacha_ts
-            or datetime.fromtimestamp(item.gacha_ts).date()
-            == datetime.fromtimestamp(event_time).date()
+            or _same_gacha_day(item.gacha_ts, event_time, server_id)
         )
         batches.append(
             FreePullBatch(
@@ -1867,10 +1874,10 @@ def _build_free_batches(
     return result
 
 
-def format_timestamp(value: int) -> str:
+def format_timestamp(value: int, server_id: str = "") -> str:
     if not value:
         return "--"
-    return datetime.fromtimestamp(value).strftime("%Y-%m-%d %H:%M")
+    return datetime.fromtimestamp(value, server_timezone(server_id)).strftime("%Y-%m-%d %H:%M")
 
 
 def _seq_sort(value: str) -> tuple[int, str]:

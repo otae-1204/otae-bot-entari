@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import calendar
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Iterable, Sequence
 from zoneinfo import ZoneInfo
 
@@ -182,25 +182,25 @@ def aggregate_currency_logs(
     )
 
 
-def date_bounds(start: date, end: date) -> tuple[int, int]:
+def date_bounds(start: date, end: date, *, tz: tzinfo = TIMEZONE) -> tuple[int, int]:
     if start > end:
         raise ValueError("资源流水查询的开始日期不得晚于结束日期。")
-    start_dt = datetime.combine(start, time.min, tzinfo=TIMEZONE)
-    end_dt = datetime.combine(end, time.max.replace(microsecond=0), tzinfo=TIMEZONE)
+    start_dt = datetime.combine(start, time.min, tzinfo=tz)
+    end_dt = datetime.combine(end, time.max.replace(microsecond=0), tzinfo=tz)
     return int(start_dt.timestamp()), int(end_dt.timestamp())
 
 
-def earliest_currency_log_date(items: Iterable[CurrencyLogItem]) -> date | None:
+def earliest_currency_log_date(items: Iterable[CurrencyLogItem], *, tz: tzinfo = TIMEZONE) -> date | None:
     timestamps = [int(item.change_time) for item in items if int(item.change_time) > 0]
     if not timestamps:
         return None
-    return datetime.fromtimestamp(min(timestamps), tz=TIMEZONE).date()
+    return datetime.fromtimestamp(min(timestamps), tz=tz).date()
 
 
 def format_all_history_period_label(
-    items: Iterable[CurrencyLogItem], *, end: date, quota_start: date | None = None
+    items: Iterable[CurrencyLogItem], *, end: date, quota_start: date | None = None, tz: tzinfo = TIMEZONE
 ) -> str:
-    start = earliest_currency_log_date(items) or end
+    start = earliest_currency_log_date(items, tz=tz) or end
     label = f"{start:%Y/%m/%d}-如今"
     if quota_start is not None:
         label += f"（武库配额最早：{quota_start:%Y/%m/%d}；接口约30天，更早仅限本地备份）"
@@ -213,8 +213,9 @@ def resolve_query_dates(
     *,
     days: int | None = None,
     today: date | None = None,
+    tz: tzinfo = TIMEZONE,
 ) -> tuple[date, date]:
-    current = today or datetime.now(TIMEZONE).date()
+    current = today or datetime.now(tz).date()
     if days is not None:
         if int(days) <= 0:
             raise ValueError("资源流水查询天数须为大于 0 的整数。")
@@ -222,8 +223,8 @@ def resolve_query_dates(
             raise ValueError("资源流水查询天数不能与指定日期范围同时使用。")
         end = current
         return end - timedelta(days=int(days) - 1), end
-    end = _parse_date_text(end_text) if end_text else current
-    start = _parse_date_text(start_text) if start_text else _month_before(end, DEFAULT_QUERY_MONTHS)
+    end = _parse_date_text(end_text, current) if end_text else current
+    start = _parse_date_text(start_text, current) if start_text else _month_before(end, DEFAULT_QUERY_MONTHS)
     if start > end:
         raise ValueError("资源流水查询的开始日期不得晚于结束日期。")
     return start, end
@@ -301,12 +302,12 @@ def split_report(text: str, *, max_length: int = 3500) -> tuple[str, ...]:
     return tuple(chunks) or ("",)
 
 
-def _parse_date_text(value: str) -> date:
+def _parse_date_text(value: str, current: date) -> date:
     text = str(value or "").strip().lower()
     if text in {"今天", "today"}:
-        return datetime.now(TIMEZONE).date()
+        return current
     if text in {"昨天", "yesterday"}:
-        return datetime.now(TIMEZONE).date() - timedelta(days=1)
+        return current - timedelta(days=1)
     return date.fromisoformat(text)
 
 

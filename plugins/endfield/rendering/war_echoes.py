@@ -50,6 +50,7 @@ from ..account.challenge.models import (
     WarSeason,
     WarWeek,
 )
+from ..account.i18n import server_timezone
 from ..paths import IMAGE_DIR
 from . import challenge_common as cc
 from . import shell as ef
@@ -434,9 +435,9 @@ def overview_document(identity: ChallengeIdentity, payload: WarEchoPayload, seas
     return ef.page(
         _spaced(rotation),
         _spaced(honors),
-        cc.footer(cc.updated_text(identity), left=f"{cc.FOOTER_LEFT} · 当前轮换仅展示各组最高通关难度",
+        cc.footer(cc.updated_text(identity), left=f"{cc.source_note(identity)} · 当前轮换仅展示各组最高通关难度",
                   lift=lift("footer")),
-        header=cc.header(f"战争回响 · {season.name}", subtitle, family=FAMILY, width=WIDTH,
+        header=cc.header(f"战争回响 · {season.name}", subtitle, server=identity.server_name, family=FAMILY, width=WIDTH,
                          side=rating_badge(season), watermark=WATERMARK),
         title="战争回响",
     )
@@ -456,7 +457,7 @@ class TierView:
     viewed: bool
 
 
-def _tier_card(view: TierView, art: ChallengeArt, *, year: int):
+def _tier_card(view: TierView, art: ChallengeArt, *, year: int, server: str):
     """``.tier-card``: --block, radius 13, padded 11 / 14 / 12, a 6px left bar in the tier's colour, 9 between
     the top row and the team. The top row: the tier 19/700, 7, 「推荐 Lv.」 14/500 --text-3, 7, the 「当前查看」
     tag (accent, white 14/500); on the right the time 22/700 (line 1.05; a word 16/500 --text-3) over the date
@@ -480,7 +481,7 @@ def _tier_card(view: TierView, art: ChallengeArt, *, year: int):
     else:
         figure = text("用时未返回" if dungeon.passed else "未通关", 16, color="text3", wrap=False, lift=lift("miss"))
     stamp = record_day(dungeon) if dungeon.passed else 0
-    when = text(cc.short_day(stamp, year=year) or "--", 14, color="text3", line=1, wrap=False, lift=lift("when"))
+    when = text(cc.short_day(stamp, year=year, server=server) or "--", 14, color="text3", line=1, wrap=False, lift=lift("when"))
     stat = ef.column(figure, when, gap=2, align="end", shrink=0)
     inner = TIER_COLUMN - 2 * 24 - 6 - 2 * 14
     if dungeon.passed and record.members:
@@ -496,7 +497,7 @@ def _tier_card(view: TierView, art: ChallengeArt, *, year: int):
     return b.stack(ef.row(title, ef.spacer(), stat, gap=8), team, style=style)
 
 
-def detail_side(group: WarGroup, *, year: int):
+def detail_side(group: WarGroup, *, year: int, server: str = ""):
     """The header's right (``.is-grid-head``), lined up with the shell's left block row by row: 「最高通关记录」
     15/500 white 52 % (letter-spacing .04em) on the kicker's line; the best cleared time 44/700 on the title's
     baseline (the colon 3 higher); the group's stars and 「残酷 · 10-28」 16/500 #7cb6ff after a 1×13 rule, 9
@@ -511,7 +512,7 @@ def detail_side(group: WarGroup, *, year: int):
                       wrap=False, lift=lift("side_figure"))
     if best is not None:
         stamp = record_day(best)
-        note = _difficulty_label(best.difficulty) + (f" · {cc.short_day(stamp, year=year)}" if stamp else "")
+        note = _difficulty_label(best.difficulty) + (f" · {cc.short_day(stamp, year=year, server=server)}" if stamp else "")
     else:
         note = "暂无通关记录"
     stars = cc.star_marks(group.star, plus=group.plus_task, lit=STAR_HEAD_SUN if group.plus_task else STAR_HEAD,
@@ -537,14 +538,15 @@ def detail_side(group: WarGroup, *, year: int):
 
 def detail_document(identity: ChallengeIdentity, season: WarSeason, week: WarWeek, group: WarGroup,
                     dungeon: WarDungeon, art: ChallengeArt, *, now_ts: int | None = None) -> PortableDocument:
-    year = datetime.fromtimestamp(now_ts if now_ts is not None else time()).year
+    server = identity.server_name
+    year = datetime.fromtimestamp(now_ts if now_ts is not None else time(), server_timezone(server)).year
     group_tiers = tiers(group)
     label = _difficulty_label(dungeon.difficulty)
     position = next((index for index, item in enumerate(week.groups, 1) if item is group or item.name == group.name),
                     0)
-    cards = [_tier_card(TierView(item, is_viewed(item, dungeon)), art, year=year) for item in group_tiers]
+    cards = [_tier_card(TierView(item, is_viewed(item, dungeon)), art, year=year, server=server) for item in group_tiers]
     tier_panel = _panel(
-        cc.section_head("本组三档记录", cc.period_short(week.start_ts, week.end_ts, year=year), SECTION),
+        cc.section_head("本组三档记录", cc.period_short(week.start_ts, week.end_ts, year=year, server=server), SECTION),
         ef.column(*cards, gap=11, grow=1, justify="between"),
         gap=14, width=TIER_COLUMN, shrink=0,
     )
@@ -565,9 +567,9 @@ def detail_document(identity: ChallengeIdentity, season: WarSeason, week: WarWee
     return ef.page(
         _spaced(ef.row(tier_panel, intel, gap=GRID_GAP, align="stretch")),
         _spaced(enemies),
-        cc.footer(cc.updated_text(identity), lift=lift("footer")),
-        header=cc.header(f"战争回响 · {group.name or '未命名关卡组'}", subtitle, family=FAMILY, width=WIDTH,
-                         side=detail_side(group, year=year), watermark=WATERMARK, align="start"),
+        cc.footer(cc.updated_text(identity), left=cc.source_note(identity), lift=lift("footer")),
+        header=cc.header(f"战争回响 · {group.name or '未命名关卡组'}", subtitle, server=identity.server_name, family=FAMILY, width=WIDTH,
+                         side=detail_side(group, year=year, server=server), watermark=WATERMARK, align="start"),
         title="战争回响",
     )
 
@@ -581,7 +583,7 @@ def _plain_desc(value: str) -> str:
 # --- history ------------------------------------------------------------------------------------------------------
 
 
-def _week_panel(season: WarSeason, week: WarWeek, art: ChallengeArt, *, current: WarWeek | None, year: int):
+def _week_panel(season: WarSeason, week: WarWeek, art: ChallengeArt, *, current: WarWeek | None, year: int, server: str):
     """A rotation: 「错视轮换 III」 (with 「当期」 for the running season's current rotation), its period and stars
     on the right (「10-19 — 11-02 · 8/9 星」), then the group cards."""
     is_current = current is not None and (week is current or (bool(week.id) and week.id == current.id))
@@ -590,22 +592,23 @@ def _week_panel(season: WarSeason, week: WarWeek, art: ChallengeArt, *, current:
         is_current and cc.pill("当期", background=ACCENT, color="#ffffff", lift=lift("week_pill"), weight=400),
         gap=10, shrink=0,
     )
-    count = f"{cc.period_short(week.start_ts, week.end_ts, year=year)} · {week.stars}/{len(week.groups) * 3} 星"
+    count = f"{cc.period_short(week.start_ts, week.end_ts, year=year, server=server)} · {week.stars}/{len(week.groups) * 3} 星"
     head = ef.row(title, cc.fade_line(), text(count, SECTION.count, color="text3", wrap=False), gap=14)
     return _panel(head, group_grid(week.groups, art, width=CONTENT))
 
 
 def history_document(identity: ChallengeIdentity, season: WarSeason, achievements: Sequence[WarAchievement],
                      art: ChallengeArt, *, page: int, page_count: int, now_ts: int | None = None) -> PortableDocument:
-    year = datetime.fromtimestamp(now_ts if now_ts is not None else time()).year
+    server = identity.server_name
+    year = datetime.fromtimestamp(now_ts if now_ts is not None else time(), server_timezone(server)).year
     current = current_week(season, now_ts) if season.current(now_ts) else None
-    weeks = [_spaced(_week_panel(season, week, art, current=current, year=year)) for week in reversed(season.weeks)]
+    weeks = [_spaced(_week_panel(season, week, art, current=current, year=year, server=server)) for week in reversed(season.weeks)]
     items = [item for item in achievements if item.name]
     honors = _panel(cc.section_head("荣誉记录", f"{len(items)} 项", SECTION),
                     honor_strip(items, width=CONTENT, ground=STRIP_GROUND, name_lift=lift("honor_history")))
     subtitle = _subtitle(
         f"全部追加目标 {'已完成' if season.all_plus_tasks else '未全清'}",
-        cc.period_days(season.start_ts, season.end_ts),
+        cc.period_days(season.start_ts, season.end_ts, server),
         f"{len(season.weeks)} 个轮换周期",
         identity=identity,
     )
@@ -613,8 +616,8 @@ def history_document(identity: ChallengeIdentity, season: WarSeason, achievement
     return ef.page(
         *(weeks or [_spaced(ef.empty_block("暂无轮换记录"))]),
         _spaced(honors),
-        cc.footer(right, left=f"{cc.FOOTER_LEFT} · 各轮换仅展示每组最高通关难度", lift=lift("footer")),
-        header=cc.header(f"战争回响 · {season.name}", subtitle, family=FAMILY, width=WIDTH, side=rating_badge(season),
+        cc.footer(right, left=f"{cc.source_note(identity)} · 各轮换仅展示每组最高通关难度", lift=lift("footer")),
+        header=cc.header(f"战争回响 · {season.name}", subtitle, server=identity.server_name, family=FAMILY, width=WIDTH, side=rating_badge(season),
                          watermark=WATERMARK),
         title="战争回响历史",
     )

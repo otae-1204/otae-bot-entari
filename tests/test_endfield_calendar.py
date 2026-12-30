@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest import mock
 
 from arclet.letoderea.exceptions import ExitState
@@ -14,6 +14,26 @@ from plugins.endfield.catalog import commands as commands_module
 
 
 class EndfieldCalendarCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_americas_daily_currency_uses_server_midnight_even_in_summer(self):
+        role = EndfieldRole(1, 1, "qq", "owner", "12345678", "3", "测试角色", "Asia", True)
+        command = commands_module.ParsedEndfieldCommand(
+            "currency_log", start_date="2026-07-01", end_date="2026-07-01",
+        )
+        session = mock.AsyncMock()
+        with (
+            mock.patch.object(account_handlers.account_store, "decrypt_token", return_value="test"),
+            mock.patch.object(account_handlers.official_client, "currency_logs", new=mock.AsyncMock(return_value={2: ()})),
+            mock.patch.object(account_handlers.account_store, "upsert_currency_logs", return_value=0),
+            mock.patch.object(account_handlers.account_store, "list_currency_logs", return_value={2: ()}) as load,
+            mock.patch.object(account_handlers, "draw_currency_log_cards", new=mock.AsyncMock(return_value=(b"png",))) as draw,
+            mock.patch.object(account_handlers, "_finish_pngs", new=mock.AsyncMock()),
+        ):
+            await account_handlers._render_account_currency(session, role, command, mock.Mock(), group=True)
+        start = int(datetime(2026, 7, 1, 5, tzinfo=UTC).timestamp())
+        self.assertEqual((load.call_args.kwargs["start_ts"], load.call_args.kwargs["end_ts"]), (start, start + 86399))
+        self.assertIn("欧美服", draw.await_args.kwargs["role_label"])
+        self.assertIn("UTC-5", draw.await_args.kwargs["period_label"])
+
     async def test_calendar_finish_stop_is_propagated_without_failure_reply(self):
         session = mock.AsyncMock()
         session.send.side_effect = ExitState.stop

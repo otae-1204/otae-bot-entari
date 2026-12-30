@@ -42,7 +42,7 @@ from ...usage.service import (
     FAMILY_WAR_ECHO as USAGE_FAMILY_WAR_ECHO,
 )
 from ..crypto import CredentialCipher
-from ..i18n import role_server_label
+from ..i18n import is_skport_role, role_server_label
 from ..store import EndfieldRole
 from .draw import (
     ChallengeIdentity,
@@ -101,7 +101,7 @@ async def _handle_challenge(
             for candidate in candidates[:5]:
                 index = roles.index(candidate) + 1
                 uid = candidate.masked_uid if group_chat else candidate.role_id
-                lines.append(f"{index}. {candidate.nickname}（UID {uid}）")
+                lines.append(f"{index}. {candidate.nickname} · {role_server_label(candidate)} · UID {uid}")
             lines.append("参考格式：/ef 影拓 账号 1")
             await session.send("\n".join(lines))
             return
@@ -115,6 +115,7 @@ async def _handle_challenge(
     identity = ChallengeIdentity(
         nickname=role.nickname,
         server_name=role_server_label(role),
+        source="SKPORT" if is_skport_role(role) else "森空岛",
         uid=role.masked_uid if group_chat else role.role_id,
         updated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
     )

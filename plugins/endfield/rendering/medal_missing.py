@@ -30,7 +30,7 @@ from ..catalog.models import (
 from . import medal_common as mc
 from . import shell as ef
 
-SOURCE_NOTE = "进度：森空岛 SDK · 元数据：AKEData"
+SOURCE_NOTE = "进度：{source} SDK · 元数据：AKEData"
 EMPTY_NOTE = "统计口径内未发现缺漏，蚀刻章已全部集齐。"
 TRUNCATED_NOTE = "缺章清单仅展示部分，完整清单请在游戏内查看。"
 GROUPS = (("not_obtained", "未获得"), ("not_maxed", "未升满"), ("not_plated", "未镀层"))
@@ -298,7 +298,7 @@ def _header(view: MedalMissingView, wall: bool, icons: dict[str, str]):
     server = server_label(view.server_name) or "默认服务器"
     subtitle = " · ".join(part for part in (view.nickname, server, view.uid) if part)
     # 计数小块只和奖章墙一起出现；没有墙（或续页）时是紧凑表头。
-    return ef.header("蚀刻章缺章", source="SKLAND", watermark="MEDALS", subtitle=subtitle, accent=mc.ACCENT,
+    return ef.header("蚀刻章缺章", source=ef.community_tag(view.server_name), watermark="MEDALS", subtitle=subtitle, accent=mc.ACCENT,
                      side=medal_wall(view.wall, icons) if wall else None, below=wall and _chips(view),
                      align="center" if wall else "start")
 
@@ -408,7 +408,7 @@ def _footer(view: MedalMissingView, page: int, pages: int):
         f"已展示 {view.shown_count}",
         pages > 1 and f"{page} / {pages}",
     ) if part)
-    return ef.row(ef.text(SOURCE_NOTE, 14, color="text3"), ef.spacer(), ef.text(right, 14, color="text3"),
+    return ef.row(ef.text(SOURCE_NOTE.format(source=ef.community_source(view.server_name)), 14, color="text3"), ef.spacer(), ef.text(right, 14, color="text3"),
                   padding=[0, 6])
 
 

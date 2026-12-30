@@ -17,9 +17,9 @@ from ..catalog.models import ArchiveProgressView
 from . import archive_common as ac
 from . import shell as ef
 
-SOURCE_NOTE = "已获得：森空岛 · 全库参考：AKEData"
+SOURCE_NOTE = "已获得：{source} · 全库参考：AKEData"
 #: 口径说明（§6a 放页脚）：docNum 超过快照总数时，进度封顶 100%。
-OVER_TOTAL_NOTE = "森空岛档案数超过快照总数，进度仅供参考"
+OVER_TOTAL_NOTE = "{source}档案数超过快照总数，进度仅供参考"
 #: ``.x-panel`` 子元素间距：统计块与进度条之间 ``.ap-meter`` 的 14，小节标题下 ``.x-sect`` 的 18。
 METER_GAP = 14
 SECTION_GAP = 18
@@ -119,9 +119,12 @@ def _section_title(title: str, count: str):
 
 def archive_progress_document(view: ArchiveProgressView, *, page_icons: dict[str, str] | None = None):
     value = percent(view)
-    header = ef.header("档案收集进度", source="SKLAND", watermark="ARCHIVE", subtitle=_subtitle(view),
+    header = ef.header("档案收集进度", source=ef.community_tag(view.server_name), watermark="ARCHIVE", subtitle=_subtitle(view),
                        side=_side(value))
-    footer_left = f"{SOURCE_NOTE} · {OVER_TOTAL_NOTE}" if view.over_total else SOURCE_NOTE
+    source = ef.community_source(view.server_name)
+    footer_left = SOURCE_NOTE.format(source=source)
+    if view.over_total:
+        footer_left += " · " + OVER_TOTAL_NOTE.format(source=source)
     return ef.page(
         ac.panel(_stats(view), _meter(view, value), gap=METER_GAP),
         ac.panel(

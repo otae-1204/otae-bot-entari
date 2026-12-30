@@ -342,7 +342,7 @@ def build_account_investment_view(
         nickname=_text(base.get("name")) or nickname or "未知管理员",
         uid=_text(uid),
         server_name=server_label(server_name or _text(base.get("serverName"))),
-        saved_at=format_timestamp(_int(base.get("saveTime")) or 0),
+        saved_at=format_timestamp(_int(base.get("saveTime")) or 0, server_name or _text(base.get("serverName"))),
         source_revision=catalog.version,
         operator_count=len(operators),
         declared_operator_count=declared,

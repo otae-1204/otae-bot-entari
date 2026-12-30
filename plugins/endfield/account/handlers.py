@@ -54,7 +54,7 @@ from .detail.names import fetch_account_detail_name_map
 from .detail.service import build_account_detail_view, build_daily_account_view
 from .exploration.service import build_exploration_view
 from .exploration.version import fetch_exploration_version
-from .i18n import role_server_label
+from .i18n import role_region, role_server_label, server_timezone
 from .investment.service import build_account_investment_view, fetch_account_investment_catalog
 from .prefetch import prefetch_detail_assets
 from .store import EndfieldRole
@@ -339,16 +339,18 @@ async def _render_account_currency(
 ) -> None:
     token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
 
+    tz = server_timezone(role.server_id)
     try:
         start, end = resolve_query_dates(
             command.start_date,
             command.end_date,
             days=command.days or None,
+            tz=tz,
         )
         display_start_ts, display_end_ts = (
             (None, None)
             if command.all_history
-            else currency_date_bounds(start, end)
+            else currency_date_bounds(start, end, tz=tz)
         )
     except ValueError as exc:
         await session.send(str(exc))
@@ -388,10 +390,10 @@ async def _render_account_currency(
             change_type=0,
         )
         history = tuple(item for items in backed_up_logs.values() for item in items)
-        quota_start = earliest_currency_log_date(backed_up_logs.get(3, ()))
-        period_label = format_all_history_period_label(history, end=end, quota_start=quota_start)
+        quota_start = earliest_currency_log_date(backed_up_logs.get(3, ()), tz=tz)
+        period_label = format_all_history_period_label(history, end=end, quota_start=quota_start, tz=tz)
         # The card keeps the subtitle to the period and puts the quota note in its footer.
-        card_period = f"{(earliest_currency_log_date(history) or end).isoformat()} ~ 如今"
+        card_period = f"{(earliest_currency_log_date(history, tz=tz) or end).isoformat()} ~ 如今"
     else:
         quota_start = None
         period_label = card_period = f"{start.isoformat()} ~ {end.isoformat()}"
@@ -407,6 +409,9 @@ async def _render_account_currency(
         aggregate_currency_logs(logs.get(currency_type, ()), currency_type, change_type=command.change_type)
         for currency_type in currency_types
     )
+    if role_region(role) == "americas_europe":
+        card_period += " (UTC-5)"
+        period_label += " (UTC-5)"
     role_uid = role.masked_uid if group else role.role_id
     role_label = f"{role.nickname} · {role_server_label(role)} · UID {role_uid}"
     try:

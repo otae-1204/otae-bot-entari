@@ -94,6 +94,7 @@ class GachaCard:
     pool: PoolAnalysis
     kind: PoolKind
     featured: bool
+    server_id: str = ""
 
 
 @dataclass(eq=False)
@@ -142,7 +143,7 @@ def build_gacha_columns(
     side = rerun_side or gacha_rerun_side()
     if side not in GACHA_RERUN_SIDES:
         raise ValueError(f"rerun_side must be one of {GACHA_RERUN_SIDES}, got {side!r}")
-    cards = _gacha_cards(view.pools)
+    cards = _gacha_cards(view.pools, view.role.server_id)
     layout = GACHA_LAYOUTS[side if any(card.kind.key == "rerun" for card in cards) else "two"]
     series_latest: dict[str, int] = {}
     for card in cards:
@@ -170,7 +171,7 @@ def build_gacha_columns(
     return columns
 
 
-def _gacha_cards(pools: Sequence[PoolAnalysis]) -> list[GachaCard]:
+def _gacha_cards(pools: Sequence[PoolAnalysis], server_id: str = "") -> list[GachaCard]:
     cards: list[GachaCard] = []
     used: set[str] = set()
     for pool in pools:
@@ -181,7 +182,7 @@ def _gacha_cards(pools: Sequence[PoolAnalysis]) -> list[GachaCard]:
             suffix += 1
             key = f"{base}@{suffix}"
         used.add(key)
-        cards.append(GachaCard(key, pool, kind, bool(pool.is_current and kind.key in FEATURED_KINDS)))
+        cards.append(GachaCard(key, pool, kind, bool(pool.is_current and kind.key in FEATURED_KINDS), server_id))
     return cards
 
 
@@ -226,7 +227,7 @@ def render_pool_rows(card: GachaCard) -> list[GachaRow]:
     timeline.extend((item.pool_position, item.gacha_ts, 1, "gift", item) for item in pool.keepsake_gifts)
     timeline.sort(key=lambda entry: entry[:3], reverse=True)
     for *_order, kind, item in timeline:
-        rows.append(_gift_row(card, item, key()) if kind == "gift" else _six_row(item, scale, key()))
+        rows.append(_gift_row(card, item, key()) if kind == "gift" else _six_row(item, scale, key(), card.server_id))
     for batch in pool.free_batches:
         rows.append(_free_row(card, batch, key()))
     if not (pool.six_stars or pool.keepsake_gifts or pool.free_batches):
@@ -238,9 +239,9 @@ def _fraction(pulls: int, scale: int) -> float:
     return max(0.08, min(1.0, pulls / scale if scale else 0.0))
 
 
-def _six_row(item: SixStarEvent, scale: int, key: str) -> GachaRow:
+def _six_row(item: SixStarEvent, scale: int, key: str, server_id: str) -> GachaRow:
     position = f"第{item.pool_position}抽 · " if item.pool_position else ""
-    return GachaRow(key, "six", item.name, position + _date(item.gacha_ts), f"{item.interval} 抽",
+    return GachaRow(key, "six", item.name, position + _date(item.gacha_ts, server_id), f"{item.interval} 抽",
                     _fraction(item.interval, scale), item.icon_path, "6★", "歪" in item.pity_labels)
 
 
@@ -283,7 +284,7 @@ def _free_row(card: GachaCard, batch: FreePullBatch, key: str) -> GachaRow:
         note = "不受且不影响任何保底"
     icon = batch.six_stars[0].icon_path if batch.six_stars else ""
     return GachaRow(
-        key, "free", f"{FREE_LABEL} · {names or '未出六星'}", f"{_date(batch.gacha_ts)} · {note}",
+        key, "free", f"{FREE_LABEL} · {names or '未出六星'}", f"{_date(batch.gacha_ts, card.server_id)} · {note}",
         FREE_LABEL if batch.pull_count == 10 else f"免费 {batch.pull_count} 抽",
         icon_path=icon, fallback="6★" if batch.six_stars else f"×{batch.pull_count}",
     )
@@ -429,7 +430,7 @@ def pool_head(card: GachaCard, *, show_kind: bool, rows: int = 0, start: int = 0
     meta = " · ".join(part for part in (
         kind_label,
         f"第 {pool.series_index} 期" if multi_run else "",
-        _date(pool.latest_ts),
+        _date(pool.latest_ts, card.server_id),
         f"累计已继承至第 {pool.series_inherited_to} 期" if pool.series_inherited_to else "",
         f"逐抽 {pool.recorded_total} · 统计补齐 {pool.history_missing_count}" if pool.history_missing_count else "",
         "本池同步失败" if pool.sync_error else "",
@@ -848,5 +849,5 @@ def six_star_count(pool: PoolAnalysis) -> int:
     return len(pool.six_stars) + sum(len(batch.six_stars) for batch in pool.free_batches)
 
 
-def _date(timestamp: int) -> str:
-    return format_timestamp(timestamp).split(" ", 1)[0]
+def _date(timestamp: int, server_id: str) -> str:
+    return format_timestamp(timestamp, server_id).split(" ", 1)[0]

@@ -129,7 +129,7 @@ def badge(view: AccountInvestmentView) -> str:
 
 def footer_left(view: AccountInvestmentView) -> str:
     revision = f" · AKEData {view.source_revision}" if view.source_revision else ""
-    return f"数据来源 森空岛{revision}"
+    return f"数据来源 {ef.community_source(view.server_name)}{revision}"
 
 
 def category_color(category: InvestmentCategoryView, index: int) -> str:
@@ -244,7 +244,7 @@ def _frame(src: str | None, size: int, *, inner: int | None = None, cover: bool 
 
 def _header(view: AccountInvestmentView, title: str):
     return ef.header(
-        title, source="SKLAND", watermark="PROGRESS", subtitle=identity_line(view),
+        title, source=ef.community_tag(view.server_name), watermark="PROGRESS", subtitle=identity_line(view),
         side=ef.head_tag(badge(view), scale=SCALE), width=WIDTH,
     )
 

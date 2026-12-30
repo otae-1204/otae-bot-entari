@@ -62,7 +62,7 @@ from ..gacha.service import (
     calculate_six_star_expectation,
     format_timestamp,
 )
-from ..account.i18n import server_label
+from ..account.i18n import role_server_label
 from ..providers.assets import (
     sprite_png,
     unique_urls,
@@ -216,7 +216,7 @@ async def draw_gacha_analysis_card(
     page_count: int = 1,
     show_summary: bool = True,
 ) -> bytes:
-    server_name = server_label(view.role.server_name) or "默认服务器"
+    server_name = role_server_label(view.role) or "默认服务器"
     character_pools = (
         _recent_gacha_pools(view, "角色") if character_pools is None else character_pools
     )

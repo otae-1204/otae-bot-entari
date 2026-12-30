@@ -34,7 +34,7 @@ from loguru import logger
 from otae_bot.infrastructure.rendering.afterglow import data_uri
 from otae_bot.infrastructure.rendering.pages import render_pages
 
-from ..account.i18n import server_label
+from ..account.i18n import role_server_label
 from ..gacha import draw as model
 from ..gacha.draw import (
     GachaCard,
@@ -777,7 +777,7 @@ HEAD_SIDE_GAP = 17.5
 
 
 def _header(view: GachaAnalysis, uid: str, *, cont: bool):
-    server = server_label(view.role.server_name) or "默认服务器"
+    server = role_server_label(view.role) or "默认服务器"
     side = ef.row(ef.head_tag(model.header_state(view), scale=SCALE),
                   _text(f"同步 {format_timestamp(view.last_sync_at)}", HEAD_NOTE, color="headText2", wrap=False),
                   gap=HEAD_SIDE_GAP, margin=[2.5, 0, 0, 0])

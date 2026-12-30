@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any
 
-from ..i18n import localized_text, server_label
+from ..i18n import localized_text, server_label, server_timezone
 from .artwork import artwork_levels, artwork_manifest, map_id
 from .models import (
     COLLECTION_COLUMNS,
@@ -14,7 +14,6 @@ from .models import (
     ExplorationView,
 )
 
-BEIJING = timezone(timedelta(hours=8))
 OVERCOLLECTED_WARNING = "部分已收集数大于总量，已保留原值并标注，请以游戏内记录为准。"
 
 
@@ -92,7 +91,7 @@ def build_exploration_view(
         uid=uid,
         server_name=server_label(server_name or localized_text(base.get("serverName"))),
         # currentTs is request time, not the game's last synchronization time.
-        saved_at=_timestamp(base.get("saveTime")),
+        saved_at=_timestamp(base.get("saveTime"), server_name or localized_text(base.get("serverName"))),
         # The API lists the oldest map first; the card puts the newest on top.
         regions=tuple(reversed(regions)),
         warnings=tuple(dict.fromkeys(warnings)),
@@ -171,11 +170,11 @@ def _number(value: Any) -> int | None:
     return None
 
 
-def _timestamp(value: Any) -> str:
+def _timestamp(value: Any, server: str) -> str:
     timestamp = _number(value)
     if not timestamp:
         return ""
     try:
-        return datetime.fromtimestamp(timestamp, BEIJING).strftime("%Y-%m-%d %H:%M")
+        return datetime.fromtimestamp(timestamp, server_timezone(server)).strftime("%Y-%m-%d %H:%M")
     except (ValueError, OverflowError, OSError):
         return ""
