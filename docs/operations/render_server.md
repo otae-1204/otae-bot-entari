@@ -41,7 +41,8 @@ render-server 不访问网络（`allowHosts: []`），也不读取本机任意�
   其他目录（`data/`、`.env`、代码）一律拒绝。
 - **远程图片**先经 bot 的素材通道获取字节（熔断、代理回退、整卡截止时间与旧副本回退均在该层处理，见
   [http_asset_lane.md](../development/http_asset_lane.md)），使用 Pillow 缩放到显示尺寸后再传入 `data_uri(字节)`。
-- **运行时生成的图片**（Pillow 产物、SVG 微图）调用 `data_uri()` 或 `svg_uri()` 编码。
+- **运行时生成的图片**用 `data_uri()` 内联位图。卡片自身绘制的 SVG 在构建文档的工作线程里调用
+  `svg_uri(svg, pixel_ratio=出图倍率)` 转为 PNG，默认倍率为 2。远程 SVG 按缺图处理。
 
 请求体上限为 32 MiB（`bodyLimitBytes`）。单次请求体超过 4 MiB 时 bot 记录一条警告，提示应将远程图片改为
 “按内容哈希写入 localRoot 下的镜像目录”。

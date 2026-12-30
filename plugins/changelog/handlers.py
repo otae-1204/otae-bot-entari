@@ -12,6 +12,7 @@ from loguru import logger
 from nepattern import AnyString
 
 from otae_bot.infrastructure.changelog import Changelog, ChangelogDataError, Release, load_changelog
+from otae_bot.infrastructure.rendering.executor import run_image_render
 from otae_bot.messaging import media
 from otae_bot.messaging.inbound import get_rest
 
@@ -139,10 +140,8 @@ async def handle_changelog(rest: Match[tuple[str, ...]], session: Session) -> No
         await _reply(session, views.ChangelogReply(formatters.format_help(), views.help_pages()))
         return
     if key == "stats":
-        await _reply(
-            session,
-            views.ChangelogReply(formatters.format_stats(changelog), views.stats_pages(changelog)),
-        )
+        pages = await run_image_render(views.stats_pages, changelog)
+        await _reply(session, views.ChangelogReply(formatters.format_stats(changelog), pages))
         return
     if key == "list":
         page = 1

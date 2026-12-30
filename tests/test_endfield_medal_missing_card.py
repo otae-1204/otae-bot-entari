@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
 import unittest
 from dataclasses import replace
 from unittest import mock
+
+from PIL import Image
 
 from plugins.endfield.catalog.models import MedalItemView, MedalMissingView, MedalWallItemView
 from plugins.endfield.catalog.views.medals import plain_medal_text
@@ -14,7 +18,10 @@ from plugins.endfield.rendering import cards, medal_missing
 
 ICON_BASE = "https://akedata.example/medal"
 INLINE = "data:image/png;base64,AAAA"
-WALL_INLINE = "data:image/png;base64,BBBB"
+# An opaque red medal makes its location on the grey wall unambiguous.
+_wall_icon = io.BytesIO()
+Image.new("RGB", (4, 4), "red").save(_wall_icon, format="PNG")
+WALL_INLINE = "data:image/png;base64," + base64.b64encode(_wall_icon.getvalue()).decode()
 RAW_CONDITION = (
     "在「危机合约 浸蓝测试作战」中，成功达成指标总计20"
     '<image="Common/icon_contingency_contract_entry_black" width=30 height=30>及以上的挑战'
@@ -73,7 +80,7 @@ def panel_titles(doc) -> list[str]:
             if node.get("type") == "Text" and node.get("style", {}).get("fontSize") == 28]
 
 
-def wall_svg(doc) -> str:
+def wall_src(doc) -> str:
     image = next(node for node in walk(doc["root"]) if node.get("type") == "Image" and node.get("alt") == "奖章墙")
     return image["src"]
 
@@ -102,8 +109,7 @@ class MedalMissingDocumentTests(unittest.TestCase):
         text = dump(card, icons=icons, wall_icons={wall(1)[0].icon_url: WALL_INLINE},
                     grades={3: INLINE, 2: INLINE, 1: INLINE})
         self.assertEqual(text.count(INLINE), 5)
-        svg = wall_svg(document(card, wall_icons={wall(1)[0].icon_url: WALL_INLINE}))
-        self.assertTrue(svg.startswith("data:image/svg+xml;base64,"))
+        self.assertNotIn("data:image/svg+xml", text)
         for scheme in ("http://", "https://", "file:"):
             self.assertNotIn(scheme, text)
         # No art: the 96px frame says so.
@@ -118,12 +124,6 @@ class MedalMissingDocumentTests(unittest.TestCase):
 
 
 class MedalWallTests(unittest.TestCase):
-    @staticmethod
-    def svg(card, icons) -> str:
-        import base64
-
-        return base64.b64decode(wall_svg(document(card, wall_icons=icons)).partition(",")[2]).decode()
-
 
     def test_states_of_all_ten_slots(self):
         items = wall(1, 2, 3, 11)
@@ -132,11 +132,17 @@ class MedalWallTests(unittest.TestCase):
         self.assertEqual([slot.slot for slot in slots], list(range(1, 11)))
         self.assertEqual([slot.state for slot in slots], ["loaded", "loaded", "unavailable"] + ["empty"] * 7)
         self.assertEqual([slot.name for slot in slots[:3]], ["章1", "章2", "章3"])
-        svg = self.svg(view(wall=items), icons)
-        self.assertEqual(svg.count(f'href="{WALL_INLINE}"'), 2)
-        self.assertEqual(svg.count('stroke-dasharray="4 3"'), 1)  # the art-less slot's dashed outline
-        self.assertEqual(svg.count('stroke-dasharray=".5 1.4"'), 7)  # the unused slots' etching
-        self.assertNotIn("<text", svg)
+        src = wall_src(document(view(wall=items), wall_icons=icons))
+        header, payload = src.split(",", 1)
+        self.assertEqual(header, "data:image/png;base64")
+        with Image.open(io.BytesIO(base64.b64decode(payload))) as image:
+            scale = medal_missing.mc.PIXEL_RATIO
+            self.assertEqual(image.size, tuple(round(n * scale) for n in medal_missing.WALL_SIZE))
+            for slot in slots:
+                x, y = medal_missing.slot_origin(slot.slot)
+                center = (round((x + medal_missing.SLOT_WIDTH / 2) * scale),
+                          round((y + medal_missing.SLOT_HEIGHT / 2 + medal_missing.WALL_EDGE) * scale))
+                self.assertEqual(image.getpixel(center)[:3] == (255, 0, 0), slot.state == "loaded")
 
     def test_fallback_icon_when_the_first_failed(self):
         item = replace(wall(1)[0], fallback_icon_url=f"{ICON_BASE}/skland_1.png")

@@ -14,6 +14,7 @@ from typing import Any, Literal
 from afterglow_frame import builders as b
 
 from otae_bot.infrastructure.rendering.afterglow import svg_uri
+from otae_bot.infrastructure.rendering.art_frame import PIXEL_RATIO
 
 MUTED = "#8a8a8a"
 TINT = "#e3ecf8"
@@ -174,8 +175,8 @@ def bars_svg(values: Sequence[float], *, width: int, height: int, highlight: int
 
 
 def bars(values: Sequence[float], *, width: int, height: int, highlight: int | None = None, **options: Any):
-    return b.image(svg_uri(bars_svg(values, width=width, height=height, highlight=highlight, **options)), alt="",
-                   style={"width": width, "height": height})
+    svg = bars_svg(values, width=width, height=height, highlight=highlight, **options)
+    return b.image(svg_uri(svg, pixel_ratio=PIXEL_RATIO), alt="", style={"width": width, "height": height})
 
 
 def note(content: str, *, error: bool = False, prefix: str = ""):

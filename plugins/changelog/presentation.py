@@ -424,7 +424,7 @@ def stats_pages(changelog: Changelog) -> tuple[ChangelogPage, ...]:
     peak_index = releases.index(peak) if peak is not None else None
     chart = b.image(
         svg_uri(_chart_svg([release.highlight_count for release in releases], peak_index,
-                           width=STATS_LEFT_WIDTH, height=CHART_HEIGHT)),
+                           width=STATS_LEFT_WIDTH, height=CHART_HEIGHT), pixel_ratio=p.PIXEL_RATIO),
         alt="",
         style={"width": STATS_LEFT_WIDTH, "height": CHART_HEIGHT},
     )

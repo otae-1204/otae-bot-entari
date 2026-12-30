@@ -18,21 +18,25 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from afterglow_frame import AsyncRenderClient
 from loguru import logger
 
 from otae_bot.config.settings import core_settings
 from otae_bot.infrastructure.rendering.render_stats import AFTERGLOW, record_render
+
+if TYPE_CHECKING:
+    from afterglow_frame import AsyncRenderClient
+
+# libvips logs a worker count for every image at INFO.
+logging.getLogger("pyvips").setLevel(logging.WARNING)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 # A request body above this is logged as a warning: the trigger to move remote images from
@@ -208,6 +212,8 @@ def local_src(path: str | Path) -> str:
     )
     if not allowed:
         raise ValueError(f"not under assets/ or plugins/<名字>/assets/: {path}")
+    if relative.suffix.lower() in (".svg", ".svgz"):
+        raise ValueError("Afterglow assets must be raster images")
     return "/" + "/".join(parts)
 
 
@@ -232,16 +238,28 @@ def sniff_image_type(content: bytes) -> str | None:
 
 
 def data_uri(content: bytes, media_type: str | None = None) -> str:
-    """``content`` as a ``data:`` URI; the type is sniffed (PNG, JPEG, GIF, WebP, SVG) when not given."""
-    kind = media_type or sniff_image_type(content)
-    if kind is None:
-        raise ValueError("not a PNG, JPEG, GIF, WebP or SVG image")
+    """Inline a raster image. Only card builders may supply SVG, through ``svg_uri``."""
+    kind = sniff_image_type(content)
+    if kind in (None, "image/svg+xml") or (media_type and media_type != kind):
+        raise ValueError("not a PNG, JPEG, GIF or WebP image")
     return f"data:{kind};base64,{base64.b64encode(content).decode('ascii')}"
 
 
-def svg_uri(svg: str) -> str:
-    """A self-contained SVG (micro chart, gauge, stamp) as an ``Image`` src."""
-    return data_uri(svg.encode("utf-8"), "image/svg+xml")
+def _rasterize_svg(svg: str, pixel_ratio: float) -> str:
+    import pyvips
+
+    image = pyvips.Image.svgload_buffer(svg.encode("utf-8"), scale=pixel_ratio)
+    return data_uri(image.pngsave_buffer(compression=2, keep=pyvips.enums.ForeignKeep.NONE), "image/png")
+
+# Medal walls contain up to ten embedded PNGs. Limit how many of those large keys and
+# results stay resident without evicting the frequently reused tiles and icons.
+_small_svg = lru_cache(maxsize=128)(_rasterize_svg)
+_large_svg = lru_cache(maxsize=8)(_rasterize_svg)
+
+def svg_uri(svg: str, *, pixel_ratio: float = 2) -> str:
+    """Rasterize a card's self-contained SVG to an inline PNG in the document builder's worker."""
+    render = _large_svg if len(svg) > 32 * 1024 else _small_svg
+    return render(svg, pixel_ratio)
 
 
 async def probe_render_server() -> None:

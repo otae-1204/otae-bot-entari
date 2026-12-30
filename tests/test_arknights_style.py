@@ -191,5 +191,4 @@ def test_approved_icons_are_bundled_and_rendered_by_exact_reward_name():
     for name in icons.REWARD_ICON_IDS:
         assert f'"alt":"{name}"' in document
     assert all(src.startswith("data:image/png;base64,")
-               for src in __import__("re").findall(r'"src":"([^"]*)"', document)
-               if not src.startswith("data:image/svg"))
+               for src in __import__("re").findall(r'"src":"([^"]*)"', document))

@@ -419,7 +419,7 @@ def _frange(start: float, stop: float, step: float):
 def _legend(margin: list[float]):
     """``.pot-legend``: --block, radius 10, padded 10 / 16; the title 14/700 --text, then the eight swatches
     (14px, 6 to the label 14/600 --text-2), 16 apart."""
-    chips = [ef.row(b.image(svg_uri(_swatch_svg(BUCKET_COLORS[key], stripes=key == "unknown")), alt="",
+    chips = [ef.row(b.image(svg_uri(_swatch_svg(BUCKET_COLORS[key], stripes=key == "unknown"), pixel_ratio=PIXEL_RATIO), alt="",
                             style={"width": 14, "height": 14, "shrink": 0}),
                     ef.text(BUCKET_LABELS[key], 14, weight=700, color="text2", wrap=False,
                             minWidth=label_width(BUCKET_LABELS[key]), shrink=0), gap=6)
@@ -509,12 +509,15 @@ def _histogram(distribution: HoldingDistribution):
     width = (FC_DIST - HIST_GAP * (len(bars) - 1)) / len(bars)
     columns = []
     for axis, height, label, full in bars:
-        bar = height > 0 and b.image(svg_uri(_bar_svg(width, height, "#f8d52e" if full else HIST_COLOR)), alt="",
-                                     fit="fill", style={"width": width, "height": round(height, 3), "shrink": 0})
+        bar = None
+        if height > 0:
+            svg = _bar_svg(width, height, "#f8d52e" if full else HIST_COLOR)
+            bar = b.image(svg_uri(svg, pixel_ratio=PIXEL_RATIO), alt="", fit="fill",
+                          style={"width": width, "height": round(height, 3), "shrink": 0})
         area = ef.column(
             ef.text(label, 14, weight=700, color=GOLD if full else "text2", wrap=False,
                     margin=[0, 0, 3, 0]) if label else None,
-            bar or None,
+            bar,
             height=HIST_AREA, justify="end", align="center", shrink=0,
         )
         columns.append(ef.column(
@@ -676,8 +679,10 @@ def _bar(operator: OperatorOwnership):
     """``.op-bar-track``: 24 high, radius 6, the segments side by side, their labels 14/700 centred."""
     segments = []
     for key, width, label in bar_segments(operator):
-        background = [b.image_layer(svg_uri(_stripes_svg(width, TRACK_HEIGHT)), size=round(width, 2))] \
-            if key == "unknown" else None
+        background = None
+        if key == "unknown" and round(width * PIXEL_RATIO) > 0:
+            src = svg_uri(_stripes_svg(width, TRACK_HEIGHT), pixel_ratio=PIXEL_RATIO)
+            background = [b.image_layer(src, size=round(width, 2))]
         segments.append(b.stack(
             ef.text(label, 14, weight=700, color=BUCKET_TEXT[key], wrap=False) if label else None,
             style={"width": round(width, 3), "height": TRACK_HEIGHT, "background": BUCKET_COLORS[key], "gap": 0,

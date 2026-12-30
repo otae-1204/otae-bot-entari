@@ -68,6 +68,10 @@ class OperatorDocumentTests(unittest.TestCase):
         cls.text = text_of(cls.document)
 
 
+    def test_remote_svg_is_omitted_without_losing_other_skill_icons(self):
+        art = operator.prepare_art({"skill1": b'<svg xmlns="http://www.w3.org/2000/svg"/>', "skill2": _png()}, None)
+        self.assertEqual(set(art.icons), {"skill2"})
+
     def test_two_form_skills_with_much_text_take_the_row(self):
         wide = {skill.category: operator.is_wide(skill) for skill in self.view.detail.skills}
         self.assertEqual({"普攻": False, "战技": False, "连携技": True, "终结技": True}, wide)

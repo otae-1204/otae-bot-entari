@@ -54,7 +54,8 @@ def mark_svg(color: str) -> str:
 
 
 def mark(color: str):
-    return b.image(svg_uri(mark_svg(color)), alt="", style={"width": 6, "height": 8, "shrink": 0})
+    return b.image(svg_uri(mark_svg(color), pixel_ratio=PIXEL_RATIO), alt="",
+                   style={"width": 6, "height": 8, "shrink": 0})
 
 
 # --- stats ----------------------------------------------------------------------------------------------------------

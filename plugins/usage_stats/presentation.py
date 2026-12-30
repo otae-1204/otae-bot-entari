@@ -132,8 +132,9 @@ def _plugin_share(report: UsageReport):
         )
         for name, count, color in slices
     ]
+    src = svg_uri(_share_svg(slices, total, RIGHT_WIDTH), pixel_ratio=p.PIXEL_RATIO)
     return [
-        b.image(svg_uri(_share_svg(slices, total, RIGHT_WIDTH)), alt="", style={"width": RIGHT_WIDTH, "height": 16, "margin": [4, 0, 10, 0]}),
+        b.image(src, alt="", style={"width": RIGHT_WIDTH, "height": 16, "margin": [4, 0, 10, 0]}),
         p.two_columns(legend, width=RIGHT_WIDTH, column_gap=18, row_gap=2),
     ]
 
@@ -146,24 +147,34 @@ def _bar_svg(width: float, height: float, color: str) -> str:
     )
 
 
-def _days(report: UsageReport, today: str):
-    peak = max((count for _, count in report.days), default=0) or 1
-    many = len(report.days) > 10
-    gap = 3 if many else 10
-    count = max(1, len(report.days))
-    bar_width = (RIGHT_WIDTH - 8 - gap * (count - 1)) / count
+def _day_bars(days: list[tuple[str, int]], today: str, bar_width: float, gap: int):
+    # Long ranges have no per-day counts. Draw their bars as one image.
+    if len(days) > 10:
+        highlight = next((i for i, (day, _) in enumerate(days) if day == today), None)
+        return p.bars([value for _, value in days], width=RIGHT_WIDTH, height=DAY_CHART_HEIGHT,
+                      highlight=highlight, gap=gap)
+
+    peak = max((count for _, count in days), default=0) or 1
     columns = []
-    for day, value in report.days:
-        height = max(2, round(value / peak * DAY_CHART_HEIGHT * (1 if many else 0.78)))
+    for day, value in days:
+        height = max(2, round(value / peak * DAY_CHART_HEIGHT * 0.78))
         color = p.ACCENT if day == today else p.ACCENT_SOFT
+        src = svg_uri(_bar_svg(bar_width, height, color), pixel_ratio=p.PIXEL_RATIO)
         columns.append(p.column(
-            None if many else p.text(f"{value:,}", 12, weight=700, color=p.ACCENT if day == today else p.MUTED, textAlign="center"),
-            b.image(svg_uri(_bar_svg(bar_width, height, color)), alt="", fit="fill", style={"width": bar_width, "height": height}),
+            p.text(f"{value:,}", 12, weight=700, color=p.ACCENT if day == today else p.MUTED, textAlign="center"),
+            b.image(src, alt="", fit="fill", style={"width": bar_width, "height": height}),
             width=bar_width,
             shrink=0,
             justify="end",
             align="center",
         ))
+    return p.row(*columns, gap=gap, align="end", height=DAY_CHART_HEIGHT, padding=[0, 4],
+                 border={"bottom": {"width": 2, "color": p.ACCENT_SOFT}})
+
+def _days(report: UsageReport, today: str):
+    inset, gap = (2, 3) if len(report.days) > 10 else (4, 10)
+    count = max(1, len(report.days))
+    bar_width = (RIGHT_WIDTH - 2 * inset - gap * (count - 1)) / count
     step = max(1, len(report.days) // 5)
     # 标签居中对齐各自的柱子，可以比柱子宽（30 天时只标 6 个左右）：按柱子中心排出每个标签的左边距。
     label_width = 56
@@ -171,14 +182,13 @@ def _days(report: UsageReport, today: str):
     for index, (day, _) in enumerate(report.days):
         if not (day == today or index % step == 0 or index == len(report.days) - 1):
             continue
-        center = 4 + index * (bar_width + gap) + bar_width / 2
+        center = inset + index * (bar_width + gap) + bar_width / 2
         start = min(max(center - label_width / 2, cursor), RIGHT_WIDTH - label_width)
         labels.append(p.text("今天" if day == today else day[5:], 13, color=p.MUTED, width=label_width, shrink=0,
                              textAlign="center", margin=[0, 0, 0, start - cursor]))
         cursor = start + label_width
     return [
-        p.row(*columns, gap=gap, align="end", height=DAY_CHART_HEIGHT, padding=[0, 4],
-              border={"bottom": {"width": 2, "color": p.ACCENT_SOFT}}),
+        _day_bars(report.days, today, bar_width, gap),
         p.row(*labels, padding=[4, 0, 0, 0]),
     ]
 
@@ -208,8 +218,10 @@ def _heat(report: UsageReport):
         *(p.text(label, 11, color=p.MUTED, width=(RIGHT_WIDTH - 32) / 4, shrink=0) for label in ("00", "06", "12", "18")),
         margin=[3, 0, 0, 0],
     )
+    src = svg_uri(_heat_svg(report.heat, width), pixel_ratio=p.PIXEL_RATIO)
+    heat = b.image(src, alt="", style={"width": width, "height": len(report.heat) * 15 - 2})
     return [
-        p.row(days, b.image(svg_uri(_heat_svg(report.heat, width)), alt="", style={"width": width, "height": len(report.heat) * 15 - 2}), gap=2, align="start"),
+        p.row(days, heat, gap=2, align="start"),
         axis,
     ]
 

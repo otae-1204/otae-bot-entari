@@ -253,7 +253,7 @@ def attr_icons(label: str, size: int, *, alpha: float = 0.62, glyph: str = "#5f6
                        style={"width": size, "height": size, "shrink": 0})
     if label in SQUARE_GLYPHS:
         src = svg_uri(f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
-                      f'fill="{glyph}">{SQUARE_GLYPHS[label]}</svg>')
+                      f'fill="{glyph}">{SQUARE_GLYPHS[label]}</svg>', pixel_ratio=pixel_ratio)
         return b.image(src, alt="", style={"width": size, "height": size, "shrink": 0})
     if len(files) != 1 or not (EQUIPMENT_ICONS / files[0]).is_file():
         return None

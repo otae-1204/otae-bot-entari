@@ -187,6 +187,26 @@ class EndfieldAssetDonorTests(unittest.TestCase):
 
 class EndfieldAssetFetchTests(unittest.TestCase):
 
+    def test_inline_images_skip_svg_and_use_the_next_candidate(self):
+        draw = _load_draw()
+        from otae_bot.infrastructure.http.client import HttpResource
+
+        icon = "https://assets.example/icon.png"
+        svg = "https://assets.example/avatar"
+        inline = "data:image/svg+xml;base64,PHN2Zy8+"
+        backup = "data:image/png;base64,iVBORw0KGgo="
+
+        async def fetch(urls, **kwargs):
+            return {
+                url: HttpResource(b"<svg/>", "image/png" if url == icon else "image/svg+xml", 200, url)
+                for url in urls
+            }, {}
+
+        groups = {"skill": (icon, backup), "avatar": (svg,), "badge": (inline, backup)}
+        with patch.object(draw, "fetch_many_resilient", side_effect=fetch):
+            _, mapped, _ = asyncio.run(draw._resolve_asset_groups(groups, inline=True))
+        self.assertEqual(mapped, {"skill": backup, "avatar": "", "badge": backup})
+
     def test_resolve_asset_groups_falls_back_after_primary_miss(self):
         draw = _load_draw()
         from otae_bot.infrastructure.http.client import HttpResource

@@ -394,7 +394,7 @@ def _frange(start: float, stop: float, step: float):
 
 
 def _empty_slot(size: float = 56):
-    return b.card(b.image(svg_uri(_empty_slot_svg(int(size))), alt="", fit="fill",
+    return b.card(b.image(svg_uri(_empty_slot_svg(int(size)), pixel_ratio=PIXEL_RATIO), alt="", fit="fill",
                           style={"width": size, "height": size}),
                   style={"width": size, "height": size, "radius": 12, "padding": 0, "gap": 0, "shrink": 0,
                          "shadow": FRAME_LINE})

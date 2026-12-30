@@ -24,6 +24,7 @@ from typing import Any
 
 from otae_bot.infrastructure.rendering import art_frame
 from otae_bot.infrastructure.rendering.afterglow import render_png
+from otae_bot.infrastructure.rendering.executor import run_image_render
 
 THEME = art_frame.HelpTheme()
 CARD_WIDTH = THEME.page_width
@@ -85,7 +86,7 @@ def card_document(card: ArtCard, art: art_frame.Artwork, *, expected_height: int
 
 async def _shoot(card: ArtCard, art: art_frame.Artwork) -> bytes:
     return await render_png(
-        card_document(card, art, expected_height=_heights.get(card.key)),
+        await run_image_render(card_document, card, art, expected_height=_heights.get(card.key)),
         theme=art_frame.afterglow_theme(),
         profile=art_frame.afterglow_profile(THEME),
         label=f"art-card {card.document_title or card.title}",
