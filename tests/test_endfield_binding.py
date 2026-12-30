@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from loguru import logger
+from satori import ChannelType
 
 import plugins.endfield.account.binding as account_binding
 import plugins.endfield.gacha.handlers as gacha_handlers
@@ -15,7 +17,7 @@ import plugins.endfield.handlers as endfield
 from otae_bot.config import settings
 from otae_bot.hypergryph import auto_signin as auto_signin_module, captcha as hypergryph_captcha
 from otae_bot.pipeline import message_log
-from plugins.endfield.account.client import ACCOUNT_PROVIDER_CN
+from plugins.endfield.account.client import ACCOUNT_PROVIDER_CN, QrLoginStatus, QrLoginTicket
 from plugins.endfield.account.store import EndfieldRole, RoleCandidate
 from plugins.endfield.catalog import commands as commands_module
 
@@ -80,6 +82,8 @@ class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
             discover_roles=mock.AsyncMock(return_value=list(ROLES)),
         )
         self.session = mock.Mock(send=mock.AsyncMock())
+        self.session.account = SimpleNamespace(self_id="bot", platform="qq", self_info=SimpleNamespace(features=[]))
+        self.session.event.channel.type = ChannelType.DIRECT
         self.prompts = []
         self.upload = mock.AsyncMock(return_value=CAPTCHA_LINK)
         for target in (
@@ -114,6 +118,50 @@ class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
 
     def binding_logs(self):
         return [line for line in self.logs if line.startswith("[endfield-bind]")]
+
+    async def test_qr_requires_both_transport_support_and_account_permission(self):
+        self.client.create_qr_login = mock.AsyncMock()
+        for enabled, policy, method in ((False, "allow", "扫码"), (True, "deny", "二维码"), (False, "auto", "3")):
+            self.session.account.self_info.features = ["otae.qr-login"] if enabled else []
+            with self.subTest(policy=policy), settings.override(
+                {"otae": {"accounts": [{"id": "qq:bot", "qr_login": policy}]}}
+            ):
+                finished = await self.run_binding("1", method)
+                self.assertNotIn("扫码", "".join(msg for msg, _ in self.prompts))
+                self.assertIn("Token 或短信验证", finished)
+        self.session.account.self_info.features = ["otae.qr-login"]
+        self.assertIn("国际服仅支持 SKPORT Token", await self.run_binding("2", "3"))
+        self.client.create_qr_login.assert_not_awaited()
+        self.client.discover_roles.assert_not_awaited()
+
+    async def test_unconfirmed_qr_never_binds_or_discloses_the_ticket(self):
+        self.session.account.self_info.features = ["otae.qr-login"]
+        ticket = QrLoginTicket("example-scan-id", "https://example.invalid/scan")
+        self.client.create_qr_login = mock.AsyncMock(return_value=ticket)
+        self.client.token_by_scan_code = mock.AsyncMock()
+
+        async def stalled(_scan_id):
+            await asyncio.Event().wait()
+
+        for check, expected, timeout in (
+            (mock.AsyncMock(return_value=QrLoginStatus("expired")), "二维码已过期", 5),
+            (mock.AsyncMock(side_effect=stalled), "等待扫码确认超时", 0.5),
+            (mock.AsyncMock(side_effect=RuntimeError(ticket.scan_url)), "扫码绑定失败", 5),
+        ):
+            self.client.check_qr_login = check
+            with self.subTest(expected=expected), settings.override(
+                {"otae": {"accounts": [{"id": "qq:bot", "qr_login": "allow"}]}}
+            ), mock.patch.object(account_binding, "QR_TIMEOUT_SECONDS", timeout):
+                finished = await self.run_binding("国服", "扫码")
+                self.assertIn(expected, finished)
+                check.assert_awaited_once_with(ticket.scan_id)
+                self.assertNotIn(ticket.scan_url, finished)
+        self.client.token_by_scan_code.assert_not_awaited()
+        self.client.discover_roles.assert_not_awaited()
+        self.store.bind_roles.assert_not_called()
+        for line in self.logs:
+            self.assertNotIn(ticket.scan_url, line)
+            self.assertNotIn(ticket.scan_id, line)
 
     async def test_sms_binding_accepts_a_uid_and_logs_each_step_without_credentials(self):
         finished = await self.run_binding("1", "2", PHONE, CODE, "1095714689")
@@ -238,7 +286,7 @@ class BindingFlowTests(unittest.IsolatedAsyncioTestCase):
         self.store.bind_roles.assert_not_called()
 
     async def test_token_binding_and_api_failure_are_logged_without_the_token(self):
-        finished = await self.run_binding("1", "1", TOKEN, "全部")
+        finished = await self.run_binding("1", "1", json.dumps({"data": {"content": TOKEN}}), "全部")
         self.assertIn("新增 3 个账号", finished)
         self.assertEqual(self.client.discover_roles.await_args.args[0],
                          account_binding.encode_account_credential(TOKEN, ACCOUNT_PROVIDER_CN))

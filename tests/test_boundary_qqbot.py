@@ -249,17 +249,20 @@ class OutboundMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("content", msg_body)
         self.assertEqual(msg_body["media"], {"file_info": "FILE_INFO_OK"})
 
-    async def test_group_image_with_trailing_note_uses_one_passive_reply(self):
-        record_token(self.adapter, "source")
-        await self.adapter._message_create(send_request(
-            f'<img src="data:image/png;base64,{TINY_PNG}"/>注：仅统计本群互动成员',
-        ))
-        messages = [params for _, action, params in self.calls if action.endswith("/messages")]
-        self.assertEqual(len(messages), 1)
-        self.assertEqual(messages[0]["msg_type"], 7)
-        self.assertEqual(messages[0]["media"], {"file_info": "FILE_INFO_OK"})
-        self.assertEqual(messages[0]["content"], "注：仅统计本群互动成员")
-        self.assertEqual((messages[0]["msg_id"], messages[0]["msg_seq"]), ("source", 1))
+    async def test_image_with_trailing_note_uses_one_passive_reply_in_groups_and_private_chats(self):
+        for private, channel in ((False, GROUP_ID), (True, f"private:{USER_ID}")):
+            with self.subTest(private=private):
+                self.calls.clear()
+                record_token(self.adapter, "source", private=private)
+                await self.adapter._message_create(send_request(
+                    f'<img src="data:image/png;base64,{TINY_PNG}"/>图片说明', channel_id=channel,
+                ))
+                messages = [params for _, action, params in self.calls if action.endswith("/messages")]
+                self.assertEqual(len(messages), 1)
+                self.assertEqual(messages[0]["msg_type"], 7)
+                self.assertEqual(messages[0]["media"], {"file_info": "FILE_INFO_OK"})
+                self.assertEqual(messages[0]["content"], "图片说明")
+                self.assertEqual((messages[0]["msg_id"], messages[0]["msg_seq"]), ("source", 1))
 
     async def test_binary_upload_at_five_mb_uses_inline_file_data(self):
         record_token(self.adapter, "m1")

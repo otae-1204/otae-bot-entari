@@ -8,7 +8,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, TypeVar
@@ -274,14 +274,14 @@ class CurrencyLogItem:
 
 @dataclass(frozen=True, slots=True)
 class QrLoginTicket:
-    scan_id: str
-    scan_url: str
+    scan_id: str = field(repr=False)
+    scan_url: str = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class QrLoginStatus:
     state: str
-    scan_code: str = ""
+    scan_code: str = field(default="", repr=False)
 
 
 # _SklandContext is aliased from otae_bot.hypergryph.skland_coordinator.SklandContext.

@@ -3755,15 +3755,33 @@ async def main():
 
         # 绑定对话：国服 Token
         sent = await dialog('/ef 绑定', '1', '1', 'cn-token')
-        assert len(sent) == 5 and sent[0].startswith('请选择服务器分区') and sent[1].startswith('请选择绑定授权途径'), sent
-        assert '森空岛' in sent[2] and sent[3].startswith('请发送 data.content'), sent
+        assert len(sent) == 5 and sent[0].startswith('请选择服务器分区') and sent[1].startswith('请选择国服绑定方式'), sent
+        assert '森空岛' in sent[2] and 'data.content' in sent[2] and '完整 JSON' in sent[3], sent
         assert sent[4].startswith('国服角色绑定成功：新增 1 个账号') and '甲' in sent[4], sent
         # 取消、无法识别、手机号格式、二维码未开放、超时
         assert (await dialog('/ef bind', '取消'))[1:] == ['已取消绑定。']
         assert (await dialog('/ef 绑定', '9'))[1:] == ['无法识别所选服务器，绑定流程已终止。']
         sent = await dialog('/ef 绑定', '1', '2', '123')
         assert sent[2].startswith('请输入鹰角网络账号') and sent[3:] == ['手机号格式不符合标准，绑定流程已终止。'], sent
-        assert (await dialog('/ef 绑定', '1', '3'))[2:] == ['二维码扫码暂未开放，请回复 1 或 2 选择其他方式。']
+        sent = await dialog('/ef 绑定', '1', '3')
+        assert '扫码' not in ''.join(sent[:2]) and 'Token 或短信验证' in sent[2], sent
+        # A private login with QR capability gets one combined image and one confirmation notice.
+        from otae_bot.boundary.qqbot import BOUNDARY_QQ_FEATURES
+        from plugins.endfield.account.client import QrLoginTicket, QrLoginStatus
+        ticket = QrLoginTicket('example-scan-id', 'https://example.invalid/scan')
+        statuses = [QrLoginStatus(state) for state in ('pending', 'scanned', 'scanned')]
+        statuses.append(QrLoginStatus('confirmed', 'example-confirmation'))
+        with patch.object(default_account.self_info, 'features', list(BOUNDARY_QQ_FEATURES)), \
+             patch.object(ef_binding, 'QR_POLL_SECONDS', 0), \
+             patch.object(ef_state.official_client, 'create_qr_login', AsyncMock(return_value=ticket)), \
+             patch.object(ef_state.official_client, 'check_qr_login', AsyncMock(side_effect=statuses)), \
+             patch.object(ef_state.official_client, 'token_by_scan_code', AsyncMock(return_value='cn-token')) as exchange:
+            sent = await dialog('/ef 绑定', '1', '3')
+            exchange.assert_awaited_once_with('example-confirmation')
+        assert '扫码' in sent[0] and '3. 扫码' in sent[1], sent
+        assert len(sent) == 5 and is_image(sent[2]) and 'data:image/png;base64,' in sent[2], sent
+        assert all(word in sent[2] for word in ('森空岛', '《明日方舟》', '《明日方舟：终末地》', '请勿转发')), sent
+        assert '手机上确认' in sent[3] and '国服角色绑定成功' in sent[4], sent
         with patch.object(ef_binding, 'prompt', short_prompt):
             sent = await dialog('/ef 绑定')
         assert len(sent) == 3 and '超时' in sent[1] and sent[2] == ef_binding._BINDING_STOPPED['timeout'], sent

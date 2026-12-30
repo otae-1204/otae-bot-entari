@@ -10,6 +10,7 @@ lxml>=4.9.0
 pillow>=9.0
 pyvips[binary]>=3.2,<4
 pil-utils
+opencv-python-headless>=4.6,<5
 numpy>=1.21.0
 playwright>=1.30.0
 pydantic>=2.10
