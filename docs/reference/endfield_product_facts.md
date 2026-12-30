@@ -11,4 +11,4 @@
 事实来源：
 
 - [明日方舟：终末地官方网站公告](https://endfield.hypergryph.com/news/9335)
-- `docs/skland_endfield_personal_api.md` 中的本地接口核验记录
+- `docs/reference/skland_endfield_personal_api.md` 中的本地接口核验记录

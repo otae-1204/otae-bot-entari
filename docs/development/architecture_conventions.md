@@ -68,7 +68,7 @@
 
 1. **插件内部划分为固定三层。**
    - `handlers.py` 只负责解析参数、调用 `service` 与发送回复，保持精简。
-   - `service.py` 承载业务逻辑，新增代码必须不 `import` Entari、不接触消息元素，以支持脱离 bot 单独测试；既有代码在后续改到时逐步迁移。目前 19 个插件中只有 4 个（`bilibilibot`、`endfield`、`radar`、`tibo_radar`）拆出了 `service.py`（共 15 个文件），其余插件的业务逻辑多半仍在 `handlers.py` 中。
+   - `service.py` 承载业务逻辑，新增代码必须不 `import` Entari、不接触消息元素，以支持脱离 bot 单独测试；既有代码在后续改到时逐步迁移。目前 19 个插件中只有 4 个（`bilibilibot`、`endfield`、`radar`、`tibo_radar`）拆出了 `service.py`（共 17 个文件），其余插件的业务逻辑多半仍在 `handlers.py` 中。
    - `store.py` 与 `draw.py` 分别负责存储和渲染。
 2. **回复使用会话，推送使用投递服务。** 指令处理函数内调用 `session.send`；定时任务和后台任务的主动消息一律经 `otae_bot.delivery.deliver` 发送，不自行选账号、不直接调用协议发送接口。
 3. **群功能开关和指令统计自动生效。** 插件不需要、也不应该自行判断“本群是否开启”。

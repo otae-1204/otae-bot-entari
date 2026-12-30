@@ -23,9 +23,9 @@
 
 配置项见 `entari.example.yml` 中的 `plugins.McModQuery` 段（全部提供零配置默认值，机器翻译默认关闭）：
 
-- `mcim_enabled` / `mcim_user_agent` 控制 MCIM 开关与固定 UA（上线前需在 `mcmod-info-mirror/mcim-rust-api#12` 登记）。
+- `mcim_enabled` / `mcim_user_agent` 控制 MCIM 镜像开关与固定 UA（上线前需在 `mcmod-info-mirror/mcim-rust-api#12` 登记），`modrinth_user_agent` 指定访问 Modrinth 官方 API 的标识。
 - `alias_files` / `glossary_files` 可选挂载外部 JSON/CSV 模组映射表与 CFPAOrg TSV/JSON 术语表。
-- `translate_provider` 可选 `none`（默认）/ `tencent` / `azure`，对应密钥存放于 `.env`（见 `.env.example`）。
+- `translate_provider` 可选 `none`（默认）/ `tencent`（配合 `tencent_secret_id`、`tencent_secret_key`、`tencent_region`）/ `azure`（配合 `azure_translator_key`、`azure_translator_region`），对应密钥存放于 `.env`（见 `.env.example`）；`translate_cache_path` 与 `translate_cache_max_entries`（默认 `2000`）控制翻译缓存路径与最大保留条数。
 
 ## 数据
 

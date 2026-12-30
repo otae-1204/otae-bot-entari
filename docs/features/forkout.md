@@ -23,4 +23,4 @@
 ## 数据
 
 - `data/forkout_counts.json` 记录键为 `<群ID>.<用户ID>` 的被叉次数。
-- 底图位于 `assets/image/forkout/forkout.jpg`，缺失时回复“底图资源缺失”。合成结果每次写入 `assets/image/forkout/forkout_result.jpg`（不纳入 Git）后再读取发送。
+- 底图位于 `assets/image/forkout/forkout.jpg`，缺失时回复“底图资源缺失，无法生成叉出去图片”。合成结果在渲染线程池中直接编码为内存 JPEG 字节并通过 `media.image(data)` 发送，不写入本地磁盘。
