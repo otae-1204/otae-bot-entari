@@ -177,8 +177,7 @@ async def main():
         assert (await say('/addserver onlyname'))[0].startswith('用法：/addserver')
         assert await say('/asn srv1 nick1') == ['已成功为服务器 srv1 设置昵称：nick1']
         assert await say('/asn nosuch x') == ['设置昵称失败：未找到对应的服务器名称。']
-        # 昵称以列表保存，列表原样拼进文本（保持原样）
-        assert await say('/pl') == ["本群已保存的服务器列表：\n  srv1 (['nick1']) - a.example.net"]
+        assert await say('/pl') == ["本群已保存的服务器列表：\n  srv1 (nick1) - a.example.net"]
         # ping：单个服务器、按昵称、直接地址、多个服务器
         assert len(await say('/ping')) == 1 and drawn[-1][0] == 'draw_server_players'
         assert drawn[-1][1][0]['address'] == 'a.example.net' and drawn[-1][1][0]['nickname'] == ['nick1'], drawn[-1]
@@ -258,6 +257,47 @@ class MinecraftDispatchTests(unittest.TestCase):
         from tests.support.dispatch import run_scenarios
 
         result = run_scenarios(MINECRAFT_SCENARIOS)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output[-6000:])
+        self.assertIn("ALL-OK", result.stdout)
+
+    def test_broadcast_interval_accepts_plain_minutes(self):
+        from tests.support.dispatch import run_scenarios
+
+        result = run_scenarios(
+            r"""
+async def main():
+    assert await say('/bi 0') == ['播报间隔范围须在 60 秒至 24 小时之间。']
+    assert await say('/bi 1441') == ['播报间隔范围须在 60 秒至 24 小时之间。']
+    assert await say('/bi 10') == ['本群播报间隔已调整为：10分钟']
+    sent = await say('/bi')
+    assert sent[0].startswith('当前群播报间隔：10分钟\n全局预设间隔：'), sent
+    print('ALL-OK')
+
+run(main())
+"""
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output[-6000:])
+        self.assertIn("ALL-OK", result.stdout)
+
+    def test_pinglist_formats_nicknames_without_python_list_repr(self):
+        from tests.support.dispatch import run_scenarios
+
+        result = run_scenarios(
+            r"""
+async def main():
+    await say('/addserver 生存服 mc.example.net')
+    assert await say('/pinglist') == ['本群已保存的服务器列表：\n  生存服 - mc.example.net']
+    await say('/asn 生存服 主服')
+    assert await say('/pinglist') == ['本群已保存的服务器列表：\n  生存服 (主服) - mc.example.net']
+    await say('/asn 生存服 二服')
+    assert await say('/pinglist') == ['本群已保存的服务器列表：\n  生存服 (主服、二服) - mc.example.net']
+    print('ALL-OK')
+
+run(main())
+"""
+        )
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output[-6000:])
         self.assertIn("ALL-OK", result.stdout)
