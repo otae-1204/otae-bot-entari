@@ -122,6 +122,10 @@ class TiboStore:
 
     @_locked
     def init_schema(self) -> None:
+        # A legacy database already has subscriptions and events, but no event cursor.
+        initialize_marks = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tibo_subscription_event_marks'"
+        ).fetchone() is None
         self.conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS tibo_posts (
@@ -203,6 +207,7 @@ class TiboStore:
             CREATE INDEX IF NOT EXISTS idx_tibo_subscriptions_enabled
                 ON tibo_subscriptions(enabled, group_id);
 
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS tibo_subscription_event_marks (
                 group_id TEXT NOT NULL,
                 event_id TEXT NOT NULL,
@@ -220,6 +225,16 @@ class TiboStore:
             );
             """
         )
+        if initialize_marks:
+            self.conn.execute(
+                """
+                INSERT OR IGNORE INTO tibo_subscription_event_marks(group_id,event_id,status,notified_at)
+                SELECT s.group_id,e.event_id,e.status,?
+                FROM tibo_subscriptions s CROSS JOIN tibo_events e
+                WHERE s.enabled=1
+                """,
+                (_ts(_now()),),
+            )
         post_columns = {
             str(row[1])
             for row in self.conn.execute("PRAGMA table_info(tibo_posts)").fetchall()
@@ -928,8 +943,8 @@ class TiboStore:
         params: list[object] = [gid, *allowed]
         cutoff_clause = ""
         if cutoff:
-            cutoff_clause = f"AND (m.event_id IS NOT NULL OR {_EVENT_TIME_EXPR} >= ? OR e.first_seen_at >= ?)"
-            params.extend((cutoff, cutoff))
+            cutoff_clause = f"AND (m.event_id IS NOT NULL OR {_EVENT_TIME_EXPR} >= ?)"
+            params.append(cutoff)
         params.append(max(1, min(int(limit), 100)))
         rows = self.conn.execute(
             f"""

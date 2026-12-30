@@ -265,6 +265,31 @@ class TiboRadarTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_legacy_event_baseline_and_late_archive(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.db"
+            now = datetime.now(timezone.utc)
+            store = TiboStore(path)
+            store.upsert_event(ResetEvent("old", "old", "", announced_at=now, status=EVENT_CONFIRMED))
+            store.subscribe("g", "g")
+            store.conn.execute("DROP TABLE tibo_subscription_event_marks")
+            store.conn.commit()
+            store.close()
+            store = TiboStore(path)
+            try:
+                store.upsert_event(ResetEvent(
+                    "archive", "archive", "", announced_at=now - timedelta(days=400),
+                    status=EVENT_CONFIRMED, first_seen_at=now,
+                ))
+                store.upsert_event(ResetEvent("new", "new", "", announced_at=now, status=EVENT_CONFIRMED))
+                store.init_schema()
+                pending = store.pending_events_for_subscription(
+                    "g", [EVENT_CONFIRMED], since=now - timedelta(hours=1)
+                )
+                self.assertEqual([e.event_id for e in pending], ["new"])
+            finally:
+                store.close()
+
     def test_subscription_manager_permissions(self):
         group_event = SimpleNamespace(
             guild=SimpleNamespace(id="10001"),
