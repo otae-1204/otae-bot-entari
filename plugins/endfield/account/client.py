@@ -263,8 +263,8 @@ class CurrencyLogItem:
                 currency_type=int(raw.get("currencyType", currency_type)),
                 change_type=int(raw["changeType"]),
                 change_reason=str(raw.get("changeReason") or "0"),
-                change_num=int(raw["changeNum"]),
-                after=int(raw["after"]),
+                change_num=_as_int(raw.get("changeNum")),
+                after=_as_int(raw.get("after")),
                 change_time=int(raw["changeTime"]),
                 seq_id=int(raw["seqId"]),
             )

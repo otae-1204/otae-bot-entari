@@ -2356,6 +2356,24 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
         client.get_u8_token.assert_awaited_once_with("account-token", "binding")
         await http.aclose()
 
+    async def test_currency_logs_keep_spending_when_balance_is_omitted(self):
+        record = {
+            "currencyType": 2, "changeType": 2, "changeReason": "10", "changeNum": 500,
+            "changeTime": 1800000000, "seqId": 77,
+        }
+
+        def handler(request):
+            return httpx.Response(200, json={"code": 0, "data": {"list": [record]}})
+
+        role = store_module.RoleCandidate("owner", "game-uid", "1", "甲")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = client_module.EndfieldOfficialClient(http)
+            client.get_u8_token = mock.AsyncMock(return_value="u8-token")
+            logs = await client.currency_logs("account-token", role, currency_types=(2,))
+
+        summary = currency_module.aggregate_currency_logs(logs[2], 2)
+        self.assertEqual((summary.opening, summary.consume, summary.closing), (500, 500, 0))
+
     async def test_currency_logs_page_through_seq_id_and_stop_at_start(self):
         captured = []
 
