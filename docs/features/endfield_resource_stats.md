@@ -1,6 +1,6 @@
 # 终末地资源统计与攒抽估算
 
-现行 · 2026-12-29 · 北京时间
+现行 · 2026-12-30 · 北京时间
 
 ## 1. 选择查询方式
 
@@ -101,16 +101,16 @@
    - `ShopGoodsTable × limitCount` 提取活动商店兑换嵌晶玉（剔除 `shop_spaceship_1` 信用商店）以及集成配额商店 `shop_pay_green_1`（每期特许 UP 池 `5` 张单池限时券）。
    - `DungeonTable` 按新增关卡的 `firstPassRewardId`、`rewardId`、`extraRewardId` 汇总，捕获复用奖励 ID（如 `reward_blackbox_extra_diamond=15`）与解谜关卡；所有被 `DungeonTable` 引用的奖励 ID 从通用 `RewardTable` 差分中剔除，避免重复统计或归属错位。
    - `ActivityTable` + `CheckInRewardTable` + `ActivityConditionalMultiStageTable` 提取活动签到、多阶段活动与单池 7 日签到（每期 UP 池 `5` 张单池限时券）；`ActivityWEBCommon` / `ActivityWEBFool` 等仅配置 `1 玉` 占位的网页小游戏统一按 `300 玉` 估算并标 `estimated=True`；若当前最新版本的 `activity_checkin_v1d{N}_end` 尚未热更进 `CheckInRewardTable`，自动按 `500 玉 + 2 基础券` 预估并标 `estimated=True`，热更后自动切为精确值。
+   - 核对免费月卡时，先查 `CheckInInfoTable` 的 `maxRewardCnt`。正值是领取上限，配置中多出的签到档位不计入奖励。再按 `TimeRangeTable` 的国服开放时间，从首日全勤起算，以北京时间 04:00 为分界逐日归入对应版本。1.2 焕新月卡的 30 天都在当期，共 6,000 玉。周年庆典月卡在 1.7 计 11 天（2,200 玉），其余 19 天（3,800 玉）在 2.0 上线后计入。免费月卡不含付费小月卡的购买赠石。
 2. AKEData `RewardTable` 剩余差分通过黑名单过滤：
    - 仅统计未被上述专表覆盖的剩余新增条目。
    - 排除以下前缀与模式，避免计入付费礼包、概览汇总、回归奖励与双计噪声：
      `originium_recharge_*`、`hint_purchase_*`、`seasonal_giftpack_*`、`newbie_giftpack_*`、`reward_giftpack_*`、`reward_payshop_*`、`payshop_*`、`reward_bp_*`、`reward_activation_*`、`reward_weekly_mission*`、`reward_happy_birthday*`、`reward_returnback_*`、`reward_ps_plus*`、`characterguide_*`、`reward_characterguide_*`、`reward_recharge*`、`reward_cash*`、`reward_monthly*`、`reward_shop_pay*`、`reward_first_pay*`、`reward_web_activity_*`、`reward_activity_skip_*`、`reward_creditshop_*`、`reward_prts_research_*`、`reward_mission_*_new`、`*overview*`。
-   - 1.2 版本对 `reward_activity_pristine_access_v1d2*` 将上限截断为 `6,000 玉`。
 3. 官网公告自动解析复用 `OfficialAnnouncementSource` / `AnnouncementStore`：
    - 采集接口为 `https://web-news.hypergryph.com/api/bulletin?lang=zh-cn&code=endfield_web`。
    - 解析器匹配 `「XXX」版本更新说明` 提取版本名称与维护日期作为该版本 `start`、上一版本 `end`，并解析正文内 `「XXX」特许寻访` 与活动开放时间窗生成 `PoolPeriod` 列表与活动状态时间窗。
    - 下个版本的更新说明尚未发布时，优先核对官网维护预告，再核对当期活动或寻访排期。两者都缺失时按 42 天估算。
-   - 解析器按 `版本更新说明 > 新版本导览/答谢 > 预告/通讯` 优先级去重抽取补偿与谢礼嵌晶玉，提取版本维护补偿（900 玉）、问题修复补偿（900 玉）、前瞻/导览兑换码或奖励（1,000 玉）、制作组答谢礼（3,000 玉），排除含“创作征集”“抽奖”“售票”的公告。
+   - 解析器按 `版本更新说明 > 新版本导览/答谢 > 预告/通讯` 优先级去重抽取补偿与谢礼嵌晶玉，提取版本维护补偿（900 玉）、问题修复补偿（900 玉）、前瞻或导览奖励（预约与浏览有合计时只取公告总额）、制作组答谢礼（3,000 玉），排除含“创作征集”“抽奖”“售票”的公告。
    - 未上官网公告的临时热更游戏内邮件无法自动获知，卡片页脚统一保留“仅统计有官网公告的补偿邮件”。
 4. OEM 公开地图数据（`https://data.opendfieldmap.org`）用于补齐地图交互点：
    - 仅用于补齐 AKEData `RewardTable` 中因复用 ID 无法通过版本差分识别的交互点（如 `delta_bot`，`20 玉/个`）。
@@ -129,6 +129,7 @@
    - 剩余日常按 `(target_end - today).days` 天计算，若森空岛 `dailyMission` 显示今日尚未领满则加计今日剩余差额。
    - 剩余周常统计 `(as_of, target_end)` 内剩余周一 `04:00` 刷新次数，若森空岛 `weeklyMission` 显示本周未领满则加计本周剩余差额。
    - 剩余通行证读取森空岛 `bpSystem.curLevel / maxLevel`，扣除已达等级对应的 1～60 级奖励，并按剩余天数的日常经验与未结算周期任务估算后续升级与溢出箱期望。
+   - 免费月卡今日份放在“进行中待自核”，明日起只计算截至目标日仍可领取的份额。跨版本时按此前全勤扣减天数，漏签后延的份额可能高于估算。加 `--已清` 仅排除今日份，不扣减未来份额。
    - 尚未开放的活动与公告福利计入开始时间晚于 `as_of` 且在 `target_end` 之前开放的活动、下期签到与未发放补偿。
    - 付费档剩余收益在选用 `小月卡` 或 `大小月卡` 时，计入 `[today, target_end]` 对应剩余天数的月卡每日玉与协议定制未领部分。个人攒抽以当前库存和等级为准，不再加算协议定制购买时发放的源石和经验。
 3. 进行中待自核（`remaining_ongoing_unverified`）单列未提供完成状态的条目：

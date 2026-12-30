@@ -15,6 +15,9 @@ from plugins.endfield.announcements.source import parse_article
 from plugins.endfield.catalog.commands import parse_command, usage_subcommand_labels
 from plugins.endfield.rendering.resource_models import PeriodicRewards, Resources, total
 from plugins.endfield.resources.akedata_extractor import VERSION_TABLES
+from plugins.endfield.resources.budget import event_rewards, resolve_goal
+from plugins.endfield.resources.budget_options import BudgetOptions
+from plugins.endfield.resources.budget_rules import BUDGET_TABLES
 from plugins.endfield.resources.bulletin_extractor import releases
 from plugins.endfield.resources.cache import Snapshot, save_snapshot
 from plugins.endfield.resources.calculator import (
@@ -419,3 +422,119 @@ def test_selected_tier_reconciles_detail_and_recomputes_each_pool_at_its_cutoff(
     first = free.pools[0].cumulative
     assert monthly.pools[0].cumulative == total((first, Resources(diamond=2800, originium=6)))
     assert paid.pools[0].cumulative == total((first, Resources(diamond=2800, originium=26)))
+
+
+def add_free_pass(tables, key, start, end, *, stages, limit, daily=200):
+    tables["ActivityTable"][key] = {"panelId": "ActivityFreeMonthlyPass", "timeId": "time_gift"}
+    tables["TimeRangeTable"]["time_gift"] = {
+        "timeRangeList": [{"openTime": start, "closeTime": end}] * 3,
+    }
+    tables["CheckInInfoTable"][key] = {"maxRewardCnt": limit}
+    tables["CheckInRewardTable"][key] = {
+        "stageList": [{"day": day, "rewardId": f"gift_{day}"} for day in range(1, stages + 1)],
+    }
+    for day in range(1, stages + 1):
+        tables["RewardTable"][f"gift_{day}"] = bundle(item_diamond=daily)
+
+
+def test_free_pass_uses_claim_limit_and_legacy_time_key_without_changing_paid_rewards():
+    period = Release("1.2", "春晓时", date(2026, 4, 17), date(2026, 6, 5), (), (), ())
+    tables = build()
+    before, = calculate((period,), (tables,), {}).versions
+    key = "activity_pristine_access_v1d2"
+    add_free_pass(tables, key, "2026/4/17 7:00:00", "2026/5/18 4:00:00", stages=32, limit=30)
+    # 早期 ActivityTable 只提供说明 ID，关联时间表时需沿用活动名。
+    tables["ActivityTable"][key].pop("timeId")
+    tables["ActivityTable"][key]["instructionId"] = "instru_gift"
+    after, = calculate((period,), (tables,), {}).versions
+    assert after.baseline == replace(before.baseline, diamond=before.baseline.diamond + 6000)
+    assert after.paid_extras == before.paid_extras
+    assert next(row for row in after.activities if row.label == "免费月卡").diamond == 6000
+
+
+@pytest.mark.parametrize("retain", [False, True])
+def test_anniversary_pass_splits_at_reset_and_survives_a_removed_or_repeated_table_entry(retain):
+    first = current_period()
+    next_period = Release("2.0", "苍白的终结者", first.end, date(2027, 2, 18), (), (), ())
+    current, following = build(), build()
+    following["BattlePassSeasonTable"]["bp_02"] = {"levelGroupId": "regular"}
+    following["BattlePassTaskTable"]["bp_02_normal"] = {"groupId": "normal", "addexp": 174250}
+    current["CheckInRewardTable"]["activity_checkin_v1d7_end"] = {
+        "stageList": [{"day": 1, "rewardId": "reward_checkin_end"}],
+    }
+    current["RewardTable"]["reward_checkin_end"] = bundle(item_diamond=500, item_ticketgacha_standard_single=2)
+    baseline = calculate((first, next_period), (current, following), {})
+    for tables in (current, following) if retain else (current,):
+        add_free_pass(tables, "anniversary", "2026/12/27 4:00:00", "2027/2/1 4:00:00", stages=36, limit=30)
+    today = calculate((first,), (current,), {})
+    full = calculate((first, next_period), (current, following), {})
+    assert today.versions[0].baseline == full.versions[0].baseline
+    assert full.versions[0].pools == baseline.versions[0].pools
+    assert [row.baseline.diamond - old.baseline.diamond
+            for row, old in zip(full.versions, baseline.versions, strict=True)] == [2200, 3800]
+    assert today.permanent == full.permanent == baseline.permanent
+
+
+def test_nonstandard_free_pass_follows_its_stages_and_mid_event_pool_cutoff():
+    release = current_period()
+    tables = build()
+    before, = calculate((release,), (tables,), {}).versions
+    add_free_pass(tables, "special", "2026/12/21 04:00:00", "2026/12/30 04:00:00", stages=9, limit=3, daily=100)
+    tables["RewardTable"]["gift_3"] = bundle(item_diamond=500)
+    tables["CheckInRewardTable"]["special"]["stageList"].reverse()
+    after, = calculate((release,), (tables,), {}).versions
+    assert after.baseline.diamond - before.baseline.diamond == 700
+    assert after.pools[0].cumulative.diamond - before.pools[0].cumulative.diamond == 200
+
+
+def test_preview_combined_reservation_and_browsing_total_belongs_to_named_release():
+    def article(cid, title, body):
+        return parse_article({"code": 0, "data": {
+            "cid": cid, "title": title, "data": body,
+            "displayTime": datetime(2026, 12, 29, tzinfo=BEIJING).timestamp(),
+        }})
+
+    names = ("一", "二", "三", "四", "五", "丹青渡", "穿越甚大蘑境与你相逢")
+    starts = ("03/12", "04/17", "06/05", "07/16", "09/02", "10/15", "11/25")
+    versions = tuple(f"1.{i}" for i in range(8))
+    updates = [
+        article(str(i), f"「{name}」版本更新说明", f"更新维护时间 2026/{day} 06:00")
+        for i, (name, day) in enumerate(zip(names, starts, strict=True))
+    ]
+    updates.append(article("5970", "「穿越甚大蘑境与你相逢」新版本导览", "浏览即可领取【嵌晶玉】×1000"))
+    notice = article("8533", "「苍白的终结者」新版本导览上线",
+                     "预约并浏览新版本内容，共可领取【嵌晶玉】×2000。预约成功后发放【嵌晶玉】×500。")
+    assert releases(versions, [*updates, notice]) == releases(versions, updates)
+    next_update = article("next", "「苍白的终结者」版本更新说明", "更新维护时间 2027/01/07 06:00")
+    previous, upcoming = releases((*versions, "2.0"), [*updates, notice, next_update])[-2:]
+    assert [item.diamond for item in previous.mail] == [1000]
+    assert [(item.label, item.diamond) for item in upcoming.mail] == [("版本导览", 2000)]
+
+
+def test_actual_end_signin_opens_at_noon_and_only_counts_available_stages():
+    release = current_period()
+    tables = build()
+    tables.update({name: {} for name in BUDGET_TABLES})
+    tables["DailyActivationRewardTable"]["1"]["activation"] = 100
+    key = "activity_checkin_v1d7_end"
+    tables["ActivityTable"][key] = {"timeId": "end_signin"}
+    tables["TimeRangeTable"]["end_signin"] = {"timeRangeList": [{
+        "openTime": "2026/12/31 12:00:00", "closeTime": "2027/1/7 6:00:00",
+    }]}
+    tables["CheckInInfoTable"][key] = {"maxRewardCnt": 0}
+    tables["CheckInRewardTable"][key] = {"stageList": [
+        {"day": 1, "rewardId": "ticket"}, {"day": 2, "rewardId": "ticket"}, {"day": 3, "rewardId": "jade"},
+    ]}
+    tables["RewardTable"].update({"ticket": bundle(item_ticketgacha_standard_single=1),
+                                  "jade": bundle(item_diamond=500)})
+    _, rules, _ = calculate_with_rules((release,), (tables,), {})
+
+    def amounts(now, target):
+        upcoming, ongoing = event_rewards(rules, now, resolve_goal(release, target, now), BudgetOptions())
+        return tuple(total(r for r in rows if r.label == "版本末签到") for rows in (upcoming, ongoing))
+
+    before = datetime(2026, 12, 31, 11, 59, tzinfo=BEIJING)
+    assert amounts(before, before.date()) == (Resources(standard_ticket=1), Resources())
+    assert amounts(before.replace(hour=12, minute=0), date(2027, 1, 2)) == (
+        Resources(), Resources(standard_ticket=2, diamond=500),
+    )

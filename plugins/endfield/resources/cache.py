@@ -15,7 +15,7 @@ from .budget_rules import BudgetRules
 
 SNAPSHOT_PATH = Path("data/endfield/resource_snapshot.json")
 # 核算口径改变时升级。旧快照即使还在有效期内也要先重算。
-SNAPSHOT_VERSION = 3
+SNAPSHOT_VERSION = 4
 
 
 @dataclass(frozen=True, slots=True)
