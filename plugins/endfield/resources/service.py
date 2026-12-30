@@ -29,6 +29,7 @@ from .budget_rules import BUDGET_TABLES, BudgetRules
 from .bulletin_extractor import fetch_bulletins, releases
 from .cache import SNAPSHOT_PATH, Snapshot, load_snapshot, save_snapshot
 from .calculator import calculate_with_rules, select_view
+from .checkins import CHECKIN_TABLES
 from .fetch import fetch_retry
 from .models import Tables
 from .periodic import PASS_TABLES, PURCHASE_TABLES
@@ -39,19 +40,25 @@ REFRESH_SECONDS = 600
 async def fetch_builds(entries: tuple[dict, ...]) -> tuple[Tables, ...]:
     limit = asyncio.Semaphore(4)
 
-    async def table(path, name):
+    async def table(path, name, *, historical):
         async with limit:
             try:
                 return await fetch_retry(fetch_akedata_table, path, name)
-            except (httpx.HTTPError, OSError, ValueError):
+            except (httpx.HTTPError, OSError, ValueError) as exc:
+                if historical and name in CHECKIN_TABLES and (
+                    isinstance(exc, ValueError)
+                    or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404)
+                ):
+                    return {}
                 if name not in BUDGET_TABLES:
                     raise
                 logger.warning("[endfield] 个人估算缺少 {}，下次刷新重试", name)
                 return {}
 
     async def build(index, entry) -> Tables:
-        names = VERSION_TABLES + (PASS_TABLES + BUDGET_TABLES if index == len(entries) - 1 else PURCHASE_TABLES)
-        rows = await asyncio.gather(*(table(entry["tableCfgPath"], name) for name in names))
+        historical = index < len(entries) - 1
+        names = VERSION_TABLES + (PURCHASE_TABLES if historical else PASS_TABLES + BUDGET_TABLES)
+        rows = await asyncio.gather(*(table(entry["tableCfgPath"], name, historical=historical) for name in names))
         return dict(zip(names, rows, strict=True))
 
     return tuple(await asyncio.gather(*(build(i, entry) for i, entry in enumerate(entries))))

@@ -26,12 +26,9 @@ from ..rendering.resource_models import (
 )
 from .budget_options import BudgetError, BudgetOptions
 from .budget_rules import BudgetRules, Milestone
+from .checkins import game_day
 from .models import Period, Release, dates
 from .periodic import SIGN_IN, reward, weekly_resets
-
-
-def game_day(now: datetime) -> date:
-    return (now.astimezone(BEIJING) - timedelta(hours=4)).date()
 
 
 def at(day: date, hour: int = 4) -> datetime:
@@ -224,6 +221,26 @@ def event_rewards(rules: BudgetRules, now: datetime, goal: Goal, options: Budget
     upcoming, ongoing = [], []
     for grant in rules.grants:
         if grant.permanent and grant.event is None:
+            continue
+        if card := grant.free_pass:
+            today = game_day(now)
+            start, end = _window(rules, card.window, grant.available)
+            if now >= end or start >= goal.until:
+                continue
+            # 档案不提供实领天数，按此前全勤扣减。今日份只放入待自核。
+            first = max(grant.available, today)
+            limit_note = f"按全勤计 · 上限 {len(card.rewards)} 天"
+            if start <= now:
+                first = today + timedelta(days=1)
+                current = card.between(today, first)
+                if current:
+                    note = f"今日份 · {limit_note}" if card.window.start < rules.release.start else "今日份"
+                    ongoing.append((at(first), reward("免费月卡", current[0], note=note, source="akedata")))
+            future_days = card.between(first, goal.end)
+            if future_days:
+                note = f"{len(future_days)} 天 · {limit_note}"
+                row = reward("免费月卡", total(future_days), note=note, source="akedata")
+                upcoming.append((max(at(first), start), row))
             continue
         event = grant.event
         start, end = _window(rules, event, grant.available)

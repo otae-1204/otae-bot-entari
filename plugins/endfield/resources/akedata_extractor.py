@@ -3,14 +3,22 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from ..rendering.resource_models import Resources, Reward, total
+from .checkins import (
+    CHECKIN_TABLES,
+    FreePass,
+    checkin_stages,
+    checkin_window,
+    free_passes,
+)
 from .models import Period, Release, Tables
 from .periodic import DIAMOND, bundles, pass_purchase_reward_id, resources, reward
 
 VERSION_TABLES = (
+    *CHECKIN_TABLES,
     "RewardTable", "ActivityTable", "ActivityConditionalMultiStageTable",
     "CheckInRewardTable", "ShopGoodsTable", "DungeonTable", "PrtsInvestigate",
     "FactoryManualCraftFormulaUnlockTable", "DomainDataTable", "WeekRaidBattlePassTable",
@@ -92,11 +100,18 @@ class Grant:
     available: date
     permanent: bool = False
     event: Period | None = None
+    free_pass: FreePass | None = None
+
+    def before(self, end: date) -> Resources:
+        if self.free_pass is not None:
+            return total(self.free_pass.between(self.available, end))
+        return self.reward
 
 
 class Extractor:
     def __init__(self, builds: tuple[Tables, ...]):
         self.reserved = referenced_rewards(builds)
+        self.free_passes = free_passes(builds)
         self.permanent_ticket_sources: Counter[str] = Counter()
         self.seen: dict[str, set[str | tuple[str, str]]] = defaultdict(set)
 
@@ -113,7 +128,13 @@ class Extractor:
         ledger.signins(latest)
         ledger.activities()
         ledger.remaining()
-        return ledger.grants()
+        grants = list(ledger.grants())
+        for card in self.free_passes.values():
+            days = card.between(release.start, release.end)
+            if days:
+                row = reward("免费月卡", total(days), note=f"全勤 {len(days)} 天", source="akedata")
+                grants.append(Grant(row, max(release.start, card.window.start), free_pass=card))
+        return tuple(grants)
 
 
 class _VersionLedger:
@@ -215,22 +236,21 @@ class _VersionLedger:
     def signins(self, latest: bool) -> None:
         end_id = "activity_checkin_v" + self.release.version.replace(".", "d") + "_end"
         last_signin = self.release.end - timedelta(days=3)
-        for key, checkin in self.tables["CheckInRewardTable"].items():
-            if not self.extractor.new("checkin", key) or "returnback" in key:
+        for key in self.tables["CheckInRewardTable"]:
+            if key in self.extractor.free_passes or "returnback" in key or not self.extractor.new("checkin", key):
                 continue
             items = Counter()
-            for stage in checkin["stageList"]:
+            for stage in checkin_stages(self.tables, key):
                 rid = stage["rewardId"]
                 if eligible(rid):
                     items.update(bundles(self.rewards[rid]))
             amount = resources(items)
-            if key == "activity_pristine_access_v1d2":
-                amount = replace(amount, diamond=min(6000, amount.diamond))
             index = _pool_index(items)
             if index is not None:
                 self.add("签到与配额商店", amount, event=self.pool(index))
             elif key == end_id:
-                self.add("版本末签到", amount, available=last_signin)
+                event = checkin_window(self.tables, key)
+                self.add("版本末签到", amount, available=event.start if event else last_signin, event=event)
             elif key == "activity_checkin_1":
                 self.add("新手与等阶奖励", amount, True, ticket_source="唤醒签到")
             else:

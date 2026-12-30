@@ -29,7 +29,7 @@ def grouped(grants: tuple[Grant, ...]) -> tuple[Reward, ...]:
         row = grant.reward
         rows[row.label, row.estimated, row.source].append(row)
     return tuple(
-        reward(label, total(amounts), estimated=estimate, source=source)
+        reward(label, total(amounts), estimated=estimate, source=source, note=amounts[0].note if len(amounts) == 1 else "")
         for (label, estimate, source), amounts in rows.items()
     )
 
@@ -74,7 +74,7 @@ def calculate_with_rules(timeline: tuple[Release, ...], builds: tuple[Tables, ..
             earned, pool_extras = fixed_rewards(
                 release, period_config, tables["RewardTable"], season, until=pool.end,
             )
-            available = (grant.reward for grant in (*mail, *activities) if grant.available < pool.end)
+            available = (grant.before(pool.end) for grant in (*mail, *activities) if grant.available < pool.end)
             pools.append(PoolPeriod(
                 pool.name, pool.start, pool.end, total((*earned, *available)), paid_extras=pool_extras,
             ))

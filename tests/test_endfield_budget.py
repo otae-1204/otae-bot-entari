@@ -38,6 +38,7 @@ from plugins.endfield.resources.budget_options import (
 from plugins.endfield.resources.budget_rules import BudgetRules, Milestone
 from plugins.endfield.resources.budget_service import BudgetService
 from plugins.endfield.resources.cache import Snapshot, save_snapshot
+from plugins.endfield.resources.checkins import FreePass
 from plugins.endfield.resources.models import Mail, Period, Release
 from plugins.endfield.resources.periodic import PassLevel, PassTrack
 from plugins.endfield.resources.service import ResourceService
@@ -253,3 +254,30 @@ def test_public_command_aliases_reject_invalid_or_conflicting_options():
     for text in ("--玉 -1", "--垫抽 80", "--源石", "--限时 1 --限时 2", "2026-02-30", "下期 本期", "--未定义"):
         with pytest.raises(BudgetError):
             parse_budget(tuple(text.split()))
+
+
+def test_gift_pass_splits_today_from_future_and_keeps_claim_limit_across_versions():
+    start, update, end = date(2026, 12, 27), date(2027, 1, 7), date(2027, 2, 1)
+    card = FreePass(Period("", start, end), (Resources(diamond=200),) * 30)
+
+    def query(when, *, target="版本末", cleared=False):
+        release = plan().release
+        if when >= datetime(2027, 1, 7, 4, tzinfo=BEIJING):
+            release = Release("2.0", "下个版本", update, date(2027, 2, 18), (), (), ())
+        available = max(release.start, start)
+        amount = 2200 if available == start else 3800
+        grant = Grant(Reward(label="免费月卡", diamond=amount), available, free_pass=card)
+        rules = replace(plan(), release=release, grants=(grant,))
+        options = BudgetOptions(target=target, flags=("--已清",) if cleared else ())
+        view = build_budget(rules, ROLE, options, when, detail=progress(), balances={}, pools=())
+        return tuple(sum(r.diamond for r in rows if r.label == "免费月卡")
+                     for rows in (view.remaining_guaranteed, view.ongoing))
+
+    dec30 = datetime(2026, 12, 30, 12, tzinfo=BEIJING)
+    assert query(dec30) == (1400, 200)
+    assert query(dec30, cleared=True) == (1400, 0)
+    assert query(dec30, target=date(2026, 12, 31)) == (200, 200)
+    assert query(datetime(2027, 1, 7, 3, 59, tzinfo=BEIJING)) == (0, 200)
+    assert query(datetime(2027, 1, 7, 4, tzinfo=BEIJING)) == (3600, 200)
+    assert query(datetime(2027, 1, 25, 11, tzinfo=BEIJING)) == (0, 200)
+    assert query(datetime(2027, 1, 26, 4, tzinfo=BEIJING)) == (0, 0)

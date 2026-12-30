@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from ..rendering.resource_models import Resources, VersionResources
 from .akedata_extractor import Grant
+from .checkins import checkin_stages
 from .models import Release, Tables
 from .periodic import (
     DIAMOND,
@@ -51,8 +52,8 @@ def checkin_days(release: Release, tables: Tables) -> dict[str, tuple[Resources,
     end_id = "activity_checkin_v" + release.version.replace(".", "d") + "_end"
     result = {}
     ticket_suffix = "_single_lt_" + release.version.replace(".", "_") + "_"
-    for key, entry in tables["CheckInRewardTable"].items():
-        stages = sorted(entry["stageList"], key=lambda stage: stage["day"])
+    for key in tables["CheckInRewardTable"]:
+        stages = checkin_stages(tables, key)
         items = [bundles(tables["RewardTable"].get(stage["rewardId"], {})) for stage in stages]
         if key == end_id:
             result["end"] = tuple(map(resources, items))
