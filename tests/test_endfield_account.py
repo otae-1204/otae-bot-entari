@@ -1595,14 +1595,19 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"status": 0, "data": {"token": "global-u8"}})
             self.assertEqual(
                 str(request.url),
-                "https://customer-service.gryphline.com/api/center/open/v1/endfield/game_logs/currency",
+                "https://customer-service.gryphline.com/open/v1/endfield/game_logs/currency",
             )
             self.assertEqual(request.headers["x-account-token"], "global-account")
             self.assertEqual(request.headers["x-role-token"], "global-u8")
             self.assertEqual(request.headers["x-role-server-id"], server)
             kind = body["currencyType"]
-            item = {"currencyType": kind, "after": kind * 10, "seqId": 81}
-            return httpx.Response(200, json={"code": 0, "data": {"list": [item]}})
+            item = {"currencyType": kind, "after": kind * 10, "seqId": "81", "changeTime": 200,
+                    "changeType": 1, "changeReason": "13", "changeNum": 10}
+            more = body["limit"] != 1 and "seqId" not in body
+            if "seqId" in body:
+                self.assertEqual(body["seqId"], "81")
+                item.update(seqId="80", changeTime=100, after=10)
+            return httpx.Response(200, json={"code": 0, "data": {"list": [item], "hasNext": more}})
 
         credential = client_module.encode_account_credential("global-account", client_module.ACCOUNT_PROVIDER_SKPORT)
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
@@ -1610,8 +1615,9 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
             for server in ("2", "3"):
                 role = store_module.RoleCandidate("owner", "game-uid", server, "甲")
                 self.assertEqual(await client.currency_balances(credential, role), {1: 10, 2: 20, 3: 30})
-                logs = await client.currency_logs(credential, role, currency_types=(2,))
-                self.assertEqual([(r.seq_id, r.after) for r in logs[2]], [(81, 20)])
+                with mock.patch.object(client_module.asyncio, "sleep", new=mock.AsyncMock()):
+                    logs = await client.currency_logs(credential, role, currency_types=(2,))
+                self.assertEqual([(r.seq_id, r.after) for r in logs[2]], [(81, 20), (80, 10)])
 
     async def test_concurrent_balances_renew_rejected_role_token_once_and_keep_available_assets(self):
         calls = 0
@@ -2303,6 +2309,8 @@ class EndfieldOfficialClientTests(unittest.IsolatedAsyncioTestCase):
 
         async def handler(request: httpx.Request):
             body = json.loads(request.content)
+            self.assertEqual(str(request.url),
+                             "https://customer-service.hypergryph.com/api/center/open/v1/endfield/game_logs/currency")
             captured.append((body["currencyType"], request.headers))
             return httpx.Response(200, json={
                 "code": 0,

@@ -1,4 +1,4 @@
-"""国服资源流水定期增量归档。每种货币独立记录成功时间，失败不推进水位。"""
+"""按角色、区服和币种定期归档资源流水，失败时保留上次成功的时间。"""
 from __future__ import annotations
 
 import asyncio
@@ -8,15 +8,13 @@ import time
 from loguru import logger
 
 from ..client import (
-    ACCOUNT_PROVIDER_SKPORT,
     CURRENCY_TYPES,
     EndfieldAPIError,
     EndfieldOfficialClient,
+    currency_provider_matches,
     decode_account_credential,
-    is_asia_role,
 )
 from ..crypto import CredentialCipher
-from ..i18n import server_label
 from ..store import EndfieldRole, EndfieldStore, SyncState
 
 ARCHIVE_INTERVAL = 72 * 3600
@@ -66,7 +64,7 @@ async def archive_due(store: EndfieldStore, client: EndfieldOfficialClient, ciph
     requested = False
     for role in roles:
         identity = role.role_id, role.server_id
-        if identity in seen or is_asia_role(role) or server_label(role.server_name or role.server_id) == "亚服":
+        if identity in seen:
             continue
         timestamp = int(time.time()) if now is None else now
         pending = await asyncio.to_thread(due_streams, store, role, timestamp)
@@ -74,7 +72,7 @@ async def archive_due(store: EndfieldStore, client: EndfieldOfficialClient, ciph
             continue
         try:
             token = await asyncio.to_thread(store.decrypt_token, role, cipher)
-            if decode_account_credential(token)[0] == ACCOUNT_PROVIDER_SKPORT:
+            if not currency_provider_matches(decode_account_credential(token)[0], role):
                 continue
             seen.add(identity)
             if requested:

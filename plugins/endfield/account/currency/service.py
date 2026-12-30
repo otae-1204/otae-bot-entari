@@ -33,6 +33,7 @@ CHANGE_TYPE_NAMES = {
 # visible instead of silently presenting an incorrect label.
 CHANGE_REASON_NAMES = {
     "0": "其他",
+    "1": "其他",
     "2": "邮件领取",
     "3": "源石交易所获取",
     "4": "采购中心-组合包",
@@ -182,9 +183,14 @@ def aggregate_currency_logs(
     )
 
 
-def version_dates(start: date, next_start: date, *, today: date | None = None) -> tuple[date, date]:
-    """版本排期不含下次更新日，流水筛选则包含首尾两天。"""
-    last = min(next_start - timedelta(days=1), today or datetime.now(TIMEZONE).date())
+def version_dates(
+    start: date, next_start: date, *, today: date | None = None, tz: tzinfo = TIMEZONE,
+) -> tuple[date, date]:
+    """按服务器的更新日划分自然日，截止到下次更新前一天。"""
+    # 公开排期使用北京时间。两区同步维护，亚洲更新日的凌晨在欧美服仍是前一天。
+    start = datetime.combine(start, time.min, TIMEZONE).astimezone(tz).date()
+    next_start = datetime.combine(next_start, time.min, TIMEZONE).astimezone(tz).date()
+    last = min(next_start - timedelta(days=1), today or datetime.now(tz).date())
     if last < start:
         raise ValueError("该版本尚未开放，暂无流水。")
     return start, last
@@ -206,12 +212,15 @@ def earliest_currency_log_date(items: Iterable[CurrencyLogItem], *, tz: tzinfo =
 
 
 def format_all_history_period_label(
-    items: Iterable[CurrencyLogItem], *, end: date, quota_start: date | None = None, tz: tzinfo = TIMEZONE
+    items: Iterable[CurrencyLogItem], *, end: date, quota_start: date | None = None,
+    tz: tzinfo = TIMEZONE, international: bool = False,
 ) -> str:
     start = earliest_currency_log_date(items, tz=tz) or end
     label = f"{start:%Y/%m/%d}-如今"
     if quota_start is not None:
-        label += f"（武库配额最早：{quota_start:%Y/%m/%d}；接口约30天，更早仅限本地备份）"
+        label += f"（武库配额最早记录为 {quota_start:%Y/%m/%d}）" if international else (
+            f"（武库配额最早：{quota_start:%Y/%m/%d}；接口约30天，更早仅限本地备份）"
+        )
     return label
 
 

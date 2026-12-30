@@ -48,7 +48,7 @@ SKLAND_BASE = "https://zonai.skland.com"
 BINDING_BASE = "https://binding-api-account-prod.hypergryph.com"
 GACHA_BASE = "https://ef-webview.hypergryph.com"
 CUSTOMER_SERVICE_BASE = "https://customer-service.hypergryph.com"
-CURRENCY_LOG_PATH = "/api/center/open/v1/endfield/game_logs/currency"
+CURRENCY_LOG_PATH = "/open/v1/endfield/game_logs/currency"
 CURRENCY_TYPES = (1, 2, 3)
 SKLAND_APP_CODE = "4ca99fa6b56cc2ba"
 GACHA_APP_CODE = "be36d44aa36bfb5b"
@@ -64,7 +64,6 @@ _SKLAND_SYSTEMIC_OPERATIONS = {"账号授权", "获取社区凭据", "刷新社�
 _SKLAND_SYSTEMIC_CODES = {"405", "429", "502", "503", "504"}
 ACCOUNT_PROVIDER_CN = "hypergryph"
 ACCOUNT_PROVIDER_SKPORT = "gryphline"
-# 旧的流水归档任务仍从客户端导入此判断，仅代表 Asia。
 is_asia_role = i18n.is_asia_role
 SKPORT_BASE = f"https://{SKPORT_GLOBAL_HOST}"
 _ACCOUNT_CREDENTIAL_KIND = "endfield-account-v1"
@@ -127,6 +126,7 @@ class _ProviderConfig:
     binding_base: str
     gacha_base: str
     customer_service_base: str
+    currency_path: str
     community_app_code: str
     gacha_app_code: str
     credential_path: str
@@ -142,6 +142,7 @@ _PROVIDER_CONFIGS = {
         binding_base=BINDING_BASE,
         gacha_base=GACHA_BASE,
         customer_service_base=CUSTOMER_SERVICE_BASE,
+        currency_path="/api/center" + CURRENCY_LOG_PATH,
         community_app_code=SKLAND_APP_CODE,
         gacha_app_code=GACHA_APP_CODE,
         credential_path="/web/v1/user/auth/generate_cred_by_code",
@@ -155,6 +156,7 @@ _PROVIDER_CONFIGS = {
         binding_base="https://binding-api-account-prod.gryphline.com",
         gacha_base="https://ef-webview.gryphline.com",
         customer_service_base="https://customer-service.gryphline.com",
+        currency_path=CURRENCY_LOG_PATH,
         community_app_code="6eb76d4e13aa36e6",
         gacha_app_code="3dacefa138426cfe",
         credential_path="/web/v1/user/auth/generate_cred_by_code",
@@ -254,16 +256,20 @@ class CurrencyLogItem:
     seq_id: int
 
     @classmethod
-    def from_api(cls, raw: dict[str, Any]) -> "CurrencyLogItem":
-        return cls(
-            currency_type=_as_int(raw.get("currencyType")),
-            change_type=_as_int(raw.get("changeType")),
-            change_reason=str(raw.get("changeReason") or "0"),
-            change_num=_as_int(raw.get("changeNum")),
-            after=_as_int(raw.get("after")),
-            change_time=_as_int(raw.get("changeTime")),
-            seq_id=_as_int(raw.get("seqId")),
-        )
+    def from_api(cls, raw: dict[str, Any], *, currency_type: int | None = None) -> "CurrencyLogItem":
+        # 缺少时间会被误判为越过增量查询的起点，缺少序号则会覆盖其他记录。
+        try:
+            return cls(
+                currency_type=int(raw.get("currencyType", currency_type)),
+                change_type=int(raw["changeType"]),
+                change_reason=str(raw.get("changeReason") or "0"),
+                change_num=int(raw["changeNum"]),
+                after=int(raw["after"]),
+                change_time=int(raw["changeTime"]),
+                seq_id=int(raw["seqId"]),
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise EndfieldAPIError("查询终末地资源流水", message="官方返回的流水记录不完整，请稍后重试。") from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,6 +288,13 @@ class QrLoginStatus:
 
 
 _T = TypeVar("_T")
+
+
+def currency_provider_matches(provider: str, role: EndfieldRole | RoleCandidate) -> bool:
+    """客服查询须使用角色所属区服的通行证。"""
+    if provider == ACCOUNT_PROVIDER_SKPORT:
+        return i18n.is_skport_role(role)
+    return provider == ACCOUNT_PROVIDER_CN and i18n.role_region(role) == "cn"
 
 
 class RoleQueries:
@@ -752,7 +765,7 @@ class EndfieldOfficialClient:
         queries = RoleQueries(self, account_token, role)
 
         async def fetch_balance(currency_type: int) -> int | None:
-            body = {"limit": 1, "currencyType": currency_type, "changeType": 0}
+            body: dict[str, int | str] = {"limit": 1, "currencyType": currency_type, "changeType": 0}
             data = await self._currency_page(queries, body, "查询终末地货币")
             items = data["list"]
             if not items or not isinstance(items[0], dict):
@@ -786,7 +799,7 @@ class EndfieldOfficialClient:
         start_ts: int | None = None,
         end_ts: int | None = None,
         change_type: int = 0,
-        limit: int = 50,
+        limit: int | None = None,
     ) -> dict[int, tuple[CurrencyLogItem, ...]]:
         """Fetch resource logs in the requested time window for one role.
 
@@ -808,11 +821,14 @@ class EndfieldOfficialClient:
             return {}
 
         queries = RoleQueries(self, account_token, role)
+        if limit is None:
+            limit = 10 if i18n.is_skport_role(role) else 50
         page_limit = max(1, min(int(limit), 100))
 
         async def fetch(currency_type: int) -> tuple[CurrencyLogItem, ...]:
             rows: list[CurrencyLogItem] = []
-            seq_id: int | None = None
+            seq_id: int | str | None = None
+            seen_cursors: set[str] = set()
             while True:
                 body: dict[str, Any] = {
                     "limit": page_limit,
@@ -823,30 +839,31 @@ class EndfieldOfficialClient:
                     body["seqId"] = seq_id
                 data = await self._currency_page(queries, body, "查询终末地资源流水")
                 raw_items = data["list"]
-                if not raw_items:
-                    break
+                has_next = _as_bool(data.get("hasNext", data.get("hasMore")))
+                if not raw_items and has_next:
+                    raise EndfieldAPIError("查询终末地资源流水", message="官方流水分页异常，请稍后重试。")
 
                 stop_early = False
-                page_rows: list[CurrencyLogItem] = []
                 for raw in raw_items:
                     if not isinstance(raw, dict):
-                        continue
-                    item = CurrencyLogItem.from_api(raw)
+                        raise EndfieldAPIError("查询终末地资源流水", message="官方返回的流水记录不完整，请稍后重试。")
+                    item = CurrencyLogItem.from_api(raw, currency_type=currency_type)
+                    if item.currency_type != currency_type:
+                        raise EndfieldAPIError("查询终末地资源流水", message="官方资源记录与查询的币种不符，请稍后重试。")
                     if end_ts is not None and item.change_time > end_ts:
                         continue
                     if start_ts is not None and item.change_time < start_ts:
                         stop_early = True
                         break
-                    page_rows.append(item)
-                rows.extend(page_rows)
+                    rows.append(item)
 
-                has_next = data.get("hasNext", data.get("hasMore"))
-                if stop_early or not _as_bool(has_next):
+                if stop_early or not has_next:
                     break
-                next_seq_id = _as_int(raw_items[-1].get("seqId")) if isinstance(raw_items[-1], dict) else 0
-                if not next_seq_id or next_seq_id == seq_id:
+                # 客服网页原样传回末条记录的游标，包括字符串格式的序号。
+                seq_id = raw_items[-1].get("seqId")
+                if not isinstance(seq_id, (int, str)) or not _as_int(seq_id) or str(seq_id) in seen_cursors:
                     raise EndfieldAPIError("查询终末地资源流水", message="官方流水分页异常，请稍后重试。")
-                seq_id = next_seq_id
+                seen_cursors.add(str(seq_id))
                 await asyncio.sleep(0.25)
             return tuple(rows)
 
@@ -864,10 +881,13 @@ class EndfieldOfficialClient:
         return result
 
     async def _currency_page(
-        self, queries: RoleQueries, body: dict[str, int], operation: str
+        self, queries: RoleQueries, body: dict[str, int | str], operation: str
     ) -> dict[str, Any]:
         provider, raw_account_token = decode_account_credential(queries.account)
-        base = _PROVIDER_CONFIGS[provider].customer_service_base
+        if not currency_provider_matches(provider, queries.role):
+            raise EndfieldAPIError(operation, message="账号与角色区服不一致，请重新绑定。")
+        config = _PROVIDER_CONFIGS[provider]
+        base = config.customer_service_base
         page = "/app/zh-cn/endfield/gamelogs/2" if provider == ACCOUNT_PROVIDER_SKPORT else "/app/endfield/gamelogs/2"
         headers = {
             "Accept": "application/json, text/plain, */*",
@@ -884,7 +904,7 @@ class EndfieldOfficialClient:
             if role_provider != provider:
                 raise EndfieldAPIError(operation, message="账号与角色区服不一致，请重新绑定。")
             payload = await self._json_request(
-                operation, "POST", base + CURRENCY_LOG_PATH,
+                operation, "POST", base + config.currency_path,
                 headers={**headers, "x-role-token": role_token}, json_body=body,
             )
             data = payload.get("data")

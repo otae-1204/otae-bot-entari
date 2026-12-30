@@ -1,4 +1,4 @@
-"""国服流水归档、查询时间边界与抽卡同步隔离。"""
+"""分区流水归档、查询时间边界与抽卡同步隔离。"""
 from __future__ import annotations
 
 import asyncio
@@ -17,6 +17,7 @@ from plugins.endfield.account.client import (
 from plugins.endfield.account.crypto import CredentialCipher
 from plugins.endfield.account.currency.archive import archive_due
 from plugins.endfield.account.currency.service import date_bounds, version_dates
+from plugins.endfield.account.i18n import server_timezone
 from plugins.endfield.account.store import EndfieldStore, RoleCandidate
 from plugins.endfield.catalog.commands import parse_command
 from plugins.endfield.gacha.service import EndfieldGachaService
@@ -98,7 +99,7 @@ def test_failed_stream_keeps_success_and_retries_silently_with_capped_backoff(ac
     assert store.get_sync_state(role, "currency:3").last_sync_at == when
 
 
-def test_only_mainland_roles_are_queried_and_one_failure_does_not_interrupt_others(accounts):
+def test_archive_skips_incompatible_credentials_and_continues_after_a_role_fails(accounts):
     store, cipher, role = accounts
     store.bind_roles("other", "sample-other", [RoleCandidate("b", "20002", "1", "国服", "China")], cipher)
     store.bind_roles("asia", "sample-asia", [RoleCandidate("c", "30003", "2", "亚服", "Asia")], cipher)
@@ -122,6 +123,31 @@ def test_only_mainland_roles_are_queried_and_one_failure_does_not_interrupt_othe
     assert store.get_sync_state(role, "currency:2").last_sync_at == NOW
 
 
+def test_archive_isolates_equal_role_and_transaction_ids_across_servers(accounts):
+    store, cipher, mainland = accounts
+    credential = encode_account_credential("sample-global", ACCOUNT_PROVIDER_SKPORT)
+    roles = store.bind_roles("user", credential, [
+        RoleCandidate("shared", mainland.role_id, "2", "同名", "Asia"),
+        RoleCandidate("shared", mainland.role_id, "3", "同名", "Americas / Europe"),
+    ], cipher)
+    client = AsyncMock(spec=EndfieldOfficialClient)
+    amounts = {"1": 10, "2": 20, "3": 30}
+
+    async def fetch(token, target, *, currency_types, **filters):
+        assert token == ("sample" if target.server_id == "1" else credential)
+        kind, = currency_types
+        return {kind: (CurrencyLogItem(kind, 1, "13", amounts[target.server_id], 100, NOW, 1),)}
+
+    client.currency_logs.side_effect = fetch
+    with patch("plugins.endfield.account.currency.archive.asyncio.sleep", new_callable=AsyncMock):
+        asyncio.run(archive_due(store, client, cipher, now=NOW))
+    for role in (mainland, *roles):
+        logs = store.list_currency_logs(role, (1, 2, 3))
+        for kind in (1, 2, 3):
+            assert [item.change_num for item in logs[kind]] == [amounts[role.server_id]]
+            assert store.get_sync_state(role, f"currency:{kind}").last_sync_at == NOW
+
+
 def test_version_currency_command_keeps_role_and_filters_and_clips_to_available_dates():
     command = parse_command("资源流水 1.7")
     assert command.currency_version == "1.7" and not command.account_selector
@@ -136,3 +162,9 @@ def test_version_currency_command_keeps_role_and_filters_and_clips_to_available_
     second = version_dates(next_start, date(2027, 1, 7), today=today)
     assert first == (start, date(2026, 11, 24)) and second == (next_start, today)
     assert date_bounds(*first)[1] + 1 == date_bounds(*second)[0]
+    # 同步维护在欧美服是前一天。相邻版本各自覆盖连续的当地自然日。
+    west = server_timezone("3")
+    first = version_dates(start, next_start, today=today, tz=west)
+    second = version_dates(next_start, date(2027, 1, 7), today=today, tz=west)
+    assert first[1] == date(2026, 11, 23) and second == (date(2026, 11, 24), today)
+    assert date_bounds(*first, tz=west)[1] + 1 == date_bounds(*second, tz=west)[0]

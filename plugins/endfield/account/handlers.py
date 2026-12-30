@@ -359,8 +359,6 @@ async def _render_account_currency(
     *,
     group: bool,
 ) -> None:
-    token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
-
     if command.currency_version:
         from ..resources.calculator import UnknownVersion
         from ..resources.service import resource_service
@@ -379,11 +377,14 @@ async def _render_account_currency(
             await session.send("版本排期暂不可用，请稍后重试，或发送 /ef 流水 开始日期 结束日期。")
             return
 
-    tz = server_timezone(role.server_id)
+    region = role_region(role)
+    international = region != "cn"
+    server = role_server_label(role)
+    tz = server_timezone(server)
     today = datetime.now(tz).date()
     try:
         if command.currency_version:
-            start, end = version_dates(version.start, version.end, today=today)
+            start, end = version_dates(version.start, version.end, today=today, tz=tz)
         else:
             start, end = resolve_query_dates(
                 command.start_date,
@@ -401,11 +402,13 @@ async def _render_account_currency(
 
     currency_types = command.currency_types or CURRENCY_TYPES
     # 过期版本只读归档。仍在官方保留期内时，先补全三种货币，再按显示条件筛选。
-    retention = 30 if currency_types == (3,) else 90
+    # Gryphline 货币记录页对三种币种都标注近 90 日，不能按国服武库配额的期限跳过刷新。
+    retention = 30 if not international and currency_types == (3,) else 90
     local_only = bool(command.currency_version and end < today - timedelta(days=retention))
     refresh_failed = False
     note = ""
     if not local_only:
+        token = await asyncio.to_thread(account_store.decrypt_token, role, cipher)
         started_at = int(time())
         try:
             fetched_logs = await official_client.currency_logs(
@@ -443,7 +446,9 @@ async def _render_account_currency(
         )
         history = tuple(item for items in backed_up_logs.values() for item in items)
         quota_start = earliest_currency_log_date(backed_up_logs.get(3, ()), tz=tz)
-        period_label = format_all_history_period_label(history, end=end, quota_start=quota_start, tz=tz)
+        period_label = format_all_history_period_label(
+            history, end=end, quota_start=quota_start, tz=tz, international=international,
+        )
         # The card keeps the subtitle to the period and puts the quota note in its footer.
         card_period = f"{(earliest_currency_log_date(history, tz=tz) or end).isoformat()} ~ 如今"
     else:
@@ -472,11 +477,11 @@ async def _render_account_currency(
         aggregate_currency_logs(logs.get(currency_type, ()), currency_type, change_type=command.change_type)
         for currency_type in currency_types
     )
-    if role_region(role) == "americas_europe":
+    if region == "americas_europe":
         card_period += " (UTC-5)"
         period_label += " (UTC-5)"
     role_uid = role.masked_uid if group else role.role_id
-    role_label = f"{role.nickname} · {role_server_label(role)} · UID {role_uid}"
+    role_label = f"{role.nickname} · {server} · UID {role_uid}"
     try:
         cards = await draw_currency_log_cards(
             summaries,
@@ -486,6 +491,7 @@ async def _render_account_currency(
             change_type=command.change_type,
             period_label=card_period,
             quota_start=quota_start,
+            international=international,
         )
         return await _finish_pngs(session, cards, note=note)
     except ExitState:
