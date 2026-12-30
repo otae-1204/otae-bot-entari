@@ -228,13 +228,22 @@ plugins:
     llm_api_key: "${{ env.STEAM_LLM_API_KEY :- }}"   # Steam 评价用 LLM 的 API Key（密钥）
     llm_base_url: "https://api.deepseek.com"   # Steam 评价用 LLM 的接口基址
     llm_model: "deepseek-v4-flash"   # Steam 评价用 LLM 的模型名
-  # Tibo 雷达（Codex 重置 / Tibo 动态订阅）；全部可留空
+  # Tibo 雷达（Codex 重置 / Tibo 重置信号订阅）；全部可留空
   plugins.tibo_radar:
     refresh_minutes: 10   # 采集周期分钟数（2–1440）
     timeout_seconds: 15   # 单次请求超时秒数（3–60）
     codexradar_enabled: true   # 是否采集 codexradar.com
+    rss_fallback_enabled: true   # 是否启用自建 X RSSHub 兜底源
+    rss_fallback_url: "https://rss.starfreedomx.top/twitter/user/thsottiaux"   # 自建 X 推文 RSS/Atom 兜底地址
+    rss_fallback_only_when_stale: false   # 是否仅在主源异常或滞后时再请求自建 X 兜底源；false 表示每轮并行补齐
+    manual_refresh_cooldown_seconds: 60   # 手动 /tibo 刷新 的冷却秒数（10–3600）
     subscription_batch: 20   # 群订阅每次最多推送条数（1–100）
     subscription_max_pages: 1   # 群订阅每次最多推送页数（1–10）
     codexradar_url: "https://codexradar.com/"   # codexradar 页面地址
     feed_url: "https://codex-reset.com/api/feed?locale=zh"   # 动态 feed 接口
     timeline_url: "https://codex-reset.com/api/timeline?locale=zh"   # 重置时间线接口
+    llm_api_key: "${{ env.TIBO_LLM_API_KEY :- }}"   # 可选 LLM 的 API Key（用于自建 X 与缺解读新帖的翻译、解读与语义信号判定；留空关闭）（密钥）
+    llm_base_url: "https://api.deepseek.com"   # 可选 LLM 的 OpenAI 兼容接口基址
+    llm_model: "deepseek-v4-flash"   # 可选 LLM 的模型名
+    llm_timeout_seconds: 20   # 单次 LLM 调用超时秒数（5–60）
+    llm_max_per_refresh: 6   # 每轮采集最多调用 LLM 补全的新帖条数（1–30）

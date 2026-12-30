@@ -1,10 +1,11 @@
-"""Tibo reset radar commands and lifecycle integration."""
+"""Tibo reset radar commands, reset-only group notifications, and lifecycle integration."""
 
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timezone
-from typing import Iterable
 
 from arclet.alconna import Alconna, Args, MultiVar
 from arclet.entari import Account as Bot, Cleanup, Event, MessageChain, Session, Text, command, listen
@@ -13,34 +14,52 @@ from arclet.letoderea import ExitState
 from loguru import logger
 from nepattern import AnyString
 
-from otae_bot.groups.features import scope_from_event
-from otae_bot.groups.permissions import can_manage
 from otae_bot.accounts.ready import get_bot, on_ready
 from otae_bot.accounts.runtime import accepts_proactive
+from otae_bot.delivery import DeliverySuppressed, Target, resolve_account, subscription_block_reason
+from otae_bot.groups.features import scope_from_event
+from otae_bot.groups.permissions import can_manage
+from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
+from otae_bot.infrastructure.rendering.afterglow import RenderError, RenderUnavailable
 from otae_bot.messaging.inbound import event_user_id, get_channel_id, get_group_id, get_rest
+from otae_bot.messaging.link_book import (
+    LinkEntry,
+    channel_key_from_session,
+    extract_receipt_ids,
+    link_book,
+    quoted_message_id,
+)
 from otae_bot.messaging.media import png as png_image
 from otae_bot.pipeline.feature_gate import allow_group_delivery
 from otae_bot.scheduling.jobs import timer
-from otae_bot.delivery import DeliverySuppressed, Target, resolve_account, subscription_block_reason
 
 from plugins.tibo_radar.client import TiboRadarClient
 from plugins.tibo_radar.config import tibo_radar_settings
-from otae_bot.infrastructure.lazy import make_lazy_loader as _make_lazy_loader
-
-_LAZY_IMPORTS = {
-    'deliver_page': ('plugins.tibo_radar.delivery', 'deliver_page'),
-    'AMBER': ('plugins.tibo_radar.draw_scope', 'AMBER'),
-    'CYAN': ('plugins.tibo_radar.draw_scope', 'CYAN'),
-    'GREEN': ('plugins.tibo_radar.draw_scope', 'GREEN'),
-    'CardSection': ('plugins.tibo_radar.draw_scope', 'CardSection'),
-    'event_sections': ('plugins.tibo_radar.draw_scope', 'event_sections'),
-    'render_card': ('plugins.tibo_radar.draw_scope', 'render_card'),
-    'render_xfeed': ('plugins.tibo_radar.draw_xfeed', 'render_xfeed'),
-}
-__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
-from plugins.tibo_radar.models import EVENT_CONFIRMED, ResetEvent, TiboPost
+from plugins.tibo_radar.llm import TiboLlmAnalyzer
+from plugins.tibo_radar.models import (
+    SENSITIVITY_ALL,
+    SENSITIVITY_DIRECT,
+    RadarAlertItem,
+    ResetEvent,
+    TiboPost,
+    normalize_sensitivity,
+)
 from plugins.tibo_radar.service import TiboRadarService
 from plugins.tibo_radar.store import TiboStore
+
+_LAZY_IMPORTS = {
+    "deliver_alert_page": ("plugins.tibo_radar.delivery", "deliver_alert_page"),
+    "render_overview_card": ("plugins.tibo_radar.rendering", "render_overview_card"),
+    "render_feed_card": ("plugins.tibo_radar.rendering", "render_feed_card"),
+    "render_status_card": ("plugins.tibo_radar.rendering", "render_status_card"),
+    "render_history_card": ("plugins.tibo_radar.rendering", "render_history_card"),
+    "render_alert_card": ("plugins.tibo_radar.rendering", "render_alert_card"),
+    "format_overview_text": ("plugins.tibo_radar.rendering", "format_overview_text"),
+    "format_feed_text": ("plugins.tibo_radar.rendering", "format_feed_text"),
+    "format_status_text": ("plugins.tibo_radar.rendering", "format_status_text"),
+    "format_history_text": ("plugins.tibo_radar.rendering", "format_history_text"),
+}
+__getattr__, _ensure = _make_lazy_loader(globals(), __package__, _LAZY_IMPORTS)
 
 
 def _clamp(value: int, minimum: int, maximum: int) -> int:
@@ -51,6 +70,10 @@ _settings = tibo_radar_settings()
 REFRESH_MINUTES = _clamp(_settings.refresh_minutes, 2, 1440)
 TIMEOUT_SECONDS = _clamp(_settings.timeout_seconds, 3, 60)
 CODEXRADAR_ENABLED = _settings.codexradar_enabled
+RSS_FALLBACK_ENABLED = _settings.rss_fallback_enabled
+RSS_FALLBACK_URL = _settings.rss_fallback_url
+RSS_FALLBACK_ONLY_WHEN_STALE = _settings.rss_fallback_only_when_stale
+MANUAL_REFRESH_COOLDOWN_SECONDS = _clamp(_settings.manual_refresh_cooldown_seconds, 10, 3600)
 SUBSCRIPTION_BATCH = _clamp(_settings.subscription_batch, 1, 100)
 SUBSCRIPTION_MAX_PAGES = _clamp(_settings.subscription_max_pages, 1, 10)
 
@@ -59,27 +82,39 @@ client = TiboRadarClient(
     codexradar_url=_settings.codexradar_url,
     feed_url=_settings.feed_url,
     timeline_url=_settings.timeline_url,
+    rss_fallback_url=RSS_FALLBACK_URL,
     timeout_seconds=TIMEOUT_SECONDS,
     ttl_seconds=REFRESH_MINUTES * 60,
     codexradar_enabled=CODEXRADAR_ENABLED,
+    rss_fallback_enabled=RSS_FALLBACK_ENABLED,
+    rss_fallback_only_when_stale=RSS_FALLBACK_ONLY_WHEN_STALE,
 )
-service = TiboRadarService(store, client)
+llm_analyzer = (
+    TiboLlmAnalyzer(
+        api_key=_settings.llm_api_key,
+        base_url=_settings.llm_base_url,
+        model=_settings.llm_model,
+        timeout_seconds=_clamp(_settings.llm_timeout_seconds, 5, 60),
+        max_per_refresh=_clamp(_settings.llm_max_per_refresh, 1, 30),
+    )
+    if _settings.llm_api_key.strip()
+    else None
+)
+service = TiboRadarService(store, client, llm=llm_analyzer)
 
-
-def _post_links(posts: Iterable[TiboPost]) -> list[str]:
-    return [f"[{post.post_id}] {post.url}" for post in posts if post.url]
-
-
-def _event_links(events: Iterable[ResetEvent]) -> list[str]:
-    return [f"[{event.event_id}] {event.url}" for event in events if event.url]
-
-
-def _source_links() -> list[str]:
-    return ["数据源: https://codexradar.com/", "数据源: https://codex-reset.com/tibo"]
+_notification_lock = asyncio.Lock()
+_refresh_notify_lock = asyncio.Lock()
+_delivery_accounts: dict[str, Bot] = {}
+_last_manual_refresh_monotonic: float = 0.0
 
 
 def _chunk(items: list, size: int = 3) -> list[list]:
     return [items[index : index + size] for index in range(0, len(items), size)]
+
+
+def _compact_links(urls: Iterable[str], *, limit: int = 5) -> list[str]:
+    deduped = list(dict.fromkeys(str(url).strip() for url in urls if str(url or "").strip()))
+    return deduped[:limit]
 
 
 async def _is_subscription_manager(bot: Bot, event: Event, group_id: str, user_id: str) -> bool:
@@ -90,7 +125,7 @@ async def _is_subscription_manager(bot: Bot, event: Event, group_id: str, user_i
 
 
 def _subscription_permission_text() -> str:
-    return "权限不足：仅限群主、群管理员或 SUPERUSER 操作 Tibo 新帖订阅。"
+    return "仅群主、群管理员或超级管理员可管理本群的 Tibo 重置推送。"
 
 
 def _post_cursor(post: TiboPost) -> tuple[str, str]:
@@ -98,11 +133,6 @@ def _post_cursor(post: TiboPost) -> tuple[str, str]:
     if value is None:
         return "", post.post_id
     return value.astimezone(timezone.utc).isoformat(), post.post_id
-
-
-_notification_lock = asyncio.Lock()
-_refresh_notify_lock = asyncio.Lock()
-_delivery_accounts: dict[str, Bot] = {}
 
 
 def _account_key(bot: Bot) -> str:
@@ -124,15 +154,12 @@ def _account_connected(bot: Bot | None) -> bool:
 
 
 async def _unbound_account(group_id: str, preferred: Bot | None) -> Bot | None:
-    """Sender for a subscription not yet bound to an account: one listed in the group.
-
-    The same choice ``deliver`` makes for the group: the cycle's account when it
-    is in the group, else another online account that is; never one that is
-    not, such as the most recent login on another platform.
-    """
     if preferred is not None:
-        target = Target.group(group_id, self_id=getattr(preferred, "self_id", ""),
-                              platform=getattr(preferred, "platform", ""))
+        target = Target.group(
+            group_id,
+            self_id=getattr(preferred, "self_id", ""),
+            platform=getattr(preferred, "platform", ""),
+        )
     else:
         target = Target.group(group_id)
     return await resolve_account(target)
@@ -148,20 +175,27 @@ async def _notify_subscriptions(bot: Bot, *, initialize_baselines: bool = True) 
 
 
 async def _deliver_subscriptions(bot: Bot, *, initialize_baselines: bool) -> None:
-    """Deliver posts after each group's persisted cursor in X-style cards."""
+    """Deliver reset-related alerts after each group's persisted cursor and event marks."""
 
-    _ensure('deliver_page', 'render_xfeed')
+    _ensure("deliver_alert_page", "render_alert_card")
+    if service.store is not store:
+        service.store = store
     subscriptions = await asyncio.to_thread(store.subscriptions)
     if not subscriptions:
         return
+    source_states = await asyncio.to_thread(service.source_states)
+    limit = min(SUBSCRIPTION_BATCH, 3 * SUBSCRIPTION_MAX_PAGES)
+
     for subscription in subscriptions:
         if subscription.account_key:
             delivery_bot = _delivery_accounts.get(subscription.account_key)
         else:
             delivery_bot = await _unbound_account(subscription.group_id, bot)
             if delivery_bot is None:
-                logger.warning("[tibo_radar] subscription deferred group={}: no online account in the group",
-                               subscription.group_id)
+                logger.warning(
+                    "[tibo_radar] subscription deferred group={}: no online account in the group",
+                    subscription.group_id,
+                )
                 continue
         if not _account_connected(delivery_bot):
             logger.debug("[tibo_radar] subscription deferred group={}: bound account unavailable", subscription.group_id)
@@ -177,34 +211,47 @@ async def _deliver_subscriptions(bot: Bot, *, initialize_baselines: bool) -> Non
             continue
         if subscription.retry_after and subscription.retry_after > datetime.now(timezone.utc):
             continue
-        cursor_at = subscription.last_notified_at.astimezone(timezone.utc).isoformat() if subscription.last_notified_at else ""
-        pending = await asyncio.to_thread(
-            store.posts_after,
-            cursor_at,
-            subscription.last_notified_post_id,
-            limit=min(SUBSCRIPTION_BATCH, 3 * SUBSCRIPTION_MAX_PAGES),
+
+        items, pending_posts, pending_events = await asyncio.to_thread(
+            service.pending_alerts_for_subscription,
+            subscription,
+            limit=limit,
         )
-        if not pending:
+        if not items:
             continue
-        pages = _chunk(pending)
-        for page_index, page_posts in enumerate(pages, 1):
-            # A group may unsubscribe while an earlier group's network I/O runs.
+
+        pending_post_map = {post.post_id: post for post in pending_posts}
+        pending_event_map = {event.event_id: event for event in pending_events}
+        sens_label = service.sensitivity_label(subscription.sensitivity)
+        pages = _chunk(items, size=3)
+
+        for page_index, page_items in enumerate(pages, 1):
             current = await asyncio.to_thread(store.subscription, subscription.group_id)
             if current is None or not current.enabled:
                 break
             try:
-                async def render():
-                    return await render_xfeed(
-                        page_posts,
-                        service.relevance_label,
-                        title="Tibo 新帖订阅",
-                        subtitle=f"群订阅 · 待推送 {len(page_posts)} 条 · 每 {REFRESH_MINUTES} 分钟检测",
-                        page=f"{page_index}/{len(pages)}" if len(pages) > 1 else "",
+                async def render(
+                    batch: list[RadarAlertItem] = page_items,
+                    idx: int = page_index,
+                    total: int = len(pages),
+                ) -> bytes:
+                    return await render_alert_card(
+                        items=batch,
+                        sensitivity_label=sens_label,
+                        source_states=source_states,
+                        page=f"{idx}/{total}" if total > 1 else "",
                     )
 
-                links = list(dict.fromkeys([*_post_links(page_posts), *_source_links()]))
+                links = _compact_links(item.url for item in page_items)
                 target = Target.group(subscription.group_id, channel_id=subscription.channel_id)
-                mode = await deliver_page(delivery_bot, target, page_posts, render, links, service.relevance_label)
+                mode = await deliver_alert_page(
+                    delivery_bot,
+                    target,
+                    page_items,
+                    render,
+                    links,
+                    sensitivity_label=sens_label,
+                )
             except (ExitState, asyncio.CancelledError):
                 raise
             except DeliverySuppressed:
@@ -213,124 +260,204 @@ async def _deliver_subscriptions(bot: Bot, *, initialize_baselines: bool) -> Non
                 await asyncio.to_thread(store.mark_subscription_failed, subscription.group_id, type(exc).__name__)
                 logger.warning(
                     "[tibo_radar] subscription delivery failed group={} error_type={} cursor=retained retry=deferred",
-                    subscription.group_id, type(exc).__name__,
+                    subscription.group_id,
+                    type(exc).__name__,
                 )
                 break
 
-            cursor_at, post_id = _post_cursor(page_posts[-1])
-            await asyncio.to_thread(store.mark_subscription_delivered, subscription.group_id, cursor_at, post_id, mode=mode, account_key=_account_key(delivery_bot))
-            logger.info("[tibo_radar] subscription delivered group={} mode={} posts={} cursor={}",
-                        subscription.group_id, mode, len(page_posts), post_id)
+            page_posts = [pending_post_map[it.item_id] for it in page_items if it.item_id in pending_post_map]
+            page_events = [pending_event_map[it.item_id] for it in page_items if it.item_id in pending_event_map]
+            cursor_at, post_id = _post_cursor(page_posts[-1]) if page_posts else ("", "")
+            await asyncio.to_thread(
+                store.mark_subscription_delivered,
+                subscription.group_id,
+                cursor_at,
+                post_id,
+                mode=mode,
+                account_key=_account_key(delivery_bot),
+                events=page_events,
+            )
+            logger.info(
+                "[tibo_radar] subscription delivered group={} mode={} alerts={} posts={} events={}",
+                subscription.group_id,
+                mode,
+                len(page_items),
+                len(page_posts),
+                len(page_events),
+            )
 
 
-def _format_pt_time() -> str:
-    value = datetime.now(timezone.utc)
+async def _ensure_fresh_cache() -> None:
+    """Refresh on cold start or expired cache so interactive queries never stay empty."""
+
+    stale = await asyncio.to_thread(service.is_cache_stale, REFRESH_MINUTES)
+    if not stale:
+        return
     try:
-        from zoneinfo import ZoneInfo
-
-        local = value.astimezone(ZoneInfo("America/Los_Angeles"))
-    except Exception:
-        try:
-            import pytz
-
-            local = value.astimezone(pytz.timezone("America/Los_Angeles"))
-        except Exception:
-            local = value
-    phase = "睡觉" if local.hour < 7 or local.hour >= 23 else "上班" if local.hour < 18 else "可能在线"
-    return f"{local.strftime('%Y-%m-%d %H:%M:%S %Z')} · {phase}（粗粒度公开推测）"
+        await service.refresh()
+    except (ExitState, asyncio.CancelledError):
+        raise
+    except Exception as exc:
+        logger.warning("[tibo_radar] on-demand refresh failed error_type={}", type(exc).__name__)
 
 
-def _ellipsize(text: str, limit: int = 140) -> str:
-    text = " ".join(str(text or "").split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def _feed_section_lines(posts: Iterable[TiboPost]) -> list[str]:
-    """三条动态，每条固定输出 原文 / 翻译 / 解读 三要素。"""
-    lines: list[str] = []
+def _entries_from_posts(posts: Iterable[TiboPost]) -> list[LinkEntry]:
+    result: list[LinkEntry] = []
+    seen: set[str] = set()
     for post in posts:
-        when = post.source_time.astimezone().strftime("%m-%d %H:%M") if post.source_time else "未知"
-        lines.append(f"{service.relevance_label(post.relevance)} · {when} · {post.post_id}")
-        lines.append(f"原文：{_ellipsize(post.text)}")
-        if post.translation:
-            lines.append(f"翻译：{_ellipsize(post.translation)}")
-        if post.analysis:
-            lines.append(f"解读：{_ellipsize(post.analysis)}")
-    return lines
+        if not post.url or post.url in seen:
+            continue
+        seen.add(post.url)
+        raw = " ".join(str(post.translation or post.text or "").split())
+        title = (raw[:56] + "…") if len(raw) > 56 else (raw or f"Tibo 动态 {post.post_id}")
+        result.append(LinkEntry(title=title, url=post.url))
+    return result
 
 
-def _overview_sections() -> tuple[list[CardSection], list[str]]:
-    _ensure('AMBER', 'CYAN', 'CardSection', 'GREEN')
-    status = service.status()
-    latest = service.latest_confirmed()
-    stats = service.stats()
-    posts = service.latest_posts(3)
-    source_lines = service.source_health_lines()
-    status_lines = [status.label, status.detail]
-    if status.event:
-        status_lines.append(f"证据：{status.event.event_id} · {status.event.url}")
-    recent_lines = ["暂无可核验的已完成重置记录"]
-    recent_links: list[str] = []
-    if latest:
-        at = latest.effective_at or latest.announced_at
-        recent_lines = [
-            f"时间：{at.astimezone().strftime('%Y-%m-%d %H:%M:%S %z') if at else '未知'}",
-            f"距今：{service.duration_since(latest)}",
-            f"证据：{latest.localized_summary or latest.summary}",
-            f"确认：{latest.source_label or latest.source or '公开核验'}",
-        ]
-        recent_links = _event_links([latest])
-    stat_lines = [f"已确认样本：{stats['sample_count']} 条"]
-    if stats.get("latest_interval_hours") is not None:
-        stat_lines.append(f"最近间隔：{stats['latest_interval_hours']} 小时")
-    if stats.get("beijing_hour_counts"):
-        hours = "、".join(f"{hour:02d}:00({count})" for hour, count in stats["beijing_hour_counts"].items())
-        stat_lines.append(f"北京时间小时分布：{hours}")
-    sections = [
-        CardSection("当前雷达状态", status_lines, (GREEN if status.active else CYAN)),
-        CardSection("最近一次已确认重置", recent_lines, GREEN),
-        CardSection("Tibo 所在 PT 时区", [_format_pt_time(), "仅用于公开活动时段的粗粒度展示，不代表实时在线"], AMBER),
-        CardSection("历史统计", stat_lines, CYAN),
-        CardSection("最新相关动态", _feed_section_lines(posts), AMBER),
-        CardSection("来源健康", source_lines, CYAN),
-    ]
-    return sections, [*recent_links, *_post_links(posts), *_source_links()]
+def _entries_from_events(events: Iterable[ResetEvent | None]) -> list[LinkEntry]:
+    result: list[LinkEntry] = []
+    seen: set[str] = set()
+    for ev in events:
+        if ev is None or not ev.url or ev.url in seen:
+            continue
+        seen.add(ev.url)
+        raw = " ".join(str(ev.localized_summary or ev.summary or "").split())
+        title = (raw[:56] + "…") if len(raw) > 56 else (raw or f"重置事件 {ev.event_id}")
+        result.append(LinkEntry(title=title, url=ev.url))
+    return result
 
 
-async def _send_card(session: Session, title: str, subtitle: str, sections: list[CardSection], links: list[str], *, page: str = ""):
-    _ensure('CardSection', 'render_card')
-    png = await render_card(title, subtitle, sections, page=page)
-    segments = [png_image(png)]
-    deduped = list(dict.fromkeys(link for link in links if link))
-    if deduped:
-        segments.append(Text("来源链接：\n" + "\n".join(deduped)))
-    await session.send(MessageChain(segments))
+def _merge_link_entries(*groups: Iterable[LinkEntry]) -> list[LinkEntry]:
+    result: list[LinkEntry] = []
+    seen: set[str] = set()
+    for group in groups:
+        for entry in group:
+            if not entry.url or entry.url in seen:
+                continue
+            seen.add(entry.url)
+            result.append(entry)
+    return result
 
 
-def _parse_count(parts: list[str], default: int, maximum: int = 20) -> tuple[int | None, str | None]:
-    if len(parts) <= 1:
+async def _send_card_or_text(
+    session: Session,
+    render_fn: Callable[[], Awaitable[bytes]],
+    fallback_fn: Callable[[], str],
+    *,
+    link_entries: Iterable[LinkEntry] = (),
+) -> None:
+    try:
+        png = await render_fn()
+    except (ExitState, asyncio.CancelledError):
+        raise
+    except (RenderUnavailable, RenderError) as exc:
+        logger.warning("[tibo_radar] afterglow card degraded to text error_type={}", type(exc).__name__)
+        await session.send(fallback_fn())
+        return
+    except Exception as exc:
+        logger.warning("[tibo_radar] unexpected render error error_type={}", type(exc).__name__)
+        await session.send(fallback_fn())
+        return
+
+    receipts = await session.send(MessageChain([png_image(png)]))
+    entries = list(link_entries)
+    if entries:
+        ch_key = channel_key_from_session(session)
+        for mid in extract_receipt_ids(receipts):
+            link_book.put(ch_key, mid, entries, owner="tibo_radar", heading="原帖链接：")
+
+
+def _parse_count(value: str | None, default: int, maximum: int = 20) -> tuple[int | None, str | None]:
+    if not value:
         return default, None
     try:
-        value = int(parts[1])
+        parsed = int(value)
     except ValueError:
-        return None, "数量需为整数"
-    if not 1 <= value <= maximum:
-        return None, f"数量需在 1～{maximum} 之间"
-    return value, None
+        return None, f"数量需为 1–{maximum} 的整数"
+    if not 1 <= parsed <= maximum:
+        return None, f"数量需在 1–{maximum} 之间"
+    return parsed, None
+
+
+def _parse_feed_args(args: list[str]) -> tuple[str, int | None, str | None]:
+    mode = "relevant"
+    count_token: str | None = None
+    for token in args:
+        low = token.lower()
+        if low in {"直接", "direct", "strict"}:
+            mode = "direct"
+        elif low in {"全部", "all", "完整"}:
+            mode = "all"
+        elif low in {"相关", "relevant", "重置"}:
+            mode = "relevant"
+        elif count_token is None:
+            count_token = token
+        else:
+            return mode, None, "参数过多；用法：/tibo 动态 [直接|全部] [数量]"
+    count, err = _parse_count(count_token, default=5, maximum=20)
+    if err:
+        return mode, None, f"{err}；用法：/tibo 动态 [直接|全部] [数量]"
+    return mode, count, None
+
+
+def _parse_sensitivity_arg(token: str) -> str | None:
+    low = token.strip().lower()
+    if low in {"直接", "仅直接", "direct", "strict", "严格"}:
+        return SENSITIVITY_DIRECT
+    if low in {"全部", "含疑似", "间接", "疑似", "all", "default", "默认"}:
+        return SENSITIVITY_ALL
+    return None
 
 
 def _help_text() -> str:
     return (
-        "Tibo 雷达使用指南：\n"
-        "/tibo 或 /雷达 —— 查看雷达综合看板\n"
-        "/tibo 动态 [数量] —— 查看近期相关 X 动态（含原文、翻译与解读，默认 6 条，超出自动分页）\n"
-        "/tibo 状态 —— 查看当前重置预告、窗口期或疑似信号\n"
-        "/tibo 最近 —— 查看最近一次已完成严格核验的重置记录\n"
-        "/tibo 历史 [数量] —— 查询重置事件历史列表（默认 6 条）\n"
-        "/tibo 订阅 —— 开启本群 Tibo 新帖实时推送（仅限群主、管理员或 SUPERUSER）\n"
-        "/tibo 取消订阅 —— 关闭本群 Tibo 新帖推送（仅限群主、管理员或 SUPERUSER）\n"
-        "/tibo 订阅状态 —— 查询本群新帖订阅与推送情况\n"
-        "/tibo 帮助 —— 显示此帮助信息"
+        "Tibo 重置雷达使用说明：\n"
+        "/tibo 或 /雷达 —— 查看综合雷达总览（当前信号、重置节奏、高发时段与近期动态）\n"
+        "/tibo 动态 [直接|全部] [数量] —— 查看 Tibo 动态（默认仅看重置相关，1–20 条）\n"
+        "/tibo 状态 —— 查看当前重置预告、预计窗口与最近完成重置\n"
+        "/tibo 最近 —— 查看最近一次已完成重置（区分官方确认与实测已重置）\n"
+        "/tibo 历史 [数量] —— 查看重置事件时间线（默认 6 条，1–20 条）\n"
+        "/tibo 刷新 —— 立即从各数据源拉取最新数据\n"
+        "/tibo 订阅 [全部|直接] —— 开启本群重置推送（仅推送重置相关内容，默认含疑似/间接信号）\n"
+        "/tibo 灵敏度 <全部|直接> —— 切换本群推送灵敏度（仅限群管理员或群主）\n"
+        "/tibo 取消订阅 —— 关闭本群重置推送\n"
+        "/tibo 订阅状态 —— 查看本群推送开关、灵敏度与投递状态\n"
+        "引用任意雷达卡片并回复 /link —— 提取该卡片对应的 X 原帖链接"
+    )
+
+
+async def _send_overview(session: Session) -> None:
+    _ensure("render_overview_card", "format_overview_text")
+    now = datetime.now(timezone.utc)
+    status = await asyncio.to_thread(service.status, now=now)
+    latest_completed = await asyncio.to_thread(service.latest_completed)
+    stats = await asyncio.to_thread(service.stats, now=now)
+    posts = await asyncio.to_thread(service.latest_posts, 3, mode="relevant")
+    events_by_id = await asyncio.to_thread(service.events_map, [p.post_id for p in posts])
+    source_states = await asyncio.to_thread(service.source_states)
+    health_lines = await asyncio.to_thread(service.source_health_lines)
+    link_entries = _merge_link_entries(_entries_from_events([status.event]), _entries_from_posts(posts))
+
+    await _send_card_or_text(
+        session,
+        lambda: render_overview_card(
+            status=status,
+            latest_completed=latest_completed,
+            stats=stats,
+            posts=posts,
+            source_states=source_states,
+            events_by_id=events_by_id,
+            now=now,
+        ),
+        lambda: format_overview_text(
+            status=status,
+            latest_completed=latest_completed,
+            stats=stats,
+            posts=posts,
+            source_health_lines=health_lines,
+            now=now,
+        ),
+        link_entries=link_entries,
     )
 
 
@@ -339,18 +466,32 @@ tibo_cmd = Alconna(["tibo", "雷达"], Args["rest;?", MultiVar(AnyString)])
 
 @command.on(tibo_cmd)
 async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
-    _ensure('AMBER', 'CYAN', 'CardSection', 'GREEN', 'event_sections', 'render_xfeed')
+    global _last_manual_refresh_monotonic
+    _ensure(
+        "render_overview_card",
+        "render_feed_card",
+        "render_status_card",
+        "render_history_card",
+        "format_overview_text",
+        "format_feed_text",
+        "format_status_text",
+        "format_history_text",
+    )
     event = session.event
     bot = session.account
     parts = [part for part in get_rest(rest).split() if part]
     action = parts[0].lower() if parts else "总览"
     action = {
         "overview": "总览",
+        "概览": "总览",
         "最新": "动态",
+        "feed": "动态",
         "reset": "状态",
         "重置": "状态",
         "last": "最近",
         "history": "历史",
+        "refresh": "刷新",
+        "更新": "刷新",
         "help": "帮助",
         "subscribe": "订阅",
         "sub": "订阅",
@@ -360,125 +501,260 @@ async def handle_tibo(rest: Match[tuple[str, ...]], session: Session):
         "subscription": "订阅状态",
         "substatus": "订阅状态",
         "subscriptions": "订阅状态",
+        "sensitivity": "灵敏度",
+        "档位": "灵敏度",
     }.get(action, action)
-    if action == "订阅" and len(parts) > 1 and parts[1].lower() in {"状态", "status"}:
-        action = "订阅状态"
+
+    if action == "订阅" and len(parts) > 1:
+        sub_arg = parts[1].lower()
+        if sub_arg in {"状态", "status"}:
+            action = "订阅状态"
+        elif sub_arg in {"灵敏度", "sensitivity", "档位"}:
+            action = "灵敏度"
+            parts = ["灵敏度", *parts[2:]]
+        elif sub_arg in {"关闭", "取消", "off"}:
+            action = "取消订阅"
+
     if action in {"帮助", "?"}:
         await session.send(_help_text())
         return
+
     if action == "订阅":
         group_id = get_group_id(event)
         if not group_id:
-            await session.send("使用场景限制：Tibo 新帖订阅仅限在群聊中配置。")
+            await session.send("Tibo 重置推送仅支持在群聊中配置。")
             return
         if not await _is_subscription_manager(bot, event, group_id, event_user_id(event)):
             await session.send(_subscription_permission_text())
             return
+        requested_sensitivity: str | None = None
+        if len(parts) > 1 and parts[1].lower() not in {"开启", "on"}:
+            requested_sensitivity = _parse_sensitivity_arg(parts[1])
+            if requested_sensitivity is None:
+                await session.send("用法：/tibo 订阅 [全部|直接]（默认“全部”，包含疑似与间接重置信号）")
+                return
         reason = await subscription_block_reason(bot, Target.group(group_id))
         if reason:
             await session.send(reason)
             return
         _remember_account(bot)
-        already_enabled, _subscription = await asyncio.to_thread(store.subscribe, group_id, get_channel_id(event) or group_id, account_key=_account_key(bot))
+        already_enabled, sub = await asyncio.to_thread(
+            store.subscribe,
+            group_id,
+            get_channel_id(event) or group_id,
+            account_key=_account_key(bot),
+            sensitivity=requested_sensitivity,
+        )
+        sens_desc = service.sensitivity_label(sub.sensitivity)
         if already_enabled:
-            await session.send("本群此前已启用 Tibo 新帖订阅，新动态将依采集周期自动推送。")
+            await session.send(
+                f"本群已开启 Tibo 重置推送，当前灵敏度：{sens_desc}。\n"
+                "如需切换档位，可发送 /tibo 灵敏度 直接 或 /tibo 灵敏度 全部。"
+            )
         else:
-            await session.send("已成功开启本群 Tibo 新帖订阅，后续新帖将携图文卡片及源帖链接实时推送。")
+            await session.send(
+                f"已开启本群 Tibo 重置推送（仅推送重置相关内容）。\n"
+                f"当前灵敏度：{sens_desc}。\n"
+                "如需调整，可发送 /tibo 灵敏度 直接 或 /tibo 灵敏度 全部。"
+            )
         return
+
+    if action == "灵敏度":
+        group_id = get_group_id(event)
+        if not group_id:
+            await session.send("推送灵敏度仅支持在群聊中配置。")
+            return
+        if not await _is_subscription_manager(bot, event, group_id, event_user_id(event)):
+            await session.send(_subscription_permission_text())
+            return
+        if len(parts) < 2:
+            sub = await asyncio.to_thread(store.subscription, group_id)
+            current_desc = service.sensitivity_label(sub.sensitivity) if sub and sub.enabled else "尚未开启订阅"
+            await session.send(
+                f"当前本群灵敏度：{current_desc}\n"
+                "用法：/tibo 灵敏度 <全部|直接>\n"
+                "- 全部：推送直接信号、官方预告、预计窗口、实测/确认重置，以及疑似与间接信号（默认）\n"
+                "- 直接：仅推送直接信号、官方预告、预计窗口与实测/确认重置"
+            )
+            return
+        target_sens = _parse_sensitivity_arg(parts[1])
+        if target_sens is None:
+            await session.send("用法：/tibo 灵敏度 <全部|直接>")
+            return
+        updated = await asyncio.to_thread(store.set_subscription_sensitivity, group_id, target_sens)
+        if updated is None:
+            await session.send("本群尚未开启 Tibo 重置推送，请先发送 /tibo 订阅 开启。")
+            return
+        await session.send(f"已将本群 Tibo 推送灵敏度切换为：{service.sensitivity_label(updated.sensitivity)}。")
+        return
+
     if action == "取消订阅":
         group_id = get_group_id(event)
         if not group_id:
-            await session.send("使用场景限制：Tibo 新帖订阅仅限在群聊中配置。")
+            await session.send("Tibo 重置推送仅支持在群聊中配置。")
             return
         if not await _is_subscription_manager(bot, event, group_id, event_user_id(event)):
             await session.send(_subscription_permission_text())
             return
         if await asyncio.to_thread(store.unsubscribe, group_id):
-            await session.send("已成功关闭本群的 Tibo 新帖推送服务。")
+            await session.send("已关闭本群的 Tibo 重置推送。")
         else:
-            await session.send("本群当前尚未启用 Tibo 新帖订阅，无需退订。")
+            await session.send("本群当前未开启 Tibo 重置推送。")
         return
+
     if action == "订阅状态":
         group_id = get_group_id(event)
         if not group_id:
-            await session.send("使用场景限制：Tibo 新帖订阅仅限在群聊中配置。")
+            await session.send("Tibo 重置推送仅支持在群聊中查询。")
             return
         subscription = await asyncio.to_thread(store.subscription, group_id)
         if subscription and subscription.enabled:
-            cursor = subscription.last_notified_at.astimezone().strftime("%Y-%m-%d %H:%M:%S") if subscription.last_notified_at else "尚未推送"
-            mode = {"image": "图片", "text": "文字兜底"}.get(subscription.last_delivery_mode, "暂无")
-            retry = f"\n连续失败：{subscription.delivery_failures} 次（{subscription.last_delivery_error}）；退避后继续重试" if subscription.delivery_failures else ""
-            await session.send(f"当前群订阅状态：已开启 Tibo 新帖推送\n最新推送记录：{cursor}\n最近投递方式：{mode}{retry}")
-        else:
-            await session.send("当前群尚未启用 Tibo 新帖订阅；可使用 /tibo 订阅 进行开启。")
-        return
-    if action in {"总览", "概览"}:
-        sections, links = await asyncio.to_thread(_overview_sections)
-        await _send_card(session, "Tibo 雷达总览", f"本地缓存查询 · 最近采集周期 {REFRESH_MINUTES} 分钟", sections, links)
-        return
-    if action == "动态":
-        count, error = _parse_count(parts, 6)
-        if error:
-            await session.send(error + "；格式示例：/tibo 动态 6")
-            return
-        posts = await asyncio.to_thread(service.latest_posts, count or 6)
-        if not posts:
-            await _send_card(session, "Tibo 最新动态", "本地历史中暂无直接或间接相关内容", [CardSection("动态", ["暂无记录；无关动态不会显示在此列表中"], CYAN)], _source_links())
-            return
-        # Keep the default six-post query in one message.  Larger explicit
-        # requests still paginate at six posts per card to stay within the
-        # renderer's height limit.
-        pages = _chunk(posts, size=6)
-        for page_index, page_posts in enumerate(pages, 1):
-            png = await render_xfeed(
-                page_posts,
-                service.relevance_label,
-                title="Tibo 最新 X 动态",
-                subtitle=f"最近 {len(page_posts)} 条 · 英文原文 + 中文翻译 + 模型解读 · 北京时间倒序",
-                page=f"{page_index}/{len(pages)}" if len(pages) > 1 else "",
+            cursor = (
+                subscription.last_notified_at.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+                if subscription.last_notified_at
+                else "尚未推送"
             )
-            segments = [png_image(png)]
-            deduped = list(dict.fromkeys(link for link in [*_post_links(page_posts), *_source_links()] if link))
-            if deduped:
-                segments.append(Text("来源链接：\n" + "\n".join(deduped)))
-            await session.send(MessageChain(segments))
-        return
-    if action == "状态":
-        current = await asyncio.to_thread(service.status)
-        links = _event_links([current.event] if current.event else []) + _source_links()
-        lines = [current.label, current.detail]
-        if current.event:
-            lines.extend([f"事件：{current.event.event_id}", f"证据原文：{current.event.localized_summary or current.event.summary}"])
-        await _send_card(session, "Tibo 重置状态", "只区分预告、窗口、疑似和已确认，不把预测写成事实", [CardSection("当前状态", lines, GREEN if current.active else AMBER)], links)
-        return
-    if action == "最近":
-        latest = await asyncio.to_thread(service.latest_confirmed)
-        if latest is None:
-            await _send_card(session, "最近一次重置", "本地历史中暂无严格核验完成记录", [CardSection("状态", ["暂无已确认完成的全局重置"], CYAN)], _source_links())
+            mode = {"image": "图文卡片", "text": "纯文本降级"}.get(subscription.last_delivery_mode, "暂无")
+            sens = service.sensitivity_label(subscription.sensitivity)
+            retry = (
+                f"\n退避状态：连续失败 {subscription.delivery_failures} 次，退避后自动重试"
+                if subscription.delivery_failures
+                else ""
+            )
+            await session.send(
+                f"本群 Tibo 重置推送：已开启\n"
+                f"推送灵敏度：{sens}\n"
+                f"最近推送时间：{cursor}\n"
+                f"最近投递方式：{mode}{retry}"
+            )
         else:
-            at = latest.effective_at or latest.announced_at
-            lines = [
-                f"完成/确认时间：{at.astimezone().strftime('%Y-%m-%d %H:%M:%S %z') if at else '未知'}",
-                f"距今：{service.duration_since(latest)}",
-                f"确认状态：{service.event_label(latest.status)}",
-                f"证据：{latest.localized_summary or latest.summary}",
-            ]
-            await _send_card(session, "最近一次已确认重置", "只显示可核验完成事件", event_sections([latest], service.event_label), _event_links([latest]) + _source_links())
+            await session.send("本群尚未开启 Tibo 重置推送，发送 /tibo 订阅 即可开启。")
         return
+
+    if action == "刷新":
+        now_mono = time.monotonic()
+        elapsed = now_mono - _last_manual_refresh_monotonic
+        if _last_manual_refresh_monotonic > 0 and elapsed < MANUAL_REFRESH_COOLDOWN_SECONDS:
+            remain = max(1, int(MANUAL_REFRESH_COOLDOWN_SECONDS - elapsed))
+            await session.send(f"刚刚已刷新过，请 {remain} 秒后再试。")
+            return
+        _last_manual_refresh_monotonic = now_mono
+        ok = await service.refresh(force=True)
+        if not ok:
+            health = await asyncio.to_thread(service.source_health_lines)
+            await session.send("本次向各数据源拉取均未成功，已保留本地缓存。\n" + "\n".join(health))
+            return
+        await _send_overview(session)
+        return
+
+    if action == "总览":
+        await _ensure_fresh_cache()
+        await _send_overview(session)
+        return
+
+    if action == "动态":
+        mode, count, error = _parse_feed_args(parts[1:])
+        if error or count is None:
+            await session.send(error or "用法：/tibo 动态 [直接|全部] [数量]")
+            return
+        await _ensure_fresh_cache()
+        posts = await asyncio.to_thread(service.latest_posts, count, mode=mode)
+        events_by_id = await asyncio.to_thread(service.events_map, [p.post_id for p in posts])
+        source_states = await asyncio.to_thread(service.source_states)
+        mode_label = {"relevant": "重置相关", "direct": "仅直接信号", "all": "全部动态"}[mode]
+        if not posts:
+            await session.send(f"当前筛选范围（{mode_label}）下暂无动态，可尝试 /tibo 动态 全部 或 /tibo 刷新。")
+            return
+        pages = _chunk(posts, size=5)
+        for page_index, page_posts in enumerate(pages, 1):
+            await _send_card_or_text(
+                session,
+                lambda batch=page_posts, idx=page_index, total=len(pages): render_feed_card(
+                    posts=batch,
+                    mode_label=mode_label,
+                    source_states=source_states,
+                    events_by_id=events_by_id,
+                    page=f"{idx}/{total}" if total > 1 else "",
+                ),
+                lambda batch=page_posts: format_feed_text(batch, mode_label=mode_label),
+                link_entries=_entries_from_posts(page_posts),
+            )
+        return
+
+    if action in {"状态", "最近"}:
+        await _ensure_fresh_cache()
+        now = datetime.now(timezone.utc)
+        current = await asyncio.to_thread(service.status, now=now)
+        latest_completed = await asyncio.to_thread(service.latest_completed)
+        latest_confirmed = await asyncio.to_thread(service.latest_confirmed)
+        ev_ids = [ev.event_id for ev in (current.event, latest_completed, latest_confirmed) if ev is not None]
+        posts_by_id = await asyncio.to_thread(service.posts_map, ev_ids)
+        source_states = await asyncio.to_thread(service.source_states)
+        link_entries = _entries_from_events([current.event, latest_completed, latest_confirmed])
+        await _send_card_or_text(
+            session,
+            lambda: render_status_card(
+                status=current,
+                latest_completed=latest_completed,
+                latest_confirmed=latest_confirmed,
+                source_states=source_states,
+                posts_by_id=posts_by_id,
+                now=now,
+            ),
+            lambda: format_status_text(status=current, latest_completed=latest_completed, now=now),
+            link_entries=link_entries,
+        )
+        return
+
     if action == "历史":
-        count, error = _parse_count(parts, 6)
-        if error:
-            await session.send(error + "；格式示例：/tibo 历史 6")
+        count, error = _parse_count(parts[1] if len(parts) > 1 else None, default=6, maximum=20)
+        if error or count is None:
+            await session.send(f"{error}；用法：/tibo 历史 [数量]")
             return
-        events = await asyncio.to_thread(service.history, count or 6)
+        await _ensure_fresh_cache()
+        now = datetime.now(timezone.utc)
+        events = await asyncio.to_thread(service.history, count)
+        posts_by_id = await asyncio.to_thread(service.posts_map, [ev.event_id for ev in events])
+        stats = await asyncio.to_thread(service.stats, now=now)
+        source_states = await asyncio.to_thread(service.source_states)
         if not events:
-            await _send_card(session, "Tibo 重置历史", "本地缓存查询", [CardSection("历史", ["暂无记录"], CYAN)], _source_links())
+            await session.send("本地暂无历史重置记录，可发送 /tibo 刷新 拉取最新数据。")
             return
-        pages = _chunk(events)
+        pages = _chunk(events, size=6)
         for page_index, page_events in enumerate(pages, 1):
-            await _send_card(session, "Tibo 重置历史", "预告、窗口、疑似与完成状态分开标注", event_sections(page_events, service.event_label), [*_event_links(page_events), *_source_links()], page=f"{page_index}/{len(pages)}")
+            await _send_card_or_text(
+                session,
+                lambda batch=page_events, idx=page_index, total=len(pages): render_history_card(
+                    events=batch,
+                    stats=stats,
+                    source_states=source_states,
+                    posts_by_id=posts_by_id,
+                    page=f"{idx}/{total}" if total > 1 else "",
+                    now=now,
+                ),
+                lambda batch=page_events: format_history_text(batch, now=now),
+                link_entries=_entries_from_events(page_events),
+            )
         return
-    await session.send("未知子命令，请参考以下说明：\n\n" + _help_text())
+
+    await session.send("未识别的子命令。\n\n" + _help_text())
+
+
+tibo_link_cmd = Alconna("link")
+
+
+@command.on(tibo_link_cmd)
+async def handle_tibo_link(session: Session):
+    quoted_id = quoted_message_id(session)
+    if not quoted_id:
+        return
+    record = link_book.get(channel_key_from_session(session), quoted_id, owner="tibo_radar")
+    if record is None:
+        return
+    lines = [record.heading]
+    for index, item in enumerate(record.items, 1):
+        lines.append(f"[{index}] {item.title}\n{item.url}")
+    await session.send(MessageChain([Text("\n".join(lines))]))
 
 
 _startup_started = False
@@ -494,13 +770,11 @@ async def _refresh_and_notify(bot: Bot | None = None):
             _remember_account(bot)
         try:
             success = await service.refresh()
-        except asyncio.CancelledError:
+        except (ExitState, asyncio.CancelledError):
             raise
         except Exception as exc:
             logger.warning("[tibo_radar] collection failed error_type={}", type(exc).__name__)
             success = False
-        # Resolve after collection, but do not replace startup's account with
-        # an unrelated account that happened to become globally ready later.
         try:
             ready_bot = get_bot()
         except Exception:
@@ -508,11 +782,13 @@ async def _refresh_and_notify(bot: Bot | None = None):
         if ready_bot is not None:
             _remember_account(ready_bot)
         if bot is None:
-            bot = ready_bot or next((account for account in _delivery_accounts.values() if _account_connected(account)), None)
+            bot = ready_bot or next(
+                (account for account in _delivery_accounts.values() if _account_connected(account)),
+                None,
+            )
         elif _account_key(bot):
             bot = _delivery_accounts.get(_account_key(bot), bot)
         if bot is not None:
-            # A source outage must not block retries of already persisted posts.
             await _notify_subscriptions(bot, initialize_baselines=success)
         else:
             logger.debug("[tibo_radar] delivery deferred: no connected account")
@@ -545,4 +821,4 @@ async def _close_tibo_radar():
     if _startup_task is not None and not _startup_task.done():
         _startup_task.cancel()
         await asyncio.gather(_startup_task, return_exceptions=True)
-    store.close()
+    await asyncio.to_thread(store.close)
