@@ -11,7 +11,7 @@
   潜能堆叠条，条内文字按段宽逐级缩短「1潜 19%」→「19%」→ 留空）；4 / 5 星（及观测补录干员）折叠成头像格
   （名字 + 持有率），组标题右侧给平均持有率与持有者满潜率。管理员照原样留在 6 星排行里（用户特意如此）。
 - 只有一个服有样本时不显示总计与空服；两个服都有样本时，样本概况与平均收集率多出总计列，收集概况按总计算，
-  列表依次为总计、国服、亚服。旧卡「刷新批次」条不再出现（刷新命令只回文字）。
+  列表依次为总计、国服、亚服、欧美服。旧卡「刷新批次」条不再出现（刷新命令只回文字）。
 
 表头按卡宽等比放大（§5），小标 SKLAND、水印 OWNED、右上「全局统计 / 群内统计」描边标签；页脚左「数据来源
 森空岛 · AKEData」，几张图时右侧页码「1 / 3」。列表已按星级分组，不逐行标星级（§6 星级标记）。
@@ -36,6 +36,7 @@ from loguru import logger
 from otae_bot.infrastructure.rendering.afterglow import sniff_image_type, svg_uri
 from otae_bot.infrastructure.rendering.pages import render_pages
 
+from ..account.i18n import REGION_LABELS, SERVER_REGIONS
 from ..ownership.service import (
     HoldingDistribution,
     OperatorOwnership,
@@ -58,10 +59,9 @@ SECTION_GAP = 18
 
 # AKEData 精灵图 CDN，头像按 charId 拼 URL；观测补录干员没有 source_id，写首字。
 AKEDATA_SPRITES_BASE = "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites"
-REGION_LABELS = {"all": "总计", "cn": "国服", "asia": "亚服"}
 #: ``.sample-dot``, the design generator's server colours (render_b_ownership_real.REGION_COLORS): 国服 the card's blue,
 #: 亚服 amber, 总计 --fill.
-REGION_COLORS = {"all": "#3f454b", "cn": "#2c63a8", "asia": "#c89a18"}
+REGION_COLORS = {"all": "#3f454b", "cn": "#2c63a8", "asia": "#c89a18", "americas_europe": "#218178"}
 SCOPE_LABELS = {"global": "全局统计", "group": "群内统计"}
 BUCKET_ORDER = ("unowned", *(f"potential_{level}" for level in range(6)), "unknown")
 BUCKET_LABELS = {"unowned": "未持有", "unknown": "未知", **{f"potential_{level}": f"{level}潜" for level in range(6)}}
@@ -156,7 +156,7 @@ def subtitle(report: OwnershipStatsReport) -> str:
 
 def populated_regions(report: OwnershipStatsReport) -> list[OwnershipStatsSegment]:
     return [segment for segment in report.segments
-            if segment.region in ("cn", "asia") and segment.valid_sample_count > 0]
+            if segment.region in SERVER_REGIONS.values() and segment.valid_sample_count > 0]
 
 
 def shown_segments(report: OwnershipStatsReport) -> list[OwnershipStatsSegment]:
@@ -428,13 +428,15 @@ def _legend(margin: list[float]):
                   background="block", radius=10, margin=margin)
 
 
-def _header(report: OwnershipStatsReport):
-    return ef.header("干员持有率统计", source="SKLAND", watermark="OWNED", subtitle=subtitle(report),
+def _header(report: OwnershipStatsReport, servers: list[str]):
+    return ef.header("干员持有率统计", source=ef.community_tag(*servers), watermark="OWNED", subtitle=subtitle(report),
                      side=ef.head_tag(SCOPE_LABELS.get(report.scope, report.scope), scale=SCALE), width=WIDTH)
 
 
-def _page(report: OwnershipStatsReport, *panels: Any, page: int, pages: int) -> PortableDocument:
-    return ef.page(*panels, header=_header(report), footer_left="数据来源 森空岛 · AKEData",
+def _page(report: OwnershipStatsReport, *panels: Any, page: int, pages: int, region: str = "all") -> PortableDocument:
+    servers = ([REGION_LABELS[s.region] for s in populated_regions(report)] if region == "all"
+               else [REGION_LABELS[region]])
+    return ef.page(*panels, header=_header(report, servers), footer_left=f"数据来源 {ef.community_source(*servers)} · AKEData",
                    footer_right=f"{page} / {pages}" if pages > 1 else "", title="干员持有率统计")
 
 
@@ -774,7 +776,7 @@ def list_document(report: OwnershipStatsReport, segment: OwnershipStatsSegment, 
                 continue
             body += _folded(rarity, operators, segment.valid_sample_count, art)
     return _page(report, _panel(_section(f"{region}干员持有率", f"{segment.valid_sample_count:,} 份有效样本"), *body),
-                 page=page, pages=pages)
+                 page=page, pages=pages, region=segment.region)
 
 
 # --- drawing ------------------------------------------------------------------------------------------------------

@@ -158,6 +158,7 @@ class BuildEntry:
     mine: bool
     achieved_at: int
     rank: int = 0
+    server_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,3 +171,4 @@ class Ranking:
     stages: tuple[int, ...]
     rows: tuple[BuildEntry, ...]
     mine: BuildEntry | None
+    servers: tuple[str, ...] = ()

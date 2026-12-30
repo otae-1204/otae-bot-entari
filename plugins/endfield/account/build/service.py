@@ -138,4 +138,5 @@ def rank_builds(rows: list[BuildEntry], mode: str, scope: str, bindings: int) ->
         stages = tuple(sum(r.operator.stage == s for r in rows) for s in (4, 3, 2, 1))
     else:
         stages = tuple(map(sum, zip(*(r.account.stages for r in rows))))
-    return Ranking(scope, mode, bindings, len(rows), mean(key(r)[0] for r in rows), stages, tuple(shown), mine)
+    servers = tuple(dict.fromkeys(row.server_id for row in rows))
+    return Ranking(scope, mode, bindings, len(rows), mean(key(r)[0] for r in rows), stages, tuple(shown), mine, servers)

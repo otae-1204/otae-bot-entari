@@ -25,11 +25,10 @@ from otae_bot.messaging.inbound import event_user_id
 from ..account.client import (
     EndfieldAPIError,
     EndfieldOfficialClient,
-    is_asia_role,
     is_authentication_error,
 )
 from ..account.crypto import CredentialCipher, CredentialKeyError
-from ..account.i18n import localized_text, semantic_label
+from ..account.i18n import REGION_LABELS, SERVER_REGIONS, Region, localized_text, role_region, semantic_label
 from ..account.prefetch import prefetch_detail_assets
 from ..account.store import (
     EndfieldRole,
@@ -202,7 +201,7 @@ class HoldingDistribution:
 
 @dataclass(frozen=True, slots=True)
 class OwnershipStatsSegment:
-    region: Literal["all", "cn", "asia"]
+    region: Literal["all"] | Region
     eligible_sample_count: int
     valid_sample_count: int
     excluded_sample_count: int
@@ -635,7 +634,7 @@ class OwnershipStatsService:
         members, game_saved_at = parse_operator_snapshot(detail, self.store.list_operator_catalog())
         return self.store.replace_operator_snapshot(
             role,
-            "asia" if is_asia_role(role) else "cn",
+            role_region(role),
             members,
             fetched_at=fetched_at,
             game_saved_at=game_saved_at,
@@ -911,7 +910,7 @@ class OwnershipStatsService:
         fixed_timestamp: int | None = None,
     ) -> _RefreshRoleOutcome:
         reference = candidates[0]
-        region = "asia" if any(is_asia_role(role) for role in candidates) else "cn"
+        region = role_region(reference)
         last_error: Exception | None = None
         requested = 0
         try:
@@ -1054,7 +1053,7 @@ class OwnershipStatsService:
         current = int(now or time.time())
         grouped = _group_roles(roles)
         regions = {
-            key: ("asia" if any(is_asia_role(role) for role in candidates) else "cn")
+            key: role_region(candidates[0])
             for key, candidates in grouped.items()
         }
         snapshots = {
@@ -1073,13 +1072,12 @@ class OwnershipStatsService:
         }
         catalog = self.store.list_operator_catalog()
         catalog_version = next((item.version for item in catalog if item.source == "akedata"), "")
-        all_keys = set(grouped)
-        cn_keys = {key for key, region in regions.items() if region == "cn"}
-        asia_keys = {key for key, region in regions.items() if region == "asia"}
         segments = (
-            _build_segment("all", all_keys, valid, catalog),
-            _build_segment("cn", cn_keys, valid, catalog),
-            _build_segment("asia", asia_keys, valid, catalog),
+            _build_segment("all", set(grouped), valid, catalog),
+            *(
+                _build_segment(region, {key for key, label in regions.items() if label == region}, valid, catalog)
+                for region in SERVER_REGIONS.values()
+            ),
         )
         snapshot_updated_at = max(
             (snapshot.fetched_at for snapshot in valid.values()), default=None
@@ -1095,23 +1093,16 @@ class OwnershipStatsService:
 
 
 def _build_segment(
-    region: Literal["all", "cn", "asia"],
+    region: Literal["all"] | Region,
     eligible_keys: set[tuple[str, str]],
     valid: Mapping[tuple[str, str], OperatorRosterSnapshot],
     catalog: Sequence[OperatorCatalogEntry],
 ) -> OwnershipStatsSegment:
     snapshots = [valid[key] for key in eligible_keys if key in valid]
     sample_count = len(snapshots)
-    if region == "cn":
-        segment_catalog = [item for item in catalog if item.available_cn]
-    elif region == "asia":
-        segment_catalog = [item for item in catalog if item.available_asia]
-    else:
-        segment_catalog = [item for item in catalog if item.available_cn or item.available_asia]
     segment_catalog = [
-        item
-        for item in segment_catalog
-        if item.operator_key.casefold() != _ENDMIN_ACCOUNT_ALIAS_KEY
+        item for item in catalog
+        if item.available_in(region) and item.operator_key.casefold() != _ENDMIN_ACCOUNT_ALIAS_KEY
     ]
 
     member_maps = [
@@ -1187,7 +1178,7 @@ def _holding_distributions(
 ) -> tuple[HoldingDistribution, ...]:
     """Per group, how many samples own exactly k of its operators: counts only, from the same samples.
 
-    A sample is measured against the operators its own server has: in the total of both servers, a 国服 role that
+    A sample is measured against the operators its own server has: in the cross-server total, a 国服 role that
     owns every 6★ 国服 has is a full collection even if 亚服 has one more. Its count is then the group's size less
     what it misses, so the last column always means 全收集."""
     distributions: list[HoldingDistribution] = []
@@ -1203,9 +1194,9 @@ def _holding_distributions(
             region: tuple(
                 entry.operator_key
                 for entry in group
-                if (entry.available_asia if region == "asia" else entry.available_cn)
+                if entry.available_in(region)
             )
-            for region in ("cn", "asia")
+            for region in SERVER_REGIONS.values()
         }
         holders = [0] * (len(keys) + 1)
         for region, members in samples:
@@ -1316,7 +1307,7 @@ async def is_group_manager(bot: Any, event: Any, guild_id: str, user_id: str) ->
 
 
 def _region(candidates: Sequence[EndfieldRole]) -> str:
-    return "亚服" if any(is_asia_role(role) for role in candidates) else "国服"
+    return REGION_LABELS[role_region(candidates[0])]
 
 
 def _group_roles(roles: Sequence[EndfieldRole]) -> dict[tuple[str, str], tuple[EndfieldRole, ...]]:
@@ -1336,6 +1327,7 @@ def _catalog_entry_signature(entry: OperatorCatalogEntry) -> tuple[Any, ...]:
         entry.sort_order,
         entry.available_cn,
         entry.available_asia,
+        entry.available_americas_europe,
         entry.standard_pool,
         entry.profession_order,
     )

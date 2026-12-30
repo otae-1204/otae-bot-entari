@@ -34,6 +34,7 @@ from loguru import logger
 from otae_bot.infrastructure.rendering.afterglow import sniff_image_type, svg_uri
 from otae_bot.infrastructure.rendering.pages import render_pages
 
+from ..account.i18n import REGION_LABELS
 from ..usage.models import (
     FAMILY_WAR_ECHO,
     UsageHistoryReport,
@@ -73,7 +74,6 @@ MIN_SAMPLES = 3
 HIDE_BELOW = 20
 
 SCOPE_LABELS = {"global": "全局统计", "group": "群内统计"}
-REGION_LABELS = {"all": "总计", "cn": "国服", "asia": "亚服"}
 
 # --- colours ------------------------------------------------------------------------------------------------------
 
@@ -160,8 +160,8 @@ def scope_label(scope: str, subject: str) -> str:
 
 def footer_left(regions: Sequence[str], note: str = "") -> str:
     """数据来源 and the servers of the roles counted; the scope is the header tag's."""
-    parts = ["数据来源 森空岛"]
     labels = [REGION_LABELS.get(region, region) for region in dict.fromkeys(regions)]
+    parts = [f"数据来源 {ef.community_source(*labels)}"]
     if labels:
         parts.append(" / ".join(labels))
     if note:
@@ -420,9 +420,9 @@ def _more(content: str):
                   background="block", margin=[8, 0, 0, 0])
 
 
-def _header(title: str, subtitle: str, tag: str, width: int, colors: Palette):
+def _header(title: str, subtitle: str, tag: str, width: int, colors: Palette, regions: Sequence[str]):
     scale = ef.header_scale(width)
-    return ef.header(title, source="SKLAND", watermark="USAGE", subtitle=subtitle or None,
+    return ef.header(title, source=ef.community_tag(*(REGION_LABELS.get(r, r) for r in regions)), watermark="USAGE", subtitle=subtitle or None,
                      side=ef.head_tag(tag, scale=scale), width=width, accent=colors.head_line)
 
 
@@ -582,7 +582,7 @@ def stage_document(report: UsageStageReport, art: UsageArt | None = None) -> Por
         _status(report.latest_record_ts, report.snapshot_updated_at, colors),
         _panel(*first), second,
         header=_header(f"{report.family_label} · 使用率", stage_subtitle(report),
-                       scope_label(report.scope, report.subject_label), WIDTH, colors),
+                       scope_label(report.scope, report.subject_label), WIDTH, colors, report.regions),
         footer_left=footer_left(report.regions), title=f"{report.family_label}使用率",
     )
 
@@ -625,7 +625,7 @@ def history_document(report: UsageHistoryReport, art: UsageArt | None = None) ->
         _status(report.latest_record_ts, report.snapshot_updated_at, colors),
         _panel(*first), second,
         header=_header(f"{report.family_label} · 历史总使用率", history_subtitle(report),
-                       scope_label(report.scope, report.subject_label), WIDTH, colors),
+                       scope_label(report.scope, report.subject_label), WIDTH, colors, report.regions),
         footer_left=footer_left(report.regions), title=f"{report.family_label}历史总使用率",
     )
 
@@ -762,7 +762,7 @@ def overview_document(report: UsageOverviewReport, art: UsageArt | None = None, 
         _status(report.latest_record_ts, report.snapshot_updated_at, colors),
         _panel(*body), *team_panels,
         header=_header(f"{report.family_label} · 使用率总览", overview_subtitle(report),
-                       scope_label(report.scope, report.subject_label), width, colors),
+                       scope_label(report.scope, report.subject_label), width, colors, report.regions),
         footer_left=footer_left(report.regions, note),
         footer_right=f"{page} / {pages}" if pages > 1 else "", title=f"{report.family_label}使用率总览",
     )

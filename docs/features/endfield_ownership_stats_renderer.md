@@ -70,7 +70,7 @@ await render_ownership_stats(report)
 
 | 字段 | 类型 | 语义 |
 | --- | --- | --- |
-| `region` | `Literal["all", "cn", "asia"]` | 总计、国服或亚服 |
+| `region` | `Literal["all", "cn", "asia", "americas_europe"]` | 总计、国服、亚服或欧美服 |
 | `eligible_sample_count` | `int` | 当前仍有绑定的唯一游戏角色数 |
 | `valid_sample_count` | `int` | 最近 48 小时内有成功完整快照的样本数，即本段分母 |
 | `excluded_sample_count` | `int` | 过期、失败或从未成功快照的样本数 |
@@ -196,7 +196,7 @@ await render_ownership_stats(report)
 
 - `valid_sample_count == 0` 时，所有比例字段都是 `None`，不是 `0.0`。
 - 新干员即使无人持有，仍会出现在 `operators`；只要分母非零，其持有率为 `0.0`。
-- 目录未收录但在亚服快照中出现的干员，会作为观测干员补入，名称、职业或稀有度可能为回退默认值。
+- 目录未收录但在某个区服快照中出现的干员，会作为观测干员补入，名称、职业或稀有度可能为回退默认值。
 - 群成员列表获取失败时，命令直接失败，不会回退到全局报告。
 - 展示层不应根据 `excluded_sample_count` 猜测或展示任何个人身份。
 

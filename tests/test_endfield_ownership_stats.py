@@ -659,6 +659,28 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
         segment = self.service.build_report("global", self.store.list_all_roles(), now=NOW).segment("cn")
         self.assertEqual([item.label for item in segment.professions], ["近卫", "术师", "先锋", "辅助", "未知职业"])
 
+    def test_three_servers_keep_same_uid_and_observed_operators_separate(self):
+        self._bind("qq", "same", "1")
+        roles = self.store.bind_roles(
+            "qq", "skport", [RoleCandidate("owner", "same", s, "同名") for s in ("2", "3")], self.cipher
+        )
+        self.assertIsNone(self.store.resolve_role("qq", "same"))
+        regions = {"1": "cn", "2": "asia", "3": "americas_europe"}
+        for role in roles:
+            server = role.server_id
+            region = regions[server]
+            members = [OperatorSnapshotMember("op-a", 0)]
+            if server == "3":
+                members.append(OperatorSnapshotMember("west", 2, name="新干员", rarity=6))
+            self.store.replace_operator_snapshot(role, region, members, fetched_at=NOW)
+        report = self.service.build_report("global", self.store.list_all_roles(), now=NOW)
+        self.assertEqual(report.segment("all").valid_sample_count, 3)
+        for region in ("cn", "asia", "americas_europe"):
+            part = report.segment(region)
+            self.assertEqual(part.valid_sample_count, 1)
+            self.assertEqual("west" in {op.operator_key for op in part.operators}, region == "americas_europe")
+        self.assertEqual(report.segment("all").holding_distribution("six_star").holders, (0, 0, 3, 0))
+
     def test_catalog_table_gains_the_standard_pool_column(self):
         path = Path(self.temp.name) / "legacy.db"
         with sqlite3.connect(path) as conn:
@@ -677,9 +699,15 @@ class OwnershipStoreAndReportTests(unittest.TestCase):
                 "INSERT INTO operator_catalog(operator_key, source_id, name, rarity, profession, sort_order, updated_at)"
                 " VALUES('op-a', 'chr_a', '甲', 6, '先锋', 1, 1)"
             )
+            conn.execute(
+                "INSERT INTO operator_catalog(operator_key, source, updated_at) VALUES('old', 'observed', 1)"
+            )
         store = EndfieldStore(path)
         try:
-            self.assertIsNone(store.list_operator_catalog()[0].standard_pool)
+            catalog = {op.operator_key: op for op in store.list_operator_catalog()}
+            self.assertIsNone(catalog["op-a"].standard_pool)
+            self.assertTrue(catalog["op-a"].available_americas_europe)
+            self.assertFalse(catalog["old"].available_americas_europe)
         finally:
             store.close()
 

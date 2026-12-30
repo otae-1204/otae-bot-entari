@@ -510,7 +510,7 @@ def test_report_translates_stored_english_names(tmp_path):
 def test_usage_counts_same_uid_on_different_servers_separately(tmp_path):
     store = _store(tmp_path)
     _seed(store)
-    roles = [_role("r1"), _role("r1", server_id="2", server_name="亞洲")]
+    roles = [_role("r1"), _role("r1", server_id="2", server_name="亞洲"), _role("r1", server_id="3")]
     for role in roles:
         store.replace_challenge_snapshot(
             role.role_id, role.server_id, FAMILY_MONUMENT,
@@ -518,24 +518,41 @@ def test_usage_counts_same_uid_on_different_servers_separately(tmp_path):
         )
     service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
     report = service.build_stage_report("group", roles, FAMILY_MONUMENT)
-    assert report.regions == ("cn", "asia")
-    assert report.sample_count == report.bound_role_count == 2
-    assert report.operators[0].used_count == 2
+    assert report.regions == ("cn", "asia", "americas_europe")
+    assert report.sample_count == report.bound_role_count == 3
+    assert report.operators[0].used_count == 3
 
 
-def test_cross_region_periods_match_only_when_times_and_stage_agree(tmp_path):
+@pytest.mark.parametrize(("first", "second"), [("1", "2"), ("2", "3"), ("1", "3")])
+def test_cross_region_periods_match_only_when_times_and_stage_agree(tmp_path, first, second):
     from dataclasses import replace
 
     store = _store(tmp_path)
     _seed(store)
-    roles = [_role("r1"), _role("r2", server_id="2")]
+    roles = [_role("r1", server_id=first), _role("r2", server_id=second)]
     row = replace(_overview_row("stage", ("b" * 32,)), activity_start_ts=100, activity_end_ts=200)
-    store.replace_challenge_snapshot("r1", "1", FAMILY_MONUMENT, [row], fetched_at=150)
+    store.replace_challenge_snapshot("r1", first, FAMILY_MONUMENT, [row], fetched_at=150)
     service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
     for revision, (start, end, expected) in enumerate(((100, 200, 2), (1, 99, 1))):
-        asia = replace(row, activity_id="global", activity_start_ts=start, activity_end_ts=end)
-        store.replace_challenge_snapshot("r2", "2", FAMILY_MONUMENT, [asia], fetched_at=150 + revision)
+        other = replace(row, activity_id="other", activity_start_ts=start, activity_end_ts=end)
+        store.replace_challenge_snapshot("r2", second, FAMILY_MONUMENT, [other], fetched_at=150 + revision)
         assert service.build_stage_report("group", roles, FAMILY_MONUMENT, now=150).sample_count == expected
+
+
+def test_same_period_id_obeys_each_servers_opening_window(tmp_path):
+    from dataclasses import replace
+
+    store = _store(tmp_path)
+    _seed(store)
+    roles = [_role("r1", server_id=server) for server in ("2", "3")]
+    row = _overview_row("stage", ("b" * 32,))
+    for role, start in zip(roles, (100, 150)):
+        entry = replace(row, activity_start_ts=start, activity_end_ts=start + 100)
+        store.replace_challenge_snapshot(role.role_id, role.server_id, FAMILY_MONUMENT, [entry], fetched_at=300)
+    service = UsageStatsService(store, client=None)  # type: ignore[arg-type]
+    for now, samples in ((125, 1), (175, 2), (225, 1)):
+        assert service.build_stage_report("group", roles, FAMILY_MONUMENT, now=now).sample_count == samples
+    assert service.build_history_report("group", roles, FAMILY_MONUMENT, now=225).sample_count == 2
 
 
 def test_snapshot_write_is_stale_safe(tmp_path):

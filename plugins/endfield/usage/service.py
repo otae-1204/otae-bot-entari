@@ -25,10 +25,10 @@ from ..account.challenge.parsing import parse_monument, parse_war_echoes
 from ..account.client import (
     EndfieldAPIError,
     EndfieldOfficialClient,
-    is_asia_role,
     is_authentication_error,
 )
 from ..account.crypto import CredentialCipher, CredentialKeyError
+from ..account.i18n import REGION_LABELS, SERVER_REGIONS, role_region
 from ..account.store import (
     ChallengeMemberRow,
     ChallengeRecordMember,
@@ -458,7 +458,7 @@ class UsageStatsService:
                     retry_deferred += 1
                     continue
                 eligible.append((key, family))
-            regions = {(r.role_id, r.server_id): _region(r) for r in roles}
+            regions = {(r.role_id, r.server_id): role_region(r) for r in roles}
             now_mono = time.monotonic()
             eligible.sort(
                 key=lambda item: (
@@ -552,7 +552,7 @@ class UsageStatsService:
                     continue
                 lock = role_locks.setdefault(key, asyncio.Lock())
                 async with lock:
-                    if self._circuit_open_until.get(_region(role), 0.0) > time.monotonic():
+                    if self._circuit_open_until.get(role_region(role), 0.0) > time.monotonic():
                         outcomes.append(
                             _RoleOutcome(
                                 "skipped",
@@ -668,7 +668,7 @@ class UsageStatsService:
             attempted_at=now,
             next_attempt_at=now + int(delay),
         )
-        opened = self._note_systemic(_region(role), systemic) if systemic else False
+        opened = self._note_systemic(role_region(role), systemic) if systemic else False
         if opened:
             return _RoleOutcome(
                 "failed",
@@ -712,7 +712,7 @@ class UsageStatsService:
         词只点到主题/赛季（甚至什么都没给）时出概览;点到关卡才出单关卡卡。
         """
         now_ts = int(now or time.time())
-        aggregates = _localized_rows(self._load_aggregates(roles, family), locale)
+        aggregates = _localized_rows(self._load_aggregates(roles, family), locale, at=now_ts)
         if not aggregates:
             raise UsageUnavailableError("统计范围内还没有该玩法的挑战记录。")
         activity_id, scope_id, rest, target_difficulty = self._resolve_target(
@@ -825,7 +825,7 @@ class UsageStatsService:
         locale: Any = None,
     ) -> UsageStageReport:
         now_ts = int(now or time.time())
-        aggregates = _localized_rows(self._load_aggregates(roles, family), locale)
+        aggregates = _localized_rows(self._load_aggregates(roles, family), locale, at=now_ts)
         if not aggregates:
             raise UsageUnavailableError("统计范围内还没有该玩法的挑战记录。")
         activity_id, scope_id, rest, target_difficulty = self._resolve_target(
@@ -857,7 +857,7 @@ class UsageStatsService:
         locale: Any = None,
     ) -> UsageOverviewReport:
         now_ts = int(now or time.time())
-        aggregates = _localized_rows(self._load_aggregates(roles, family), locale)
+        aggregates = _localized_rows(self._load_aggregates(roles, family), locale, at=now_ts)
         if not aggregates:
             raise UsageUnavailableError("统计范围内还没有该玩法的挑战记录。")
         activity_id, scope_id, _rest, target_difficulty = self._resolve_target(
@@ -1039,7 +1039,7 @@ class UsageStatsService:
     ) -> list[_RecordAgg]:
         keys = {(role.role_id, role.server_id) for role in roles}
         rows = self.store.list_challenge_member_rows(family, keys)
-        grouped: OrderedDict[tuple[str, str, str, str, str], list[ChallengeMemberRow]] = (
+        grouped: OrderedDict[tuple[str, str, str, str, str, str], list[ChallengeMemberRow]] = (
             OrderedDict()
         )
         for row in rows:
@@ -1048,13 +1048,13 @@ class UsageStatsService:
                 row.scope_id,
                 row.stage_id,
                 row.difficulty,
-                str(row.server_id) + "/" + str(row.role_id),
+                str(row.server_id), str(row.role_id),
             )
             grouped.setdefault(identity, []).append(row)
         aggregates: list[_RecordAgg] = []
-        for (_activity, _scope, _stage, _difficulty, role_key), items in grouped.items():
+        for items in grouped.values():
             head = items[0]
-            server_id, role_id = role_key.split("/", 1)
+            server_id, role_id = str(head.server_id), str(head.role_id)
             aggregates.append(
                 _RecordAgg(
                     server_id=server_id,
@@ -1090,13 +1090,14 @@ class UsageStatsService:
         """
         keys = {(role.role_id, role.server_id) for role in roles}
         known = {
-            (item.activity_id, item.scope_id, item.stage_id, item.difficulty)
+            (item.server_id, item.activity_id, item.scope_id, item.stage_id, item.difficulty)
             for item in aggregates
         }
         placeholders: list[_RecordAgg] = []
-        seen: set[tuple[str, str, str, str]] = set()
+        seen: set[tuple[str, str, str, str, str]] = set()
         for row in self.store.list_challenge_stage_rows(family, keys):
             identity = (
+                str(row.server_id),
                 row.activity_id,
                 row.scope_id,
                 row.stage_id,
@@ -1238,7 +1239,7 @@ async def _challenge_locale() -> Any:
 
 
 def _localized_rows(
-    aggregates: Sequence[_RecordAgg], locale: Any
+    aggregates: Sequence[_RecordAgg], locale: Any, *, at: int | None = None
 ) -> list[_RecordAgg]:
     """把落库时的官方原文按 AKEData 对照改成中文(旧数据也一并修)。
 
@@ -1265,18 +1266,42 @@ def _localized_rows(
                 stage_name=_strip_difficulty(stage_name, item.difficulty),
             )
         )
-    return _align_periods(output)
+    rows = _align_periods(output)
+    return _current_server_rows(rows, at) if at is not None else rows
+
+
+def _current_server_rows(rows: list[_RecordAgg], now: int) -> list[_RecordAgg]:
+    """同一编号在不同区服可能错峰开放。已有区服开放时，仅排除明确未开放或已结束的同编号记录。"""
+    if len({row.server_id for row in rows}) < 2:
+        return rows
+    active_activities = {r.activity_id for r in rows if 0 < r.activity_start_ts <= now <= r.activity_end_ts}
+    rows = [
+        r for r in rows
+        if r.activity_id not in active_activities
+        or not 0 < r.activity_start_ts < r.activity_end_ts
+        or r.activity_start_ts <= now <= r.activity_end_ts
+    ]
+    active_scopes = {
+        (r.activity_id, r.scope_id) for r in rows
+        if r.scope_id and 0 < r.scope_start_ts <= now <= r.scope_end_ts
+    }
+    return [
+        r for r in rows
+        if (r.activity_id, r.scope_id) not in active_scopes
+        or not 0 < r.scope_start_ts < r.scope_end_ts
+        or r.scope_start_ts <= now <= r.scope_end_ts
+    ]
 
 
 def _align_periods(rows: list[_RecordAgg]) -> list[_RecordAgg]:
-    """两服期次编号可以不同。只在名称和完整起止时间相同、每服编号唯一时归并。"""
-    if not {"1", "2"}.issubset({r.server_id for r in rows}):
+    """只归并名称、完整起止时间相同，且服内编号唯一、有共同关卡的期次。"""
+    if len({r.server_id for r in rows} & SERVER_REGIONS.keys()) < 2:
         return rows
     # 先对齐活动，再在同一活动内对齐回响轮换。关卡和难度仍以原始标识区分。
     for level in ("activity", "scope"):
         groups: dict[tuple[str, str, int, int], list[int]] = defaultdict(list)
         for index, row in enumerate(rows):
-            if row.server_id not in {"1", "2"}:
+            if row.server_id not in SERVER_REGIONS:
                 continue
             if level == "activity":
                 parent, name, start, end = "", row.activity_name, row.activity_start_ts, row.activity_end_ts
@@ -1285,21 +1310,25 @@ def _align_periods(rows: list[_RecordAgg]) -> list[_RecordAgg]:
             if name and 0 < start < end and name not in {"未命名主题", "未命名赛季", "未命名轮换"}:
                 groups[(parent, name, start, end)].append(index)
         for indices in groups.values():
-            ids = {"1": set(), "2": set()}
-            stages = {"1": set(), "2": set()}
+            ids: dict[str, set[str]] = defaultdict(set)
+            stages: dict[str, set[str]] = defaultdict(set)
             for i in indices:
                 row = rows[i]
                 ids[row.server_id].add(row.activity_id if level == "activity" else row.scope_id)
                 stages[row.server_id].add(row.stage_id)
-            if any(len(values) != 1 or "" in values for values in ids.values()):
-                continue
-            if ids["1"] == ids["2"] or not stages["1"].intersection(stages["2"]):
-                continue
-            common = next(iter(ids["1"]))
-            for i in indices:
-                if rows[i].server_id == "2":
-                    rows[i] = (replace(rows[i], activity_id=common) if level == "activity"
-                               else replace(rows[i], scope_id=common))
+            # 只比较本期实际有数据的区服。某服有歧义时，其他服仍可独立对齐。
+            servers = [s for s in SERVER_REGIONS if len(ids[s]) == 1 and "" not in ids[s]]
+            while len(servers) > 1:
+                first = servers.pop(0)
+                common = next(iter(ids[first]))
+                linked = {s for s in servers if stages[first].intersection(stages[s])}
+                if not linked:
+                    continue
+                servers = [s for s in servers if s not in linked]
+                for i in indices:
+                    if rows[i].server_id in linked:
+                        rows[i] = (replace(rows[i], activity_id=common) if level == "activity"
+                                   else replace(rows[i], scope_id=common))
     return rows
 
 
@@ -1381,16 +1410,11 @@ def _bound_role_count(roles: Sequence[EndfieldRole]) -> int:
     return len({(role.server_id, role.role_id) for role in roles})
 
 
-def _region(role: EndfieldRole) -> str:
-    return "asia" if is_asia_role(role) else "cn"
-
-
 def _cooldown_message(role: EndfieldRole) -> str:
-    return "亚服战绩接口冷却中" if is_asia_role(role) else "国服战绩接口冷却中"
-
+    return f"{REGION_LABELS[role_region(role)]}战绩接口冷却中"
 
 def _regions(roles: Sequence[EndfieldRole]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(_region(role) for role in roles))
+    return tuple(dict.fromkeys(role_region(role) for role in roles))
 
 
 def _current_activity(aggregates: Sequence[_RecordAgg], now_ts: int) -> str:
